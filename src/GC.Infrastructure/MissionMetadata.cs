@@ -64,6 +64,30 @@ public static class MissionMetadata
                 result["missionGroup"] = group;
             }
         }
+        // When all declared forces share a composition, it also describes the mission.
+        // Prefer an explicit mission-level selection, including a deliberate empty list.
+        var catalog = header.Object("m_GC_Catalog");
+        if (catalog?.Object("m_aPlayerAssets") is null)
+        {
+            var forceRows = catalog?.Object("m_aFactions")?.Entries;
+            var styles = forceRows is { Count: > 0 }
+                ? forceRows.Select(row => row.Body?.Text("m_sForceType"))
+                : new[] { legacy?.Object("m_FriendlyForce"), legacy?.Object("m_OpposingForce") }
+                    .Where(force => force is not null).Select(force => force!.Text("m_eType"));
+            var distinct = styles.Distinct().ToArray();
+            var label = distinct.Length == 1 ? distinct[0] switch {
+                "LIGHT" or "Light infantry" => "Infantry", "MOTORIZED" or "Motorized" => "Motorized",
+                "MECHANIZED" or "Mechanized" => "Mechanized", "ARMORED" or "Armored" => "Armored",
+                "AIRBORNE" or "Airborne" or "AIRMOBILE" or "Airmobile" => "Airborne",
+                "COMBINED" or "Combined arms" => "Combined arms", _ => null
+            } : null;
+            if (label is not null)
+            {
+                var assets = result["assetTypes"] as JsonArray ?? new JsonArray();
+                if (result["assetTypes"] is null) result["assetTypes"] = assets;
+                if (!assets.Any(asset => asset?.GetValue<string>() == label)) assets.Add(label);
+            }
+        }
         Text("details", header, "m_sDetails");
         Text("previewResource", header, "m_sPreviewImage");
         return result;

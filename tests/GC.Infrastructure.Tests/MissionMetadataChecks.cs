@@ -79,6 +79,11 @@ internal static class MissionMetadataChecks
         Check(External(catalog).Metadata.GetProperty("generated").GetProperty("entityCount").GetInt32()==6,"External catalogue imported");
         Reject(()=>External(null),"Missing external catalogue rejected");
         Reject(()=>External(catalog.Replace("AAAAAAAAAAAAAAAA","BBBBBBBBBBBBBBBB")),"Wrong-world external catalogue rejected");
+        var light = "GC_MissionHeader {\n World \"{AAAAAAAAAAAAAAAA}worlds/Test.ent\"\n m_sName \"CO_TVT Example\"\n m_GC_Catalog GC_CatalogMissionMetadata {\n m_aFactions {\n GC_CatalogForce { m_sForceType \"LIGHT\" }\n GC_CatalogForce { m_sForceType \"LIGHT\" }\n }\n }\n}";
+        Check(Parse(light).Tags.Contains("Infantry") && Parse(light).Tags.Contains("COTVT"), "Declared light forces and CO_TVT title are searchable");
+        Check(!Parse(light.Replace("LIGHT", "OTHER")).Tags.Contains("Infantry"), "Unknown composition remains unclassified");
+        var legacyCompact = compact.Replace("m_aRuntimeAddonIds","m_aCapturedAddonIds");
+        Check(CatalogSync.Parse("Missions/Test.conf",legacyCompact,"{1111111111111111}",null,"test",catalog).Metadata.GetProperty("addonCoverage").GetString()=="editorCapture","Historical addon capture stays distinct from reviewed roots");
         var m=Parse(generated:Generated);var d=m.Metadata;
         Check(!d.TryGetProperty("startTime",out _),"Older snapshot does not invent a start time");
         string Hours(string hours,bool allow=false)=>Generated+"\nm_aStartHours { "+hours.Replace(',',' ')+" }\nm_bAllowHeaderTime "+(allow?"1":"0");

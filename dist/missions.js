@@ -46,7 +46,7 @@ function playerRange(m){const min=m.metadata?.minPlayers,max=m.maxPlayers;return
 
 function renderMetadata(m){
  const metadata=m.metadata||{},details=$('missionMetadata');details.replaceChildren();
- const fields=[['Start time',metadata.startTime?[metadata.startTime]:[]],['Mission type',metadata.missionType?[missionTypes[metadata.missionType]||'Not specified']:[]],['Players',playerRange(m)==='—'?[]:[playerRange(m)]],['Objectives',metadata.objectives||[]],['Mods',metadata.mods||[]],['Force composition',metadata.assetTypes||[]]];
+ const fields=[['Start time',metadata.startTime?[metadata.startTime]:[]],['Mission type',metadata.missionType?[missionTypes[metadata.missionType]||'Not specified']:[]],['Players',playerRange(m)==='—'?[]:[playerRange(m)]],['Objectives',metadata.objectives||[]],[metadata.addonCoverage==='editorCapture'?'Mods in editor capture':'Mods',metadata.mods||[]],['Force composition',metadata.assetTypes||[]]];
  if(metadata.era)fields.push(['Era',[metadata.era]]);
  if(metadata.tags?.length)fields.push(['Tags',metadata.tags]);
  const factions=missionFactions(metadata);if(factions.length)fields.push(['Factions',factions]);

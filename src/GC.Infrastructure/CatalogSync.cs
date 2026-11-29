@@ -13,7 +13,7 @@ public sealed record CatalogSource(string Repository, string Branch);
 /// <summary>Commit-pinned snapshots. A failed/incomplete fetch never removes catalogue entries.</summary>
 public sealed class CatalogSync(HttpClient http)
 {
-    private const int ParserVersion=14;
+    private const int ParserVersion=15;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -124,7 +124,7 @@ public sealed class CatalogSync(HttpClient http)
         var world=header.Text("World");var worldId=Regex.Match(world,@"^\{([0-9A-Fa-f]{16})\}");
         var name=header.Text("m_sName");
         if(!scenario.Success||!worldId.Success||string.IsNullOrWhiteSpace(name))throw new InvalidDataException("Incomplete mission header");
-        var prefix=Regex.Match(name,@"^(COOP|COTVT|TVT|LOL|TRNG|TEST|BROKEN)(?=\b|[0-9])",RegexOptions.IgnoreCase);
+        var prefix=Regex.Match(name,@"^(COOP|CO_TVT|COTVT|TVT|LOL|TRNG|TEST|BROKEN)(?=\b|[0-9])",RegexOptions.IgnoreCase);
         var authored=MissionMetadata.FromHeader(header);
         if(extra is not null)
         {
@@ -139,7 +139,7 @@ public sealed class CatalogSync(HttpClient http)
             max=n;
         }
         using var input=JsonDocument.Parse(authored.ToJsonString());
-        var metadata=MissionMetadata.Normalize(input.RootElement,max,prefix.Success?prefix.Value.ToUpperInvariant():null);
+        var metadata=MissionMetadata.Normalize(input.RootElement,max,prefix.Success?prefix.Value.Replace("_","").ToUpperInvariant():null);
         metadata["parserVersion"]=ParserVersion;metadata["world"]=world;
         metadata["sourceKind"]="repository";
         metadata["authoredSource"]=extra is not null?"header-and-sidecar":header.Object("m_GC_Catalog") is not null?"lobby2-header":header.Object("m_GC_Metadata") is not null?"gc-header":"standard-header";
@@ -155,10 +155,17 @@ public sealed class CatalogSync(HttpClient http)
         if(header.Text("m_bExternalCatalog")=="1")
         {
             var roots=header.Array("m_aRuntimeAddonIds");
+            var captured=roots.Length==0;
+            if(captured)
+            {
+                roots=header.Array("m_aCapturedAddonIds");
+                metadata["addonCoverage"]="editorCapture";
+            }
             if(roots.Length==0 || roots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
                 throw new InvalidDataException("Invalid compact mission addon list");
             var ids=roots.Concat(declared).Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray();
-            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
+            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(captured ? declared : ids);
+            if(captured)metadata["capturedAddonIds"]=JsonSerializer.SerializeToNode(roots);
             var labels=metadata["generated"]!["loadedAddons"]!.AsArray().ToDictionary(
                 row=>row!["guid"]!.GetValue<string>(), row=>row!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
             metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels.TryGetValue(id,out var title)&&!string.IsNullOrWhiteSpace(title)?title:id).Distinct().Order());
