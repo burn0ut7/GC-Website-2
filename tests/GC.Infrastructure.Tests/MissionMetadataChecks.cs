@@ -72,6 +72,13 @@ internal static class MissionMetadataChecks
         Check(Parse(Header.Replace("\"COOP\"","\"CO-OP - Cooperative\"").Replace("\"Trucks\"","\"Not set\"")).Metadata.GetProperty("assetTypes").GetArrayLength()==0,"Native combo labels import and empty picker entries are omitted");
         Check(Parse(Header.Replace("m_sMissionType \"COOP\"", "m_sMissionType \"BROKEN\"")).Metadata.GetProperty("missionType").GetString()=="BROKEN","Broken is an explicit mission type");
         Check(Parse(Header.Replace("m_aForces", "m_aFactions")).Metadata.GetProperty("forces").GetArrayLength()==0,"Retired faction inputs do not override world data");
+        var compact = Header.Replace("m_iPlayerCount 32", "m_bExternalCatalog 1\n m_aRuntimeAddonIds { \"2222222222222222\" }\n m_iPlayerCount 32");
+        var catalog = Embed("GC_MissionHeader {}", Generated.Replace("m_iSchemaVersion 1","m_iSchemaVersion 3"));
+        CatalogMission External(string? summary) => CatalogSync.Parse("Missions/Test.conf",compact,"{1111111111111111}",null,"test",summary);
+        Check(External(catalog).Metadata.GetProperty("requiredAddonIds").GetArrayLength()==2,"Compact runtime and authored requirements retained");
+        Check(External(catalog).Metadata.GetProperty("generated").GetProperty("entityCount").GetInt32()==6,"External catalogue imported");
+        Reject(()=>External(null),"Missing external catalogue rejected");
+        Reject(()=>External(catalog.Replace("AAAAAAAAAAAAAAAA","BBBBBBBBBBBBBBBB")),"Wrong-world external catalogue rejected");
         var m=Parse(generated:Generated);var d=m.Metadata;
         Check(!d.TryGetProperty("startTime",out _),"Older snapshot does not invent a start time");
         string Hours(string hours,bool allow=false)=>Generated+"\nm_aStartHours { "+hours.Replace(',',' ')+" }\nm_bAllowHeaderTime "+(allow?"1":"0");

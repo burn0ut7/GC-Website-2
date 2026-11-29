@@ -8,11 +8,18 @@ namespace GC.Infrastructure;
 
 public static class LocalMissionImport
 {
+    public static async Task<string> WithHeaderFile(string manifest, string path, CancellationToken token = default)
+    {
+        var summary = path + ".catalog";
+        return WithHeader(manifest, await File.ReadAllTextAsync(path, token),
+            File.Exists(summary) ? await File.ReadAllTextAsync(summary, token) : null);
+    }
+
     // Explicit local CLI input only; never read file paths supplied by remote catalogue metadata.
-    public static string WithHeader(string manifest, string header)
+    public static string WithHeader(string manifest, string header, string? summary = null)
     {
         var root=System.Text.Json.Nodes.JsonNode.Parse(manifest)?.AsObject() ?? throw new InvalidDataException("Invalid local manifest");
-        var parsed=CatalogSync.Parse("local.conf",header,"{0000000000000001}",null,"local");
+        var parsed=CatalogSync.Parse("local.conf",header,"{0000000000000001}",null,"local",summary);
         if(!string.Equals(root["world"]?.GetValue<string>(),parsed.Metadata.GetProperty("world").GetString(),StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Local manifest and header refer to different worlds");
         foreach(var field in parsed.Metadata.EnumerateObject())root[field.Name]=System.Text.Json.Nodes.JsonNode.Parse(field.Value.GetRawText());

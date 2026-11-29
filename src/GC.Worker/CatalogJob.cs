@@ -10,8 +10,7 @@ public sealed class CatalogJob(NpgsqlDataSource database,IConfiguration configur
     {
         if (configuration["Catalog:LocalMission:Manifest"] is not { Length: > 0 } manifest) return;
         var header = configuration["Catalog:LocalMission:Header"] ?? throw new InvalidDataException("Missing local mission header");
-        var json = LocalMissionImport.WithHeader(await File.ReadAllTextAsync(manifest, token),
-            await File.ReadAllTextAsync(header, token));
+        var json = await LocalMissionImport.WithHeaderFile(await File.ReadAllTextAsync(manifest, token), header, token);
         await LocalMissionImport.Import(database, json, false, token);
     }
 

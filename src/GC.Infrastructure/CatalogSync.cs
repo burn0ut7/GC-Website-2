@@ -13,7 +13,7 @@ public sealed record CatalogSource(string Repository, string Branch);
 /// <summary>Commit-pinned snapshots. A failed/incomplete fetch never removes catalogue entries.</summary>
 public sealed class CatalogSync(HttpClient http)
 {
-    private const int ParserVersion=13;
+    private const int ParserVersion=14;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -75,13 +75,15 @@ public sealed class CatalogSync(HttpClient http)
             try {
                 if(!files.TryGetValue(path+".meta",out var metaHash))throw new InvalidDataException("Missing scenario identity");
                 var sidecar=path+".metadata.json";
+                var catalog=path+".catalog";
                 var raw="https://raw.githubusercontent.com/"+source.Repository+"/"+sha+"/";
                 var content=await Read(raw+EscapePath(path),8*1024*1024,ct);
-                var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ParserVersion+files[path]+metaHash+files.GetValueOrDefault(sidecar))));
+                var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ParserVersion+files[path]+metaHash+files.GetValueOrDefault(sidecar)+files.GetValueOrDefault(catalog))));
                 if(old.TryGetValue(path,out var known)&&known.SourceHash==hash)return known;
                 var meta=await Read(raw+EscapePath(path+".meta"),1024*1024,ct);
                 var extra=files.ContainsKey(sidecar)?await Read(raw+EscapePath(sidecar),1024*1024,ct):null;
-                return Parse(path,content,meta,extra,hash);
+                var summary=files.ContainsKey(catalog)?await Read(raw+EscapePath(catalog),8*1024*1024,ct):null;
+                return Parse(path,content,meta,extra,hash,summary);
             } catch(Exception error) when(error is InvalidDataException or JsonException) {
                 issues.Add(new{path,reason="invalid_mission_header",retained=old.ContainsKey(path)});
                 return old.GetValueOrDefault(path);
@@ -115,7 +117,7 @@ public sealed class CatalogSync(HttpClient http)
         await transaction.CommitAsync(ct);
     }
 
-    public static CatalogMission Parse(string path,string conf,string meta,string? extra,string hash)
+    public static CatalogMission Parse(string path,string conf,string meta,string? extra,string hash,string? summary=null)
     {
         var header=MissionConfig.Read(conf);
         var scenario=Regex.Match(meta,@"\{([0-9A-Fa-f]{16})\}");
@@ -141,7 +143,26 @@ public sealed class CatalogSync(HttpClient http)
         metadata["parserVersion"]=ParserVersion;metadata["world"]=world;
         metadata["sourceKind"]="repository";
         metadata["authoredSource"]=extra is not null?"header-and-sidecar":header.Object("m_GC_Catalog") is not null?"lobby2-header":header.Object("m_GC_Metadata") is not null?"gc-header":"standard-header";
-        if(MissionMetadata.GeneratedFromHeader(header) is { } generated)MissionMetadata.ApplyGenerated(metadata,generated.ToJsonString(),world,header);
+        var declared=metadata["requiredAddonIds"]!.AsArray().Select(x=>x!.GetValue<string>()).ToArray();
+        var source=header;
+        if(header.Text("m_bExternalCatalog")=="1")
+        {
+            if(summary is null)throw new InvalidDataException("Missing external mission catalogue");
+            source=MissionConfig.Read(summary);
+            if(source.Object("m_GC_GeneratedMetadata")?.Text("m_iSchemaVersion")!="3")throw new InvalidDataException("Missing or unsupported external catalogue summary");
+        }
+        if(MissionMetadata.GeneratedFromHeader(source) is { } generated)MissionMetadata.ApplyGenerated(metadata,generated.ToJsonString(),world,header);
+        if(header.Text("m_bExternalCatalog")=="1")
+        {
+            var roots=header.Array("m_aRuntimeAddonIds");
+            if(roots.Length==0 || roots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
+                throw new InvalidDataException("Invalid compact mission addon list");
+            var ids=roots.Concat(declared).Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray();
+            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
+            var labels=metadata["generated"]!["loadedAddons"]!.AsArray().ToDictionary(
+                row=>row!["guid"]!.GetValue<string>(), row=>row!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+            metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels.TryGetValue(id,out var title)&&!string.IsNullOrWhiteSpace(title)?title:id).Distinct().Order());
+        }
         var tags=MissionMetadata.SearchTags(metadata);
         return new(scenario.Groups[1].Value.ToUpperInvariant(),worldId.Groups[1].Value.ToUpperInvariant(),path,name,header.Text("m_sAuthor"),header.Text("m_sDescription"),tags,max,JsonSerializer.SerializeToElement(metadata),hash);
     }

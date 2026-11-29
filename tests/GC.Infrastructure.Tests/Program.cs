@@ -12,7 +12,7 @@ if (Array.IndexOf(args,"--mission-source") is var sourceAt && sourceAt>=0)
     foreach(var file in Directory.EnumerateFiles(args[sourceAt+1],"*.conf",SearchOption.AllDirectories))
     {
         if(!File.Exists(file+".meta"))continue;
-        try{CatalogSync.Parse(file,File.ReadAllText(file),File.ReadAllText(file+".meta"),null,"source-check");count++;}
+        try{CatalogSync.Parse(file,File.ReadAllText(file),File.ReadAllText(file+".meta"),null,"source-check",File.Exists(file+".catalog")?File.ReadAllText(file+".catalog"):null);count++;}
         catch(Exception error){Console.WriteLine(Path.GetFileName(file)+": "+error.Message);failures++;}
     }
     Console.WriteLine($"Source headers accepted: {count}; rejected: {failures}");

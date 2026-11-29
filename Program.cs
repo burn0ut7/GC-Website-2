@@ -33,7 +33,7 @@ if (Array.IndexOf(args,"--import-local-mission") is var importAt && importAt >= 
     {
         if(headerAt+1>=args.Length)throw new ArgumentException("A mission header path is required.");
         if(args.Contains("--mission-content"))throw new ArgumentException("Generated content now belongs in the mission header. Refresh it in Workbench and omit --mission-content.");
-        manifest=LocalMissionImport.WithHeader(manifest,await File.ReadAllTextAsync(args[headerAt+1]));
+        manifest=await LocalMissionImport.WithHeaderFile(manifest,args[headerAt+1]);
     }
     var id=await LocalMissionImport.Import(db,manifest,args.Contains("--replace-mission-list"));
     Console.WriteLine("Imported mission: "+id);return;

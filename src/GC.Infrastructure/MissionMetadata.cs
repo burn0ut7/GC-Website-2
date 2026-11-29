@@ -293,7 +293,7 @@ public static class MissionMetadata
     internal static JsonObject Generated(string json, string world)
     {
         using var doc = JsonDocument.Parse(json); var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version is not (1 or 2) ||
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version is not (1 or 2 or 3) ||
             !root.TryGetProperty("world", out var source) || source.ValueKind != JsonValueKind.String || WorldPath(source.GetString()!) != WorldPath(world)) throw new InvalidDataException("Generated metadata identity/version mismatch");
         var sourceGuid = Regex.Match(source.GetString()!, @"^\{([0-9A-Fa-f]{16})\}");
         var worldGuid = Regex.Match(world, @"^\{([0-9A-Fa-f]{16})\}");
@@ -305,6 +305,24 @@ public static class MissionMetadata
         if (root.TryGetProperty("entityCount", out var entities) && (entities.ValueKind != JsonValueKind.Number || !entities.TryGetInt32(out var count) || count < 0)) throw new InvalidDataException("Invalid entity count");
         if (root.TryGetProperty("loadedAddons", out var addons) && (addons.ValueKind != JsonValueKind.Array || addons.GetArrayLength() > 512)) throw new InvalidDataException("Invalid loaded addons");
         if (version == 2) MissionDependencyEvidence.Validate(root);
+        if (version == 3)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!root.TryGetProperty("loadedAddons", out var labels))
+                throw new InvalidDataException("Missing catalogue addon labels");
+            foreach (var row in labels.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("guid", out var guid) ||
+                    guid.ValueKind != JsonValueKind.String || !row.TryGetProperty("title", out var label) ||
+                    label.ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException("Invalid catalogue addon label");
+                var id = guid.GetString();
+                var title = label.GetString();
+                if (id is null || !Regex.IsMatch(id, @"\A[0-9A-Fa-f]{16}\z") || !seen.Add(id) ||
+                    title is null || title.Length > 256 || title.Any(char.IsControl))
+                    throw new InvalidDataException("Invalid catalogue addon label");
+            }
+        }
         if (root.TryGetProperty("playerSlots", out var slots))
         {
             if (slots.ValueKind != JsonValueKind.Array || slots.GetArrayLength() > 10000) throw new InvalidDataException("Invalid player slots");
