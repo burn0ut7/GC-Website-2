@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using GC.Infrastructure;
 using Npgsql;
 using System.Net;
@@ -122,17 +123,33 @@ internal static class CatalogChecks
  {
   var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development",WebRootPath=Path.GetFullPath("dist")});builder.Logging.ClearProviders();
   builder.Services.AddSingleton(db);builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions,Member>("test",_=>{});
-  builder.Services.AddAuthorization(o=>o.AddPolicy(SiteNavigation.AdminPolicy,p=>p.RequireRole("Developer")));
+  builder.Services.AddAuthorization(o=>{
+   o.AddPolicy(SiteNavigation.AdminPolicy,p=>p.RequireRole("Developer"));
+   o.AddPolicy("mission-launch",p=>p.RequireRole("Developer"));
+  });
+  builder.Services.AddAntiforgery(o=>o.HeaderName="X-CSRF-TOKEN");
   builder.Services.AddRateLimiter(o=>o.AddPolicy("intake",_=>System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("test")));
   builder.Configuration["Ingest:Enabled"]="true";builder.Configuration["Ingest:ApiKey"]=new string('x',40);builder.Configuration["Ingest:ServerId"]=server.ToString();builder.Configuration["Ingest:ArchivePath"]=archive;
   await using var app=builder.Build();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();CatalogRoutes.Map(app);Integrations.Map(app);AdminData.Map(app);
+  app.MapGet("/fixture/csrf",(HttpContext http, Microsoft.AspNetCore.Antiforgery.IAntiforgery csrf)=>csrf.GetAndStoreTokens(http).RequestToken).RequireAuthorization();
   app.Urls.Add("http://127.0.0.1:0");await app.StartAsync();using var client=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
+  var requestId=Guid.NewGuid();
+  var launchPath=$"/api/mission-launch/{id}";
+  Task<HttpResponseMessage> Launch()=>client.PostAsync(launchPath,new StringContent(JsonSerializer.Serialize(new {requestId}),Encoding.UTF8,"application/json"));
+  Check((await Launch()).StatusCode==HttpStatusCode.Unauthorized,"Guest launch rejected");
+  Check((await client.GetAsync($"/api/catalog/{id}/plays")).IsSuccessStatusCode,"Public play summaries available");
   Check((await client.GetAsync("/api/catalog")).StatusCode==HttpStatusCode.OK,"Public catalogue available");
   Check((await client.GetAsync($"/api/admin/catalog/{id}/sessions")).StatusCode==HttpStatusCode.Unauthorized,"Session history requires authentication");
   Check((await client.GetAsync("/api/admin/game/player?identity=player")).StatusCode==HttpStatusCode.Unauthorized,"Player profile requires authentication");
   client.DefaultRequestHeaders.Add("X-Test-Role","Member");Check((await client.GetAsync($"/api/admin/catalog/{id}/sessions")).StatusCode==HttpStatusCode.Forbidden,"Member cannot read restricted history");
   Check((await client.GetAsync("/api/admin/game/sessions")).StatusCode==HttpStatusCode.Forbidden,"Session directory keeps the history permission");
+  Check((await Launch()).StatusCode==HttpStatusCode.Forbidden,"Member launch rejected");
   client.DefaultRequestHeaders.Remove("X-Test-Role");client.DefaultRequestHeaders.Add("X-Test-Role","Developer");Check((await client.GetAsync($"/api/admin/catalog/{id}/sessions")).StatusCode==HttpStatusCode.OK,"Developer can read history");
+  Check((await Launch()).StatusCode==HttpStatusCode.BadRequest,"Launch requires CSRF");
+  client.DefaultRequestHeaders.Add("X-CSRF-TOKEN",await client.GetStringAsync("/fixture/csrf"));
+  Check((await client.GetAsync(launchPath+"/"+requestId)).StatusCode==HttpStatusCode.NotFound,"Rejected launches left no queue entry");
+  Check((await Launch()).IsSuccessStatusCode && (await Launch()).IsSuccessStatusCode,"Developer launch and idempotent retry accepted");
+  Check((await client.GetStringAsync(launchPath+"/"+requestId)).Contains("queued"),"Requester sees durable launch status");
   Check((await client.GetAsync("/api/admin/game/sessions?sort=map&direction=asc&search=Test")).IsSuccessStatusCode,"Session filters accepted");
   Check((await client.GetAsync("/api/admin/game/sessions?sort=invalid")).StatusCode==HttpStatusCode.BadRequest,"Invalid session sort rejected");
   Check((await client.GetAsync("/api/admin/game/sessions?direction=invalid")).StatusCode==HttpStatusCode.BadRequest,"Invalid session direction rejected");
@@ -151,7 +168,7 @@ internal static class CatalogChecks
   Check((await client.GetAsync("/api/catalog?offset=-1")).StatusCode==HttpStatusCode.BadRequest,"Invalid pagination rejected");
  }
  sealed class Member(IOptionsMonitor<AuthenticationSchemeOptions> o,ILoggerFactory l,UrlEncoder e):AuthenticationHandler<AuthenticationSchemeOptions>(o,l,e)
- {protected override Task<AuthenticateResult> HandleAuthenticateAsync(){var role=Request.Headers["X-Test-Role"].ToString();return Task.FromResult(role.Length==0?AuthenticateResult.NoResult():AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name,"Fixture"),new Claim(ClaimTypes.Role,role)],"test")),"test")));}}
+ {protected override Task<AuthenticateResult> HandleAuthenticateAsync(){var role=Request.Headers["X-Test-Role"].ToString();return Task.FromResult(role.Length==0?AuthenticateResult.NoResult():AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name,"Fixture"),new Claim(ClaimTypes.NameIdentifier,"0a731370-4e32-4c0a-b861-ac467fec4165"),new Claim(ClaimTypes.Role,role)],"test")),"test")));}}
  sealed class Source:HttpMessageHandler
  {
   public int Calls,Version=1,GeneratedVersion;public bool Fail,RemoveB;public string? Sidecar;

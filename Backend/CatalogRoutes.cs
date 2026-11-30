@@ -8,6 +8,7 @@ public static class CatalogRoutes
     {
         app.MapGet("/aar", () => Results.File(Path.Combine(AppContext.BaseDirectory,"PrivatePages","aar.html"),"text/html"));
         app.MapGet("/missions", () => Results.File(Path.Combine(app.Environment.WebRootPath,"missions.html"),"text/html"));
+        WebMissionLaunch.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
         MapSessions(app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy), _=>null);
     }
@@ -15,6 +16,8 @@ public static class CatalogRoutes
     {
         Guard(group);
         group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct)));
+        group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, CancellationToken ct) =>
+            Results.Ok(await MissionCatalog.PublicPlays(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, offset ?? 0, ct)));
         group.MapGet("/status",async(HttpContext context,CancellationToken ct)=>Results.Ok(await MissionCatalog.Status(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct)));
         group.MapGet("/{id:guid}",async(HttpContext context,Guid id,CancellationToken ct)=>await MissionCatalog.Detail(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,ct) is {} item?Results.Ok(item):Results.NotFound());
     }

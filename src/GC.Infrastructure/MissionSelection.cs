@@ -68,6 +68,9 @@ public static class MissionSelection
     }
 
     public static async Task<object> Queue(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
+        => Envelope(new { status = await QueueStatus(db, server, request, ct), requestId = request.RequestId });
+
+    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -85,7 +88,7 @@ public static class MissionSelection
             {
                 if (previous.GetGuid(0) != server || previous.GetGuid(1) != request.MissionId || previous.GetString(2) != request.RequesterIdentity)
                     throw new InvalidOperationException("Request identity conflict");
-                return Envelope(new { status = previous.GetString(3), requestId = request.RequestId });
+                return previous.GetString(3);
             }
         }
         string scenario, metadata, repository, sourceHash;
@@ -122,6 +125,6 @@ public static class MissionSelection
             insert.Parameters.AddWithValue(NpgsqlDbType.Jsonb, manifest); await insert.ExecuteNonQueryAsync(ct);
         }
         await transaction.CommitAsync(ct);
-        return Envelope(new { status = "queued", requestId = request.RequestId });
+        return "queued";
     }
 }

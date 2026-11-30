@@ -33,6 +33,14 @@ internal static class DiscordRoleChecks
         catch (OperationCanceledException) { }
         handler.Cancel = null;
         if (!await access.HasRole("789", default)) throw new Exception("Cancelled request poisoned the next role check.");
+        const string setting = "MissionLaunch:RoleId";
+        if (!await access.HasRole("789", default, setting)) throw new Exception("Developer launch default missing.");
+        config[setting] = "321";
+        if (await access.HasRole("789", default, setting, fresh: true)) throw new Exception("Custom launch role also granted Developer access.");
+        handler.Roles = """["321"]""";
+        if (!await access.HasRole("789", default, setting, fresh: true)) throw new Exception("Custom launch role denied.");
+        handler.Roles = "[]";
+        if (await access.HasRole("789", default, setting, fresh: true)) throw new Exception("Revoked launch permission reused cached grant.");
         Console.WriteLine("PASS: role check coalescing, expiry, rate-limit denial, revocation and configuration isolation");
     }
     internal sealed class Clock : TimeProvider

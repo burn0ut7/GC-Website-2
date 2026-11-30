@@ -60,8 +60,11 @@ public static class Identity
                 return Task.CompletedTask;
             };
         });
-        builder.Services.AddAuthorization(options => options.AddPolicy("administrator", policy =>
-            policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement())));
+        builder.Services.AddAuthorization(options =>
+        {
+            options.AddPolicy("administrator", policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement()));
+            options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement("MissionLaunch:RoleId")));
+        });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();
         builder.Services.AddSingleton<DiscordDeveloperAccess>();
         builder.Services.AddSingleton<AccountRoles>();

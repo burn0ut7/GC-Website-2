@@ -58,6 +58,27 @@ public static class MissionCatalog
         return new { sources,tags=values };
     }
 
+    public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct)
+    {
+        if (offset is < 0 or > 100000) throw new ArgumentException("Invalid page");
+        await using var query = db.CreateCommand("""
+            SELECT started_at, metadata->>'observedSeconds', metadata->>'status'
+            FROM gc.catalog_sessions WHERE catalog_id=$1 AND metadata->>'status' IN ('running','completed')
+            ORDER BY started_at DESC NULLS LAST,server_id,mission_id LIMIT 11 OFFSET $2
+            """);
+        query.Parameters.AddWithValue(id);
+        query.Parameters.AddWithValue(offset);
+        var plays = new List<object>();
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            if (plays.Count == 10) return new { plays, nextOffset = (int?)(offset + 10) };
+            plays.Add(new { startedAt = reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0),
+                seconds = reader.IsDBNull(1) ? null : reader.GetString(1), running = reader.GetString(2) == "running" });
+        }
+        return new { plays, nextOffset = (int?)null };
+    }
+
     public static async Task<object> Statistics(NpgsqlDataSource db,Guid catalog,Guid? server,CancellationToken ct)
     {
         await using var q=db.CreateCommand("""

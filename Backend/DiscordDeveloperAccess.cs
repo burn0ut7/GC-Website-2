@@ -13,15 +13,16 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, (bool Allowed, DateTimeOffset Until)> cache = new();
 
-    public async Task<bool> HasRole(string subject, CancellationToken token)
+    public async Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false)
     {
-        var key = string.Join("|", configuration["Discord:GuildId"], configuration["Discord:DeveloperRoleId"],
+        var role = (roleSetting is null ? null : configuration[roleSetting]) ?? configuration["Discord:DeveloperRoleId"];
+        var key = string.Join("|", configuration["Discord:GuildId"], role,
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
         await gate.WaitAsync(token);
         try
         {
-            if (cache.TryGetValue(key, out var entry) && entry.Until > time.GetUtcNow()) return entry.Allowed;
-            var allowed = await VerifyRole(subject, token);
+            if (!fresh && cache.TryGetValue(key, out var entry) && entry.Until > time.GetUtcNow()) return entry.Allowed;
+            var allowed = await VerifyRole(subject, role, token);
             token.ThrowIfCancellationRequested();
             if (cache.Count >= 1024) cache.Clear();
             cache[key] = (allowed, time.GetUtcNow().AddSeconds(allowed ? 30 : 5));
@@ -30,10 +31,9 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
         finally { gate.Release(); }
     }
 
-    private async Task<bool> VerifyRole(string subject, CancellationToken token)
+    private async Task<bool> VerifyRole(string subject, string? role, CancellationToken token)
     {
         var guild = configuration["Discord:GuildId"];
-        var role = configuration["Discord:DeveloperRoleId"];
         var credential = configuration["Discord:BotToken"];
         if (!Snowflake(guild) || !Snowflake(role) || !Snowflake(subject) || string.IsNullOrWhiteSpace(credential)
             || time.GetUtcNow().Ticks < Interlocked.Read(ref retryAfterTicks)) return false;

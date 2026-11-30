@@ -5,7 +5,10 @@ using Npgsql;
 
 namespace GC.Web;
 
-public sealed class AdministratorRequirement : IAuthorizationRequirement;
+public sealed class AdministratorRequirement(string? roleSetting = null) : IAuthorizationRequirement
+{
+    public string? RoleSetting { get; } = roleSetting;
+}
 
 // Resolve authority on every request; no privileged role is cached in the login cookie.
 public sealed class AdministratorHandler(IServiceProvider services, DiscordDeveloperAccess access)
@@ -19,7 +22,8 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         if (database is null) return;
         var cancellation = (context.Resource as HttpContext)?.RequestAborted ?? CancellationToken.None;
         var identity = await Accounts.DiscordIdentity(database, user, cancellation);
-        if (identity is { } discord && await access.HasRole(discord.Subject, cancellation))
+        var fresh = requirement.RoleSetting is not null && context.Resource is HttpContext http && HttpMethods.IsPost(http.Request.Method);
+        if (identity is { } discord && await access.HasRole(discord.Subject, cancellation, requirement.RoleSetting, fresh))
             context.Succeed(requirement);
     }
 }

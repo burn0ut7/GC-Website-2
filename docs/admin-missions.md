@@ -47,3 +47,9 @@ disposable database, queues through the authenticated production HTTP route and
 serves the claim/result endpoints. `fixture.json` contains a private test key.
 Create `stop.txt` in its output directory to stop and drop the test database.
 
+
+## Website mission launch
+
+The mission page shows public play dates and durations. Detailed session links use the existing records permission. The separate `mission-launch` policy defaults to the configured Discord Developer role. Set `MissionLaunch:RoleId` to grant launch to another Discord role independently. POST requests validate the signed-in account's role against Discord again and require the website CSRF token.
+
+With Ingest enabled, the website queues the selected catalogue ID for `Ingest:ServerId`. The browser follows that request through queued, running and terminal states. The request records the website account UUID. The server identity, executable, config and mod selection come from trusted server-side configuration. Run the GC Lobby dedicated worker on that host with its `startMission` settings to use Start-GCMission. Special missions can use a separate catalogue repository and an operator-configured native mission profile.
