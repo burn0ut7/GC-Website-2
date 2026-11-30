@@ -8,7 +8,7 @@
 
 <body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="site-page account-panel">
 
-<h1>Administration</h1><p>Developer access</p><section><h2>Server data</h2><p>Telemetry, player statistics, session events and server performance.</p><a class="btn" href="/admin/data">Open data viewer →</a></section>
+<h1>Administration</h1><p>Developer access</p><section><h2>Database</h2><a class="btn" href="/admin/database">Browse tables →</a></section><section><h2>Server data</h2><p>Telemetry, player statistics, session events and server performance.</p><a class="btn" href="/admin/data">Browse server data →</a></section>
 
 <section aria-labelledby="storageTitle"><h2 id="storageTitle">Storage and backups</h2>
 <p id="storageStatus" role="status">Checking database connection…</p><dl id="storageLocations"></dl>
@@ -16,9 +16,5 @@
 <a href="/api/admin/storage/guide">Setup, backup and restore instructions →</a></details></section>
 <section id="maps" aria-labelledby="mapsHeading"><h2 id="mapsHeading">Playback maps</h2><p>Upload a full map or a basic texture package. Full maps take priority. On the export computer, use Export-Map.cmd for full maps or Export-Map-Fallback.cmd for the game texture without Workbench.</p><div class="map-attention"><h3>Maps needing attention</h3><p id="missingMapStatus" role="status">Checking recorded worlds…</p><div class="map-grid" id="missingMapList"></div><button id="refreshMissingMaps" class="btn" type="button">Refresh missing maps</button><p id="requestedMap" hidden></p></div><form id="mapUpload"><label>Map package (.zip)<input id="mapPackage" type="file" accept=".zip" required></label><button class="btn" type="submit">Upload map</button></form><progress id="mapProgress" max="100" value="0" hidden></progress><p id="mapStatus" role="status"></p><div class="map-grid" id="mapList"></div></section>
 
-<section aria-labelledby="databaseHeading"><h2 id="databaseHeading">Accounts &amp; database</h2><p>Browse all website application tables. Account details include linked identities and saved preferences. Scheduler internals, credentials and private archive file contents are not included.</p>
-
-<div class="database-controls"><button class="btn" data-db-view="accounts" aria-pressed="true">Accounts</button><button class="btn" data-db-view="tables" aria-pressed="false">Database tables</button><select id="databaseTable" aria-label="Database table" hidden></select><button id="databaseRefresh">Refresh</button></div>
-
-<input id="databaseSearch" class="table-search" type="search" maxlength="200" aria-label="Search database records" placeholder="Search records"><p id="databaseStatus" role="status"></p><div id="databaseContent"></div><div class="database-controls"><button id="databasePrevious" disabled>Previous 50</button><button id="databaseNext" disabled>Next 50</button></div></section></main><script src="/admin-fetch.js"></script><script src="/admin-database.js?v=1"></script><script src="/admin-storage.js"></script><script src="/admin-maps.js"></script><script src="/navigation.js?v=1"></script></body></html>
+</main><script src="/admin-fetch.js"></script><script src="/admin-storage.js"></script><script src="/admin-maps.js"></script><script src="/navigation.js?v=1"></script></body></html>
 

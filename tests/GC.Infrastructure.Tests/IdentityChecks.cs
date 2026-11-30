@@ -74,6 +74,7 @@ internal static class IdentityChecks
             await Check(client, "/api/admin/recordings", 401);
             await Check(client, "/api/account/settings", 401);
             await Check(client,"/api/account/patreon",401);
+            await Check(client, "/api/admin/database/users", 401);
             await Check(client, "/api/admin/accounts", 401);
             await CheckNavigation(client, true, false);
             await Check(client, "/auth/discord/callback?code=admin&state=forged", 400);
@@ -85,7 +86,7 @@ internal static class IdentityChecks
             if(steamOnly)return;
             await CheckNavigation(client, true, false);
             await Check(client, "/api/admin/data", 403);
-            foreach (var page in new[] { "/admin", "/admin/data", "/playback" })
+            foreach (var page in new[] { "/admin", "/admin/data", "/admin/database", "/playback" })
             {
                 using var denied = await client.GetAsync(page);
                 if (denied.StatusCode != HttpStatusCode.Redirect || denied.Headers.Location?.OriginalString != "/insufficient-permissions")
@@ -95,6 +96,7 @@ internal static class IdentityChecks
                 if (!notice.IsSuccessStatusCode || !(await notice.Content.ReadAsStringAsync()).Contains("Insufficient permissions"))
                     throw new Exception("Insufficient permissions page missing");
             await Check(client, "/api/admin/recordings", 403);
+            await Check(client, "/api/admin/database", 403);
             await Check(client, "/api/admin/accounts", 403);
             await Check(client, "/api/admin/tables/users", 403);
             await Check(client, $"/api/admin/missions/{Guid.NewGuid()}", 403);
@@ -141,6 +143,31 @@ internal static class IdentityChecks
                 if(page.RootElement.GetProperty("accounts").GetArrayLength()!=50 || page.RootElement.GetProperty("nextOffset").GetInt32()!=50)throw new Exception("Account pagination failed");
             using(var page=JsonDocument.Parse(await client.GetStringAsync("/api/admin/tables/users?offset=50")))
                 if(page.RootElement.GetProperty("rows").GetArrayLength()==0)throw new Exception("Table pagination failed");
+            await Check(client,"/admin/database",200);
+            using(var schema=JsonDocument.Parse(await client.GetStringAsync("/api/admin/database")))
+            {
+                foreach(var table in schema.RootElement.GetProperty("tables").EnumerateArray())
+                {
+                    var name=table.GetProperty("name").GetString();
+                    await Check(client,"/api/admin/database/"+name,200);
+                }
+            }
+            using(var page=JsonDocument.Parse(await client.GetStringAsync("/api/admin/database/users?sort=created_at&direction=desc")))
+                if(page.RootElement.GetProperty("rows").GetArrayLength()!=20 || page.RootElement.GetProperty("nextOffset").GetInt32()!=20)
+                    throw new Exception("Viewer must bound result pages");
+            using(var identities=JsonDocument.Parse(await client.GetStringAsync("/api/admin/database/external_identities?column=provider&search=discord")))
+            {
+                var identity=identities.RootElement.GetProperty("rows")[0];
+                var query="eq.provider=discord&eq.subject="+Uri.EscapeDataString(identity.GetProperty("subject").GetString()!);
+                using var detail=JsonDocument.Parse(await client.GetStringAsync("/api/admin/database/external_identities?detail=true&"+query));
+                var user=detail.RootElement.GetProperty("rows")[0].GetProperty("user_id").GetString();
+                using var linked=JsonDocument.Parse(await client.GetStringAsync("/api/admin/database/users?eq.id="+user));
+                var matches=linked.RootElement.GetProperty("rows");
+                if(matches.GetArrayLength()!=1 || matches[0].GetProperty("id").GetString()!=user)throw new Exception("Identity link failed");
+            }
+            await Check(client,"/api/admin/database/patreon_connections?sort=protected_tokens",400);
+            await Check(client,"/api/admin/database/session_events?detail=true&eq.sequence=1",400);
+            Console.WriteLine("PASS: Viewer projections, page limits, field search, composite keys and related account");
             Console.WriteLine("PASS: Admin account directory and table browser enforce access, allowlists and pagination");
             await Check(client, $"/api/admin/recordings/{Guid.NewGuid()}/{Guid.NewGuid()}", 404);
             await CheckNavigation(client, true, true);

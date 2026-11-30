@@ -98,7 +98,7 @@ See [Discord identity, old-site review and local setup](docs/discord-identity.md
 `/account.html` shows your linked Discord identity; `/admin` and `/api/admin/*`
 require the configured Developer role in the community Discord server.
 Membership is checked server-side on every request, not cached in the session.
-The inspector reads only this website's database, not the older Lobby2 proof store.
+Open **Administration → Database → Browse tables** to search a table, sort its columns, and inspect 20 rows at a time. Open a record to filter by a field value or follow related records, such as a mission’s plays and a play’s players. Browser Back restores the previous table and filters.
 
 Environment settings required to enable it:
 
