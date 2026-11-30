@@ -59,15 +59,15 @@ public static class GameRecords
         return new {sessions,nextOffset=(int?)null};
     }
 
-    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct)
+    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=false)
     {
         await using var q=db.CreateCommand($"""
             WITH people AS (
                 SELECT DISTINCT ON (p.identity) p.identity,p.name,count(*) OVER (PARTITION BY p.identity) AS sessions
                 FROM gc.mission_players p {SessionDates}
                 ORDER BY p.identity,coalesce(s.started_at,b.started_at) DESC NULLS LAST,p.server_id,p.mission_id)
-            SELECT identity,name,sessions FROM people WHERE strpos(lower(name),lower($1))>0 OR identity=$1
-            ORDER BY lower(name),identity LIMIT 51 OFFSET $2
+            SELECT identity,name,sessions FROM people WHERE strpos(lower(name),lower($1))>0 OR identity=$1 OR sessions::text=$1
+            ORDER BY {(sort=="sessions"?"sessions":"lower(name)")} {(descending?"DESC":"ASC")},identity LIMIT 51 OFFSET $2
             """);
         q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);
         var players=new List<object>();

@@ -31,8 +31,8 @@ public static class GameRecordRoutes
             }
             return Results.Ok(await MissionCatalog.Sessions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),null,null,offset??0,ct,search??"",sort??"time",direction=="asc",user,MapPackages.FromConfiguration(app.Configuration).AvailableMaps(app.Environment.WebRootPath).Select(map => new SessionMapIdentity((string)map!["name"]!, (string)map["worldSuffix"]!)).ToArray()));
         });
-        routes.MapGet("/players",async(string? search,int? offset,HttpContext context,CancellationToken ct)=>
-            search?.Length>200 || offset is <0 or >100000?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct)));
+        routes.MapGet("/players",async(string? search,int? offset,string? sort,string? direction,HttpContext context,CancellationToken ct)=>
+            search?.Length>200 || offset is <0 or >100000 || sort is not (null or "name" or "sessions")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc")));
         routes.MapGet("/player",async(string identity,HttpContext context,CancellationToken ct)=>
             identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());
         routes.MapGet("/player/sessions",async(string identity,int? offset,HttpContext context,CancellationToken ct)=>

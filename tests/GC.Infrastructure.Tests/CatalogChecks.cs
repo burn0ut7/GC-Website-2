@@ -43,6 +43,8 @@ internal static class CatalogChecks
    await sync.Sync(db,source,default);
    var list=JsonSerializer.SerializeToNode(await MissionCatalog.List(db,null,null,0,default))!;
    Check(list["missions"]!.AsArray().Count==2,"Both scenario definitions imported");
+   var descending=JsonSerializer.SerializeToNode(await MissionCatalog.List(db,null,null,0,default,"name",true))!["missions"]!.AsArray();
+   Check(descending[0]!["id"]!.ToString()==list["missions"]![1]!["id"]!.ToString(),"Reverse catalogue name order");
    var id=Guid.Parse(list["missions"]![0]!["id"]!.ToString());
    await MissionSelectionChecks.Run(db,id);
    var detail=JsonSerializer.SerializeToNode(await MissionCatalog.Detail(db,id,default))!;
@@ -77,6 +79,11 @@ internal static class CatalogChecks
        publicPlays[0]!["recordedPlayers"]!.GetValue<long>()==1 && publicPlays[0]!["recordUrl"] is null,"Play shows final winning commander and recorded participants");
    Check(JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,"running"))!["plays"]!.AsArray().Count==0 &&
        JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,since:1))!["plays"]!.AsArray().Count==0,"Date and status filters apply before pagination");
+   foreach(var column in new[]{"date","duration","players","status","outcome"})
+   {
+       var found=JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,search:"final co",sort:column,descending:false))!;
+       Check(found["plays"]!.AsArray().Count==1,"Search winner and sort plays by "+column);
+   }
    var playSummary=JsonSerializer.SerializeToNode(await MissionCatalog.PlaySummary(db,id,default))!;
    Check(playSummary["plays"]!.GetValue<long>()==1 && playSummary["averageSeconds"]!.GetValue<double>()==100,"Summary uses unfiltered play history");
    var sessions=JsonSerializer.SerializeToNode(await MissionCatalog.Sessions(db,id,null,0,default))!;

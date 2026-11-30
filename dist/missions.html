@@ -1,9 +1,10 @@
 <!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/missions.css?v=plays-3">
   <link rel="stylesheet" href="/site.css?v=1">
   <link rel="stylesheet" href="/navigation.css?v=site-1">
+<script src="/table-controls.js"></script>
 </head>
 <body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="site-page mission-library">
-<section id="catalog"><h1>Missions</h1><a class="page-back" id="recordsNav" href="/aar">← After Action Report</a><form id="filters"><input id="search" type="search" placeholder="Find a mission or author" aria-label="Find a mission or author" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
+<section id="catalog"><h1>Missions</h1><a class="page-back" id="recordsNav" href="/aar">← After Action Report</a><form id="filters"><input id="search" type="search" placeholder="Search missions" aria-label="Search missions" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
 <section id="detail" hidden>
   <header class="mission-heading"><div><h1 id="missionName"></h1><p id="missionMeta" class="muted"></p></div>
     <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> Load mission</button></header>
@@ -13,7 +14,7 @@
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>
   <section class="plays" aria-labelledby="playsHeading">
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
-      <div class="play-filters">
+      <div class="play-filters"><input type="search" maxlength="200" id="playSearch" aria-label="Search plays" placeholder="Search plays">
         <select id="playDates" aria-label="Filter plays by date"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option></select>
         <select id="playStatus" aria-label="Filter plays by status"><option value="">All statuses</option><option value="completed">Completed</option><option value="running">In progress</option><option value="interrupted">Interrupted</option><option value="crashed">Crashed</option></select>
       </div>

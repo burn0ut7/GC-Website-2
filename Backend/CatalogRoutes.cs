@@ -17,7 +17,8 @@ public static class CatalogRoutes
     public static void MapRead(RouteGroupBuilder group)
     {
         Guard(group);
-        group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct)));
+        group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,string? sort,string? direction,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct,sort,direction=="desc",
+            sort=="map" || !string.IsNullOrEmpty(search) ? MapPackages.FromConfiguration(context.RequestServices.GetRequiredService<IConfiguration>()).AvailableMaps(context.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath).Select(m=>new SessionMapIdentity((string)m!["name"]!, (string)m["worldSuffix"]!)).ToArray() : null)));
         MapPlays(group, false);
         group.MapGet("/{id:guid}/play-summary", async (HttpContext context, Guid id, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.PlaySummary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct)));
@@ -25,9 +26,9 @@ public static class CatalogRoutes
         group.MapGet("/{id:guid}",async(HttpContext context,Guid id,CancellationToken ct)=>await MissionCatalog.Detail(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,ct) is {} item?Results.Ok(item):Results.NotFound());
     }
     private static void MapPlays(RouteGroupBuilder group, bool includeLinks) =>
-        group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, string? status, long? since, CancellationToken ct) =>
+        group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, string? status, long? since,string? search,string? sort,string? direction, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.PublicPlays(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id,
-                offset ?? 0, ct, status, since, includeLinks)));
+                offset ?? 0, ct, status, since, includeLinks,search,sort,direction!="asc")));
 
     public static void MapSessions(RouteGroupBuilder group,Func<HttpContext,Guid?> server)
     {

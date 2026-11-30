@@ -20,27 +20,25 @@
 
       const requestedMap = document.getElementById('requestedMap');
       if (requestedMap.dataset.world && !missing.some(item => item.world === requestedMap.dataset.world)) requestedMap.hidden = true;
+      const body=missing.length && GCTables.collection(list,['World','Replays','Status',''],'missing maps');
       for (const item of missing) {
 
-        const row = document.createElement('li'), name = document.createElement('strong'), detail = document.createElement('p');
-
-        name.textContent = item.world || 'World not recorded';
-
-        detail.textContent = `${item.recordingCount} replay${item.recordingCount === 1 ? '' : 's'} · ${item.status === 'raster' ? 'Basic texture only' : 'No map background'}. ` + (item.world ? 'Upload a full Workbench export or a quick archive-only texture package below.' : 'Check the Lobby2 recording metadata; a world identifier is needed before a map can be matched.');
-
-        row.append(name, detail);
-
+        const row=body.insertRow();
+        row.insertCell().textContent=item.world || 'World not recorded';
+        row.insertCell().textContent=item.recordingCount;
+        row.insertCell().textContent=item.status==='raster'?'Basic texture only':'No map background';
+        const action=row.insertCell();
         if (item.world) {
 
           const upload = document.createElement('button'); upload.type = 'button'; upload.className = 'btn'; upload.textContent = 'Add map package';
 
           upload.onclick = () => { const target = document.getElementById('requestedMap'); target.hidden = false; target.dataset.world = item.world; target.textContent = `Map needed: ${item.world}`; form.scrollIntoView({block:'center'}); document.getElementById('mapPackage').focus(); };
 
-          row.append(upload);
+          action.append(upload);
 
         }
 
-        list.append(row);
+
 
       }
 
@@ -66,21 +64,19 @@
 
     target.replaceChildren();
 
+    const body=maps.length && GCTables.collection(target,['Map','Quality','Imported',''],'installed maps');
     for (const item of maps) {
-
-      const row = document.createElement('li');
-
-      row.textContent = `${item.map.name} · Imported ${new Date(item.installedAt).toLocaleString()}`;
-
-      if (item.canExport) {
-        const link = document.createElement('a'); link.href = '/api/admin/maps/' + encodeURIComponent(item.id) + '/export';
-        link.textContent = 'Download package'; link.style.marginLeft = '12px'; row.append(link);
+      const row=body.insertRow();
+      row.insertCell().textContent=item.map.name;
+      row.insertCell().textContent=item.map.quality==='raster'||!item.map.details?'Basic texture':'Detailed';
+      const imported=row.insertCell();
+      imported.textContent=new Date(item.installedAt).toLocaleString();imported.dataset.sort=Date.parse(item.installedAt);
+      const action=row.insertCell();
+      if(item.canExport){
+        const link=document.createElement('a');link.href='/api/admin/maps/'+encodeURIComponent(item.id)+'/export';
+        link.textContent='Download package';action.append(link);
       }
-      if (item.map.quality === 'raster' || !item.map.details) row.prepend(document.createTextNode('Basic texture · '));
-      target.append(row);
-
     }
-
     if (!maps.length) target.textContent = 'No uploaded packages yet. Bundled maps are still available.';
 
   }

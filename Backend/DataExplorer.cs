@@ -35,11 +35,13 @@ public static class DataExplorer
             while(await r.ReadAsync(h.RequestAborted)){var id=r.GetGuid(0);servers.TryAdd(id,"Server "+id.ToString()[..8]);}
             return Results.Ok(servers.Select(s=>new{id=s.Key,name=s.Value}));
         });
-        routes.MapGet("", async (HttpContext h, string stream, string? search, int? offset) =>
+        routes.MapGet("", async (HttpContext h, string stream, string? search, int? offset,string? sort,string? direction) =>
         {
             if (!Intake.ValidStream(stream) || search?.Length > 200 || offset is < 0 or > 1000000) return Results.BadRequest();
             var db=h.RequestServices.GetRequiredService<NpgsqlDataSource>();
-            await using var q=db.CreateCommand("""
+            var order=sort switch { null or "received"=>"received","world"=>"lower(world)","batches"=>"batches","bytes"=>"bytes","processing"=>"(problems,pending,ready)",_=>null };
+            if(order is null)return Results.BadRequest();
+            await using var q=db.CreateCommand($"""
                 WITH datasets AS (
                   SELECT r.server_id,r.recording_id,count(*) batches,sum(r.byte_count)::bigint bytes,max(r.received_at) received,
                     count(*) FILTER(WHERE r.status='projected') ready,
@@ -50,7 +52,7 @@ public static class DataExplorer
                   FROM gc.ingest_receipts r WHERE stream=$1 GROUP BY r.server_id,r.recording_id
                 ) SELECT server_id,recording_id,batches,bytes,received,ready,pending,problems,world FROM datasets
                 WHERE $2='' OR strpos(lower(world),lower($2))>0 OR strpos(recording_id::text,$2)>0 OR strpos(server_id::text,$2)>0
-                ORDER BY received DESC,server_id,recording_id LIMIT 51 OFFSET $3
+                ORDER BY {order} {(direction=="asc"?"ASC":"DESC")},server_id,recording_id LIMIT 51 OFFSET $3
                 """);
             q.CommandTimeout=10;q.Parameters.AddWithValue(stream);q.Parameters.AddWithValue(search??"");q.Parameters.AddWithValue(offset??0);
             var rows=new List<object>();bool more=false;

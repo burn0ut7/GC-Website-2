@@ -83,3 +83,13 @@
   .quiet-header .quiet-brand {font-size: 20px;}
   .field .site-page {padding-bottom: 48px;}
 }
+
+.column-sort {background:transparent;border:0;color:inherit;font:inherit;font-weight:600;padding:.35rem 0;cursor:pointer;text-align:inherit}
+.column-sort span {color:var(--muted);white-space:nowrap}
+[aria-sort] .column-sort,.column-sort:hover,.column-sort:focus-visible {color:var(--accent)}
+.table-search {box-sizing:border-box;width:min(100%,18rem);padding:.55rem .75rem;margin:.4rem 0;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;font:inherit}
+.table-feedback {color:var(--muted);font-size:.875rem}
+table tr[hidden] {display:none!important}
+.map-grid {overflow-x:auto}
+.map-grid table {width:100%;text-align:left;border-collapse:collapse}
+.map-grid :is(th,td) {padding:.5rem;border-bottom:1px solid var(--line)}

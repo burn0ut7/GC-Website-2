@@ -12,7 +12,8 @@ async function get(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)thr
 
 let next=null,sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
-async function list(append=false){$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,offset:append?next:0});const data=await get('/api/catalog?'+q);if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...missionLabels(m.metadata),...(!m.available&&m.metadata?.kind!=='test'?['Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){$('status').textContent=e.message;}}
+let listVersion=0;
+async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...missionLabels(m.metadata),...(!m.available&&m.metadata?.kind!=='test'?['Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
 
 async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[]);if(missionId){
   $('catalog').hidden=true;
@@ -22,7 +23,9 @@ async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[])
   await showMission(m);
 }else{await list();const data=await get('/api/catalog/status').catch(()=>null);if(!data){freshness.textContent='Update status unavailable.';return;}for(const tag of data.tags){const o=node('option',tag);o.value=tag;$('tag').append(o);}const issues=data.sources.flatMap(s=>(s.issues||[]).map(i=>({...i,repository:s.repository})));if(issues.length){const details=node('details');details.append(node('summary',issues.length+' source file'+(issues.length===1?' needs':'s need')+' attention'));for(const issue of issues)details.append(node('p',issue.path+' · '+(issue.retained?'Last valid version retained':'Missing or invalid mission header')));$('freshness').after(details);}const dates=data.sources.map(s=>s.succeededAt).filter(Boolean).sort();$('freshness').textContent=data.sources.some(s=>s.error)?'Update unavailable · showing the last successful import':data.sources.every(s=>s.branch==='local')?'Test mission library':dates.length?'Automatically updated · checked '+new Date(dates[0]).toLocaleString():'Waiting for the first automatic import';}}catch(e){$('status').textContent=e.message;}}
 
-$('filters').onsubmit=e=>{e.preventDefault();list();};$('more').onclick=()=>list(true);$('moreSessions').onclick=()=>plays(true);
+const catalogOrder=GCTables.controls($('missions').closest('table'),{keys:['name','type','map','author','players','plays','last'],input:$('search'),change:()=>list()});
+$('tag').onchange=()=>list();
+$('more').onclick=()=>list(true);$('moreSessions').onclick=()=>plays(true);
 
 
 function playerRange(m){const min=m.metadata?.minPlayers,max=m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
@@ -132,13 +135,13 @@ function playRow(play) {
 let playVersion=0;
 async function plays(append=false) {
   const version=++playVersion, more=$('moreSessions'), message=$('playMessage');
-  const params=new URLSearchParams({offset:append?sessionNext:0,status:$('playStatus').value});
+  const params=new URLSearchParams({search:$('playSearch').value,sort:playOrder.sort,direction:playOrder.direction,offset:append?sessionNext:0,status:$('playStatus').value});
   if($('playDates').value) {
     const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-Number($('playDates').value)+1);
     params.set('since',Math.floor(start.getTime()/1000));
   }
   more.disabled=true;
-  if(!append){$('sessions').replaceChildren();more.hidden=true;$('playsTable').hidden=true;}
+  if(!append){$('sessions').replaceChildren();more.hidden=true;}
   message.textContent='Loading plays…';
   try {
     const prefix=access.records?'/api/admin/catalog/':'/api/catalog/';
@@ -148,10 +151,11 @@ async function plays(append=false) {
     sessionNext=data.nextOffset;more.hidden=sessionNext==null;
     const empty=!$('sessions').children.length;
     $('playsTable').hidden=empty;
-    message.textContent=empty?($('playStatus').value || $('playDates').value?'No matching plays.':'No plays recorded yet.'):'';
+    message.textContent=empty?($('playStatus').value || $('playDates').value || $('playSearch').value?'No matching plays.':'No plays recorded yet.'):'';
   } catch {if(version===playVersion)message.textContent='Could not load plays.';}
   finally {if(version===playVersion)more.disabled=false;}
 }
+const playOrder=GCTables.controls($('playsTable'),{keys:['date','duration','players','status','outcome'],input:$('playSearch'),state:{sort:'date',direction:'desc'},change:()=>plays()});
 $('playStatus').onchange=()=>plays();
 $('playDates').onchange=()=>plays();
 

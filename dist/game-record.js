@@ -36,20 +36,51 @@ function breakdown(counters,details){
   const d=el('details');d.append(el('summary','Stats & roles'));stats(d,counters);
   const a=assignments(details);if(a)d.append(el('p',a));
   if(details?.roles?.length){const body=table(d,['Role','Time','Selections']);
-    for(const role of details.roles)row(body,[slotLabel(role),duration(role.seconds),number(role.selections)]);}
+    for(const role of details.roles)row(body,[slotLabel(role),duration(role.seconds),number(role.selections)]).cells[1].dataset.sort=role.seconds;
+    GCTables.local(body.closest("table"),{label:"roles"});}
   return d;
 }
 async function paginate(parent,load,render,empty){
-  let cursor=null;const more=el('button','Show more');more.hidden=true;parent.append(more);
-  async function page(){more.disabled=true;try{const data=await load(cursor);for(const item of data.items)render(item);if(cursor===null&&!data.items.length)parent.append(el('p',empty));cursor=data.next;more.hidden=cursor==null;}finally{more.disabled=false;}}
-  more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});await page();
+  const table=parent.querySelector('table'),more=el('button','Show more');
+  parent.append(more);
+  let cursor=null,pending=null,finished=false;
+  function page(){
+    if(pending || finished)return pending;
+    more.disabled=true;
+    pending=(async()=>{
+      const data=await load(cursor);
+      for(const item of data.items)render(item);
+      if(cursor===null && !data.items.length)parent.append(el('p',empty));
+      cursor=data.next;finished=cursor==null;more.hidden=finished;
+    })().finally(()=>{more.disabled=false;pending=null;});
+    return pending;
+  }
+  more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});
+  GCTables.local(table,{label:parent.querySelector('h2')?.textContent.toLowerCase() || 'players',
+    prepare:async()=>{while(!finished && table.isConnected)await page();}});
+  await page();
 }
 async function showPlayers(){
   heading('Players','Game profiles from recorded sessions.');
-  const form=el('form'),input=el('input'),go=el('button','Search');input.name='search';input.type='search';input.maxLength=200;input.placeholder='Find a player';input.setAttribute('aria-label','Find a player');input.value=params.get('search')||'';form.action='/players';form.append(input,go);record.append(form);
   const body=table(record,['Player','Recorded sessions']);
-  await paginate(record,async cursor=>{const p=await get(api+'/players?'+new URLSearchParams({search:input.defaultValue||params.get('search')||'',offset:cursor??0}));return {items:p.players,next:p.nextOffset};},
-    p=>row(body,[link(p.name||p.identity,playerUrl(p.identity)),number(p.sessions)]),'No players found.');
+  const more=el('button','Show more'),notice=el('p');record.append(notice,more);
+  let offset=0,version=0;
+  const input=el('input');input.type='search';input.placeholder='Find a player';input.setAttribute('aria-label',input.placeholder);
+  input.value=params.get('search')||'';record.prepend(input);
+  const state=GCTables.controls(body.closest('table'),{keys:['name','sessions'],input,state:{sort:'name'},change:()=>load(true)});
+  async function load(reset){
+    const request=++version;
+    if(reset){offset=0;body.replaceChildren();}
+    more.disabled=true;
+    try{
+      const data=await get(api+'/players?'+new URLSearchParams({...state,offset}));
+      if(request!==version)return;
+      for(const p of data.players)row(body,[link(p.name||p.identity,playerUrl(p.identity)),number(p.sessions)]);
+      offset=data.nextOffset;more.hidden=offset==null;notice.textContent=body.children.length?'':'No players found.';
+    }catch(e){if(request===version)notice.textContent=e.message;}
+    finally{if(request===version)more.disabled=false;}
+  }
+  more.onclick=()=>load(false);await load(true);
 }
 async function showSessions(){
   heading('Sessions','');$('subtitle').hidden=true;
@@ -62,8 +93,10 @@ async function showSessions(){
   const form=el('form'),input=el('input'),apply=el('button','Search');input.type='search';input.maxLength=200;input.placeholder='Search mission, map or outcome';input.setAttribute('aria-label',input.placeholder);input.value=params.get('search')||'';
   form.append(input,apply);controls.append(tabs,form);record.append(controls);
   const notice=el('p');notice.className='muted';notice.hidden=true;record.append(notice);
-  const headers=fields.map(([key,label])=>{const button=el('button',label);button.onclick=()=>{direction=sort===key?(direction==='asc'?'desc':'asc'):(key==='time'?'desc':'asc');sort=key;reload();};return button;});
-  const body=table(record,['',...headers]);body.parentElement.querySelector('th').setAttribute('aria-label','Playback');
+  const body=table(record,['',...fields.map(([,label])=>label)]);
+  body.parentElement.querySelector('th').setAttribute('aria-label','Playback');
+  GCTables.controls(body.closest('table'),{keys:[null,...fields.map(([key])=>key)],input,state:{sort,direction},
+    change:q=>{sort=q.sort;direction=q.direction;search=q.search;reload();}});
   const empty=el('p'),more=el('button','Show more');empty.hidden=true;more.hidden=true;record.append(empty,more);
   function draw(s){
     const m=s.metadata||{},name=s.missionName||m.missionName||'Untitled session',ids=s.recordingIds||[];
@@ -81,7 +114,6 @@ async function showSessions(){
     const query=new URLSearchParams({sort,direction,mine:String(mine),search,offset:String(cursor??0)});
     const address=new URLSearchParams(query);address.delete('offset');history.replaceState(null,'','/sessions?'+address);
     all.setAttribute('aria-pressed',String(!mine));my.setAttribute('aria-pressed',String(mine));
-    headers.forEach((button,i)=>{const [key,label]=fields[i];button.textContent=label+(sort===key?(direction==='asc'?' ↑':' ↓'):' ↕');button.parentElement.setAttribute('aria-sort',sort===key?(direction==='asc'?'ascending':'descending'):'none');});
     notice.hidden=true;
     try{
       const [data,steam]=await Promise.all([get(api+'/sessions?'+query),mine?get('/api/account/steam'):Promise.resolve(null)]);
@@ -97,8 +129,8 @@ async function showSessions(){
     finally{if(request===version)more.disabled=false;}
   }
   function reload(){void load(true);}
-  all.onclick=()=>{mine=false;reload();};my.onclick=()=>{mine=true;reload();};form.onsubmit=event=>{event.preventDefault();search=input.value.trim();reload();};
-  input.addEventListener('search',()=>{search=input.value.trim();reload();});more.onclick=()=>void load();await load(true);
+  all.onclick=()=>{mine=false;reload();};my.onclick=()=>{mine=true;reload();};
+  more.onclick=()=>void load();await load(true);
 }
 async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));heading(p.name||identity,'Player profile · Recorded career totals');
@@ -107,7 +139,7 @@ async function showPlayer(identity){
   record.append(el('p','Totals include sessions with recorded player stats. A dash means the stat was not recorded.'));
   const history=section('Sessions played'),body=table(history,['Session','Mission','Player kills','Deaths','Play time','Performance']);
   await paginate(history,async cursor=>{const p=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:cursor??0}));return {items:p.sessions,next:p.nextOffset};},
-    s=>row(body,[link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]),'No recorded sessions.');
+    s=>{const tr=row(body,[link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[4].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
 }
 async function showSession(server,id){
   const path='/api/admin/missions/'+enc(server)+'/'+enc(id);
@@ -126,12 +158,13 @@ async function showSession(server,id){
     p=>row(body,[link(p.name||p.identity,playerUrl(p.identity)),assignments(p.details)||'—',number(p.counters.kills),number(p.counters.deaths),duration(p.counters.playSeconds),breakdown(p.counters,p.details)]),'No player stats recorded.');
   stats(section('Session totals'),s.totals);
   if(meta.phases?.length){const phases=section('Mission phases'),rows=table(phases,['Phase','Elapsed','Local time']);
-    for(const phase of meta.phases)row(rows,[phase.phase,duration(phase.sessionSeconds),date(phase.at)]);}
+    for(const phase of meta.phases){const tr=row(rows,[phase.phase,duration(phase.sessionSeconds),date(phase.at)]);tr.cells[1].dataset.sort=phase.sessionSeconds;tr.cells[2].dataset.sort=phase.at;}
+    GCTables.local(rows.closest('table'),{label:'phases'});}
   if(summary.eventCount){
     const events=section('Session timeline'),rows=table(events,['Elapsed','Event','Player','Target']);
 
     await paginate(events,async cursor=>{const p=await get(path+'/events?afterSequence='+(cursor??0));return {items:p.events,next:p.nextAfterSequence};},
-      e=>row(rows,[duration(e.sessionSeconds),e.type,person(e.actor,e.actorName),person(e.target,e.targetName)]),'No events recorded.');
+      e=>{row(rows,[duration(e.sessionSeconds),e.type,person(e.actor,e.actorName),person(e.target,e.targetName)]).cells[0].dataset.sort=e.sessionSeconds;},'No events recorded.');
   }
   if(summary.recordingIds?.length){const replays=section('Playback');replays.id='playback';for(const [i,r] of summary.recordingIds.entries())replays.append(link('Recording '+(i+1),'/playback?'+new URLSearchParams({server,recording:r})),document.createTextNode(' '));}
   const coverage=section('Recording coverage');for(const [key,v] of Object.entries(summary.streams||{}))coverage.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));

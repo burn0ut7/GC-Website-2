@@ -14,7 +14,29 @@ function missionRoute(){return `/api/admin/missions/${selected.serverId}/${selec
 function time(ms){return `${(ms/1000).toFixed(1)} s`;}
 function bytes(n){return n>=1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.ceil(n/1024)} KB`;}
 async function overview(){try{const d=await get('/api/admin/data');for(const [key,[name]]of Object.entries(categories)){const rows=d.streams.filter(r=>r.stream===key),count=rows.reduce((n,r)=>n+r.batches,0),problems=rows.filter(r=>['failed','rejected'].includes(r.status)).reduce((n,r)=>n+r.batches,0);$(`count-${key}`).textContent=count?`${count} batches${problems?` · ${problems} need attention`:''}`:'Not received';}$('overviewStatus').textContent='';}catch(e){$('overviewStatus').textContent=e.message;}}
-async function list(){const version=++listGeneration;$('listStatus').textContent='Loading…';$('datasets').replaceChildren();$('nextData').disabled=$('prevData').disabled=true;try{const d=await get(`/api/admin/explorer?stream=${stream}&offset=${offset}&search=${encodeURIComponent($('dataSearch').value)}`);if(version!==listGeneration)return;nextOffset=d.nextOffset;$('datasets').append(table(['Map / dataset','Received','Batches','Size','Processing',''],d.rows.map(r=>[r.world.split('/').pop()||r.id,new Date(r.received).toLocaleString(),r.batches,bytes(r.bytes),r.problems?`${r.problems} need attention`:r.pending?`${r.pending} pending`:'Processed',button('Open',()=>open(r))])));$('listStatus').textContent=d.rows.length?`${offset+1}–${offset+d.rows.length} datasets`:'No datasets found.';$('nextData').disabled=nextOffset===null;$('prevData').disabled=offset===0;}catch(e){if(version===listGeneration)$('listStatus').textContent=e.message;}}
+const datasets=table(['Map / dataset','Received','Batches','Size','Processing',''],[]);
+$('datasets').append(datasets);
+const datasetOrder=GCTables.controls(datasets,{input:$('dataSearch'),keys:['world','received','batches','bytes','processing',null],
+  state:{sort:'received',direction:'desc'},change:()=>{offset=0;list();}});
+async function list(){
+  const version=++listGeneration;
+  $('listStatus').textContent='Loading…';
+  datasets.tBodies[0].replaceChildren();$('nextData').disabled=$('prevData').disabled=true;
+  try{
+    const d=await get('/api/admin/explorer?'+new URLSearchParams({stream,offset,...datasetOrder}));
+    if(version!==listGeneration)return;
+    nextOffset=d.nextOffset;
+    for(const r of d.rows){
+      const tr=datasets.tBodies[0].insertRow();
+      for(const value of [r.world.split('/').pop()||r.id,new Date(r.received).toLocaleString(),r.batches,bytes(r.bytes),
+        r.problems?r.problems+' need attention':r.pending?r.pending+' pending':'Processed',button('Open',()=>open(r))]){
+        tr.insertCell().append(value);
+      }
+    }
+    $('listStatus').textContent=d.rows.length? (offset+1)+'–'+(offset+d.rows.length)+' datasets':'No datasets found.';
+    $('nextData').disabled=nextOffset===null;$('prevData').disabled=offset===0;
+  }catch(e){if(version===listGeneration)$('listStatus').textContent=e.message;}
+}
 async function open(row){selected=row;summary=null;const version=++generation;++recordGeneration;pane='records';cursor=null;$('datasetDetail').hidden=false;$('detailTitle').textContent=categories[stream][0];$('detailIdentity').textContent=`${row.world||'World not processed'} · ${row.id} · Server ${row.serverId}`;if(stream!=='telemetry'){const session=node('a','View session');session.href='/sessions/'+encodeURIComponent(row.serverId)+'/'+encodeURIComponent(row.id);$('detailIdentity').append(' · ',session)};$('detailStatus').textContent='Loading coverage…';$('recordStatus').textContent='Loading…';$('recordContent').replaceChildren();$('coverageCards').replaceChildren();$('moreData').hidden=true;$('recordTools').hidden=true;$('importServer').value=row.serverId;
  try{const url=stream==='telemetry'?`/api/admin/recordings/${row.serverId}/${row.id}`:missionRoute();const loaded=await get(url);if(version!==generation)return;summary=loaded;
  const s=stream==='telemetry'?summary:summary.streams[stream];
@@ -27,7 +49,7 @@ async function open(row){selected=row;summary=null;const version=++generation;++
  await renderPane();
  }catch(e){if(version===generation){$('detailStatus').textContent=e.message;pane='files';await renderPane();}}
 }
-async function renderPane(reset=true){if(!selected)return;if(reset)cursor=null;const version=++recordGeneration;const current=generation;$('recordContent').replaceChildren();$('recordStatus').textContent='Loading…';$('moreData').hidden=true;document.querySelectorAll('[data-pane]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===pane)));$('recordTools').hidden=pane!=='records'||!['telemetry','session'].includes(stream);$('fromLabel').hidden=$('untilLabel').hidden=stream!=='telemetry';
+async function renderPane(reset=true){if(!selected)return;if(reset)cursor=null;const version=++recordGeneration;const current=generation;if(reset)$('recordContent').replaceChildren();$('recordStatus').textContent='Loading…';$('moreData').hidden=true;document.querySelectorAll('[data-pane]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===pane)));$('recordTools').hidden=pane!=='records'||!['telemetry','session'].includes(stream);$('fromLabel').hidden=$('untilLabel').hidden=stream!=='telemetry';
  try{
  let content,next=null,message='';
  if(pane==='coverage'){
@@ -55,14 +77,29 @@ async function renderPane(reset=true){if(!selected)return;if(reset)cursor=null;c
   content=table(['Time','Event','Player','Target','Fields'],d.events.map(r=>[`${r.sessionSeconds.toFixed(1)} s`,human(r.type),r.actorName||r.actor||'—',r.targetName||r.target||'—',expandable(r)]));message=`${d.events.length} events in this page.`;
  }else{content=fields(summary?.streams?.history?.metadata);message=summary?.streams?.history?.available?'Latest mission report. Performance values are sampled.':'No processed mission report.';}
  if(version!==recordGeneration||current!==generation)return;
- $('recordContent').append(content);$('recordStatus').textContent=message;cursor=next;$('moreData').hidden=next===null||next===undefined;
+ if(reset) {
+   $('recordContent').append(content);
+   const grid=content.matches('table')?content:content.querySelector('table');
+   if(grid)GCTables.local(grid,{label:pane==='files'?'files':'records',prepare:async()=>{
+     while(cursor!=null && grid.isConnected){
+       const before=cursor;
+       await renderPane(false);
+       if(cursor===before && grid.isConnected)throw Error('Page failed');
+     }
+   }});
+ }else{
+   const body=$('recordContent').querySelector('tbody');
+   for(const row of [...content.tBodies[0].rows])body.append(row);
+ }
+ $('recordStatus').textContent=message;cursor=next;$('moreData').hidden=next==null;
+
  }catch(e){if(version===recordGeneration&&current===generation)$('recordStatus').textContent=e.message;}
 }
 for(const [key,[title,description]]of Object.entries(categories)){const b=button('',()=>{stream=key;offset=0;selected=null;++generation;++recordGeneration;$('datasetDetail').hidden=true;$('categoryTitle').textContent=title;$('categoryDescription').textContent=description;document.querySelectorAll('[data-stream]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));list();});b.dataset.stream=key;b.setAttribute('aria-pressed',String(key===stream));const count=node('small','Loading…');count.id=`count-${key}`;b.append(node('strong',title),count);$('categories').append(b);}
 $('categoryDescription').textContent=categories.telemetry[1];
 document.querySelectorAll('[data-pane]').forEach(b=>b.onclick=()=>{pane=b.dataset.pane;renderPane();});
 $('readData').onclick=()=>renderPane();$('moreData').onclick=()=>renderPane(false);
-$('searchForm').onsubmit=e=>{e.preventDefault();offset=0;list();};$('nextData').onclick=()=>{offset=nextOffset;list();};$('prevData').onclick=()=>{offset=Math.max(0,offset-50);list();};
+$('nextData').onclick=()=>{offset=nextOffset;list();};$('prevData').onclick=()=>{offset=Math.max(0,offset-50);list();};
 $('refreshData').onclick=async()=>{overview();list();if(selected){const old=selected,version=generation;try{const data=await get(`/api/admin/explorer?stream=${stream}&search=${encodeURIComponent(old.id)}`);if(version!==generation)return;const row=data.rows.find(r=>r.id===old.id&&r.serverId===old.serverId);if(row)open(row);else{selected=null;++generation;++recordGeneration;$('datasetDetail').hidden=true;}}catch(e){$('detailStatus').textContent=e.message;}}};
 $('openImport').onclick=async()=>{$('importStatus').textContent='Loading servers…';$('importDialog').showModal();$('submitImport').disabled=true;try{const servers=await get('/api/admin/explorer/servers');$('importServerChoice').replaceChildren(...servers.map(s=>new Option(s.name,s.id)),new Option('Another server…',''));if(selected&&servers.some(s=>s.id===selected.serverId))$('importServerChoice').value=selected.serverId;$('manualServer').hidden=!!$('importServerChoice').value;$('importStatus').textContent='';}catch(e){$('importStatus').textContent=e.message;$('importServerChoice').replaceChildren(new Option('Enter server ID',''));$('manualServer').hidden=false;}finally{$('submitImport').disabled=false;}};
 $('importServerChoice').onchange=()=>{$('manualServer').hidden=!!$('importServerChoice').value;};$('closeImport').onclick=()=>$('importDialog').close();
