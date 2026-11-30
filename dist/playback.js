@@ -189,7 +189,7 @@ function pause() {
   transportControls.setPlaying(false);
 }
 function controls(on) {
-  if (!on) $("timelineCheckpoints").replaceChildren();
+  if (!on) { $("timelineCheckpoints").replaceChildren(); $("openExport").disabled = true; }
   for (const id of ["play", "timeline"])
     $(id).disabled = !on;
 }
@@ -327,7 +327,7 @@ async function load(recording) {
         "This first playback viewer supports up to 100,000 records or two hours per recording.",
       );
     summary = info;
-    void loadMap(info, recording, signal);
+    const mapReady = loadMap(info, recording, signal);
     clock = info.fromMs;
     loadedUntil = info.fromMs;
     const impacts =
@@ -386,6 +386,7 @@ async function load(recording) {
     );
     // Statistics are supplemental and must never hold playback hostage.
     void loadPlayers(recording, signal);
+    void mapReady.then(() => { if (!signal.aborted) $("openExport").disabled = !model; });
   } catch (e) {
     if (signal.aborted) return;
     pause();
@@ -416,6 +417,7 @@ function mapNotice(world, failed = false, raster = false) {
 }
 async function loadMap(info, recording, signal) {
   try {
+    const pending = [];
     // Calibrated maps are optional. Unknown worlds remain an explicitly labelled metric plot.
     const maps = await get("/api/playback/maps", signal);
     if (signal.aborted) return;
@@ -432,7 +434,7 @@ async function loadMap(info, recording, signal) {
       if (basic) mapNotice(world, false, true);
       if (config.symbols) {
         $("symbolCoverage").textContent = "Loading facility symbols…";
-        get(config.symbols, signal)
+        pending.push(get(config.symbols, signal)
           .then((data) => {
             if (signal.aborted) return;
             mapSymbols = prepareMapSymbols(data);
@@ -444,11 +446,11 @@ async function loadMap(info, recording, signal) {
             if (!signal.aborted)
               $("symbolCoverage").textContent =
                 "Facility symbols unavailable. Reload to retry.";
-          });
+          }));
       }
       if (config.labels) {
         $("labelCoverage").textContent = "Loading place names…";
-        get(config.labels, signal)
+        pending.push(get(config.labels, signal)
           .then((data) => {
             if (signal.aborted) return;
             mapLabels = prepareMapLabels(data);
@@ -460,11 +462,13 @@ async function loadMap(info, recording, signal) {
             if (!signal.aborted)
               $("labelCoverage").textContent =
                 "Place names unavailable. Reload to retry.";
-          });
+          }));
       }
-      let fallbackLoaded = false;
+      let finishImage;
+      pending.push(new Promise(resolve => { finishImage = resolve; }));
       const image = new Image();
       image.onload = () => {
+        finishImage();
         if (signal.aborted) return;
         mapConfig = config;
         mapImage = image;
@@ -472,13 +476,13 @@ async function loadMap(info, recording, signal) {
         draw();
       };
       image.onerror = () => {
-        if (signal.aborted) return;
+        if (signal.aborted) { finishImage(); return; }
         if (config.fallbackImage && image.src !== new URL(config.fallbackImage, location.href).href) {
-          fallbackLoaded = true;
           image.src = config.fallbackImage;
           mapNotice(world, false, true);
           return;
         }
+        finishImage();
         mapNotice(world, true);
         $("mapName").textContent = config.name;
       };
@@ -512,6 +516,7 @@ async function loadMap(info, recording, signal) {
             report();
           };
           layerImage.src = url;
+          pending.push(layerImage.decode().catch(() => {}));
         }
       }
       if (config.details) {
@@ -545,6 +550,7 @@ async function loadMap(info, recording, signal) {
       } else
         $("terrainCoverage").textContent =
           "No detailed terrain for this world.";
+      await Promise.all(pending);
     } else {
       mapNotice(world);
       $("mapName").textContent = "";
@@ -967,7 +973,9 @@ function fit(extent) {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   if (!width || !height) return;
-  const b = extent ?? bounds(model);
+  setFittedView(extent ?? bounds(model));
+}
+function setFittedView(b) {
   view = {
     x: (b[0] + b[2]) / 2,
     z: (b[1] + b[3]) / 2,
@@ -995,6 +1003,10 @@ function drawNow() {
   }
   ctx.clearRect(0, 0, width, height);
   hitActors = [];
+  paintTerrain();
+  paintRecording();
+}
+function paintTerrain() {
   const dpr = canvas.width / width;
   const options = Object.fromEntries(["terrainRelief", "terrainWater", "terrainTrees", "terrainBushes",
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
@@ -1008,6 +1020,8 @@ function drawNow() {
     performance.now() < zoomUntil);
   try {terrainRenderer.paint(ctx, view, width, height);}
   catch(error) {terrainRenderer.compositorError=error;terrainRenderer.fail(error);}
+}
+function paintRecording() {
   if (selectedBuilding?.points && checked("terrainBuildings")) {
     ctx.save();
     ctx.beginPath();
@@ -1137,7 +1151,7 @@ function drawNow() {
       ];
       ctx.restore();
     }
-    if (showIcon || labelBounds)
+    if (!exportJob && (showIcon || labelBounds))
       hitActors.push({ id: actor.id, p, showIcon, labelBounds, hitRadius: Math.max(6, radius + 3) });
   }
   if (checked("shots"))
@@ -1170,7 +1184,7 @@ function drawNow() {
       }
     }
 }
-new ResizeObserver(() => {
+function sizeMap() {
   const rect = canvas.getBoundingClientRect(),
     dpr = devicePixelRatio || 1;
   width = rect.width;
@@ -1179,7 +1193,8 @@ new ResizeObserver(() => {
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   draw();
-}).observe(canvas);
+}
+new ResizeObserver(() => { if (!exportJob) sizeMap(); }).observe(canvas);
 let pointer = null;
 canvas.onpointerdown = (e) => {
   pointer = {
@@ -1322,6 +1337,113 @@ $("zoomIn").onclick = () => zoom(1.5);
 $("zoomOut").onclick = () => zoom(1 / 1.5);
 $("fit").onclick = () => fit();
 $("whole").onclick = () => fit(mapConfig?.bounds);
+let exportJob = null;
+const dialog = $("exportDialog");
+const download = $("downloadExport");
+function clearDownload() {
+  if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
+  download.removeAttribute("href");
+  download.hidden = true;
+}
+function exportEstimate() {
+  const speed = $("exportSpeed").valueAsNumber;
+  $("exportEstimate").textContent = $("exportSpeed").validity.valid
+    ? `Video length ${time((summary.untilMs - summary.fromMs) / speed)} · Up to 20 MB` : "";
+}
+$("openExport").onclick = () => {
+  if (!model || !summary) return;
+  clearDownload();
+  $("exportStatus").textContent = "";
+  exportEstimate();
+  dialog.showModal();
+};
+$("exportSpeed").oninput = () => {
+  clearDownload();
+  $("exportStatus").textContent = "";
+  exportEstimate();
+};
+function dismissExport() {
+  if (exportJob) exportJob.abort();
+  else dialog.close();
+}
+$("closeExport").onclick = dismissExport;
+dialog.oncancel = e => { e.preventDefault(); dismissExport(); };
+dialog.onclose = clearDownload;
+
+$("exportForm").onsubmit = async event => {
+  event.preventDefault();
+  if (exportJob || !model || $("openExport").disabled) return;
+  exportJob = new AbortController();
+  const signal = AbortSignal.any([exportJob.signal, abort.signal]);
+  const saved = { clock, view, playing, recording: current };
+  const start = summary.fromMs;
+  const speed = $("exportSpeed").valueAsNumber;
+  const progress = text => { $("exportStatus").textContent = text; };
+  clearDownload();
+  pause();
+  $("exportSpeed").disabled = $("startExport").disabled = true;
+  $("closeExport").textContent = "Cancel";
+  const output = document.createElement("canvas");
+  const background = document.createElement("canvas");
+  const paint = output.getContext("2d", { alpha: false });
+  try {
+    const { exportVideo } = await import("./playback-video.mjs");
+    const blob = await exportVideo({
+      durationMs: summary.untilMs - start, speed, signal, progress,
+      async prepare(w, h) {
+        width = canvas.width = background.width = output.width = w;
+        height = canvas.height = background.height = output.height = h;
+        setFittedView(bounds(model));
+        // WebGL drawing buffers are transient. Copy every terrain layer in DOM
+        // order immediately after painting, then reuse the fixed background.
+        const deadline = performance.now() + 60000;
+        while (true) {
+          signal.throwIfAborted();
+          paintTerrain();
+          if (!terrainRenderer.worker && mapConfig)
+            throw new Error("Map terrain is unavailable. Reload playback and try again.");
+          if (!terrainRenderer.worker || (terrainRenderer.ready &&
+              [...terrainRenderer.visible].every(key => terrainRenderer.tiles.has(key)) &&
+              (!terrainData || terrainRenderer.vectors?.ready))) break;
+          if (performance.now() >= deadline) throw new Error("Map terrain is still loading. Try exporting again.");
+          await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        const base = background.getContext("2d");
+        base.fillStyle = "#192017";
+        base.fillRect(0, 0, w, h);
+        for (const layer of canvas.parentElement.querySelectorAll(".terrain-canvas"))
+          base.drawImage(layer, 0, 0, w, h);
+        return output;
+      },
+      render(elapsed) {
+        clock = start + elapsed;
+        ctx.clearRect(0, 0, width, height);
+        paintRecording();
+        paint.drawImage(background, 0, 0);
+        paint.drawImage(canvas, 0, 0);
+      },
+    });
+    download.href = URL.createObjectURL(blob);
+    download.download = `${recordingTitle(current).replace(/[<>:"/\\|?*]/g, "_")} - ${speed}x.mp4`;
+    download.hidden = false;
+    progress(`Ready · ${(blob.size / 1e6).toFixed(2)} MB`);
+    download.focus();
+  } catch (error) {
+    progress(signal.aborted ? "Export canceled." : error.message);
+  } finally {
+    exportJob = null;
+    sizeMap();
+    if (saved.recording === current) {
+      clock = saved.clock;
+      view = saved.view;
+      playing = saved.playing && !document.hidden;
+      transportControls.setPlaying(playing);
+      update();
+    }
+    $("exportSpeed").disabled = $("startExport").disabled = false;
+    $("closeExport").textContent = "Close";
+  }
+};
 function togglePlayback() {
   if ($("play").disabled || !summary) return;
   if (clock >= summary.untilMs) seek(summary.fromMs);
@@ -1330,6 +1452,7 @@ function togglePlayback() {
 }
 $("play").onclick = togglePlayback;
 document.addEventListener("keydown", (event) => {
+  if ($("exportDialog").open) return;
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
   const target = event.target;
   // Keep typing and native form controls usable. The timeline itself uses the
@@ -1438,7 +1561,7 @@ function tick(now) {
     zoomPending = false;
     drawRequested = true;
   }
-  if (drawRequested) {
+  if (drawRequested && !exportJob) {
     drawRequested = false;
     drawNow();
   }

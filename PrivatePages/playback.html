@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Playback — Global Conflicts</title>
-    <link rel="stylesheet" href="/playback.css?v=toolbar-3" />
+    <link rel="stylesheet" href="/playback.css?v=video-export-1" />
     <link rel="stylesheet" href="/navigation.css?v=tab-icon-only-1" />
   </head>
   <body class="field">
@@ -62,6 +62,7 @@
           <div class="map-actions">
             
             
+            <button type="button" id="openExport" disabled>Export video</button>
             <button id="fit">Fit recording</button
             ><button id="whole">Full map</button
             ><button id="zoomIn" aria-label="Zoom in">+</button
@@ -130,7 +131,19 @@
         >
       </section>
     </main>
-    <script type="module" src="/playback.js?v=grid-toggle-4"></script>
+    <dialog id="exportDialog" aria-labelledby="exportTitle">
+      <form id="exportForm">
+        <h2 id="exportTitle">Export playback video</h2>
+        <p>The MP4 fits the whole recording in frame and uses your current map filters.</p>
+        <label>Export speed (×) <input id="exportSpeed" type="number" min="1" max="120" step="any" value="10" required /></label>
+        <p id="exportEstimate"></p>
+        <p id="exportStatus" role="status"></p>
+        <div class="actions"><button id="startExport">Create MP4</button>
+          <a id="downloadExport" hidden>Download MP4</a>
+          <button id="closeExport" type="button">Close</button></div>
+      </form>
+    </dialog>
+    <script type="module" src="/playback.js?v=video-export-1"></script>
     <script src="/navigation.js"></script>
   </body>
 </html>

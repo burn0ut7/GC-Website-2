@@ -597,3 +597,9 @@ pre {
   .map-notice:not([hidden]) + .workspace .map-toolbar,
   .map-notice:not([hidden]) + .workspace .map-name { top: 10px; }
 }
+
+#exportDialog { width: min(26rem, 90vw); box-sizing: border-box; padding: 1.4rem; color: #eee8d1; background: #20281c; border: 1px solid #626d50; border-radius: 6px; }
+#exportDialog::backdrop { background: #10150fc9; }
+#exportDialog h2 { margin-top: 0; }
+#exportSpeed { width: 5rem; }
+#downloadExport { align-self: center; color: #e3ca85; }
