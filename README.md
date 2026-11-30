@@ -4,6 +4,9 @@
 page is accompanied by an account page and a private read-only data inspector.
 No production services are installed automatically.
 
+For a parallel Windows deployment with IIS, PostgreSQL, Discord, Patreon and
+continuous game capture, follow the [production setup guide](docs/windows-production.md).
+
 ## Run the website
 
 Install the .NET 10 SDK, then run from this directory:

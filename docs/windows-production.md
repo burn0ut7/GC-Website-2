@@ -1,0 +1,112 @@
+# Run GC Website 2 alongside the legacy site
+
+Use the existing Windows server and give Website 2 its own HTTPS hostname, IIS site, application pool and PostgreSQL database. This guide uses `beta.globalconflicts.net` as an example. Substitute the name you control everywhere, including both OAuth providers. The game writes capture files, a separate Windows service delivers them, and IIS serves the website. Capture can begin before anyone signs into the new site.
+
+## 1. Establish who captures each mission
+
+- Identify the actual dedicated server profile, game version, running importer/service, database destination and backup location. Record the last complete mission and the server UUID from `Lobby2History/server-id.txt`. Keep the same UUID across service restarts.
+- On the deployed GC Lobby scenario, verify **Collection Enabled** and **Playback Telemetry Enabled** before starting the world. Current GC Lobby source defaults both on. Run a short mission through lobby, briefing, match and after-action report, then close it normally. Confirm the profile produces closed payloads in `Lobby2Stats`, `Lobby2SessionLogs`, `Lobby2History` and `Lobby2Telemetry`. Check recording completeness and dropped records.
+- If StatsIngest or another consumer already owns these folders, keep it running. Rehearse Website 2 against a private copy containing matched, completed payloads and their literal `.ready` markers plus the same server ID. Obtain the copy from a controlled capture before acknowledgment or a consistent snapshot. Two consumers on the live folders can split the records between databases.
+- If a legacy service supplies player-history mailbox replies, its replacement and historical backfill are prerequisites for transferring ownership. A production rollout that needs both databases continuously updated requires a verified second delivery path with independent acknowledgments. A one-time copy validates the new stack only. Previously acknowledged payloads need an explicit backfill and reconciliation.
+- If the live profile has no consumer, confirm disk headroom and preserve closed payloads and markers while preparing PostgreSQL and the worker. Active collection on the game server is the prerequisite for recovering a website outage.
+
+## 2. Prepare Windows and PostgreSQL
+
+Back up the current IIS configuration and legacy data. Record the old site's bindings, application pool, login callback and one working page. Use a clean checkout of Website 2 on a build machine with the .NET 10 SDK. Publish both applications:
+
+```powershell
+dotnet publish GC.Web.csproj -c Release -o artifacts/web
+dotnet publish src/GC.Worker -c Release -o artifacts/worker
+```
+
+Install the x64 .NET 10 Hosting Bundle on the IIS server after IIS is installed. Coordinate any required IIS restart with the legacy site's operator. Copy the complete published folders to separate deployment directories, for example `C:\GC\Web2\web` and `C:\GC\Web2\worker`. Check that the web output includes `web.config` and `dist`. Keep archive, key ring and backups outside both deployment directories. [Microsoft IIS deployment guide](https://learn.microsoft.com/en-us/aspnet/core/tutorials/publish-to-iis?view=aspnetcore-10.0)
+
+Install PostgreSQL as a persistent service or use a managed instance reachable privately by both applications. On a shared host use loopback and password authentication. For a remote database, restrict inbound access to the required hosts and validate its TLS certificate. In psql as the PostgreSQL administrator, create the following once, using distinct passwords at the prompts. Check existing role names first on a shared cluster.
+
+```sql
+CREATE ROLE gc_owner LOGIN;
+CREATE ROLE gc_web LOGIN;
+CREATE ROLE gc_worker LOGIN;
+\password gc_owner
+\password gc_web
+\password gc_worker
+CREATE DATABASE gc_website2 OWNER gc_owner;
+```
+
+In a short-lived deployment shell supply `ConnectionStrings__Gc` from private configuration with the owner credential. Connection string shape: `Host=127.0.0.1;Database=gc_website2;Username=gc_owner;Password=<secret>`. From the repository, with the published web files present, run:
+
+```powershell
+dotnet .\artifacts\web\GC.Web.dll --migrate
+if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
+psql -h 127.0.0.1 -U gc_owner -d gc_website2 -v ON_ERROR_STOP=1 -f .\scripts\Grant-Runtime-Access.sql
+if ($LASTEXITCODE -ne 0) { throw 'Runtime grants failed' }
+Remove-Item Env:ConnectionStrings__Gc
+```
+
+Repeat migration and grants for each schema upgrade after taking a backup. Give IIS the gc_web connection and the worker the gc_worker connection. Keep the owner password with the deployer.
+
+## 3. Publish the second hostname in IIS
+
+1. At the DNS provider add a beta A record for the server's public IPv4 address, or a CNAME to its existing canonical hostname. Publish IPv6 only if the server is reachable over IPv6. Obtain a certificate covering the exact new hostname and configure renewal.
+2. In IIS Manager create a dedicated application pool, e.g. GCWeb2, with No Managed Code, 64-bit enabled and Load User Profile enabled for Windows DPAPI. Create a new website using that pool and the published **web** directory. Add an HTTPS binding on port 443 with the beta hostname, Require Server Name Indication, and its certificate. Check any existing wildcard/default bindings. Apply HTTP-to-HTTPS redirection to the beta hostname if serving port 80.
+3. Give the pool identity read/execute on the web deployment, modify on its private persistent key directory and read on the capture archive. Configure Application Initialization, pool start mode AlwaysRunning, idle timeout zero and site preload so Patreon refreshes run between visits. The capture worker starts separately.
+4. Set the web configuration in service-scoped settings or an ACL-protected `appsettings.Local.json` beside GC.Web.dll, outside dist. Environment variable names below use double underscores for nested JSON keys. Restrict secret files to administrators and their consuming identity, and preserve them across deployments.
+
+| Web setting | Production value |
+| --- | --- |
+| AllowedHosts | beta.globalconflicts.net |
+| ConnectionStrings__Gc | Dedicated gc_web connection |
+| Auth__KeysPath | Absolute persistent directory such as C:\GCData\WebKeys |
+| Ingest__ArchivePath | Absolute shared private archive such as C:\GCData\Archive |
+| Ingest__Enabled | false for direct worker delivery |
+| Discord__Enabled | true once credentials and database are ready |
+| Discord__ClientId, Discord__ClientSecret | Community application's OAuth credentials |
+| Discord__GuildId, Discord__DeveloperRoleId, Discord__BotToken | Discord server ID, privileged role ID and bot credential |
+| Patreon__PublicOrigin, Steam__PublicOrigin | https://beta.globalconflicts.net |
+| Patreon__ClientId, Patreon__ClientSecret, Patreon__CampaignId | Patreon v2 client and numeric GC campaign ID |
+| Patreon__CreatorAccessToken | Campaign owner's server-only credential for donation totals |
+
+Recycle only the new pool after configuration changes. Open the old site and the new site's `/api/health` and `/api/ready` over public HTTPS. Expect 200 from both new endpoints. A working landing page alone can conceal a missing database.
+
+## 4. Connect Discord and Patreon
+
+In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://beta.globalconflicts.net/auth/discord/callback` alongside the legacy redirect. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and Developer role ID. Assign that role only to people trusted with the website's privileged operations, including data removal. Usernames, role names and paid support do not grant access.
+
+Visit `/account.html`, sign in as an ordinary member and confirm the private admin API denies access. With a Developer-role account verify the inspector opens. Remove the role from a test account and verify access expires after the positive cache window (30 seconds). Confirm legacy login still works. A first Discord login creates a Website 2 account; legacy records require an explicit identity migration. [Discord identity details](discord-identity.md)
+
+In the [Patreon client portal](https://www.patreon.com/portal/registration/register-clients), register the exact redirect `https://beta.globalconflicts.net/auth/patreon/callback` on the campaign's v2 client. Retrieve the numeric campaign ID using the owner's campaigns endpoint. Account linking uses identity and identity.memberships. The separate creator token for campaign-wide totals needs campaigns and campaigns.members. From a signed-in website account link a consenting test patron under Connected accounts. Check status and timestamp, then check `/donations.html` after a refresh cycle (about 15 minutes). Confirm amount visibility and anonymity preferences before announcing the page. Replace the default $100 estimated budget with approved costs through Donations:Costs. [Patreon setup](patreon.md) · [Donation totals and privacy](donations.md)
+
+## 5. Run the capture worker continuously
+
+For the same-host setup, use a dedicated Windows service identity with Log on as a service, read/execute on the worker deployment, access to read payloads and create locks/remove acknowledged markers in the selected outboxes, and modify access to the archive. Configure the worker independently, e.g. with a private `appsettings.Worker.Local.json` beside its executable and the explicit content root below. Start with the rehearsal profile.
+
+```json
+{
+  "ConnectionStrings": { "Gc": "Host=127.0.0.1;Database=gc_website2;Username=gc_worker;Password=<secret>" },
+  "Delivery": { "Enabled": true, "ProfilePath": "C:\\GCData\\RehearsalProfile" },
+  "Missions": { "Enabled": true },
+  "Telemetry": { "Enabled": true },
+  "Ingest": {
+    "ServerId": "<UUID from this profile's Lobby2History/server-id.txt>",
+    "ArchivePath": "C:\\GCData\\Archive"
+  }
+}
+```
+
+On the worker host, in elevated PowerShell, register the published executable once. Supply the provisioned Windows service identity in the credential prompt. Configure recovery in Services to restart on first and subsequent failures. If the game runs on another host, place the worker with the game and provision private database and archive connectivity; use an archive path accessible to each identity on its respective host.
+
+```powershell
+New-Service -Name 'GC Worker' -DisplayName 'GC Website Capture Worker' -StartupType Automatic -Credential (Get-Credential) -BinaryPathName '"C:\GC\Web2\worker\GC.Worker.exe" --contentRoot "C:\GC\Web2\worker"'
+Start-Service 'GC Worker'
+Get-Service 'GC Worker'
+```
+
+Direct delivery needs no public intake token. It archives closed files and commits receipts before acknowledging ready markers. Mission and telemetry jobs project receipts for the website. After the rehearsal succeeds and ownership is clear, stop the new worker, switch its ProfilePath and ServerId to the approved live profile, and restart it. Keep the game writing throughout. [Pipeline behavior and cutover limits](mission-pipeline.md)
+
+## 6. Prove capture and recovery before announcing the URL
+
+- In the inspector, match the rehearsal mission and recording IDs. Check statistics, session events, mission history and telemetry individually. Confirm receipts become projected, the recording closes and counters match the source. An HTTP 202 or fresh heartbeat alone proves less than this.
+- On the rehearsal profile, stop the worker while the game writes a batch. Verify the marker remains. Restart, verify the backlog drains and the batch appears once. Stop only the beta IIS pool during another capture and verify the worker keeps archiving. Restore the pool and verify the mission appears. Reboot during a maintenance window and confirm automatic recovery without an interactive login.
+- Monitor the 30-second heartbeat in gc.worker_heartbeat, oldest pending marker during active missions, accepted receipts awaiting projection, rejected/failed receipts, gc.delivery_failures, and disk space on both profile and archive volumes. Alert staff when the worker misses several heartbeats or backlog age keeps growing. Check the first real event under normal player load.
+- Schedule off-host PostgreSQL backups and coordinated snapshots of archive bytes, outstanding profile files, persistent keys and recoverable service identity/configuration. Choose retention and alert thresholds from actual event volume. Rehearse a restore into isolation and open a known recording under the restored site's identity. Preserve source data until reconciliation and restore succeed.
+- To roll back a web release, stop only the beta pool and restore a schema-compatible build. Keep capture running. For a worker rollback, stop delivery while the game buffers files and verify disk capacity. Record the last acknowledged batch before changing consumer ownership. Never restore an old database over new receipts without reconciling the archive and intervening deliveries.
