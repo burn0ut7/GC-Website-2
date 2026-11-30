@@ -1,0 +1,85 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+@font-face{font-family:'Lordcorps';src:url('fonts/Lordcorps.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+
+/* Shared frame for public pages, protected workspaces and account notices. */
+:root {
+  --site-width: 1200px;
+  --site-gutter: clamp(20px, 4vw, 56px);
+  --site-header-height: 72px;
+  --page-start: 32px;
+  --section-gap: 32px;
+  --field-width: min(var(--site-width), calc(100% - 2 * var(--site-gutter)));
+}
+
+.field .quiet-header {
+  width: 100%;
+  height: var(--site-header-height);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  padding: 0 max(var(--site-gutter), calc((100% - var(--site-width)) / 2));
+  border: 0;
+  border-bottom: 1px solid #404735;
+  color: #f0e9d5;
+  background: #191e18;
+  font: 15px/1.4 'DM Sans', sans-serif;
+}
+.quiet-header .quiet-brand {
+  font: 400 24px/1 'Lordcorps', sans-serif;
+  font-synthesis: none;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+.field .site-page {
+  width: var(--field-width);
+  max-width: none;
+  margin: var(--page-start) auto 0;
+  padding: 0 0 64px;
+  min-width: 0;
+}
+.site-page h1, .field .opening-copy h1 {
+  font-size: clamp(32px, 4.2vw, 52px);
+  font-weight: 550;
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  margin: 0 0 16px;
+}
+.site-page h2 {
+  font-size: clamp(21px, 2.2vw, 28px);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+.site-page.account-panel section + section,
+.site-page .supporters, .site-page .costs {margin-top: var(--section-gap);}
+.site-page .page-back {
+  display: inline-block;
+  margin: 0 0 16px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.site-page .page-back:hover { text-decoration: underline; }
+.site-page .mission-heading {align-items: flex-start;}
+.site-page .mission-heading h1 {margin-bottom: 8px;}
+.site-page .mission-heading {margin-bottom: 16px;}
+.site-page .mission-heading .muted {margin: 0;}
+.field .field-opening {padding-top: var(--page-start);}
+.site-page .account-heading, .site-page .funding-heading {margin-bottom: var(--section-gap);}
+.site-page .funding-heading {align-items: flex-start;}
+.site-page .funding-heading h1, .site-page .account-heading h1 {margin: 0;}
+.site-page.aar nav {margin-top: var(--section-gap);}
+.site-page.aar nav a {padding-inline: 16px;}
+.site-notice p {max-width: 65ch;}
+.site-notice a {color: var(--accent);}
+.field .donation-footer {width: var(--field-width);}
+.playback-page .quiet-header {position: fixed; inset: 0 0 auto; z-index: 10;}
+.playback-page {--ink: #f0e9d5; --accent: #d4b874;}
+@media (max-width: 640px) {
+  :root {--site-header-height: 64px; --page-start: 24px; --section-gap: 24px;}
+  .quiet-header .quiet-brand {font-size: 20px;}
+  .field .site-page {padding-bottom: 48px;}
+}

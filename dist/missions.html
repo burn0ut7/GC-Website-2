@@ -1,10 +1,13 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/navigation.css?v=tab-icon-only-1"><link rel="stylesheet" href="/missions.css?v=plays-3"></head>
-<body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="mission-library"><nav id="recordsNav" aria-label="Game records"><a href="/aar">← After Action Report</a></nav>
-<section id="catalog"><h1>Missions</h1><form id="filters"><input id="search" type="search" placeholder="Find a mission or author" aria-label="Find a mission or author" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/missions.css?v=plays-3">
+  <link rel="stylesheet" href="/site.css?v=1">
+  <link rel="stylesheet" href="/navigation.css?v=site-1">
+</head>
+<body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="site-page mission-library">
+<section id="catalog"><h1>Missions</h1><a class="page-back" id="recordsNav" href="/aar">← After Action Report</a><form id="filters"><input id="search" type="search" placeholder="Find a mission or author" aria-label="Find a mission or author" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
 <section id="detail" hidden>
-  <a class="back-link" href="/missions">← Missions</a>
   <header class="mission-heading"><div><h1 id="missionName"></h1><p id="missionMeta" class="muted"></p></div>
     <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> Load mission</button></header>
+  <a class="page-back" href="/missions">← Missions</a>
   <p id="launchStatus" role="status"></p>
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>

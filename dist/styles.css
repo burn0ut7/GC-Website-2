@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 *{box-sizing:border-box}
 body{margin:0;font:15px 'DM Sans',sans-serif;background:var(--bg);color:var(--ink)}
 body.field{--bg:#191e18;--ink:#f0e9d5;--muted:#a9b09b;--line:#404735;--accent:#d4b874;--panel:#242b20;--button:#1b2119}
@@ -17,12 +16,10 @@ footer a{text-decoration:underline;text-underline-offset:4px}
 .btn{display:inline-flex;align-items:center;justify-content:space-between;gap:40px;background:var(--accent);color:var(--button);border:0}
 .video-embed{position:relative;aspect-ratio:16/9;background:#111}
 .video-embed iframe{position:absolute;width:100%;height:100%;border:0;inset:0}
-@font-face{font-family:'Lordcorps';src:url('fonts/Lordcorps.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
-.field{--field-width:min(1440px,90%)}
+
 .field-shell{max-width:none;padding:0}
 .field h1,.field h2{font-family:'DM Sans',sans-serif;text-transform:none;font-weight:500;letter-spacing:-2px}
-.quiet-header{height:84px;display:flex;align-items:center;justify-content:space-between;width:var(--field-width);margin:auto;padding:0;gap:20px}
-.quiet-brand{font-family:'Lordcorps','Barlow Condensed',sans-serif;font-size:24px;font-weight:400;font-synthesis:none;letter-spacing:.02em}
+
 .header-account{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:10px 16px;border:1px solid #77734d;border-radius:3px;color:#efe9d4;background:#242b1e;font-size:14px;white-space:nowrap;flex-shrink:0;transition:background .15s,border-color .15s}
 .header-account img{display:block;filter:invert(86%) sepia(27%) saturate(475%) hue-rotate(3deg) brightness(90%)}
 .header-account:hover{background:#333b29;border-color:#d2b976}
@@ -52,9 +49,7 @@ footer a{text-decoration:underline;text-underline-offset:4px}
 .opening-media{margin:0;width:100%;max-width:300px;justify-self:end}
 .opening-media img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:4px;filter:saturate(.78);box-shadow:0 12px 35px #0002}
 @media(max-width:760px){
-.field{--field-width:calc(100% - 48px)}
-.quiet-header{height:82px;padding:0;gap:12px}
-.quiet-brand{font-size:18px;white-space:nowrap}
+
 .field-opening{padding:28px 0 24px;display:block}
 .opening-media{max-width:100%;margin:32px 0 0}
 .opening-media img{aspect-ratio:16/10;object-position:center 42%}
