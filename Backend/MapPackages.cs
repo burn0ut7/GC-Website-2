@@ -196,7 +196,8 @@ public sealed class MapPackages(string root)
         }
     }
 
-    public static MapPackages FromConfiguration(IConfiguration configuration) => new(Path.GetFullPath(configuration["Maps:StoragePath"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GCWebsite", "Maps")));
+    public static MapPackages FromConfiguration(IConfiguration configuration) => new(StorageDirectory(configuration));
+    public static string StorageDirectory(IConfiguration configuration) => Path.GetFullPath(configuration["Maps:StoragePath"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GCWebsite", "Maps"));
 
     public JsonArray AvailableMaps(string webRoot)
         {

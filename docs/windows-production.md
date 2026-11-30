@@ -30,20 +30,20 @@ CREATE ROLE gc_worker LOGIN;
 \password gc_owner
 \password gc_web
 \password gc_worker
-CREATE DATABASE gc_website2 OWNER gc_owner;
+ALTER ROLE gc_owner CREATEDB; -- initial database provisioning only
 ```
 
 In a short-lived deployment shell supply `ConnectionStrings__Gc` from private configuration with the owner credential. Connection string shape: `Host=127.0.0.1;Database=gc_website2;Username=gc_owner;Password=<secret>`. From the repository, with the published web files present, run:
 
 ```powershell
-dotnet .\artifacts\web\GC.Web.dll --migrate
+dotnet .\artifacts\web\GC.Web.dll --setup-database
 if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
 psql -h 127.0.0.1 -U gc_owner -d gc_website2 -v ON_ERROR_STOP=1 -f .\scripts\Grant-Runtime-Access.sql
 if ($LASTEXITCODE -ne 0) { throw 'Runtime grants failed' }
 Remove-Item Env:ConnectionStrings__Gc
 ```
 
-Repeat migration and grants for each schema upgrade after taking a backup. Give IIS the gc_web connection and the worker the gc_worker connection. Keep the owner password with the deployer.
+After initial creation, the PostgreSQL administrator can revoke CREATEDB with `ALTER ROLE gc_owner NOCREATEDB`. See [database locations, backup and restore](database.md). Repeat migration and grants for each schema upgrade after taking a backup. Give IIS the gc_web connection and the worker the gc_worker connection. Keep the owner password with the deployer.
 
 ## 3. Publish the second hostname in IIS
 

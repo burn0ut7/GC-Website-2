@@ -16,9 +16,29 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
     .AddEnvironmentVariables().AddCommandLine(args);
 
 var connectionString = builder.Configuration.GetConnectionString("Gc");
-if (args.Contains("--migrate", StringComparer.Ordinal))
+bool provision = args.Contains("--setup-database", StringComparer.Ordinal);
+if (provision || args.Contains("--migrate", StringComparer.Ordinal))
 {
     if (string.IsNullOrWhiteSpace(connectionString)) throw new InvalidOperationException("ConnectionStrings__Gc is required for migrations.");
+    if (provision)
+    {
+        var target = new NpgsqlConnectionStringBuilder(connectionString);
+        var name = target.Database;
+        if (string.IsNullOrWhiteSpace(name) || name is "postgres" or "template0" or "template1" || System.Text.Encoding.UTF8.GetByteCount(name)>63)
+            throw new ArgumentException("Set Database to the dedicated website database name.");
+        target.Database = "postgres";
+        await using var maintenance = Database.Open(target.ConnectionString);
+        await using var session = await maintenance.OpenConnectionAsync();
+        await using var check = new NpgsqlCommand("SELECT EXISTS (SELECT FROM pg_database WHERE datname=$1)",session);
+        check.Parameters.AddWithValue(name);
+        if (!Equals(await check.ExecuteScalarAsync(),true))
+        {
+            using var identifiers = new NpgsqlCommandBuilder();
+            await using var create = new NpgsqlCommand("CREATE DATABASE " + identifiers.QuoteIdentifier(name),session);
+            try { await create.ExecuteNonQueryAsync(); }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.DuplicateDatabase) { }
+        }
+    }
     await using var migrationSource = Database.Open(connectionString);
     await Database.Migrate(migrationSource);
     Console.WriteLine("Database migrations applied.");

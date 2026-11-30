@@ -1,11 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
+. (Join-Path $PSScriptRoot 'Local-Database.ps1')
 try {
+    $config = $null
     $localConfig = Join-Path $root 'appsettings.Local.json'
     if (Test-Path -LiteralPath $localConfig) {
-        $pgRoot = (Get-Content -LiteralPath $localConfig -Raw | ConvertFrom-Json).LocalPostgresRoot
-        if ($pgRoot) {
+        $config = Get-Content -LiteralPath $localConfig -Raw | ConvertFrom-Json
+        $pgRoot = $config.LocalPostgresRoot
+        if ($pgRoot -and !$env:ConnectionStrings__Gc) {
             $pgCtl = Join-Path $pgRoot 'postgres\bin\pg_ctl.exe'
             $pgData = Join-Path $pgRoot 'data'
             & $pgCtl -D $pgData status *> $null
@@ -31,15 +34,37 @@ try {
     Write-Host 'Building website...'
     & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. The website was not started.' }
+    $managed = !$env:ConnectionStrings__Gc -and !$config.ConnectionStrings.Gc -and !$config.LocalPostgresRoot
+    $workerConfig = Join-Path $root 'appsettings.Worker.Local.json'
+    if ($managed) {
+        if (Test-Path $workerConfig) { throw 'An existing worker configuration was found. Set the matching website ConnectionStrings:Gc before launch.' }
+        $storage = Get-WebsiteDataRoot
+        if ([IO.Path]::GetFullPath($storage).TrimEnd('\','/') -eq $root -or [IO.Path]::GetFullPath($storage).StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Choose a private GC_WEBSITE_DATA folder outside the website checkout.'
+        }
+        $connections = Initialize-LocalDatabase $storage (Join-Path $root 'bin/Release/net10.0/GC.Web.dll')
+        $env:Storage__DataDirectory = Join-Path $storage 'postgres-data'
+        $env:Storage__BackupDirectory = Join-Path $storage 'backups'
+        foreach ($setting in @(@('Auth__KeysPath','keys',$config.Auth.KeysPath),@('Ingest__ArchivePath','archive',$config.Ingest.ArchivePath),@('Maps__StoragePath','maps',$config.Maps.StoragePath))) {
+            if (![Environment]::GetEnvironmentVariable($setting[0])) {
+                $path=if($setting[2]){[IO.Path]::GetFullPath($setting[2])}else{Join-Path $storage $setting[1]}
+                [Environment]::SetEnvironmentVariable($setting[0],$path)
+            }
+        }
+        Write-Host "Database files: $env:Storage__DataDirectory"
+        Write-Host "Database backups: $env:Storage__BackupDirectory (run Backup-Database.cmd)"
+    }
     $worker = $null
-    if (Test-Path -LiteralPath (Join-Path $root 'appsettings.Worker.Local.json')) {
+    if ($managed -or (Test-Path -LiteralPath $workerConfig)) {
         & dotnet build (Join-Path $root 'src\GC.Worker\GC.Worker.csproj') -c Release
         if ($LASTEXITCODE -ne 0) { throw 'Worker build failed. The website was not started.' }
         $logs = Join-Path $root '.local'
         New-Item -ItemType Directory -Force -Path $logs | Out-Null
         $workerDll = Join-Path $root 'src\GC.Worker\bin\Release\net10.0\GC.Worker.dll'
+        if ($managed) { $env:ConnectionStrings__Gc=$connections.Worker }
         $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
     }
+    if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     Write-Host 'Starting website. Open the listening address printed below. Press Ctrl+C to stop.'
     try { & dotnet (Join-Path $root 'bin\Release\net10.0\GC.Web.dll') }
     finally { if ($worker -and -not $worker.HasExited) { Stop-Process -Id $worker.Id } }

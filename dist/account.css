@@ -63,3 +63,6 @@
 .provider-mark img{position:absolute;opacity:0}
 
 .donation-choice{display:flex!important;align-items:center;gap:12px}.donation-choice input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0}
+
+#storageLocations {display:grid;grid-template-columns:minmax(8rem,auto) minmax(0,1fr);gap:.5rem 1rem}
+#storageLocations dd {margin:0;overflow-wrap:anywhere}

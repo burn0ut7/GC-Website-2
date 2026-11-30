@@ -9,7 +9,9 @@ continuous game capture, follow the [production setup guide](docs/windows-produc
 
 ## Run the website
 
-Install the .NET 10 SDK, then run from this directory:
+On Windows, install the .NET 10 SDK and PostgreSQL tools, then double-click **Launch.cmd**. A fresh installation creates the website database, connects the worker, and prints the database and backup folders. Use **Backup-Database.cmd** to make a database dump. See [storage locations, setup and restore](docs/database.md).
+
+To start only the web process from this directory:
 
 ```powershell
 dotnet run --project GC.Web.csproj
@@ -55,10 +57,10 @@ proof database. Set `ConnectionStrings__Gc` in the process environment using a
 connection string from your secret store (never commit it). For production use
 separate owner/migrator, web and worker database roles.
 
-Run migrations explicitly with the owner/migrator credential:
+For a configured host, run setup with the deployer credential to create the named database and apply migrations:
 
 ```powershell
-dotnet run --project GC.Web.csproj -- --migrate
+dotnet run --project GC.Web.csproj -- --setup-database
 ```
 
 The command exits after migration; normal website/worker startup does not apply
