@@ -65,9 +65,20 @@ internal static class CatalogChecks
    Check(detail["metadata"]!["generated"]!["entityCount"]!.GetValue<int>()==2,"Generated-only change refreshes cached mission");
    var server=Guid.NewGuid();var mission=Guid.NewGuid();var h=JsonNode.Parse(PipelineChecks.History(server,mission,0))!;
    h["scenarioResource"]="{1111111111111111}Missions/A.conf";h["world"]="{AAAAAAAAAAAAAAAA}World.ent";
+   h["closed"]=true;h["endedAt"]=100;h["status"]="completed";h["outcome"]="victory";
+   h["resultFactions"]=JsonNode.Parse("""["US"]""");
+   h["winningFactions"]=JsonNode.Parse("""["US"]""");
+   h["commanders"]=JsonNode.Parse("""[{"identity":"prior","name":"Previous","faction":"US","factionName":"US","fromSeconds":0,"untilSeconds":50},{"identity":"current","name":"Final CO","faction":"US","factionName":"US","fromSeconds":50,"untilSeconds":100}]""");
    await Intake.Receive(db,archive,server,"history",mission,0,Encoding.UTF8.GetBytes(h.ToJsonString()),default);
    await Intake.Receive(db,archive,server,"stats",mission,0,PipelineChecks.Stats(mission,0),default);
    while(await MissionProjection.ProjectNext(db,archive,default)){}
+   var publicPlays=JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,"completed"))!["plays"]!.AsArray();
+   Check(publicPlays.Count==1 && publicPlays[0]!["winners"]![0]!["commander"]!.ToString()=="Final CO" &&
+       publicPlays[0]!["recordedPlayers"]!.GetValue<long>()==1 && publicPlays[0]!["recordUrl"] is null,"Play shows final winning commander and recorded participants");
+   Check(JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,"running"))!["plays"]!.AsArray().Count==0 &&
+       JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,since:1))!["plays"]!.AsArray().Count==0,"Date and status filters apply before pagination");
+   var playSummary=JsonSerializer.SerializeToNode(await MissionCatalog.PlaySummary(db,id,default))!;
+   Check(playSummary["plays"]!.GetValue<long>()==1 && playSummary["averageSeconds"]!.GetValue<double>()==100,"Summary uses unfiltered play history");
    var sessions=JsonSerializer.SerializeToNode(await MissionCatalog.Sessions(db,id,null,0,default))!;
    Check(sessions["sessions"]!.AsArray().Count==1,"Resource identity links the played session");
    Check(JsonSerializer.SerializeToNode(await MissionCatalog.Sessions(db,id,Guid.NewGuid(),0,default))!["sessions"]!.AsArray().Count==0,"Server scope excludes other servers");

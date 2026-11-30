@@ -1,4 +1,4 @@
-import {missionTypes, mapName, missionFactions, missionLabels, slotLabel} from './mission-presentation.mjs?v=metadata-6';
+import {missionTypes, mapName, missionFactions, missionLabels} from './mission-presentation.mjs?v=metadata-6';
 let mapNames=[];
 const $=id=>document.getElementById(id);
 
@@ -34,81 +34,126 @@ let requestId = null;
 
 async function showMission(m) {
   const meta = m.metadata || {};
-  document.title = m.name + ' — Global Conflicts';
-  $('missionName').textContent = m.name;
+  // Some authors put the mode and slot range in the title. Keep both facts once.
+  const prefix=/^([A-Z]+)\s*\((\d+)\s*[-–]\s*(\d+)\)\s+(.+)$/.exec(m.name);
+  const hasRange=prefix && prefix[1]===meta.missionType && Number(prefix[3])===m.maxPlayers
+    && (!meta.minPlayers || Number(prefix[2])===meta.minPlayers);
+  const title=hasRange?prefix[4]:m.name;
+  const capacity=hasRange?prefix[2]+'–'+prefix[3]:playerRange(m);
+  document.title = title + ' — Global Conflicts';
+  $('missionName').textContent = title;
   $('missionMeta').textContent = [mapName(meta,mapNames), m.author && 'By '+m.author,
-    playerRange(m) !== '—' && playerRange(m)+' players', !m.available && 'Archived'].filter(Boolean).join(' · ');
+    capacity !== '—' && capacity+' players', !m.available && 'Archived'].filter(Boolean).join(' · ');
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
-  const tags = [...new Set([missionTypes[meta.missionType], ...(meta.tags || []), ...(m.tags || []).map(t=>missionTypes[t] || t)].filter(Boolean))];
-  tags.forEach((tag,i) => (i<6 ? $('tags') : $('moreTags').lastElementChild).append(node('span',tag)));
-  if(tags.length>6) {
-    $('moreTags').firstElementChild.textContent = (tags.length-6)+' more tags';
-    $('moreTags').hidden = false;
+  const factions=missionFactions(meta), mods=meta.mods || [];
+  const used=new Set([...factions,...mods].map(label=>label.toLowerCase()));
+  const labels=[missionTypes[meta.missionType],...(meta.tags || []),...(m.tags || [])];
+  for(const value of labels.filter(Boolean)) {
+    const label=missionTypes[value] || value;
+    if(used.has(label.toLowerCase()))continue;
+    used.add(label.toLowerCase());
+    $('tags').append(node('span',label));
   }
-  const body = $('detailsBody');
-  if(meta.details) body.append(node('p',meta.details));
-  for(const [label,values] of [['Factions',missionFactions(meta)],['Mods',meta.mods||[]]]) {
-    if(values.length) body.append(node('h3',label), node('p',values.join(' · ')));
+  function facts(title,values) {
+    if(!values.length)return;
+    const section=node('section'), list=node('ul');
+    section.append(node('h2',title),list);
+    for(const value of values){const item=node('li');item.append(value);list.append(item);}
+    $('missionFacts').append(section);
   }
-  const slots=meta.generated?.playerSlots || [];
-  if(slots.length) {
-    const roster=node('details'), list=node('ul');
-    roster.append(node('summary','Player slots ('+slots.length+')'),list);
-    for(const s of slots) list.append(node('li',[s.group,slotLabel(s)].filter(Boolean).join(' · ')));
-    body.append(roster);
-  }
-  if(meta.generated?.assets) {
-    const assets=Object.entries(meta.generated.assets).map(([name,count])=>name.replaceAll('_',' ')+' × '+count);
-    if(assets.length)body.append(node('h3','Placed assets'),node('p',assets.join(' · ')));
-    for(const limitation of meta.generated.limitations||[])body.append(node('small',limitation));
-  }
-  if(meta.sourceKind!=='local' && m.repository)body.append(link('Mission source ↗','https://github.com/'+m.repository));
-  $('missionContent').hidden = !body.children.length;
+  facts('Factions',factions);
+  facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
+    .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
+  const addonNames=new Map((meta.generated?.loadedAddons || []).map(a=>[a.guid?.toUpperCase(),a.title || a.id]));
+  facts('Mods',[...new Set(mods)].map(mod=>{
+    if(!/^[a-f0-9]{16}$/i.test(mod))return mod;
+    const id=mod.toUpperCase();
+    const label=addonNames.get(id) || (id==='62D55563549DA97C'?'Global Conflicts Missions Dev':'Workshop addon');
+    const a=link(label,'https://reforger.armaplatform.com/workshop/'+id);
+    a.title=id;
+    return a;
+  }));
   access = await get('/api/mission-launch/access').catch(()=>({}));
-  $('playStats').hidden = !access.records;
+  const summary=showSummary();
   $('loadMission').hidden = !(access.allowed && m.available && m.scenarioId && meta.missionType!=='BROKEN');
   $('loadMessage').textContent = 'The current session will end and '+m.name+' will load.';
   if(access.allowed && (requestId=sessionStorage.getItem(requestKey))) monitor();
-  await plays();
+  await Promise.all([plays(),summary]);
 }
 
-async function plays(append=false) {
-  const container=$('sessions'), more=$('moreSessions');
-  more.disabled=true;
-  try {
-    const path=access.records ? '/api/admin/catalog/'+missionId+'/sessions' : '/api/catalog/'+missionId+'/plays';
-    const data=await get(path+'?offset='+(append?sessionNext:0));
-    if(!append) container.replaceChildren();
-    for(const play of data.sessions || data.plays) {
-      const row=node('div'); row.className='play-row';
-      const when=play.startedAt ? date(play.startedAt) : 'Date unavailable';
-      row.append(access.records ? link(when,'/sessions/'+play.serverId+'/'+play.missionId) : node('span',when));
-      const seconds=play.seconds ?? play.metadata?.observedSeconds;
-      row.append(node('span',play.running || play.metadata?.status==='running' ? 'In progress' : seconds!=null ? Math.round(seconds/60)+' min' : ''));
-      container.append(row);
-    }
-    sessionNext=data.nextOffset;
-    more.hidden=sessionNext==null;
-    if(!container.children.length)container.textContent='No plays recorded yet.';
-  } catch { $('status').textContent='Could not load plays.'; }
-  finally { more.disabled=false; }
+const playStates={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed'};
+const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
+const dayFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
+const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+
+function duration(seconds) {
+  if(seconds==null || !Number.isFinite(Number(seconds)))return '—';
+  const minutes=Math.round(Number(seconds)/60);
+  if(minutes===0 && seconds>0)return '<1 min';
+  if(minutes<60)return minutes+' min';
+  return Math.floor(minutes/60)+' hr'+(minutes%60?' '+minutes%60+' min':'');
 }
 
-$('playStats').addEventListener('toggle', async () => {
+async function showSummary() {
   const stats=$('missionStats');
-  if(!$('playStats').open || stats.children.length || stats.dataset.loading)return;
-  stats.dataset.loading='true';
   try {
-    const s=await get('/api/admin/catalog/'+missionId+'/statistics');
-    stats.replaceChildren();
-    for(const [name,value] of [['Sessions',s.sessions],['Players',s.players],['Playbacks',s.recordings],
-      ['Player hours',s.playerSeconds==null?null:(s.playerSeconds/3600).toFixed(1)],['Kills',s.kills],['Deaths',s.deaths]]) {
-      const item=node('div');item.append(node('strong',value??'—'),node('span',name));stats.append(item);
+    const s=await get('/api/catalog/'+encodeURIComponent(missionId)+'/play-summary');
+    const metrics=[['Plays',s.plays],['Recorded players',s.recordedPlayers],['Avg. duration',duration(s.averageSeconds)]];
+    for(const [label,value] of metrics) {
+      const metric=node('div');
+      if(label==='Avg. duration')metric.title='Average duration of completed plays';
+      metric.append(node('dt',label),node('dd',value));
+      stats.append(metric);
     }
-  } catch {stats.textContent='Statistics unavailable.';}
-  finally {delete stats.dataset.loading;}
-});
+  } catch {stats.hidden=true;}
+}
+
+function playRow(play) {
+  const row=node('tr'), dateCell=node('th');
+  dateCell.scope='row';
+  const started=play.startedAt==null?null:new Date(play.startedAt*1000);
+  const day=started?dayFormat.format(started):'Date unavailable';
+  dateCell.append(play.recordUrl?link(day,play.recordUrl):node('span',day));
+  if(started)dateCell.append(node('small',timeFormat.format(started)));
+  row.append(dateCell);
+  for(const [label,value] of [['Duration',duration(play.seconds)],['Players',play.recordedPlayers??'—'],['Status',playStates[play.status] || 'Unknown']]) {
+    const cell=node('td',value);cell.dataset.label=label;row.append(cell);
+  }
+  const result=node('td');result.dataset.label='Outcome';
+  for(const winner of play.winners || []) {
+    result.append(node('strong',winner.team+' won'));
+    if(winner.commander)result.append(node('small','Commander · '+winner.commander));
+  }
+  if(!result.children.length)result.textContent=outcomes[play.outcome] || (play.status==='running'?'Pending':'Unrecorded');
+  row.append(result);return row;
+}
+
+let playVersion=0;
+async function plays(append=false) {
+  const version=++playVersion, more=$('moreSessions'), message=$('playMessage');
+  const params=new URLSearchParams({offset:append?sessionNext:0,status:$('playStatus').value});
+  if($('playDates').value) {
+    const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-Number($('playDates').value)+1);
+    params.set('since',Math.floor(start.getTime()/1000));
+  }
+  more.disabled=true;
+  if(!append){$('sessions').replaceChildren();more.hidden=true;$('playsTable').hidden=true;}
+  message.textContent='Loading plays…';
+  try {
+    const prefix=access.records?'/api/admin/catalog/':'/api/catalog/';
+    const data=await get(prefix+encodeURIComponent(missionId)+'/plays?'+params);
+    if(version!==playVersion)return;
+    for(const play of data.plays)$('sessions').append(playRow(play));
+    sessionNext=data.nextOffset;more.hidden=sessionNext==null;
+    const empty=!$('sessions').children.length;
+    $('playsTable').hidden=empty;
+    message.textContent=empty?($('playStatus').value || $('playDates').value?'No matching plays.':'No plays recorded yet.'):'';
+  } catch {if(version===playVersion)message.textContent='Could not load plays.';}
+  finally {if(version===playVersion)more.disabled=false;}
+}
+$('playStatus').onchange=()=>plays();
+$('playDates').onchange=()=>plays();
 
 const states={queued:'Queued for launch',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
 function finish(status) {

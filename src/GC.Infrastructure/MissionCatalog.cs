@@ -14,10 +14,10 @@ public static class MissionCatalog
     public static async Task<object> List(NpgsqlDataSource db, string? search, string? tag, int offset, CancellationToken ct)
     {
         if (offset < 0 || offset > 100000 || search?.Length > 200 || tag?.Length > 80) throw new ArgumentException("Invalid filter");
-        await using var q = db.CreateCommand("""
+        await using var q = db.CreateCommand($"""
             SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,m.metadata->'data',m.updated_at,
-                (SELECT count(*) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN ('running','completed')),
-                (SELECT max(started_at) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN ('running','completed')),
+                (SELECT count(*) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN {PlayedStatuses}),
+                (SELECT max(started_at) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN {PlayedStatuses}),
                 m.scenario_guid,m.scenario_path,m.world_guid
             FROM gc.catalog_missions m
             WHERE m.listed AND ($1='' OR strpos(lower(m.name||' '||m.author),lower($1))>0)
@@ -58,23 +58,59 @@ public static class MissionCatalog
         return new { sources,tags=values };
     }
 
-    public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct)
+    private const string PlayedStatuses = "('running','completed','interrupted','crashed')";
+
+    public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
-        if (offset is < 0 or > 100000) throw new ArgumentException("Invalid page");
-        await using var query = db.CreateCommand("""
-            SELECT started_at, metadata->>'observedSeconds', metadata->>'status'
-            FROM gc.catalog_sessions WHERE catalog_id=$1 AND metadata->>'status' IN ('running','completed')
+        await using var query = db.CreateCommand($"""
+            WITH plays AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND metadata->>'status' IN {PlayedStatuses})
+            SELECT count(*), avg((metadata->>'observedSeconds')::double precision) FILTER (WHERE metadata->>'status'='completed'),
+                (SELECT count(DISTINCT p.identity) FROM plays JOIN gc.mission_players p USING(server_id,mission_id))
+            FROM plays
+            """);
+        query.Parameters.AddWithValue(id);
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return new { plays = reader.GetInt64(0), averageSeconds = reader.IsDBNull(1) ? (double?)null : reader.GetDouble(1),
+            recordedPlayers = reader.GetInt64(2) };
+    }
+
+    public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct,
+        string? status = null, long? since = null, bool includeLinks = false)
+    {
+        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed"))
+            throw new ArgumentException("Invalid play filter");
+        await using var query = db.CreateCommand($"""
+            SELECT s.started_at,s.metadata->>'observedSeconds',s.metadata->>'status',s.metadata->>'outcome',
+                s.server_id,s.mission_id,
+                CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
+                     THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END,
+                (SELECT jsonb_agg(jsonb_build_object('team',coalesce(nullif(f.name,''),w.key),'commander',c.name))
+                 FROM jsonb_array_elements_text(s.metadata->'winningFactions') w(key)
+                 LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'factions')
+                     WHERE value->>'key'=w.key AND value->>'name' NOT LIKE '#%' LIMIT 1) f ON true
+                 LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
+                     WHERE value->>'faction'=w.key AND (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision
+                     ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true)
+            FROM gc.catalog_sessions s WHERE catalog_id=$1 AND metadata->>'status' IN {PlayedStatuses}
+                AND ($3='' OR metadata->>'status'=$3) AND ($4::bigint IS NULL OR started_at >= $4)
             ORDER BY started_at DESC NULLS LAST,server_id,mission_id LIMIT 11 OFFSET $2
             """);
         query.Parameters.AddWithValue(id);
         query.Parameters.AddWithValue(offset);
+        query.Parameters.AddWithValue(status ?? "");
+        query.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)since ?? DBNull.Value);
         var plays = new List<object>();
         await using var reader = await query.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
             if (plays.Count == 10) return new { plays, nextOffset = (int?)(offset + 10) };
+            var state = reader.GetString(2);
             plays.Add(new { startedAt = reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0),
-                seconds = reader.IsDBNull(1) ? null : reader.GetString(1), running = reader.GetString(2) == "running" });
+                seconds = reader.IsDBNull(1) ? null : reader.GetString(1), running = state == "running", status = state,
+                outcome = reader.IsDBNull(3) ? null : reader.GetString(3), recordedPlayers = reader.IsDBNull(6) ? (long?)null : reader.GetInt64(6),
+                winners = reader.IsDBNull(7) ? JsonSerializer.SerializeToElement(Array.Empty<object>()) : JsonSerializer.Deserialize<JsonElement>(reader.GetString(7)),
+                recordUrl = includeLinks ? $"/sessions/{reader.GetGuid(4)}/{reader.GetGuid(5)}" : null });
         }
         return new { plays, nextOffset = (int?)null };
     }

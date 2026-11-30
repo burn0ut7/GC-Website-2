@@ -10,17 +10,25 @@ public static class CatalogRoutes
         app.MapGet("/missions", () => Results.File(Path.Combine(app.Environment.WebRootPath,"missions.html"),"text/html"));
         WebMissionLaunch.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
-        MapSessions(app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy), _=>null);
+        var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);
+        MapSessions(admin, _=>null);
+        MapPlays(admin, true);
     }
     public static void MapRead(RouteGroupBuilder group)
     {
         Guard(group);
         group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct)));
-        group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, CancellationToken ct) =>
-            Results.Ok(await MissionCatalog.PublicPlays(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, offset ?? 0, ct)));
+        MapPlays(group, false);
+        group.MapGet("/{id:guid}/play-summary", async (HttpContext context, Guid id, CancellationToken ct) =>
+            Results.Ok(await MissionCatalog.PlaySummary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct)));
         group.MapGet("/status",async(HttpContext context,CancellationToken ct)=>Results.Ok(await MissionCatalog.Status(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct)));
         group.MapGet("/{id:guid}",async(HttpContext context,Guid id,CancellationToken ct)=>await MissionCatalog.Detail(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,ct) is {} item?Results.Ok(item):Results.NotFound());
     }
+    private static void MapPlays(RouteGroupBuilder group, bool includeLinks) =>
+        group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, string? status, long? since, CancellationToken ct) =>
+            Results.Ok(await MissionCatalog.PublicPlays(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id,
+                offset ?? 0, ct, status, since, includeLinks)));
+
     public static void MapSessions(RouteGroupBuilder group,Func<HttpContext,Guid?> server)
     {
         Guard(group);
