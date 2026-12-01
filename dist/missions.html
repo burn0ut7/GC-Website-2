@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/missions.css?v=plays-3">
-  <link rel="stylesheet" href="/site.css?v=1">
-  <link rel="stylesheet" href="/navigation.css?v=site-1">
+  <link rel="stylesheet" href="/site.css?v=shared-header-2">
+  <link rel="stylesheet" href="/navigation.css?v=shared-header-2">
 <script src="/table-controls.js"></script>
 </head>
-<body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="site-page mission-library">
+<body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
 <section id="catalog"><h1>Missions</h1><a class="page-back" id="recordsNav" href="/aar">← After Action Report</a><form id="filters"><input id="search" type="search" placeholder="Search missions" aria-label="Search missions" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
 <section id="detail" hidden>
   <header class="mission-heading"><div><h1 id="missionName"></h1><p id="missionMeta" class="muted"></p></div>
@@ -24,4 +24,4 @@
   </section>
   <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Restart the server?</h2><p id="loadMessage"></p><form method="dialog"><button autofocus>Cancel</button><button id="confirmLoad" value="load">Restart and load</button></form></dialog>
-</section><p id="status" role="status"></p></main><script src="/navigation.js"></script><script type="module" src="/missions.js?v=plays-3"></script></body></html>
+</section><p id="status" role="status"></p></main><script type="module" src="/missions.js?v=plays-3"></script></body></html>

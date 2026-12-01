@@ -1,12 +1,12 @@
 <!doctype html>
 
 <html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Data inspector — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=account-1"><link rel="stylesheet" href="/account.css">
-  <link rel="stylesheet" href="/site.css?v=1">
-  <link rel="stylesheet" href="/navigation.css?v=site-1">
+  <link rel="stylesheet" href="/site.css?v=shared-header-2">
+  <link rel="stylesheet" href="/navigation.css?v=shared-header-2">
 <script src="/table-controls.js"></script>
 </head>
 
-<body class="field"><header class="quiet-header"><a class="quiet-brand" href="/">Global Conflicts</a></header><main class="site-page account-panel">
+<body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page account-panel">
 
 <h1>Administration</h1><p>Developer access</p><section><h2>Database</h2><a class="btn" href="/admin/database">Browse tables →</a></section><section><h2>Server data</h2><p>Telemetry, player statistics, session events and server performance.</p><a class="btn" href="/admin/data">Browse server data →</a></section>
 
@@ -16,5 +16,5 @@
 <a href="/api/admin/storage/guide">Setup, backup and restore instructions →</a></details></section>
 <section id="maps" aria-labelledby="mapsHeading"><h2 id="mapsHeading">Playback maps</h2><p>Upload a full map or a basic texture package. Full maps take priority. On the export computer, use Export-Map.cmd for full maps or Export-Map-Fallback.cmd for the game texture without Workbench.</p><div class="map-attention"><h3>Maps needing attention</h3><p id="missingMapStatus" role="status">Checking recorded worlds…</p><div class="map-grid" id="missingMapList"></div><button id="refreshMissingMaps" class="btn" type="button">Refresh missing maps</button><p id="requestedMap" hidden></p></div><form id="mapUpload"><label>Map package (.zip)<input id="mapPackage" type="file" accept=".zip" required></label><button class="btn" type="submit">Upload map</button></form><progress id="mapProgress" max="100" value="0" hidden></progress><p id="mapStatus" role="status"></p><div class="map-grid" id="mapList"></div></section>
 
-</main><script src="/admin-fetch.js"></script><script src="/admin-storage.js"></script><script src="/admin-maps.js"></script><script src="/navigation.js?v=1"></script></body></html>
+</main><script src="/admin-fetch.js"></script><script src="/admin-storage.js"></script><script src="/admin-maps.js"></script></body></html>
 

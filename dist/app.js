@@ -1,6 +1,6 @@
 const app=document.querySelector('#app');
 function shell(content){
- return `<div class="field-shell"><header class="quiet-header"><a href="/" class="quiet-brand">Global Conflicts</a></header><main>${content}</main><footer><span>Global Conflicts</span><a href="/account.html">Account</a><a href="https://discord.globalconflicts.net" target="_blank" rel="noopener">Discord ↗</a></footer></div>`;
+ return `<div class="field-shell"><main>${content}</main><footer><span>Global Conflicts</span><a href="/account.html">Account</a><a href="https://discord.globalconflicts.net" target="_blank" rel="noopener">Discord ↗</a></footer></div>`;
 }
 async function loadAccountPreferences(){
  const shell=document.querySelector('.field-shell');
@@ -41,7 +41,6 @@ function render(){
  document.body.className='field page-home';
  document.title='Global Conflicts';
  app.innerHTML=shell(home());
- window.mountNavigation?.();
  wireLanding();
  loadAccountPreferences();
  updateSessionTimes();
