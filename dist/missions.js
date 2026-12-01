@@ -1,5 +1,5 @@
 import {factionName} from './faction-name.mjs';
-import {missionTypes, mapName, missionFactions, missionLabels} from './mission-presentation.mjs?v=metadata-6';
+import {missionTypes, mapName, missionFactions, missionLabels} from './mission-presentation.mjs?v=catalog-facts-1';
 let mapNames=[];
 const $=id=>document.getElementById(id);
 
@@ -14,7 +14,7 @@ async function get(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)thr
 let next=null,sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
 let listVersion=0;
-async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...missionLabels(m.metadata),...(!m.available&&m.metadata?.kind!=='test'?[m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
+async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...missionLabels(m.metadata,m.tags),...(!m.available&&m.metadata?.kind!=='test'?[m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
 
 async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[]);if(missionId){
   $('catalog').hidden=true;
@@ -51,12 +51,7 @@ async function showMission(m) {
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
   const factions=missionFactions(meta), mods=meta.mods || [];
-  const used=new Set([...factions,...mods].map(label=>label.toLowerCase()));
-  const labels=[missionTypes[meta.missionType],...(meta.tags || []),...(m.tags || [])];
-  for(const value of labels.filter(Boolean)) {
-    const label=missionTypes[value] || value;
-    if(used.has(label.toLowerCase()))continue;
-    used.add(label.toLowerCase());
+  for(const label of missionLabels(meta,[...(m.tags || []),meta.missionType])) {
     $('tags').append(node('span',label));
   }
   function facts(title,values) {
@@ -70,14 +65,18 @@ async function showMission(m) {
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
   const addonNames=new Map((meta.generated?.loadedAddons || []).map(a=>[a.guid?.toUpperCase(),a.title || a.id]));
-  facts('Mods',[...new Set(mods)].map(mod=>{
-    if(!/^[a-f0-9]{16}$/i.test(mod))return mod;
-    const id=mod.toUpperCase();
-    const label=addonNames.get(id) || (id==='62D55563549DA97C'?'Global Conflicts Missions Dev':'Workshop addon');
-    const a=link(label,'https://reforger.armaplatform.com/workshop/'+id);
-    a.title=id;
-    return a;
-  }));
+  const terrain=meta.repositoryFacts?.terrain;
+  const packNames={'62D55563549DA97C':'Global Conflicts Missions Dev','623555110E2B2CA0':'Global Conflicts Core','6156F2F771D5D73D':'Global Conflicts Units'};
+  function workshop(id) {
+    const name=addonNames.get(id) || packNames[id] || (id===terrain?.addonId && terrain.name) || id;
+    return link(name,'https://reforger.armaplatform.com/workshop/'+id);
+  }
+  const ids=new Set([...(meta.requiredAddonIds || []),...(terrain?.addonId?[terrain.addonId]:[]),
+    ...mods.filter(mod=>/^[a-f0-9]{16}$/i.test(mod))].map(id=>id.toUpperCase()));
+  const modLinks=[...ids].map(workshop);
+  const names=new Set(modLinks.map(a=>a.textContent.toLowerCase()));
+  facts('Mods',[...modLinks,...mods.filter(mod=>!ids.has(mod.toUpperCase()) && !names.has(mod.toLowerCase()))]);
+  facts('Mission pack dependencies',(meta.repositoryFacts?.packDependencies || []).map(workshop));
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !(access.allowed && m.available && m.scenarioId && meta.missionType!=='BROKEN');

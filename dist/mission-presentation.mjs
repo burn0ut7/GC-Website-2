@@ -1,6 +1,8 @@
 export const missionTypes = {COOP:'CO-OP',TVT:'TVT',COTVT:'COTVT',TRNG:'Training',LOL:'LOL',TEST:'Testing',BROKEN:'Broken'};
 
 export function mapName(metadata, maps) {
+  const catalogMap = metadata?.map || metadata?.repositoryFacts?.terrain?.name;
+  if (catalogMap) return catalogMap;
   const world = (metadata?.world || '').replaceAll('\\', '/').toLowerCase();
   const matches = maps.filter(m => m.worldSuffix && world.endsWith(m.worldSuffix.replaceAll('\\', '/').toLowerCase()));
   const names = [...new Set(matches.map(m => m.name).filter(Boolean))];
@@ -22,10 +24,16 @@ export function slotLabel(slot) {
   return (slot.prefab || '').split('/').pop()?.replace(/\.et$/i,'').replaceAll('_',' ') || 'Unknown loadout';
 }
 
-export function missionLabels(metadata = {}) {
-  return [...new Set([metadata.startTime, metadata.era, ...(metadata.objectives || []),
+export function missionLabels(metadata = {}, tags = []) {
+  const values = [...tags, metadata.startTime, metadata.era, ...(metadata.objectives || []),
     ...(metadata.assetTypes || []), ...missionFactions(metadata), ...(metadata.mods || []),
-    ...(metadata.tags || [])].filter(Boolean))];
+    ...(metadata.tags || [])].filter(Boolean);
+  const unique = new Map();
+  for (const value of values) {
+    const label = Object.hasOwn(missionTypes, value) ? missionTypes[value] : value;
+    if (!unique.has(label.toLowerCase())) unique.set(label.toLowerCase(), label);
+  }
+  return [...unique.values()];
 }
 
 export const leadershipStatLabels = {commanderMissions:'CO', leaderMissions:'Leadership'};

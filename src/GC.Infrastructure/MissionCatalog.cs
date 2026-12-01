@@ -5,7 +5,7 @@ using NpgsqlTypes;
 namespace GC.Infrastructure;
 
 public sealed record CatalogMission(string ScenarioGuid, string WorldGuid, string ScenarioPath,
-    string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash);
+    string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash, RepositoryMissionFacts? RepositoryFacts=null);
 
 public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
@@ -27,12 +27,12 @@ public static class MissionCatalog
                 FROM gc.catalog_sessions WHERE metadata->>'status' IN {PlayedStatuses}
                 GROUP BY catalog_id
             )
-            SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,m.metadata->'data',m.updated_at,
+            SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') || jsonb_build_object('repositoryFacts',m.metadata->'repositoryFacts'),m.updated_at,
                 coalesce(plays.play_count,0) AS play_count, plays.last_play,
                 coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             LEFT JOIN LATERAL (
-                SELECT CASE WHEN count(DISTINCT item->>'Name')=1 THEN min(item->>'Name') END name
+                SELECT coalesce(nullif(m.metadata->'data'->>'map',''),m.metadata->'repositoryFacts'->'terrain'->>'name',CASE WHEN count(DISTINCT item->>'Name')=1 THEN min(item->>'Name') END) name
                 FROM jsonb_array_elements($4::jsonb) item
                 WHERE right(lower(replace(m.metadata->'data'->>'world',chr(92),'/')),length(item->>'WorldSuffix'))=lower(replace(item->>'WorldSuffix',chr(92),'/'))
             ) terrain ON true
@@ -56,7 +56,7 @@ public static class MissionCatalog
 
     public static async Task<object?> Detail(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
-        await using var q=db.CreateCommand("SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,metadata->'data',available,updated_at FROM gc.catalog_missions WHERE id=$1");
+        await using var q=db.CreateCommand("SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,(metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at FROM gc.catalog_missions WHERE id=$1");
         q.Parameters.AddWithValue(id); await using var r=await q.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),
