@@ -100,6 +100,19 @@ app.Use(async (context, next) =>
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Frame-Options"] = "DENY";
     }
+    // Page URLs and shared asset URLs persist across releases. Revalidate their
+    // cached copies together so navigation always uses the current site layout.
+    context.Response.OnStarting(() =>
+    {
+        var response = context.Response;
+        if (!response.Headers.ContainsKey("Cache-Control") && response.ContentType is string type &&
+            (type.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) ||
+             type.StartsWith("text/css", StringComparison.OrdinalIgnoreCase) ||
+             type.StartsWith("text/javascript", StringComparison.OrdinalIgnoreCase) ||
+             type.StartsWith("application/javascript", StringComparison.OrdinalIgnoreCase)))
+            response.Headers.CacheControl = "no-cache";
+        return Task.CompletedTask;
+    });
     await next(context);
 });
 app.UseAuthentication();
