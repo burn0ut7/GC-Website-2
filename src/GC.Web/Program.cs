@@ -65,6 +65,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<WebsitePageErrors>();
 Identity.Configure(builder);
+var updateSource = Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT");
+if (!string.IsNullOrEmpty(updateSource)) ReleaseNotifications.Configure(builder);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -148,8 +150,9 @@ app.MapGet("/api/ready", async (HttpContext context) =>
 
 // The server-side installer registers the event source and its deployment task.
 // Signal it after startup so GitHub and package downloads never block requests.
-if (Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT") is { Length: > 0 } source)
+if (updateSource is { Length: > 0 } source)
 {
+    ReleaseNotifications.Map(app, source);
     app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
     {
         if (!OperatingSystem.IsWindows()) return;

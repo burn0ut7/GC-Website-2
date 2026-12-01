@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9 _-]+$')][string]$SiteName,
-    [Parameter(Mandatory)][uri]$PublicOrigin
+    [Parameter(Mandatory)][uri]$PublicOrigin,
+    [string]$Checkout
 )
 $ErrorActionPreference = 'Stop'
 if ($PublicOrigin.Scheme -ne 'https' -or $PublicOrigin.AbsolutePath -ne '/') { throw 'Supply the HTTPS site origin.' }
@@ -22,7 +23,17 @@ try {
     $dir = Join-Path $env:ProgramFiles "GC Website Updates\$SiteName"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-IisWebsite.ps1') -Destination $dir -Force
-    @{ Site = $SiteName; Origin = $PublicOrigin.GetLeftPart('Authority') } | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')
+    $state = @{ Site = $SiteName; Origin = $PublicOrigin.GetLeftPart('Authority') }
+    if ($Checkout) {
+        $Checkout = (Resolve-Path -LiteralPath $Checkout).Path
+        if ($path -notin @("$Checkout\artifacts\iis\blue","$Checkout\artifacts\iis\green")) {
+            throw 'Publish a checkout slot before registering automatic deployment.'
+        }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Checkout-Iis.ps1') -Destination $dir -Force
+        $state.Checkout = $Checkout
+        $state.Pool = $pool.Name
+    }
+    $state | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')
     if (![Diagnostics.EventLog]::SourceExists($source)) { New-EventLog -LogName Application -Source $source }
 
     $variables = $pool.GetCollection('environmentVariables')
@@ -41,7 +52,7 @@ try {
     $trigger = New-CimInstance -ClientOnly -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger -Property @{ Enabled = $true; Subscription = $subscription }
     $script = Join-Path $dir 'Update-IisWebsite.ps1'
     $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
     Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
     $iis.CommitChanges()
     Start-ScheduledTask -TaskName $source

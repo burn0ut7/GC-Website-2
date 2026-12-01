@@ -24,3 +24,28 @@ jobs:
         run: |
           Compress-Archive -Path "$env:RUNNER_TEMP/website/*" -DestinationPath "$env:RUNNER_TEMP/website.zip"
           gh release create "web-$env:GITHUB_SHA" "$env:RUNNER_TEMP/website.zip" --target $env:GITHUB_SHA --title "Website $($env:GITHUB_SHA.Substring(0,7))" --notes "IIS website package for $env:GITHUB_SHA."
+
+  notify:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Notify the IIS deployment task
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint='https://new.globalconflicts.net/api/deployment/notify'
+          token=$(curl --fail --silent --show-error --get \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$endpoint" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
+          echo "::add-mask::$token"
+          status=$(curl --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
+            --request POST --header "Authorization: Bearer $token" \
+            --output /dev/null --write-out '%{http_code}' "$endpoint")
+          case "$status" in
+            202) echo 'IIS accepted the deployment notification.' ;;
+            404) echo '::warning::Deployment endpoint is missing. Run the updated Launch.cmd once on the IIS host to enroll it.' ;;
+            *) echo "::error::Deployment notification returned HTTP $status"; exit 1 ;;
+          esac

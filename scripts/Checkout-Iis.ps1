@@ -91,7 +91,7 @@ function Set-CheckoutSitePath($target, $expected, $next) {
     } finally { $manager.Dispose() }
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
+function New-CheckoutSlot($target, $checkout) {
     # Publish into the inactive slot. A failed build cannot overwrite the live application's files.
     $slots = Join-Path $checkout 'artifacts\iis'
     $next = if ($target.Path -eq "$slots\blue") { "$slots\green" } else { "$slots\blue" }
@@ -111,10 +111,10 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
     }
     New-Item -ItemType Directory -Path $next -Force | Out-Null
     New-Item -ItemType File -Path $marker | Out-Null
-    & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
-    if ($LASTEXITCODE -or !(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
-    $identity = $target.Identity
-    Grant-WebsiteFolderAccess $next $identity ReadAndExecute
+    return $next
+}
+
+function New-CheckoutPrivateFolder($next, $identity) {
     # App_Data is hidden by IIS. Protect the settings file before writing any credentials.
     $private = Join-Path $next 'App_Data'
     New-Item -ItemType Directory -Force -Path $private | Out-Null
@@ -126,6 +126,33 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
     }
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity,'ReadAndExecute','ContainerInherit,ObjectInherit','None','Allow'))
     Set-Acl -LiteralPath $private -AclObject $acl
+    return $private
+}
+
+function Set-CheckoutConfigPath($next, $settingsPath) {
+    $webConfig = [xml](Get-Content "$next\web.config" -Raw)
+    $ancm = $webConfig.SelectSingleNode('//system.webServer/aspNetCore')
+    $variables = $ancm.SelectSingleNode('environmentVariables')
+    if (!$variables) {
+        $variables = $webConfig.CreateElement('environmentVariables')
+        $null = $ancm.AppendChild($variables)
+    }
+    $existing = $variables.SelectSingleNode("environmentVariable[@name='GC_WEB_CONFIG_PATH']")
+    if ($existing) { $null = $variables.RemoveChild($existing) }
+    $variable = $webConfig.CreateElement('environmentVariable')
+    $variable.SetAttribute('name','GC_WEB_CONFIG_PATH')
+    $variable.SetAttribute('value',$settingsPath)
+    $null = $variables.AppendChild($variable)
+    $webConfig.Save("$next\web.config")
+}
+
+function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
+    $next = New-CheckoutSlot $target $checkout
+    & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
+    if ($LASTEXITCODE -or !(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
+    $identity = $target.Identity
+    Grant-WebsiteFolderAccess $next $identity ReadAndExecute
+    $private = New-CheckoutPrivateFolder $next $identity
     if (!$config) { $config = [pscustomobject]@{} }
     $settings = [ordered]@{}
     if ($env:ConnectionStrings__Gc) { $settings['ConnectionStrings:Gc'] = $env:ConnectionStrings__Gc }
@@ -146,20 +173,7 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
     }
     $settingsPath = Join-Path $private 'launcher.json'
     $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $settingsPath -Encoding UTF8
-    $webConfig = [xml](Get-Content "$next\web.config" -Raw)
-    $ancm = $webConfig.SelectSingleNode('//system.webServer/aspNetCore')
-    $variables = $ancm.SelectSingleNode('environmentVariables')
-    if (!$variables) {
-        $variables = $webConfig.CreateElement('environmentVariables')
-        $null = $ancm.AppendChild($variables)
-    }
-    $existing = $variables.SelectSingleNode("environmentVariable[@name='GC_WEB_CONFIG_PATH']")
-    if ($existing) { $null = $variables.RemoveChild($existing) }
-    $variable = $webConfig.CreateElement('environmentVariable')
-    $variable.SetAttribute('name','GC_WEB_CONFIG_PATH')
-    $variable.SetAttribute('value',$settingsPath)
-    $null = $variables.AppendChild($variable)
-    $webConfig.Save("$next\web.config")
+    Set-CheckoutConfigPath $next $settingsPath
     Set-CheckoutSitePath $target $target.Path $next
     try {
         for ($attempt = 0; $attempt -lt 15; $attempt++) {

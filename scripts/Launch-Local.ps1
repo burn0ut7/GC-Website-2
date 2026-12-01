@@ -86,6 +86,8 @@ try {
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
         Publish-CheckoutIisSite $iisTarget $root $config $managed
+        & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root
+        Write-Host 'Automatic deployment enabled. GitHub will notify IIS after each successful main release.'
         exit 0
     }
     Write-Host 'Starting website. Open the listening address printed below. Press Ctrl+C to stop.'
