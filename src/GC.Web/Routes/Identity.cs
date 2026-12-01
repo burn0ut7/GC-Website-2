@@ -54,7 +54,7 @@ public static class Identity
     private static IResult IdentityPage(string title, int status, string content) =>
         Results.Content($"""
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{HtmlEncoder.Default.Encode(title)} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/site.css?v=member-login-1"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+        <title>{HtmlEncoder.Default.Encode(title)} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/site.css?v=member-login-2"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
         <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
         {content}</body></html>
         """, "text/html; charset=utf-8", statusCode: status);
