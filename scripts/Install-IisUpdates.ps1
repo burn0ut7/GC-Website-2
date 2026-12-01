@@ -39,8 +39,14 @@ try {
     $variables = $pool.GetCollection('environmentVariables')
     function Set-PoolVariable($name, $value) {
         $entry = $variables | Where-Object { $_['name'] -eq $name }
-        if (!$entry) { $entry = $variables.CreateElement('add'); $entry['name'] = $name; $variables.Add($entry) }
+        if ($entry) {
+            $entry['value'] = $value
+            return
+        }
+        $entry = $variables.CreateElement('add')
+        $entry['name'] = $name
         $entry['value'] = $value
+        $null = $variables.Add($entry)
     }
     $private = Join-Path $path 'appsettings.Local.json'
     if ((Test-Path -LiteralPath $private) -and !($variables | Where-Object { $_['name'] -eq 'GC_WEB_CONFIG_PATH' })) {
