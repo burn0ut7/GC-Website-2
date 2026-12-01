@@ -4,17 +4,17 @@ const status=$('#status');
 
 const defaults={displayName:'',timeZone:'local',clockFormat:'auto',videoVolume:25,reduceMotion:false};
 
-let saved=null,me=null,busy=false;
+let saved=null,me=null,busy=false,saveUnconfirmed=false,saveTimer;
 
 function values(){return {displayName:$('#displayName').value,timeZone:$('#timeZone').value,clockFormat:$('#clockFormat').value,videoVolume:saved?.videoVolume??25,reduceMotion:saved?.reduceMotion??false};}
 
 function fill(value){for(const key of ['displayName','timeZone','clockFormat'])$('#'+key).value=value[key];}
 
-function dirty(){return saved!==null&&JSON.stringify(values())!==JSON.stringify(saved);}
+function dirty(){return saved!==null&&(saveUnconfirmed||Object.entries(values()).some(([key,value])=>value!==saved[key]));}
 
 function feedback(message,kind=''){const target=$('#saveStatus');target.textContent=message;target.className='feedback '+kind;}
 
-function updateForm(){const changed=dirty();$('#saveSettings').disabled=busy||!changed;$('#resetSettings').disabled=busy||saved===null;}
+function updateForm(){$('#resetSettings').disabled=busy||saved===null||donationPrivacyBusy||$('#donationPrivacyFields').disabled;}
 
 function showName(){const name=saved?.displayName||me.name;$('#accountName').textContent=name;$('#initials').textContent=Array.from(name).slice(0,2).join('').toUpperCase();}
 
@@ -52,25 +52,34 @@ async function loadAccount(){
 
 async function csrf(){const response=await fetch('/api/auth/csrf',{cache:'no-store'});if(!response.ok)throw new Error('Your session expired. Reload to sign in.');return (await response.json()).token;}
 
-$('#preferencesForm').addEventListener('input',()=>{updateForm();feedback(dirty()?'Unsaved changes':'');});
+async function savePreferences(){
+ clearTimeout(saveTimer);
+ if(busy||!dirty())return;
+ busy=true;updateForm();$('#retrySettings').hidden=true;
+ try{
+  while(dirty()){
+   const submitted=values();
+   feedback('Saving…');
+   const response=await fetch('/api/account/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(submitted)});
+   if(!response.ok)throw Error(response.status===401?'Your session expired. Reload to sign in.':'Couldn’t save your preferences.');
+   const result=await response.json();
+   const edited=Object.entries(values()).some(([key,value])=>value!==submitted[key]);
+   saveUnconfirmed=false;saved=result;if(!edited)fill(saved);showName();
+  }
+  feedback('');
+ }catch(error){saveUnconfirmed=true;feedback(error.message,'error');$('#retrySettings').hidden=false;}
+ finally{busy=false;updateForm();}
+}
 
-$('#preferencesForm').addEventListener('change',()=>{updateForm();feedback(dirty()?'Unsaved changes':'');});
-
-$('#preferencesForm').addEventListener('submit',async event=>{
-
- event.preventDefault();if(!dirty()||busy)return;busy=true;$('#preferenceFields').disabled=true;updateForm();feedback('Saving…');
-
- try{const response=await fetch('/api/account/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(values())});if(!response.ok)throw new Error(response.status===401?'Your session expired. Reload to sign in.':response.status===400?'Check your settings, then try saving again.':'Could not save. Your changes are still here—try again.');saved=await response.json();fill(saved);showName();feedback('Changes saved','success');}
-
- catch(error){feedback(error.message,'error');}
-
- finally{busy=false;$('#preferenceFields').disabled=false;updateForm();}
-
+$('#displayName').addEventListener('input',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(savePreferences,450);});
+$('#preferencesForm').addEventListener('change',savePreferences);
+$('#preferencesForm').addEventListener('submit',event=>{event.preventDefault();savePreferences();});
+$('#resetSettings').addEventListener('click',()=>{
+ fill(defaults);savePreferences();
+ if(donationPrivacy.anonymous||donationPrivacy.showAmount){$('#visibilityName').checked=true;saveDonationPrivacy();}
 });
-
-$('#resetSettings').addEventListener('click',()=>{fill(defaults);updateForm();feedback(dirty()?'Defaults selected. Save changes to apply.':'Already using the defaults.');});
-
-$('#retrySettings').addEventListener('click',loadSettings);$('#retryAccount').addEventListener('click',loadAccount);
+$('#retrySettings').addEventListener('click',()=>saved?savePreferences():loadSettings());
+$('#retryAccount').addEventListener('click',loadAccount);
 
 $('#signOut').addEventListener('click',async event=>{
 
@@ -84,7 +93,7 @@ $('#signOut').addEventListener('click',async event=>{
 
 });
 
-window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(dirty()||busy||(donationPrivacy && donationPrivacyBusy)){event.preventDefault();event.returnValue='';}});
 
 window.addEventListener('hashchange',showSection);
 
@@ -204,8 +213,10 @@ const patreonResult=new URLSearchParams(location.search).get('patreon');
 if(patreonResult){$('#patreonMessage').textContent=({linked:'Patreon connected.',cancelled:'Patreon linking cancelled.',conflict:'This Patreon account is already linked, or you already have a different Patreon connection.',failed:'Could not verify Patreon. Try again.'})[patreonResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 let donationPrivacy=null,donationPrivacyBusy=false;
-function syncDonationPrivacy(){const anonymous=$('#anonymousDonations').checked;$('#showDonationAmount').disabled=anonymous;if(anonymous)$('#showDonationAmount').checked=false;}
-function fillDonationPrivacy(value){donationPrivacy=value;$('#anonymousDonations').checked=value.anonymous;$('#showDonationAmount').checked=value.showAmount;syncDonationPrivacy();}
+function fillDonationPrivacy(value){
+ donationPrivacy=value;
+ $(value.anonymous?'#visibilityAnonymous':value.showAmount?'#visibilityAmount':'#visibilityName').checked=true;
+}
 function donationNotice(message){const status=$('#donationPrivacyStatus');status.textContent=message;status.hidden=!message;}
 async function readDonationPrivacy(response){
  if(!response.ok)throw Error('Request failed');
@@ -214,15 +225,15 @@ async function readDonationPrivacy(response){
  return value;
 }
 async function loadDonationPrivacy(){
- if(donationPrivacyBusy)return;donationPrivacyBusy=true;$('#donationPrivacyFields').disabled=true;donationNotice('');
+ if(donationPrivacyBusy)return;donationPrivacyBusy=true;$('#donationPrivacyFields').disabled=true;updateForm();donationNotice('');
  try{fillDonationPrivacy(await readDonationPrivacy(await fetch('/api/account/donations',{cache:'no-store'})));$('#donationPrivacyFields').disabled=false;}
  catch{donationNotice('Settings unavailable. Refresh to try again.');}
- finally{donationPrivacyBusy=false;}
+ finally{donationPrivacyBusy=false;updateForm();}
 }
 async function saveDonationPrivacy(){
  if(donationPrivacyBusy||!donationPrivacy)return;
- syncDonationPrivacy();const value={anonymous:$('#anonymousDonations').checked,showAmount:$('#showDonationAmount').checked};
- donationPrivacyBusy=true;$('#donationPrivacyFields').disabled=true;donationNotice('');
+ const value={anonymous:$('#visibilityAnonymous').checked,showAmount:$('#visibilityAmount').checked};
+ donationPrivacyBusy=true;$('#donationPrivacyFields').disabled=true;updateForm();donationNotice('');
  try{
   const response=await fetch('/api/account/donations',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(value)});
   fillDonationPrivacy(await readDonationPrivacy(response));$('#donationPrivacyFields').disabled=false;donationNotice('');
@@ -230,7 +241,6 @@ async function saveDonationPrivacy(){
   // A lost response may follow a successful write. Read the saved state before re-enabling controls.
   try{fillDonationPrivacy(await readDonationPrivacy(await fetch('/api/account/donations',{cache:'no-store'})));$('#donationPrivacyFields').disabled=false;donationNotice(donationPrivacy.anonymous===value.anonymous&&donationPrivacy.showAmount===value.showAmount?'':'Couldn’t save. Try again.');}
   catch{fillDonationPrivacy(donationPrivacy);donationNotice('Couldn’t confirm the change. Refresh to check.');}
- }finally{donationPrivacyBusy=false;}
+ }finally{donationPrivacyBusy=false;updateForm();}
 }
-$('#anonymousDonations').addEventListener('change',saveDonationPrivacy);
-$('#showDonationAmount').addEventListener('change',saveDonationPrivacy);
+$('#donationPrivacyFields').addEventListener('change',saveDonationPrivacy);

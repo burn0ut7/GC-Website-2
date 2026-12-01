@@ -2,7 +2,7 @@
 
 <html lang="en">
 
-<head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Account — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=account-2"><link rel="stylesheet" href="/account.css?v=brand-1">
+<head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Account — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=account-2"><link rel="stylesheet" href="/account.css?v=privacy-options-1">
   <link rel="stylesheet" href="/site.css?v=1">
   <link rel="stylesheet" href="/navigation.css?v=site-1">
 </head>
@@ -46,15 +46,18 @@
 
 </fieldset>
 
-<div class="settings-actions"><button class="btn" id="saveSettings" type="submit" disabled>Save changes</button><button class="secondary-button" id="resetSettings" type="button" disabled>Restore defaults</button><p class="feedback" id="saveStatus" role="status" aria-live="polite"></p></div>
+</form>
+<button id="retrySettings" class="secondary-button" hidden>Try again</button>
 
-</form><button id="retrySettings" class="secondary-button" hidden>Reload settings</button>
-
-<section id="donations" class="settings-block" aria-labelledby="donationTitle"><h3 id="donationTitle">Donation privacy</h3>
-<fieldset id="donationPrivacyFields" disabled><legend class="visually-hidden">Donation visibility</legend>
-<div class="settings-block"><label class="donation-choice"><input type="checkbox" id="anonymousDonations"> Keep my donations anonymous</label></div>
-<div class="settings-block"><label class="donation-choice"><input type="checkbox" id="showDonationAmount"> Show my donation amount</label></div>
-</fieldset><p id="donationPrivacyStatus" hidden class="feedback" role="status" aria-live="polite"></p></section>
+<div id="donations" class="settings-block">
+<fieldset id="donationPrivacyFields" disabled><legend>Donation privacy</legend>
+<div class="privacy-options">
+<label><input type="radio" name="donationVisibility" id="visibilityAnonymous" value="anonymous"><span>Anonymous</span></label>
+<label><input type="radio" name="donationVisibility" id="visibilityName" value="name"><span>Name only</span></label>
+<label><input type="radio" name="donationVisibility" id="visibilityAmount" value="amount"><span>Name + amount</span></label>
+</div></fieldset>
+<p id="donationPrivacyStatus" hidden class="feedback" role="status" aria-live="polite"></p></div>
+<div class="settings-actions"><button class="secondary-button" id="resetSettings" type="button" disabled>Restore defaults</button><p class="feedback" id="saveStatus" role="status" aria-live="polite"></p></div>
 </section>
 
 <section id="roles" class="account-section" aria-labelledby="rolesTitle" hidden><div class="section-heading"><h2 id="rolesTitle">Roles &amp; access</h2><p>Your roles in our Discord server.</p></div><p class="field-help">Website access is assigned through Discord roles.</p><div id="roleList" aria-live="polite"></div><button id="retryRoles" class="connection-button" hidden>Try again</button></section>
@@ -84,5 +87,5 @@
 
 </div></div>
 
-</main><script src="/account.js?v=profile-nav-1"></script><script src="/navigation.js?v=1"></script></body></html>
+</main><script src="/account.js?v=profile-autosave-1"></script><script src="/navigation.js?v=1"></script></body></html>
 
