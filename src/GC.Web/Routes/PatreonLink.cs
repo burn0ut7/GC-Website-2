@@ -30,14 +30,20 @@ public static class PatreonLink
                 || await Accounts.DiscordIdentity(db,user,context.HttpContext.RequestAborted) is null)return Results.Unauthorized();
             return await next(context);
         });
-        group.MapGet("",async (HttpContext http,PatreonConnections connections)=>Results.Ok(new {
-            enabled=PatreonClient.Enabled(app.Configuration), connection=await connections.Read(User(http),http.RequestAborted) }));
+        group.MapGet("", async (HttpContext http, PatreonConnections connections) =>
+        {
+            var missing = PatreonClient.MissingSettings(app.Configuration).ToList();
+            var origin = PatreonClient.Origin(app.Configuration);
+            if (origin is not null && !MatchesOrigin(http, origin)) missing.Add("PublicOrigin");
+            return Results.Ok(new { enabled = missing.Count == 0, missingSettings = missing,
+                connection = await connections.Read(User(http), http.RequestAborted) });
+        });
         group.MapPost("/link",async (HttpContext http,[Microsoft.AspNetCore.Mvc.FromServices] NpgsqlDataSource db,IAntiforgery csrf)=>
         {
             if(!await Csrf(http,csrf))return Results.BadRequest();
             var origin=PatreonClient.Origin(app.Configuration);
             if(!PatreonClient.Enabled(app.Configuration))return Results.Json(new {error="patreon_not_configured"},statusCode:503);
-            if(!http.Request.IsHttps || $"{http.Request.Scheme}://{http.Request.Host}"!=origin)return Results.BadRequest();
+            if(!MatchesOrigin(http, origin))return Results.BadRequest();
             var state=WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
             await using var connection=await db.OpenConnectionAsync(http.RequestAborted);
             await using var tx=await connection.BeginTransactionAsync(http.RequestAborted);
@@ -60,7 +66,7 @@ public static class PatreonLink
             IResult Finish(string result)=>Results.Redirect("/account.html?patreon="+result+"#connections");
             var origin=PatreonClient.Origin(app.Configuration);
             var state=http.Request.Query["state"].ToString();
-            if(!PatreonClient.Enabled(app.Configuration) || !http.Request.IsHttps || $"{http.Request.Scheme}://{http.Request.Host}"!=origin
+            if(!PatreonClient.Enabled(app.Configuration) || !MatchesOrigin(http, origin)
                 || state.Length!=43 || http.Request.Cookies[Cookie]!=state || http.Request.Query.Any(p=>p.Value.Count!=1 || p.Value.ToString().Length>2048))return Finish("failed");
             http.Response.Cookies.Delete(Cookie,new CookieOptions{Secure=true,HttpOnly=true,Path="/"});
             if(await Accounts.DiscordIdentity(db,User(http),http.RequestAborted) is null)return Finish("failed");
@@ -79,6 +85,8 @@ public static class PatreonLink
             {return Finish("failed");}
         }).RequireAuthorization();
     }
+    private static bool MatchesOrigin(HttpContext http, string? origin) => http.Request.IsHttps &&
+        string.Equals($"https://{http.Request.Host}", origin, StringComparison.OrdinalIgnoreCase);
     private static Guid User(HttpContext http)=>Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private static string Hash(string state)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
     private static async Task<bool> Csrf(HttpContext http,IAntiforgery csrf) { try {await csrf.ValidateRequestAsync(http);return true;} catch(AntiforgeryValidationException){return false;} }

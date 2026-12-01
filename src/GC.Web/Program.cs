@@ -17,6 +17,15 @@ var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
 PrivateWebSettings.Load(builder.Configuration, privateSettings);
 builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
 
+// Older server environments use the original PATREON_* names. Canonical settings take precedence.
+foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret", "PATREON_SECRET"),
+    ("CreatorAccessToken", "PATREON_ACCESS_TOKEN") })
+{
+    var key = $"Patreon:{name}";
+    if (string.IsNullOrWhiteSpace(builder.Configuration[key]) && !string.IsNullOrWhiteSpace(builder.Configuration[alias]))
+        builder.Configuration[key] = builder.Configuration[alias];
+}
+
 var connectionString = builder.Configuration.GetConnectionString("Gc");
 bool provision = args.Contains("--setup-database", StringComparer.Ordinal);
 if (provision || args.Contains("--migrate", StringComparer.Ordinal))

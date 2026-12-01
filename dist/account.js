@@ -203,7 +203,9 @@ async function loadPatreon(){
  $('#retryPatreon').hidden=true;
  try{
   const response=await fetch('/api/account/patreon',{cache:'no-store'});if(!response.ok)throw Error('Could not load Patreon connection.');
-  const {enabled,connection}=await response.json();
+  const {enabled,connection,missingSettings}=await response.json();
+  if(!enabled && !connection.connected && missingSettings?.length)
+   $('#patreonMessage').textContent="Check the server Patreon settings: "+missingSettings.join(", ")+".";
   $('#patreonState').textContent=connection.connected?'Connected':enabled?'Not connected':'Not configured';
   $('#patreonState').classList.toggle('connected',connection.connected);
   $('#linkPatreon').hidden=connection.connected;$('#linkPatreon').disabled=!enabled;

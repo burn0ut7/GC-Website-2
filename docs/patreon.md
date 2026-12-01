@@ -8,6 +8,8 @@ Sign in to Patreon as the Global Conflicts campaign owner and register a v2 clie
 
 In the private checkout-root `appsettings.Local.json`, set `Patreon:PublicOrigin`, `ClientId`, `ClientSecret`, and the numeric `CampaignId` for member linking. Set `CreatorAccessToken` for the donations page to sync campaign members. To find the campaign ID, request `GET https://www.patreon.com/api/oauth2/v2/campaigns` with the creator token as a Bearer credential and read the campaign's `data[].id`. Recycle the website's IIS application pool after saving. Verify member linking in Account > Connected accounts and the campaign sync on the donations page.
 
+The web process also accepts PATREON_ID, PATREON_SECRET, and PATREON_ACCESS_TOKEN as legacy environment names when the corresponding canonical setting is empty. The default GC campaign ID is 5074062. The signed-in account status endpoint lists missing setting names without returning credentials. A creator access token is optional for individual account linking.
+
 ## Local setup
 
 In appsettings.Local.json, fill the Patreon section with a v2 ClientId, ClientSecret and the numeric CampaignId for Global Conflicts (https://www.patreon.com/c/globalconflicts). Keep credentials local. PublicOrigin is https://localhost:5081 for this machine.

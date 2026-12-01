@@ -30,6 +30,12 @@ internal static class ReleaseNotifications
 
     internal static void Map(WebApplication app, string source)
     {
+        app.MapGet("/api/deployment/activity", (HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!OperatingSystem.IsWindows() || source.Contains('\'')) return Results.StatusCode(503);
+            return Results.Ok(Diagnostics.RecentEvents(source, forWorkflow: true));
+        }).RequireAuthorization(Scheme);
         app.MapPost("/api/deployment/notify", () =>
         {
             if (!OperatingSystem.IsWindows()) return Results.StatusCode(503);

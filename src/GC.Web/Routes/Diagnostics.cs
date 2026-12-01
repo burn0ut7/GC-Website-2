@@ -74,26 +74,37 @@ internal static class Diagnostics
     {
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(source)) return "<p>IIS deployment history is unavailable on this host.</p>";
         if (source.Contains('\'')) return "<p>Deployment event source unavailable.</p>";
-        var rows = new List<string>();
         try
         {
-            var query = new EventLogQuery("Application", PathType.LogName,
-                $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 109]]") { ReverseDirection = true };
-            using var reader = new EventLogReader(query);
-            while (rows.Count < 30)
-            {
-                using var record = reader.ReadEvent();
-                if (record is null) break;
-                var value = record.Properties.FirstOrDefault()?.Value as string ?? "";
-                var description = Describe(record.Id, value);
-                var when = record.TimeCreated?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-                rows.Add($"<tr><td>{Encode(when)}</td><td>{Encode(description)}</td></tr>");
-            }
+            var events = RecentEvents(source);
+            if (events.Count == 0) return "<p>No deployment events recorded.</p>";
+            var rows = events.Select(e => $"<tr><td>{Encode(e.TimeUtc)}</td><td>{Encode(e.Description)}</td></tr>");
+            return "<table><thead><tr><th>Time (UTC)</th><th>Event</th></tr></thead><tbody>" + string.Concat(rows) + "</tbody></table>";
         }
         catch (Exception error) when (error is EventLogException or UnauthorizedAccessException or SecurityException)
         { return "<p>Deployment history could not be read.</p>"; }
-        return rows.Count == 0 ? "<p>No deployment events recorded.</p>" :
-            "<table><thead><tr><th>Time (UTC)</th><th>Event</th></tr></thead><tbody>" + string.Concat(rows) + "</tbody></table>";
+    }
+
+    internal sealed record Activity(string? TimeUtc, int Id, string Description);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static List<Activity> RecentEvents(string source, bool forWorkflow = false)
+    {
+        var rows = new List<Activity>();
+        var query = new EventLogQuery("Application", PathType.LogName,
+            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 109]]") { ReverseDirection = true };
+        using var reader = new EventLogReader(query);
+        while (rows.Count < 30)
+        {
+            using var record = reader.ReadEvent();
+            if (record is null) break;
+            var value = record.Properties.FirstOrDefault()?.Value as string ?? "";
+            var description = forWorkflow && record.Id == 100 && value.StartsWith(OperatorPrefix, StringComparison.Ordinal)
+                ? "Operator requested update" : Describe(record.Id, value);
+            rows.Add(new(record.TimeCreated?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                record.Id, description));
+        }
+        return rows;
     }
 
     internal static string Describe(int id, string value)

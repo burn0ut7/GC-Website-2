@@ -15,9 +15,14 @@ public sealed class PatreonClient(IHttpClientFactory clients, IConfiguration con
             && uri.Scheme == "https" && uri.AbsolutePath == "/" && uri.Query == "" && uri.Fragment == "" && uri.UserInfo == ""
             ? uri.GetLeftPart(UriPartial.Authority) : null;
     }
-    public static bool Enabled(IConfiguration config) => Origin(config) is not null
-        && !string.IsNullOrWhiteSpace(config["Patreon:ClientId"]) && !string.IsNullOrWhiteSpace(config["Patreon:ClientSecret"])
-        && ValidId(config["Patreon:CampaignId"]);
+    public static IEnumerable<string> MissingSettings(IConfiguration config)
+    {
+        if (Origin(config) is null) yield return "PublicOrigin";
+        if (string.IsNullOrWhiteSpace(config["Patreon:ClientId"])) yield return "ClientId";
+        if (string.IsNullOrWhiteSpace(config["Patreon:ClientSecret"])) yield return "ClientSecret";
+        if (!ValidId(config["Patreon:CampaignId"])) yield return "CampaignId";
+    }
+    public static bool Enabled(IConfiguration config) => !MissingSettings(config).Any();
     public static bool ValidId(string? value) => value is { Length: > 0 and <= 30 } && value.All(char.IsAsciiDigit);
     public async Task<Tokens> Exchange(string value, bool refresh, CancellationToken token)
     {
