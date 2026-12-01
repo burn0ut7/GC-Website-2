@@ -135,16 +135,26 @@ function Write-PostgresCrashDiagnostic($bin, $root) {
         try { Test-IsolatedPostgres $bin $root } catch { Write-Warning "Isolation result: $($_.Exception.Message)" }
     }
 }
-function Confirm-PostgresReady($bin, $root, $pgArgs) {
-    $logFile = Join-Path $root 'postgres.log'
-    Write-Host 'Checking PostgreSQL readiness...'
-    # Capture stderr too: Windows PowerShell may otherwise throw on a native
-    # stderr record before the exit-code branch can report the server crash.
-    $probeOutput = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c 'SELECT 1' 2>&1 }
-    if ($LASTEXITCODE -ne 0) {
-        $probeOutput | ForEach-Object { Write-Host $_ }
-        Write-PostgresCrashDiagnostic $bin $root
-        throw "Database readiness check failed. Setup stopped before migrations or website shutdown. See $logFile."
+# Retry only recovery/connection interruptions. Each caller supplies a replay-safe operation.
+function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$PrivateOutput) {
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    $attempt = 0
+    while ($true) {
+        $result = & {
+            $ErrorActionPreference = 'Continue'
+            $output = @(. $operation 2>&1)
+            [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($output -join [Environment]::NewLine) }
+        }
+        if ($result.Code -eq 0) { return }
+        $transient = $result.Text -match '(?i)57P0[123]|in recovery mode|starting up|shutting down|in read-only mode|read-only transaction|server closed the connection|connection refused|forcibly closed|exception while reading from stream|terminating connection due to'
+        if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 60) {
+            if (!$PrivateOutput) { Write-Host $result.Text }
+            if ($transient) { Write-PostgresCrashDiagnostic $bin $root }
+            throw "$step failed. See $(Join-Path $root 'postgres.log')."
+        }
+        if ($attempt -eq 0) { Write-Host "PostgreSQL connection interrupted during $step. Waiting for writable service and retrying..." }
+        $attempt++
+        Start-Sleep -Seconds ([Math]::Min($attempt, 3))
     }
 }
 function Initialize-LocalDatabase($root, $dll) {
@@ -193,17 +203,23 @@ function Initialize-LocalDatabase($root, $dll) {
         $oldConnection=$env:ConnectionStrings__Gc
         try {
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres
-            Confirm-PostgresReady $bin $root $pgArgs
+            Write-Host 'Checking writable PostgreSQL readiness...'
+            Invoke-DatabaseSetupStep 'database readiness' {
+                & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c 'BEGIN READ WRITE; SELECT 1; ROLLBACK'
+            }
             foreach ($role in 'gc_web','gc_worker') {
                 $secret=Read-LocalSecret $settings[$role]
                 $sql="SELECT 'CREATE ROLE $role LOGIN PASSWORD ''$secret''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$role')"
-                ($sql + [Environment]::NewLine + '\gexec') | & (Join-Path $bin 'psql.exe') @pgArgs -d postgres | Out-Null
-                if($LASTEXITCODE -ne 0){throw 'Could not initialize runtime logins.'}
+                Invoke-DatabaseSetupStep "initializing $role" {
+                    ($sql + [Environment]::NewLine + '\gexec') | & (Join-Path $bin 'psql.exe') @pgArgs -d postgres
+                } -PrivateOutput
             }
             $env:ConnectionStrings__Gc="$base;Username=postgres;Password=$env:PGPASSWORD"
-            & dotnet $dll --setup-database | Out-Host
-            if($LASTEXITCODE -ne 0){throw "Website database setup failed on 127.0.0.1 port $($settings.Port). Check the entries for this attempt in $(Join-Path $root 'postgres.log')."}
-            Invoke-PgTool psql ($pgArgs+@('-d','gc_website2','-q','-f',(Join-Path $PSScriptRoot 'Grant-Runtime-Access.sql')))
+            Invoke-DatabaseSetupStep 'database migrations' { & dotnet $dll --setup-database }
+            Write-Host 'Database migrations applied.'
+            Invoke-DatabaseSetupStep 'runtime grants' {
+                & (Join-Path $bin 'psql.exe') @pgArgs -d gc_website2 -1 -q -f (Join-Path $PSScriptRoot 'Grant-Runtime-Access.sql')
+            }
         } finally { $env:PGPASSWORD=$oldPg; $env:ConnectionStrings__Gc=$oldConnection }
         return @{Web="$base;Username=gc_web;Password=$(Read-LocalSecret $settings.gc_web)";Worker="$base;Username=gc_worker;Password=$(Read-LocalSecret $settings.gc_worker)"}
     } finally { $lock.Dispose() }
