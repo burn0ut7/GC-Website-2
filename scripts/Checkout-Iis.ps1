@@ -100,14 +100,20 @@ function New-CheckoutSlot($target, $checkout) {
     }
     $marker = Join-Path $next '.launcher-slot'
     if (Test-Path -LiteralPath $next) {
-        $slot = Get-Item -LiteralPath $next
+        $slot = Get-Item -LiteralPath $next -Force
         if ($slot.FullName -notin @("$checkout\artifacts\iis\blue","$checkout\artifacts\iis\green") -or
-            $slot.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or !(Test-Path -LiteralPath $marker)) {
+            !$slot.PSIsContainer -or $slot.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
             throw "IIS staging directory is not owned by the launcher: $next"
         }
         if (Get-ChildItem -LiteralPath $slot.FullName -Force -Recurse -Attributes ReparsePoint | Select-Object -First 1) { throw "Unexpected link in inactive IIS deployment: $next" }
-        # The inactive slot contains only generated deployment files.
-        Remove-Item -LiteralPath $slot.FullName -Recurse -Force
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            Remove-Item -LiteralPath $slot.FullName -Recurse -Force -ErrorAction Stop
+        } else {
+            # Legacy or interrupted installs can leave an unmarked directory. Preserve it intact.
+            $archiveName = $slot.Name + '-preserved-' + [guid]::NewGuid().ToString('N')
+            Rename-Item -LiteralPath $slot.FullName -NewName $archiveName -ErrorAction Stop
+            Write-Host "Preserved the previous staging directory as $archiveName."
+        }
     }
     New-Item -ItemType Directory -Path $next -Force | Out-Null
     New-Item -ItemType File -Path $marker | Out-Null
@@ -152,6 +158,12 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
     if ($LASTEXITCODE -or !(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
+    $localSettings = Join-Path $checkout 'appsettings.Local.json'
+    if (Test-Path -LiteralPath $localSettings -PathType Leaf) {
+        $acl = Get-Acl -LiteralPath $localSettings
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'Read', 'Allow'))
+        Set-Acl -LiteralPath $localSettings -AclObject $acl
+    }
     $private = New-CheckoutPrivateFolder $next $identity
     if (!$config) { $config = [pscustomobject]@{} }
     $settings = [ordered]@{}
