@@ -15,7 +15,9 @@ merged by username or email, and a different Discord account means a different
 GC account. Additional providers require a separate ownership-proving flow.
 
 The community Discord server's **Developer role** grants private inspector access.
-Configure `Discord:GuildId`, `Discord:DeveloperRoleId`, and `Discord:BotToken`.
+The website defaults to the Global Conflicts guild (`635885194288562206`). A valid
+`Discord:GuildId` overrides it for installations using another server. Configure
+`Discord:DeveloperRoleId` and `Discord:BotToken` for the selected guild.
 These IDs identify the server and role, never a list of privileged people. The
 legacy `Auth:AdminDiscordIds` setting is ignored and may be removed from old
 configuration. There is no automatic Admin-role, first-user or development bypass.
