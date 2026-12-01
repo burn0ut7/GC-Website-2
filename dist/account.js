@@ -126,7 +126,7 @@ async function loadSteam(){
   const profileLink=$('#playerStatsLink');
   profileLink.hidden=connection.status!=='matched';
   if(!profileLink.hidden)profileLink.href='/players?identity='+encodeURIComponent(connection.armaIdentity);
-  $('#steamState').textContent=linked?'Connected':'Not connected';$('#steamState').classList.toggle('connected',linked);
+  $('#steamState').textContent=linked?'Connected':enabled?'Not connected':'Not configured';$('#steamState').classList.toggle('connected',linked);
 
   
 
@@ -135,13 +135,15 @@ async function loadSteam(){
 
 
   if(connection.status==='conflict')$('#steamMessage').textContent='Game identity conflict — contact a developer to review it.';
-  if(!enabled&&!linked)$('#steamMessage').textContent='Steam linking is not configured on this website yet.';
 
  }catch(error){$('#steamMessage').textContent=error.message;$('#retrySteam').hidden=false;$('#linkSteam').disabled=true;}
 
 }
 
-$('#retrySteam').addEventListener('click',loadSteam);
+$('#retrySteam').addEventListener('click',()=>{
+ $('#steamMessage').textContent='';
+ loadSteam();
+});
 
 $('#linkSteam').addEventListener('click',async()=>{
 
@@ -165,7 +167,7 @@ $('#unlinkSteam').addEventListener('click',async()=>{
 
  $('#unlinkSteam').disabled=true;
 
- try{const response=await fetch('/api/account/steam',{method:'DELETE',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw new Error('Could not disconnect Steam.');$('#steamMessage').textContent='Steam disconnected.';await loadSteam();}
+ try{const response=await fetch('/api/account/steam',{method:'DELETE',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw new Error('Could not disconnect Steam.');$('#steamMessage').textContent='';await loadSteam();}
 
  catch(error){$('#steamMessage').textContent=error.message;$('#unlinkSteam').disabled=false;}
 
@@ -173,7 +175,7 @@ $('#unlinkSteam').addEventListener('click',async()=>{
 
 const steamResult=new URLSearchParams(location.search).get('steam');
 
-if(steamResult){$('#steamMessage').textContent=({linked:'Steam connected.',cancelled:'Steam linking cancelled.',conflict:'That Steam account is already linked, or this account already has a different Steam account. No connections were changed.',failed:'Steam could not be verified. Try linking again.'})[steamResult]||'';history.replaceState(null,'','/account.html#connections');}
+if(steamResult){$('#steamMessage').textContent=({conflict:'That Steam account is already linked, or this account already has a different Steam account. No connections were changed.',failed:'Steam could not be verified. Try linking again.'})[steamResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 
 async function loadRoles(){
@@ -209,7 +211,10 @@ async function loadPatreon(){
   $('#patreonSupport').textContent=connection.connected?({supporting:'Active supporter',not_supporting:'Not currently supporting',payment_issue:'Payment issue',unverified:'Support status unavailable'})[connection.supportStatus]||'Support status unavailable':'';
  }catch(error){$('#patreonMessage').textContent=error.message;$('#retryPatreon').hidden=false;$('#linkPatreon').disabled=true;}
 }
-$('#retryPatreon').addEventListener('click',loadPatreon);
+$('#retryPatreon').addEventListener('click',()=>{
+ $('#patreonMessage').textContent='';
+ loadPatreon();
+});
 $('#linkPatreon').addEventListener('click',async()=>{
  if(dirty()&&!confirm('Leave this page without saving your changes?'))return;
  $('#linkPatreon').disabled=true;$('#patreonMessage').textContent='';
@@ -219,11 +224,11 @@ $('#linkPatreon').addEventListener('click',async()=>{
 $('#unlinkPatreon').addEventListener('click',async()=>{
  if(!confirm('Disconnect Patreon from this account? This does not cancel your Patreon membership.'))return;
  $('#unlinkPatreon').disabled=true;
- try{const response=await fetch('/api/account/patreon',{method:'DELETE',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw Error('Could not disconnect Patreon.');$('#patreonMessage').textContent='Patreon disconnected.';await loadPatreon();}
+ try{const response=await fetch('/api/account/patreon',{method:'DELETE',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw Error('Could not disconnect Patreon.');$('#patreonMessage').textContent='';await loadPatreon();}
  catch(error){$('#patreonMessage').textContent=error.message;$('#unlinkPatreon').disabled=false;}
 });
 const patreonResult=new URLSearchParams(location.search).get('patreon');
-if(patreonResult){$('#patreonMessage').textContent=({linked:'Patreon connected.',cancelled:'Patreon linking cancelled.',conflict:'This Patreon account is already linked, or you already have a different Patreon connection.',failed:'Could not verify Patreon. Try again.'})[patreonResult]||'';history.replaceState(null,'','/account.html#connections');}
+if(patreonResult){$('#patreonMessage').textContent=({conflict:'This Patreon account is already linked, or you already have a different Patreon connection.',failed:'Could not verify Patreon. Try again.'})[patreonResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 let donationPrivacy=null,donationPrivacyBusy=false;
 function fillDonationPrivacy(value){
