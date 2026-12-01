@@ -2,6 +2,14 @@ using GC.Infrastructure;
 using GC.Worker;
 using Quartz;
 
+if (args is ["--prepare-lobby-launcher"])
+{
+    if (!OperatingSystem.IsWindows() || !LobbyLauncherInstall.IsGameHost) return;
+    var updated = await LobbyLauncherInstall.Ensure(LocalLobbyLauncher.Batch, CancellationToken.None);
+    Console.WriteLine($"GC Lobby launcher {(updated ? "installed" : "verified")} at revision {LobbyLauncherInstall.Revision}.");
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Worker.Local.json",optional:true,reloadOnChange:false).AddEnvironmentVariables().AddCommandLine(args);
 if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost &&

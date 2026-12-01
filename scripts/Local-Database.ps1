@@ -112,9 +112,14 @@ function Test-IsolatedPostgres($bin, $root) {
         $env:PGPASSWORD = $savedPassword
         if (Test-Path -LiteralPath $passwordFile) { [IO.File]::Delete($passwordFile) }
         if (!$removeProbe) {
-            & $ctl -D $cluster -m fast -w stop *> $null
-            & $ctl -D $cluster status *> $null
-            $removeProbe = $LASTEXITCODE -eq 3
+            # pg_ctl writes normal "no server" status to stderr. Cleanup must not mask the original fault.
+            $removeProbe = & {
+                $ErrorActionPreference = 'Continue'
+                & $ctl -D $cluster status *> $null
+                if ($LASTEXITCODE -eq 0) { & $ctl -D $cluster -m fast -w stop *> $null }
+                & $ctl -D $cluster status *> $null
+                $LASTEXITCODE -eq 3
+            }
         }
         if ($removeProbe -and ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($probe)) -eq [IO.Path]::GetFullPath($root).TrimEnd('\','/'))) {
             Remove-Item -LiteralPath $probe -Recurse -Force
@@ -186,17 +191,20 @@ function Initialize-LocalDatabase($root, $dll) {
                 Invoke-PgTool initdb @('-D',$data,'-U','postgres','-A','scram-sha-256','-E','UTF8','--locale=C',"--pwfile=$pwfile")
             } finally { if(Test-Path $pwfile){Remove-Item -LiteralPath $pwfile} }
         }
-        & (Join-Path $bin 'pg_ctl.exe') -D $data status *> $null
-        if ($LASTEXITCODE -eq 3) {
+        $pgStatus = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'pg_ctl.exe') -D $data status *> $null; $LASTEXITCODE }
+        if ($pgStatus -eq 3) {
             $log=Join-Path $root 'postgres.log'
             $startArgs=@('-D',('"'+$data+'"'),'-l',('"'+$log+'"'),'-o',('"-p '+$settings.Port+' -h 127.0.0.1"'),'-w','start')
             $launcher=Start-Process (Join-Path $bin 'pg_ctl.exe') -ArgumentList $startArgs -WindowStyle Hidden -PassThru
             $launcher.WaitForExit()
             if($launcher.ExitCode -ne 0){
+                Get-Content -LiteralPath $log -Tail 45 -ErrorAction SilentlyContinue |
+                    Select-String 'FATAL:|PANIC:|could not bind|was terminated by exception|database system is shut down' |
+                    Select-Object -Last 6 | ForEach-Object { Write-Host $_.Line }
                 Write-PostgresCrashDiagnostic $bin $root
                 throw "Database startup failed. See $log."
             }
-        } elseif ($LASTEXITCODE -ne 0) { throw "Cannot inspect $data." }
+        } elseif ($pgStatus -ne 0) { throw "Cannot inspect $data." }
         $base="Host=127.0.0.1;Port=$($settings.Port);Database=gc_website2"
         $pgArgs=@('-X','-w','-h','127.0.0.1','-p',"$($settings.Port)",'-U','postgres','-v','ON_ERROR_STOP=1')
         $oldPg=$env:PGPASSWORD

@@ -25,6 +25,14 @@ try {
         Install-IisHostingBundle
     }
     Ensure-WebsiteDotnet
+    if ((Test-Path -LiteralPath 'C:\ArmAServers\scripts\reforger' -PathType Container) -or
+        (Test-Path -LiteralPath 'C:\steamCMD\steamapps\common\Arma Reforger Server\ArmaReforgerServer.exe' -PathType Leaf)) {
+        # Install on the game host even if the database is offline. Keep the serving worker's binaries untouched.
+        $preflight = Join-Path $root 'artifacts\launcher-preflight'
+        & dotnet build (Join-Path $root 'src\GC.Worker\GC.Worker.csproj') -c Release -o $preflight
+        if ($LASTEXITCODE -eq 0) { & dotnet (Join-Path $preflight 'GC.Worker.dll') --prepare-lobby-launcher }
+        if ($LASTEXITCODE) { Write-Warning 'GC Lobby launcher preparation failed. The worker will retry before launching a mission.' }
+    }
     $config = $null
     $localConfig = Join-Path $root 'appsettings.Local.json'
     if ($iisTarget -and !(Test-Path -LiteralPath $localConfig) -and (Test-Path -LiteralPath (Join-Path $root 'artifacts\web\appsettings.Local.json'))) {
