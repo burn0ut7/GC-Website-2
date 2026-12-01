@@ -32,8 +32,10 @@ public static class AccountSettingsRoutes
                 : ulong.TryParse(discordId, out var snowflake)
                     ? $"https://cdn.discordapp.com/embed/avatars/{(snowflake >> 22) % 6}.png"
                     : null;
-            var settings=await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,context.RequestAborted);
-            return Results.Ok(new {id,discordId,name,avatarUrl,settings});
+            var db=context.RequestServices.GetRequiredService<NpgsqlDataSource>();
+            var settings=await AccountPreferences.Read(db,id,context.RequestAborted);
+            var donationPrivacy=await DonationRoutes.ReadPrivacy(db,id,context.RequestAborted);
+            return Results.Ok(new {id,discordId,name,avatarUrl,settings,donationPrivacy});
         });
         routes.MapGet("", async Task<IResult> (HttpContext context) => Results.Ok(
             await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), context.RequestAborted)));

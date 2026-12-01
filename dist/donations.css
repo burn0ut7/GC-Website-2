@@ -7,3 +7,5 @@
 .donor-list td,.donor-list th {padding:.65rem .35rem;border-bottom:1px solid var(--line)}
 .donor-identity {display:flex;gap:.5rem;align-items:center}
 @media(max-width:600px){.donor-avatar {display:none}}
+
+.donation-page[data-pending] :is(.donation-workspace,.donation-footer){visibility:hidden}

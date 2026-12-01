@@ -14,23 +14,38 @@ public static class DonationRoutes
     public sealed record Snapshot(string Status, DateTimeOffset? CheckedAt, decimal? MonthlyCents, int SupporterCount,
         int AnonymousCount, decimal? AnonymousMonthlyCents, IReadOnlyList<Donor> Donors, long? PublicEarningsCents = null);
 
+    private sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, string PatreonUrl, Snapshot Funding);
+    private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
+    {
+        var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 10000, true)];
+        if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
+            return null;
+        var db = http.RequestServices.GetService<NpgsqlDataSource>();
+        var snapshot = new Snapshot("not_configured", null, null, 0, 0, null, []);
+        if (db is not null && DonationSync.Enabled(config))
+        {
+            try { snapshot = await Read(db, config["Patreon:CampaignId"]!, http.RequestAborted); }
+            catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, null, []); }
+        }
+        return new("USD", costs.Sum(c => c.MonthlyCents), costs, "https://www.patreon.com/c/globalconflicts/", snapshot);
+    }
+
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/donations", async (HttpContext http) =>
+        app.MapGet("/api/donations", async Task<IResult> (HttpContext http) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var costs = app.Configuration.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 10000, true)];
-            if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
-                return Results.Json(new { error = "invalid_cost_configuration" }, statusCode: 503);
-            var db = http.RequestServices.GetService<NpgsqlDataSource>();
-            var snapshot = new Snapshot("not_configured", null, null, 0, 0, null, []);
-            if (db is not null && DonationSync.Enabled(app.Configuration))
-            {
-                try { snapshot = await Read(db, app.Configuration["Patreon:CampaignId"]!, http.RequestAborted); }
-                catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, null, []); }
-            }
-            return Results.Ok(new { currency = "USD", goalCents = costs.Sum(c => c.MonthlyCents), costs,
-                patreonUrl = "https://www.patreon.com/c/globalconflicts/", funding = snapshot });
+            var data = await PageData(http, app.Configuration);
+            return data is null ? Results.Json(new { error = "invalid_cost_configuration" }, statusCode: 503) : Results.Ok(data);
+        });
+        app.MapGet("/donations.html", async (HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var data = await PageData(http, app.Configuration);
+            var template = await File.ReadAllTextAsync(Path.Combine(app.Environment.WebRootPath, "donations.html"), http.RequestAborted);
+            // The default JSON encoder escapes HTML delimiters inside supporter names.
+            var json = JsonSerializer.Serialize(data, JsonSerializerOptions.Web);
+            return Results.Content(template.Replace("<!--donation-snapshot-->", $"<script type=\"application/json\" id=\"donationSnapshot\">{json}</script>"), "text/html; charset=utf-8");
         });
         var group = app.MapGroup("/api/account/donations").RequireAuthorization();
         group.AddEndpointFilter(async (context, next) =>

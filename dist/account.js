@@ -20,7 +20,7 @@ function showName(){const name=saved?.displayName||me.name;$('#accountName').tex
 
 function showAvatar(url){
  const image=$('#discordAvatar'),initials=$('#initials');
- image.hidden=true;initials.hidden=false;
+ image.hidden=true;initials.hidden=!!url;
  if(!url){image.removeAttribute('src');return;}
  image.onload=()=>{image.hidden=false;initials.hidden=true;};
  image.onerror=()=>{image.hidden=true;initials.hidden=false;};
@@ -41,7 +41,6 @@ function showSection(){
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
  if(section==='connections'){loadSteam();loadPatreon();}
- else loadDonationPrivacy();
 }
 
 async function loadAccount(){
@@ -56,7 +55,18 @@ async function loadAccount(){
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();showAvatar(me.avatarUrl);$('#authState').hidden=true;restoreRoles();$('#profile').hidden=false;showSection();loadRoles();
+  me=await response.json();
+  saved=me.settings;
+  fill(saved);
+  fillDonationPrivacy(me.donationPrivacy);
+  $('#preferenceFields').disabled=false;
+  $('#donationPrivacyFields').disabled=false;
+  $('#discordId').textContent=me.discordId;
+  $('#accountId').textContent=me.id;
+  showName();showAvatar(me.avatarUrl);restoreRoles();updateForm();
+  $('#authState').hidden=true;
+  $('#profile').hidden=false;
+  showSection();loadRoles();
 
  }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 
@@ -279,12 +289,6 @@ async function readDonationPrivacy(response){
  const value=await response.json();
  if(typeof value?.anonymous!=='boolean'||typeof value?.showAmount!=='boolean')throw Error('Invalid settings');
  return value;
-}
-async function loadDonationPrivacy(){
- if(donationPrivacyBusy)return;donationPrivacyBusy=true;$('#donationPrivacyFields').disabled=true;updateForm();donationNotice('');
- try{fillDonationPrivacy(await readDonationPrivacy(await fetch('/api/account/donations',{cache:'no-store'})));$('#donationPrivacyFields').disabled=false;}
- catch{donationNotice('Settings unavailable. Refresh to try again.');}
- finally{donationPrivacyBusy=false;updateForm();}
 }
 async function saveDonationPrivacy(){
  if(donationPrivacyBusy||!donationPrivacy)return;
