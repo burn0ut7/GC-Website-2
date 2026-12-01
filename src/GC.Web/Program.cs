@@ -14,8 +14,8 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 // Optional private local configuration. Environment/command-line settings still win.
 var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
-builder.Configuration.AddJsonFile(privateSettings ?? "appsettings.Local.json", optional: privateSettings is null, reloadOnChange: false)
-    .AddEnvironmentVariables().AddCommandLine(args);
+PrivateWebSettings.Load(builder.Configuration, privateSettings);
+builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
 
 var connectionString = builder.Configuration.GetConnectionString("Gc");
 bool provision = args.Contains("--setup-database", StringComparer.Ordinal);
