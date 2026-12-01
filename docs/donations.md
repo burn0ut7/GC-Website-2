@@ -24,7 +24,7 @@ These are **upcoming gross monthly pledges**, not payments received, net payouts
 
 ## Privacy
 
-Account > Donation privacy lets each signed-in person hide their identity or opt into sharing the estimated monthly amount. Default: linked website/Discord name visible, amount hidden. Full anonymity overrides amount visibility and removes the name, avatar and tenure from public responses. Unlinked patrons are anonymous. Anonymous supporters are combined into one count; totals still include them. Aggregate totals can permit inference in small groups, so hidden amounts mean no per-person amount disclosure, not a mathematical secrecy guarantee.
+Account > Profile & preferences > Donation privacy lets each signed-in person hide their identity or opt into sharing the estimated monthly amount. Default: linked website/Discord name visible, amount hidden. Full anonymity overrides amount visibility and removes the name, avatar and tenure from public responses. Unlinked patrons are anonymous. Anonymous supporters are combined into one count; totals still include them. Aggregate totals can permit inference in small groups, so hidden amounts mean no per-person amount disclosure, not a mathematical secrecy guarantee.
 
 The public API joins current profile choices on each request and sends no internal user/Patreon IDs, tokens, raw Patreon names or hidden per-person amounts. Responses are `no-store`; privacy changes take effect on the next page fetch. Names sort alphabetically, never by hidden donation amount. Unlinking Patreon removes the website identity from the list while retaining campaign totals. Discord avatars are captured on subsequent Discord sign-in; older accounts show initials until they sign in again. Image failures also show initials.
 

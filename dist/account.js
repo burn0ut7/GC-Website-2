@@ -18,7 +18,7 @@ function updateForm(){const changed=dirty();$('#saveSettings').disabled=busy||!c
 
 function showName(){const name=saved?.displayName||me.name;$('#accountName').textContent=name;$('#initials').textContent=Array.from(name).slice(0,2).join('').toUpperCase();}
 
-function showSection(){const section=['connections','roles','donations'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';for(const name of ['preferences','connections','roles','donations'])$('#'+name).hidden=name!==section;document.querySelectorAll('[data-section]').forEach(link=>{if(link.dataset.section===section)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});}
+function showSection(){const section=['connections','roles'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';for(const name of ['preferences','connections','roles'])$('#'+name).hidden=name!==section;document.querySelectorAll('[data-section]').forEach(link=>{if(link.dataset.section===section)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});}
 
 async function loadSettings(){
 
