@@ -34,13 +34,10 @@ builder.Services.AddQuartz("GC", options =>
         store.UseClustering();
     });
     var key = new JobKey("heartbeat");
-    if(builder.Configuration.GetValue<bool>("Catalog:Enabled") || !string.IsNullOrWhiteSpace(builder.Configuration["Catalog:LocalMission:Manifest"]))
-    {
-        var catalog=new JobKey("mission-catalog");
-        options.AddJob<CatalogJob>(job=>job.WithIdentity(catalog));
-        options.AddTrigger(trigger=>trigger.WithIdentity("catalog-every-10-minutes").ForJob(catalog).StartNow()
-            .WithSimpleSchedule(schedule=>schedule.WithInterval(TimeSpan.FromMinutes(10)).RepeatForever()));
-    }
+    var catalog=new JobKey("mission-catalog");
+    options.AddJob<CatalogJob>(job=>job.WithIdentity(catalog));
+    options.AddTrigger(trigger=>trigger.WithIdentity("catalog-every-10-minutes").ForJob(catalog).StartNow()
+        .WithSimpleSchedule(schedule=>schedule.WithInterval(TimeSpan.FromMinutes(10)).RepeatForever()));
     options.AddJob<HeartbeatJob>(job => job.WithIdentity(key));
     options.AddTrigger(trigger => trigger.WithIdentity("heartbeat-every-30-seconds")
         .ForJob(key).WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromSeconds(30))
@@ -68,17 +65,14 @@ builder.Services.AddQuartz("GC", options =>
     }
 });
 builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+builder.Services.AddHostedService<CatalogRefreshListener>();
 var host = builder.Build();
 if (!await Database.IsReady(host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(), default))
     throw new InvalidOperationException("Apply database migrations before starting the worker.");
 if(args.Contains("--catalog-once"))
 {
-    using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(60)};
     var database=host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();
-    await CatalogJob.RefreshLocal(database,builder.Configuration,default);
-    if (builder.Configuration.GetValue<bool>("Catalog:Enabled"))
-        foreach(var source in builder.Configuration.GetSection("Catalog:Sources").Get<CatalogSource[]>()??[])
-            await new CatalogSync(http).Sync(database,source,default);
+    await CatalogJob.Refresh(database, builder.Configuration, host.Services.GetRequiredService<ILogger<CatalogJob>>(), default);
     if(builder.Configuration.GetValue<bool>("Missions:Enabled"))await MissionDetails.Backfill(database,builder.Configuration["Ingest:ArchivePath"]!,default);
     Console.WriteLine("Mission catalogue updated.");return;
 }

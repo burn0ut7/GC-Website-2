@@ -6,7 +6,7 @@ Open `/missions`. Definitions come from the configured GitHub repositories; a pl
 
 Copy `docs/examples/appsettings.Worker.example.json` to `appsettings.Worker.Local.json` in the website root. Set its database connection using a worker account. The file is gitignored and must stay private. The worker's working directory must be this root (including when installed as a Windows service). Environment variables override the file. Apply migrations with the schema-owner account, then `scripts/Grant-Runtime-Access.sql` using the correct runtime role names.
 
-`Catalog.Sources` contains repository and branch. Defaults are the GC missions and training repositories on `master`. No GitHub token or webhook setup is needed for these public repositories. Private repositories are not supported in this slice. Do not enable multiple copies with different source configurations; source advisory locks prevent simultaneous refreshes but do not arbitrate configuration differences.
+`Catalog.Sources` contains repository and branch. In GitHub mode the list follows the configured repositories and hides the local test library after successful sync. Defaults are the GC missions and training repositories on `master`. No GitHub token or webhook setup is needed for these public repositories. Private repositories are not supported in this slice. Do not enable multiple copies with different source configurations; source advisory locks prevent simultaneous refreshes but do not arbitrate configuration differences.
 
 Enable `Missions.Enabled` with the private `Ingest.ArchivePath` to project received statistics/history and backfill team details from existing validated archives. Delivery and telemetry projection retain their separate configuration switches; catalogue synchronization does not enable file delivery implicitly.
 
@@ -14,7 +14,7 @@ Enable `Missions.Enabled` with the private `Ingest.ArchivePath` to project recei
 
 The importer pins a complete GitHub tree to a commit, reads `Missions/**/*.conf` and the paired `.conf.meta`, and stores native scenario/world GUIDs. The actual path wins over stale `Name` paths inside meta files. A changed snapshot is published atomically. Deleted definitions become archived, preserving history. HTTP failures retain the last successful snapshot and expose an error in `/api/catalog/status`.
 
-An invalid individual header/sidecar produces a visible source issue. Its previous valid definition is retained, if present; a new invalid header is omitted. Duplicate native scenario IDs or a truncated tree reject the snapshot. Importer version changes reparse cached definitions.
+An invalid individual header/sidecar produces a visible source issue. Its previous valid definition is retained, if present; a new malformed header is omitted. A valid mission header missing its .conf.meta is listed by name with launch disabled until its native identity arrives. Duplicate native scenario IDs or a truncated tree reject the snapshot. Importer version changes reparse cached definitions.
 
 Metadata comes from the native Lobby2 `m_GC_Catalog` block, existing GC `m_GC_Metadata`, and optional authored sidecars named `Example.conf.metadata.json`. Explicit sidecar fields override header values; omitted fields preserve header values. Recognized title prefixes are only the legacy mission-type fallback:
 
@@ -42,11 +42,11 @@ The server uses the existing HTTPS machine credential configured under `Ingest` 
 - `GET /api/v1/catalog/{id}/sessions?offset=0`: only the authenticated server's sessions.
 - Existing `/api/v1/missions/{sessionId}`, `/players`, `/events` retain session semantics and server scope.
 
-Archived entries have `available:false` and must not be offered as launchable scenarios. Repository presence does not prove the addon/version is installed on a particular game server. The server should validate `scenarioId` against its installed resources before offering/launching a mission. This slice exposes the read contract; mission voting, scheduling and a Lobby2 mission-selection consumer remain separate work.
+The website queues the native scenario resource from GitHub for an available mission. Operators publish the add-on separately. The game-server worker reports the launch outcome. Archived entries and headers awaiting a native scenario ID appear with `available:false`.
 
 ## Local test library
 
-The local setup lists only Arland Lobby. Remote catalogue updates stay disabled. The worker reads the paths in `Catalog:LocalMission:Manifest`, and `Header` at startup and every ten minutes. Refresh mission metadata in Workbench after editing the mission. The list and detail page use the same imported record.
+The default worker imports the GitHub sources, including on installations with the old local-only `Catalog:Enabled=false` setting. Set `Catalog:Mode` to `local` only for an explicit local test library. In that mode: The worker reads the paths in `Catalog:LocalMission:Manifest`, and `Header` at startup and every ten minutes. Refresh mission metadata in Workbench after editing the mission. The list and detail page use the same imported record.
 
 To reproduce after applying migrations, run the website executable with the schema-owner connection and arguments `--import-local-mission data/mission-catalog/arland-lobby.json --replace-mission-list`. Run from the checkout. This hides prior entries and upserts the test definition without changing its identity on repeat imports. Omit the replacement flag to add a definition without hiding others.
 
@@ -118,8 +118,7 @@ Run from the website checkout using the schema-owner connection:
 dotnet artifacts/build/web/bin/Release/net10.0/GC.Web.dll --import-local-mission data/mission-catalog/arland-lobby.json --mission-header "C:\Users\Gray\Documents\My Games\ArmaReforgerWorkbench\addons\Lobby2\Configs\Missions\Gray\ArlandLobby.conf"
 ```
 
-Generated content is read directly from the supplied native header. `--mission-content` is retired and rejected. These are explicit local CLI file inputs, never remote-controlled server paths. The manifest retains stable local identity and historical world aliases; the header supplies mission metadata. This updates Arland without listing old repository missions or deleting history. The local test setup intentionally keeps repository sync disabled.
+Generated content is read directly from the supplied native header. `--mission-content` is retired and rejected. These are explicit local CLI file inputs, never remote-controlled server paths. The manifest retains stable local identity and historical world aliases; the header supplies mission metadata. This updates Arland without listing old repository missions or deleting history. Explicit local mode skips repository synchronization.
 
 ### World-derived slots (2026-11-03)
 GC catalogue minimum/recommended counts and manual forces are retired. Player Count on the mission header supplies capacity. The optional world sidecar now contains playerSlots (group, index, faction, prefab, name, loadoutFaction); website intake validates these and mission details lists them. Factions display observed keys, not every configured/unused faction. Loadout prefab references are authored choices, not resolved runtime variants or full inventory snapshots. Regenerate with Save Mission and Metadata; Ctrl+S alone does not refresh the sidecar.
-

@@ -22,11 +22,15 @@ public static class MissionCatalog
         };
         var direction=descending?"DESC":"ASC";
         await using var q = db.CreateCommand($"""
+            WITH plays AS MATERIALIZED (
+                SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play
+                FROM gc.catalog_sessions WHERE metadata->>'status' IN {PlayedStatuses}
+                GROUP BY catalog_id
+            )
             SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,m.metadata->'data',m.updated_at,
-                (SELECT count(*) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN {PlayedStatuses}) AS play_count,
-                (SELECT max(started_at) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id AND s.metadata->>'status' IN {PlayedStatuses}) AS last_play,
-                m.scenario_guid,m.scenario_path,m.world_guid
-            FROM gc.catalog_missions m
+                coalesce(plays.play_count,0) AS play_count, plays.last_play,
+                coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid
+            FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             LEFT JOIN LATERAL (
                 SELECT CASE WHEN count(DISTINCT item->>'Name')=1 THEN min(item->>'Name') END name
                 FROM jsonb_array_elements($4::jsonb) item
@@ -52,7 +56,7 @@ public static class MissionCatalog
 
     public static async Task<object?> Detail(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
-        await using var q=db.CreateCommand("SELECT repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,max_players,metadata->'data',available,updated_at FROM gc.catalog_missions WHERE id=$1");
+        await using var q=db.CreateCommand("SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,metadata->'data',available,updated_at FROM gc.catalog_missions WHERE id=$1");
         q.Parameters.AddWithValue(id); await using var r=await q.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),
@@ -62,7 +66,7 @@ public static class MissionCatalog
 
     public static async Task<object> Status(NpgsqlDataSource db,CancellationToken ct)
     {
-        await using var q=db.CreateCommand("SELECT repository,branch,commit_sha,checked_at,succeeded_at,error,issues FROM gc.catalog_sources s WHERE EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.listed) ORDER BY repository");
+        await using var q=db.CreateCommand("SELECT repository,branch,commit_sha,checked_at,succeeded_at,error,issues FROM gc.catalog_sources s WHERE s.repository NOT LIKE 'local/%' OR EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.listed) ORDER BY repository");
         var sources=new List<object>(); await using(var r=await q.ExecuteReaderAsync(ct))
             while(await r.ReadAsync(ct)) sources.Add(new { repository=r.GetString(0),branch=r.GetString(1),commit=r.IsDBNull(2)?null:r.GetString(2),
                 checkedAt=r.IsDBNull(3)?(DateTime?)null:r.GetDateTime(3),succeededAt=r.IsDBNull(4)?(DateTime?)null:r.GetDateTime(4),error=r.IsDBNull(5)?null:r.GetString(5),issues=JsonSerializer.Deserialize<JsonElement>(r.GetString(6)) });

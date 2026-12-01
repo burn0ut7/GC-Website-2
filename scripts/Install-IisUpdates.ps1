@@ -23,7 +23,7 @@ try {
     $dir = Join-Path $env:ProgramFiles "GC Website Updates\$SiteName"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-IisWebsite.ps1') -Destination $dir -Force
-    $state = @{ Site = $SiteName; Origin = $PublicOrigin.GetLeftPart('Authority') }
+    $state = @{ Site = $SiteName; Pool = $pool.Name; Origin = $PublicOrigin.GetLeftPart('Authority') }
     if ($Checkout) {
         $Checkout = (Resolve-Path -LiteralPath $Checkout).Path
         if ($path -notin @("$Checkout\artifacts\iis\blue","$Checkout\artifacts\iis\green")) {
@@ -64,5 +64,10 @@ try {
     $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -OperatorRefresh"
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
     Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+    $restartSubscription = $subscription.Replace('EventID=110','EventID=111')
+    $restartTrigger = New-CimInstance -ClientOnly -CimClass $eventClass -Property @{ Enabled = $true; Subscription = $restartSubscription }
+    $restartAction = New-ScheduledTaskAction -Execute $action.Execute -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -RestartOnly"
+    Register-ScheduledTask -TaskName "GC Website Restart - $SiteName" -Action $restartAction -Trigger $restartTrigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+    Set-PoolVariable 'GC_RESTART_EVENT' '111'
     $iis.CommitChanges()
 } finally { $iis.Dispose() }

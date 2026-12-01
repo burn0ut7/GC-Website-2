@@ -80,6 +80,12 @@ The launcher builds the web and worker, runs the existing managed database migra
 
 GitHub Actions builds and publishes the website package on pushes to main. An operator opens **Explore > Diagnostics > Refresh from GitHub** to install the published update. The IIS task runs under its built-in service identity. Worker updates and schema migrations use the existing server launcher. After a refresh, verify the live SHA, database readiness and affected feature.
 
+### Manually requested website operations
+
+On a checkout installation, run the updated launcher once to apply migration 019, start the GitHub catalog worker and register the dedicated IIS recycle task. In GitHub Actions, select **GC site operations**, choose `main`, and manually dispatch `update`, `restart`, or `refresh-missions`. The CLI equivalent is `gh workflow run site-operations.yml --ref main -f operation=refresh-missions`. An ordinary push only builds a release.
+
+The workflow sends a short-lived GitHub identity token to a fixed HTTPS POST route under `/api/operations`. The site checks the repository ID, branch, workflow identity, audience and manual event type. Update uses the installed package updater. Restart recycles the dedicated website pool. Mission refresh wakes the catalog worker, which imports the configured repositories. The workflow checks the public revision, process instance or catalog timestamps as appropriate. Normal ten-minute reconciliation also runs if a worker is offline when notified.
+
 ### Remote diagnostics
 
 Set `Discord:DiagnosticsRoleId` and `Discord:OperatorRoleId` to dedicated Discord role IDs in the private checkout settings and recycle the website pool. Assign the diagnostics role to the maintainer first. Existing Developer membership alone grants neither permission. An operator can also read diagnostics. After signing in, open **Explore > Diagnostics**.

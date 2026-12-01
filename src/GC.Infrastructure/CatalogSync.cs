@@ -49,7 +49,7 @@ public sealed class CatalogSync(HttpClient http)
         using var commit=JsonDocument.Parse(await Read(api+"/git/ref/heads/"+EscapePath(source.Branch),2*1024*1024,ct));
         var sha=commit.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
         if(!Regex.IsMatch(sha,"^[0-9a-f]{40}$"))throw new InvalidDataException("Invalid commit");
-        await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3)",connection)) {
+        await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '2' OR (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3))",connection)) {
             prior.Parameters.AddWithValue(source.Repository);prior.Parameters.AddWithValue(source.Branch);
             prior.Parameters.AddWithValue(ParserVersion.ToString());
             if(await prior.ExecuteScalarAsync(ct) is string previous && previous==sha) {
@@ -64,7 +64,7 @@ public sealed class CatalogSync(HttpClient http)
         var paths=files.Keys.Where(p=>(p.StartsWith("Missions/",StringComparison.OrdinalIgnoreCase)||p.StartsWith("Configs/Missions/",StringComparison.OrdinalIgnoreCase))&&p.EndsWith(".conf",StringComparison.OrdinalIgnoreCase)).Order().ToArray();
         if(paths.Length==0||paths.Length>5000)throw new InvalidDataException("Unexpected mission count");
         var old=new Dictionary<string,CatalogMission>();
-        await using(var cached=new NpgsqlCommand("SELECT metadata->>'snapshot' FROM gc.catalog_missions WHERE repository=$1",connection)) {
+        await using(var cached=new NpgsqlCommand("SELECT metadata->>'snapshot' FROM gc.catalog_missions WHERE repository=$1 ORDER BY listed,available,updated_at",connection)) {
             cached.Parameters.AddWithValue(source.Repository);await using var r=await cached.ExecuteReaderAsync(ct);
             while(await r.ReadAsync(ct))if(!r.IsDBNull(0)) {var m=JsonSerializer.Deserialize<CatalogMission>(r.GetString(0),Json)!;old[m.ScenarioPath]=m;}
         }
@@ -73,14 +73,15 @@ public sealed class CatalogSync(HttpClient http)
         var tasks=paths.Select(async path=>{
             await throttle.WaitAsync(ct);
             try {
-                if(!files.TryGetValue(path+".meta",out var metaHash))throw new InvalidDataException("Missing scenario identity");
+                var hasIdentity = files.TryGetValue(path+".meta",out var metaHash);
+                if (!hasIdentity) issues.Add(new { path, reason="missing_scenario_identity", retained=false });
                 var sidecar=path+".metadata.json";
                 var catalog=path+".catalog";
                 var raw="https://raw.githubusercontent.com/"+source.Repository+"/"+sha+"/";
-                var content=await Read(raw+EscapePath(path),8*1024*1024,ct);
                 var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ParserVersion+files[path]+metaHash+files.GetValueOrDefault(sidecar)+files.GetValueOrDefault(catalog))));
                 if(old.TryGetValue(path,out var known)&&known.SourceHash==hash)return known;
-                var meta=await Read(raw+EscapePath(path+".meta"),1024*1024,ct);
+                var content=await Read(raw+EscapePath(path),8*1024*1024,ct);
+                var meta=hasIdentity ? await Read(raw+EscapePath(path+".meta"),1024*1024,ct) : null;
                 var extra=files.ContainsKey(sidecar)?await Read(raw+EscapePath(sidecar),1024*1024,ct):null;
                 var summary=files.ContainsKey(catalog)?await Read(raw+EscapePath(catalog),8*1024*1024,ct):null;
                 return Parse(path,content,meta,extra,hash,summary);
@@ -91,25 +92,47 @@ public sealed class CatalogSync(HttpClient http)
         }).ToArray();
         var missions=(await Task.WhenAll(tasks)).Where(m=>m is not null).Select(m=>m!).ToArray();
         if(missions.Length==0)throw new InvalidDataException("No valid mission headers");
-        if(missions.Select(m=>m.ScenarioGuid).Distinct().Count()!=missions.Length)throw new InvalidDataException("Duplicate scenario identity");
+        var identified=missions.Where(m=>m.ScenarioGuid.Length>0).ToArray();
+        if(identified.Select(m=>m.ScenarioGuid).Distinct().Count()!=identified.Length)throw new InvalidDataException("Duplicate scenario identity");
         await using var transaction=await connection.BeginTransactionAsync(ct);
-        await using(var retire=new NpgsqlCommand("UPDATE gc.catalog_missions SET available=false WHERE repository=$1",connection,transaction)) {
+        await using(var retire=new NpgsqlCommand("UPDATE gc.catalog_missions SET available=false,listed=(listed AND scenario_guid IS NOT NULL) WHERE repository=$1",connection,transaction)) {
             retire.Parameters.AddWithValue(source.Repository);await retire.ExecuteNonQueryAsync(ct);
         }
         foreach(var m in missions) {
-            var metadata=JsonSerializer.Serialize(new { data=m.Metadata,snapshot=m },Json);
-            await using var save=new NpgsqlCommand("""
-                INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,max_players,metadata,source_hash)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-                ON CONFLICT(repository,scenario_guid) DO UPDATE SET world_guid=excluded.world_guid,scenario_path=excluded.scenario_path,
+            // Promote a pending header in place when its .meta arrives. Preserve stable links.
+            if (m.ScenarioGuid.Length>0 && old.TryGetValue(m.ScenarioPath,out var prior) && prior.ScenarioGuid.Length==0)
+            {
+                await using var promote=new NpgsqlCommand("""
+                    UPDATE gc.catalog_missions SET scenario_guid=$3 WHERE repository=$1 AND scenario_path=$2 AND scenario_guid IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions WHERE repository=$1 AND scenario_guid=$3)
+                    """,connection,transaction);
+                promote.Parameters.AddWithValue(source.Repository);promote.Parameters.AddWithValue(m.ScenarioPath);promote.Parameters.AddWithValue(m.ScenarioGuid);
+                await promote.ExecuteNonQueryAsync(ct);
+            }
+            var conflict=m.ScenarioGuid.Length==0 ? "(repository,scenario_path) WHERE scenario_guid IS NULL" : "(repository,scenario_guid)";
+            var metadata=JsonSerializer.Serialize(new { indexVersion=2,data=m.Metadata,snapshot=m },Json);
+            await using var save=new NpgsqlCommand($"""
+                INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,max_players,metadata,source_hash,available)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                ON CONFLICT {conflict} DO UPDATE SET world_guid=excluded.world_guid,scenario_path=excluded.scenario_path,
                     name=excluded.name,author=excluded.author,description=excluded.description,tags=excluded.tags,max_players=excluded.max_players,
-                    metadata=excluded.metadata,source_hash=excluded.source_hash,available=true,
+                    metadata=excluded.metadata,source_hash=excluded.source_hash,available=excluded.available,listed=true,
                     updated_at=CASE WHEN gc.catalog_missions.source_hash<>excluded.source_hash THEN now() ELSE gc.catalog_missions.updated_at END
                 """,connection,transaction);
-            save.Parameters.AddWithValue(Guid.NewGuid());save.Parameters.AddWithValue(source.Repository);save.Parameters.AddWithValue(m.ScenarioGuid);
+            save.Parameters.AddWithValue(Guid.NewGuid());save.Parameters.AddWithValue(source.Repository);save.Parameters.AddWithValue(NpgsqlDbType.Text,m.ScenarioGuid.Length==0 ? DBNull.Value : m.ScenarioGuid);
             save.Parameters.AddWithValue(m.WorldGuid);save.Parameters.AddWithValue(m.ScenarioPath);save.Parameters.AddWithValue(m.Name);save.Parameters.AddWithValue(m.Author);
             save.Parameters.AddWithValue(m.Description);save.Parameters.AddWithValue(m.Tags);save.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)m.MaxPlayers??DBNull.Value);
-            save.Parameters.AddWithValue(NpgsqlDbType.Jsonb,metadata);save.Parameters.AddWithValue(m.SourceHash);await save.ExecuteNonQueryAsync(ct);
+            save.Parameters.AddWithValue(NpgsqlDbType.Jsonb,metadata);save.Parameters.AddWithValue(m.SourceHash);save.Parameters.AddWithValue(m.ScenarioGuid.Length>0);await save.ExecuteNonQueryAsync(ct);
+        }
+        await using(var superseded=new NpgsqlCommand("""
+            UPDATE gc.catalog_missions old SET listed=false
+            WHERE old.repository=$1 AND old.listed AND NOT old.available AND old.scenario_guid IS NOT NULL
+            AND EXISTS (SELECT 1 FROM gc.catalog_missions pending WHERE pending.repository=old.repository
+                        AND pending.scenario_path=old.scenario_path AND pending.scenario_guid IS NULL AND pending.listed)
+            """,connection,transaction))
+        {
+            superseded.Parameters.AddWithValue(source.Repository);
+            await superseded.ExecuteNonQueryAsync(ct);
         }
         await using(var status=new NpgsqlCommand("UPDATE gc.catalog_sources SET branch=$2,commit_sha=$3,checked_at=now(),succeeded_at=now(),error=NULL,issues=$4::jsonb WHERE repository=$1",connection,transaction)) {
             status.Parameters.AddWithValue(source.Repository);status.Parameters.AddWithValue(source.Branch);status.Parameters.AddWithValue(sha);status.Parameters.AddWithValue(JsonSerializer.Serialize(issues));await status.ExecuteNonQueryAsync(ct);
@@ -117,13 +140,13 @@ public sealed class CatalogSync(HttpClient http)
         await transaction.CommitAsync(ct);
     }
 
-    public static CatalogMission Parse(string path,string conf,string meta,string? extra,string hash,string? summary=null)
+    public static CatalogMission Parse(string path,string conf,string? meta,string? extra,string hash,string? summary=null)
     {
         var header=MissionConfig.Read(conf);
-        var scenario=Regex.Match(meta,@"\{([0-9A-Fa-f]{16})\}");
+        var scenario=Regex.Match(meta ?? "",@"\{([0-9A-Fa-f]{16})\}");
         var world=header.Text("World");var worldId=Regex.Match(world,@"^\{([0-9A-Fa-f]{16})\}");
         var name=header.Text("m_sName");
-        if(!scenario.Success||!worldId.Success||string.IsNullOrWhiteSpace(name))throw new InvalidDataException("Incomplete mission header");
+        if((meta is not null && !scenario.Success)||!worldId.Success||string.IsNullOrWhiteSpace(name))throw new InvalidDataException("Incomplete mission header");
         var prefix=Regex.Match(name,@"^(COOP|CO_TVT|COTVT|TVT|LOL|TRNG|TEST|BROKEN)(?=\b|[0-9])",RegexOptions.IgnoreCase);
         var authored=MissionMetadata.FromHeader(header);
         if(extra is not null)
@@ -142,6 +165,7 @@ public sealed class CatalogSync(HttpClient http)
         var metadata=MissionMetadata.Normalize(input.RootElement,max,prefix.Success?prefix.Value.Replace("_","").ToUpperInvariant():null);
         metadata["parserVersion"]=ParserVersion;metadata["world"]=world;
         metadata["sourceKind"]="repository";
+        if(meta is null) metadata["missingScenarioIdentity"]=true;
         metadata["authoredSource"]=extra is not null?"header-and-sidecar":header.Object("m_GC_Catalog") is not null?"lobby2-header":header.Object("m_GC_Metadata") is not null?"gc-header":"standard-header";
         var declared=metadata["requiredAddonIds"]!.AsArray().Select(x=>x!.GetValue<string>()).ToArray();
         var source=header;

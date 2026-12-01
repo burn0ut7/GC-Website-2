@@ -1,6 +1,6 @@
 # Runs outside the app pool. The installer places this script and site.json
 # under Program Files so the website's read-only identity cannot modify them.
-param([switch]$OperatorRefresh)
+param([switch]$OperatorRefresh, [switch]$RestartOnly)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -67,6 +67,17 @@ try {
         }
         $target = Get-CheckoutIisSite $site.Checkout
         if (!$target -or $target.Name -ne $site.Site -or $target.Pool -ne $site.Pool) { throw 'Checkout IIS site or application pool changed.' }
+    }
+    if ($RestartOnly) {
+        $manager = New-Object Microsoft.Web.Administration.ServerManager
+        try {
+            $app = $manager.Sites[$site.Site].Applications['/']
+            $pool = $manager.ApplicationPools[$app.ApplicationPoolName]
+            $users = @($manager.Sites | ForEach-Object { $_.Applications } | Where-Object ApplicationPoolName -eq $pool.Name)
+            if (!$pool -or $pool.Name -ne $site.Pool -or $users.Count -ne 1) { throw 'Dedicated website pool changed.' }
+            $null = $pool.Recycle()
+        } finally { $manager.Dispose() }
+        return
     }
     Write-DeploymentStep 102 "Checking release"
     if (Test-Path -LiteralPath $pending) { Complete-Switch }

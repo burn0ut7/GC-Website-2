@@ -74,6 +74,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<WebsitePageErrors>();
 Identity.Configure(builder);
+SiteOperations.Configure(builder);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -133,13 +134,15 @@ app.UseStaticFiles();
 Identity.Map(app);
 AdminData.Map(app);
 Diagnostics.Map(app);
+SiteOperations.Map(app);
 MapPackages.Map(app);
 Integrations.Map(app);
 CatalogRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
 var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version }));
+var instance = Guid.NewGuid();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version, instance }));
 app.MapGet("/api/ready", async (HttpContext context) =>
 {
     var database = context.RequestServices.GetService<NpgsqlDataSource>();

@@ -1,0 +1,68 @@
+name: GC site operations
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operation on new.globalconflicts.net
+        required: true
+        type: choice
+        options:
+          - refresh-missions
+          - update
+          - restart
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gc-production-site-operations
+  cancel-in-progress: false
+
+jobs:
+  request:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OPERATION: ${{ inputs.operation }}
+      ORIGIN: https://new.globalconflicts.net
+    steps:
+      - name: Request and verify operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            update) gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
+            restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
+            refresh-missions) requested=$(date -u +%s) ;;
+            *) exit 1 ;;
+          esac
+          audience="$ORIGIN/api/operations"
+          token=$(curl -fsS --max-time 15 --get -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$audience" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
+          echo "::add-mask::$token"
+          curl -fsS --max-time 20 -X POST -H "Authorization: Bearer $token" "$audience/$OPERATION"
+          for i in {1..60}; do
+            if [[ "$OPERATION" == refresh-missions ]]; then
+              status=$(curl -fsS --max-time 5 "$ORIGIN/api/catalog/status?check=$GITHUB_RUN_ID-$i" || true)
+              if jq -e --argjson requested "$requested" '
+                [.sources[] | select(.branch != "local")] | length > 0 and all(.[];
+                  .error == null and (.succeededAt | sub("\\.[0-9]+";"") | sub("\\+00:00$";"Z") | fromdateiso8601) >= $requested)
+              ' <<< "$status" >/dev/null; then echo "Mission sources refreshed."; exit 0; fi
+            else
+              health=$(curl -fsS --max-time 5 "$ORIGIN/api/health?check=$GITHUB_RUN_ID-$i" || true)
+              if [[ "$OPERATION" == update ]]; then
+                check=$(jq -r --arg sha "$GITHUB_SHA" '.version | endswith("+"+$sha)' <<< "$health" || true)
+              else
+                check=$(jq -r --arg before "$previous" '.instance != null and .instance != $before' <<< "$health" || true)
+              fi
+              if [[ "$check" == true ]] && curl -fsS --max-time 5 "$ORIGIN/api/ready" | jq -e '.status=="ready"' >/dev/null; then
+                echo "Website operation verified."; exit 0
+              fi
+            fi
+            sleep 8
+          done
+          echo "::error::The operation did not reach its verification condition."; exit 1
