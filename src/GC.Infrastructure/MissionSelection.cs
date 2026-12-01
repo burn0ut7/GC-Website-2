@@ -70,7 +70,7 @@ public static class MissionSelection
     public static async Task<object> Queue(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
         => Envelope(new { status = await QueueStatus(db, server, request, ct), requestId = request.RequestId });
 
-    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
+    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -92,7 +92,8 @@ public static class MissionSelection
             }
         }
         string scenario, metadata, repository, sourceHash;
-        await using (var mission = new NpgsqlCommand("SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash FROM gc.catalog_missions WHERE id=$1 AND available FOR SHARE", connection, transaction))
+        string? resolvedWorld,terrainAddon;
+        await using (var mission = new NpgsqlCommand("SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash,metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId' FROM gc.catalog_missions WHERE id=$1 AND available FOR SHARE", connection, transaction))
         {
             mission.Parameters.AddWithValue(request.MissionId);
             await using var reader = await mission.ExecuteReaderAsync(ct);
@@ -102,12 +103,22 @@ public static class MissionSelection
                 throw new ArgumentException("Mission has no valid scenario");
             scenario = "{" + guid + "}" + path; metadata = reader.GetString(2);
             repository = reader.GetString(3); sourceHash = reader.GetString(4);
+            resolvedWorld=reader.IsDBNull(5)?null:reader.GetString(5);
+            terrainAddon=reader.IsDBNull(6)?null:reader.GetString(6);
+        }
+        if(managedLauncher && resolvedWorld is not null)
+        {
+            // The importer verified this on-disk path against the header's world GUID.
+            var fields=System.Text.Json.Nodes.JsonNode.Parse(metadata)!.AsObject();
+            fields["world"]=resolvedWorld;
+            metadata=fields.ToJsonString();
         }
         using var parsed = JsonDocument.Parse(metadata);
         if (parsed.RootElement.TryGetProperty("missionType", out var type) && type.GetString() == "BROKEN")
             throw new ArgumentException("Mission is marked broken");
         var addons = parsed.RootElement.TryGetProperty("requiredAddonIds", out var declared)
             ? declared.Deserialize<string[]>() ?? [] : [];
+        if(managedLauncher && terrainAddon is not null) addons=addons.Append(terrainAddon).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (addons.Length > 128 || addons.Any(x => x is null || x.Length != 16 || !x.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid addon metadata");
         var manifest = JsonSerializer.Serialize(new {

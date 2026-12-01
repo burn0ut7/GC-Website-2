@@ -10,9 +10,24 @@ public static class WebMissionLaunch
 {
     public sealed record Submission(Guid RequestId);
 
+    internal static Guid Server(IConfiguration config)
+    {
+        var intakeEnabled=config.GetValue<bool>("Ingest:Enabled");
+        Guid.TryParse(config["Ingest:ServerId"],out var intakeServer);
+        var key=config["MissionLaunch:WorkerKey"];
+        var target=config["MissionLaunch:ServerId"];
+        if(string.IsNullOrEmpty(key) && string.IsNullOrEmpty(target)) return intakeEnabled ? intakeServer : Guid.Empty;
+        if(string.IsNullOrWhiteSpace(key) || key.Length<32 || !Guid.TryParse(target,out var server) || server==Guid.Empty)
+            throw new InvalidOperationException("Mission launches require MissionLaunch:ServerId and a private WorkerKey of at least 32 characters.");
+        if(intakeEnabled && server!=intakeServer)
+            throw new InvalidOperationException("MissionLaunch:ServerId must match the enabled Ingest:ServerId for this server.");
+        return server;
+    }
+
     public static void Map(WebApplication app)
     {
-        bool Configured(out Guid server) => Guid.TryParse(app.Configuration["Ingest:ServerId"], out server) && server != Guid.Empty && app.Configuration.GetValue<bool>("Ingest:Enabled");
+        var server=Server(app.Configuration);
+        var managedLauncher=!string.IsNullOrEmpty(app.Configuration["MissionLaunch:WorkerKey"]);
         var group = app.MapGroup("/api/mission-launch");
         group.AddEndpointFilter(async (context, next) =>
         {
@@ -20,7 +35,7 @@ public static class WebMissionLaunch
             return await next(context);
         });
         group.MapGet("/access", async (HttpContext http, IAuthorizationService auth) =>
-            Results.Ok(new { allowed = Configured(out _) && (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
+            Results.Ok(new { allowed = server!=Guid.Empty && (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
                 records = (await auth.AuthorizeAsync(http.User, http, SiteNavigation.AdminPolicy)).Succeeded }));
         group.MapPost("/{id:guid}", async (Guid id, Submission input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {
@@ -28,19 +43,19 @@ public static class WebMissionLaunch
             catch (AntiforgeryValidationException) { return Results.BadRequest(new { error = "Refresh the page and try again." }); }
             var account = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!Guid.TryParse(account, out var user)) return Results.Unauthorized();
-            if (!Configured(out var server) || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db)
+            if (server==Guid.Empty || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db)
                 return Results.StatusCode(503);
             try
             {
                 var request = new MissionSelection.Launch(input.RequestId, id, "website:" + user);
-                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct) });
+                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher) });
             }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException) { return Results.Conflict(); }
         }).RequireAuthorization("mission-launch").RequireRateLimiting("intake");
         group.MapGet("/{id:guid}/{requestId:guid}", async (Guid id, Guid requestId, HttpContext http, CancellationToken ct) =>
         {
-            if (!Configured(out var server) || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db)
+            if (server==Guid.Empty || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db)
                 return Results.StatusCode(503);
             await using var query = db.CreateCommand("""
                 SELECT status FROM gc.mission_launch_requests

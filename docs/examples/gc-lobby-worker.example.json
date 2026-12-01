@@ -1,0 +1,11 @@
+{
+  "apiUrl": "https://new.globalconflicts.net",
+  "credentialEnvironment": "GC_MISSION_LAUNCH_KEY",
+  "stateDirectory": "C:/GC/private/mission-launch-state",
+  "executable": "C:/steamCMD/steamapps/common/Arma Reforger Server/ArmaReforgerServer.exe",
+  "startMission": {
+    "config": "C:/steamCMD/steamapps/common/Arma Reforger Server/configs/new-modpack.json",
+    "profileDirectory": "C:/Users/Administrator/Documents/My Games/ArmaReforger",
+    "addonDownloadDirectory": "C:/Users/Administrator/Documents/My Games/ArmaReforger"
+  }
+}

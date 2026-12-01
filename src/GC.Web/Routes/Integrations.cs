@@ -25,9 +25,13 @@ public static class Integrations
         IResult? AuthorizeServer(HttpContext context)
         {
             if (!enabled) return Results.Json(new { error = "intake_not_configured" }, statusCode: 503);
+            return AuthorizeKey(context, expected);
+        }
+        IResult? AuthorizeKey(HttpContext context, byte[] digest)
+        {
             var header = context.Request.Headers.Authorization.ToString();
             if (!header.StartsWith("Bearer ", StringComparison.Ordinal) ||
-                !CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(Encoding.UTF8.GetBytes(header[7..]))))
+                !CryptographicOperations.FixedTimeEquals(digest, SHA256.HashData(Encoding.UTF8.GetBytes(header[7..]))))
                 return Results.Unauthorized();
             if (!context.Request.IsHttps && !app.Environment.IsDevelopment())
                 return Results.BadRequest(new { error = "https_required" });
@@ -87,21 +91,29 @@ public static class Integrations
             try { return Results.Ok(await MissionSelection.Queue(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, request, ct)); }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "request_conflict" }); }
         });
-        catalog.MapPost("/launch-worker/claim", async (HttpContext context, MissionLaunchQueue.Claim request, CancellationToken ct) =>
+        var launchServer=WebMissionLaunch.Server(app.Configuration);
+        var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
+        var workerDigest=string.IsNullOrEmpty(workerKey) ? expected : SHA256.HashData(Encoding.UTF8.GetBytes(workerKey));
+        var worker=app.MapGroup("/api/v1/catalog/launch-worker").RequireRateLimiting("intake");
+        worker.AddEndpointFilter((context,next)=>{
+            if(launchServer==Guid.Empty) return ValueTask.FromResult<object?>(Results.Json(new { error="launch_worker_not_configured" },statusCode:503));
+            return AuthorizeKey(context.HttpContext,workerDigest) is {} denial ? ValueTask.FromResult<object?>(denial) : next(context);
+        });
+        worker.MapPost("/claim", async (HttpContext context, MissionLaunchQueue.Claim request, CancellationToken ct) =>
         {
             try
             {
-                var assignment = await MissionLaunchQueue.Take(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, request, ct);
+                var assignment = await MissionLaunchQueue.Take(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), launchServer, request, ct);
                 return assignment is null ? Results.NoContent() : Results.Ok(assignment);
             }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "launch_already_claimed" }); }
             catch (ArgumentException) { return Results.BadRequest(new { error = "invalid_claim" }); }
         });
-        catalog.MapPost("/launch-worker/{id:guid}/result", async (HttpContext context, Guid id, MissionLaunchQueue.Completion result, CancellationToken ct) =>
+        worker.MapPost("/{id:guid}/result", async (HttpContext context, Guid id, MissionLaunchQueue.Completion result, CancellationToken ct) =>
         {
             try
             {
-                return await MissionLaunchQueue.Finish(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, id, result, ct)
+                return await MissionLaunchQueue.Finish(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), launchServer, id, result, ct)
                     ? Results.Ok(new { status = result.Status }) : Results.Conflict(new { error = "claim_or_outcome_conflict" });
             }
             catch (ArgumentException) { return Results.BadRequest(new { error = "invalid_outcome" }); }

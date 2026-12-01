@@ -80,7 +80,7 @@ async function showMission(m) {
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !(access.allowed && m.available && m.scenarioId && meta.missionType!=='BROKEN');
-  $('loadMessage').textContent = 'The current session will end and '+m.name+' will load.';
+  $('loadMessage').textContent = 'Launching '+m.name+' will end any current session on the server.';
   if(access.allowed && (requestId=sessionStorage.getItem(requestKey))) monitor();
   await Promise.all([plays(),summary]);
 }
@@ -159,7 +159,7 @@ const playOrder=GCTables.controls($('playsTable'),{keys:['date','duration','play
 $('playStatus').onchange=()=>plays();
 $('playDates').onchange=()=>plays();
 
-const states={queued:'Queued for launch',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
+const states={queued:'Queued. Waiting for the GC Lobby launcher…',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
 function finish(status) {
   $('launchStatus').textContent=states[status];
   if(['completed','failed','cancelled'].includes(status)) {

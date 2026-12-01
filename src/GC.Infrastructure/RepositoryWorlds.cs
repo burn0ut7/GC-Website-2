@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace GC.Infrastructure;
 
 public sealed record MissionTerrain(string Name, string? AddonId);
-public sealed record RepositoryMissionFacts(string Version, MissionTerrain? Terrain, string[] PackDependencies);
+public sealed record RepositoryMissionFacts(string Version, MissionTerrain? Terrain, string[] PackDependencies, string? ResolvedWorld=null);
 
 // Resolve world identities from the same commit as the mission header. A resource hint
 // may retain an old filename after a world is moved or renamed.
@@ -25,7 +25,7 @@ internal sealed class RepositoryWorlds
         this.read=read;
         var inputs=files.Where(f=>f.Key.EndsWith(".ent",StringComparison.OrdinalIgnoreCase) ||
             f.Key.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase) || f.Key=="addon.gproj").OrderBy(f=>f.Key,StringComparer.Ordinal);
-        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("1\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
+        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("2\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
         identities=new(async ()=>{
             var byId=new ConcurrentBag<(string Id,string Path)>();
             await Parallel.ForEachAsync(files.Keys.Where(p=>p.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase)),
@@ -48,6 +48,7 @@ internal sealed class RepositoryWorlds
         var index=await identities.Value;
         var world=mission.Metadata.GetProperty("world").GetString()!;
         MissionTerrain? terrain=null;
+        string? resolvedWorld=null;
         var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while(seen.Add(world) && seen.Count<=32)
         {
@@ -68,11 +69,12 @@ internal sealed class RepositoryWorlds
                 terrain=Terrain(id,hint,seen.Count>1);
                 break;
             }
+            if(seen.Count==1 && id.Length>0)resolvedWorld="{"+id+"}"+path;
             var parent=Regex.Match(await Blob(path),"(?m)^\\s*Parent\\s*\"([^\"]+)\"");
             if(!parent.Success)break;
             world=parent.Groups[1].Value;
         }
-        return new(Version,terrain,await dependencies.Value);
+        return new(Version,terrain,await dependencies.Value,resolvedWorld);
     }
 
     private static MissionTerrain? Terrain(string id,string path,bool inherited)

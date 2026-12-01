@@ -49,7 +49,7 @@ public sealed class CatalogSync(HttpClient http)
         using var commit=JsonDocument.Parse(await Read(api+"/git/ref/heads/"+EscapePath(source.Branch),2*1024*1024,ct));
         var sha=commit.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
         if(!Regex.IsMatch(sha,"^[0-9a-f]{40}$"))throw new InvalidDataException("Invalid commit");
-        await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '3' OR (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3))",connection)) {
+        await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '4' OR (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3))",connection)) {
             prior.Parameters.AddWithValue(source.Repository);prior.Parameters.AddWithValue(source.Branch);
             prior.Parameters.AddWithValue(ParserVersion.ToString());
             if(await prior.ExecuteScalarAsync(ct) is string previous && previous==sha) {
@@ -113,7 +113,7 @@ public sealed class CatalogSync(HttpClient http)
                 await promote.ExecuteNonQueryAsync(ct);
             }
             var conflict=m.ScenarioGuid.Length==0 ? "(repository,scenario_path) WHERE scenario_guid IS NULL" : "(repository,scenario_guid)";
-            var metadata=JsonSerializer.Serialize(new { indexVersion=3,repositoryFacts=m.RepositoryFacts,data=m.Metadata,snapshot=m },Json);
+            var metadata=JsonSerializer.Serialize(new { indexVersion=4,repositoryFacts=m.RepositoryFacts,data=m.Metadata,snapshot=m },Json);
             await using var save=new NpgsqlCommand($"""
                 INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,max_players,metadata,source_hash,available)
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)

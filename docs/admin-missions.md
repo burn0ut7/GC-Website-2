@@ -23,7 +23,7 @@ GUID table. The importer unions those GUIDs with explicit requirements; it does
 not include every addon that happened to be loaded in the editor. Coverage remains
 `authored_container_graph_partial`, not a certification of dynamic dependencies.
 
-The existing server-scoped Ingest credential authorizes these machine endpoints:
+These machine endpoints accept the configured launch worker credential. Installations using the original Ingest setup can continue using its server-scoped credential.
 
 - `POST /api/v1/catalog/launch-worker/claim`, body `{ "claimId": "<uuid>" }`:
   returns an assignment, 204 when no request is queued, or 409 when another claim
@@ -43,4 +43,14 @@ certify engine readiness itself. Website roles do not authorize these routes.
 
 The mission page shows public play dates, durations, recorded player counts, status and outcomes. Winning teams use reported faction results. A winning commander is shown when command history covers the end of the play. Date and status filters apply before pagination. Detailed session links use the existing records permission. The separate `mission-launch` policy defaults to the configured Discord Developer role. Set `MissionLaunch:RoleId` to grant launch to another Discord role independently. POST requests validate the signed-in account's role against Discord again and require the website CSRF token.
 
-With Ingest enabled, the website queues the selected catalogue ID for `Ingest:ServerId`. The browser follows that request through queued, running and terminal states. The request records the website account UUID. The server identity, executable, config and mod selection come from trusted server-side configuration. Run the GC Lobby dedicated worker on that host with its `startMission` settings to use Start-GCMission. Special missions can use a separate catalogue repository and an operator-configured native mission profile.
+The website queues the selected catalogue ID for its configured launch server. The browser follows that request through queued, running and terminal states. The request records the website account UUID. The server identity, executable, config and mod selection come from trusted server-side configuration. Run the GC Lobby dedicated worker on that host with its `startMission` settings to use Start-GCMission. Special missions can use a separate catalogue repository and an operator-configured native mission profile.
+
+
+### Connect the GC Lobby launcher
+
+1. In the website's private configuration, set `MissionLaunch__ServerId` to a stable UUID for the game server and `MissionLaunch__WorkerKey` to a randomly generated secret of at least 32 characters. The equivalent JSON keys are `MissionLaunch.ServerId` and `MissionLaunch.WorkerKey`. If intake is already enabled, use its existing server UUID. The dedicated key authorizes worker claims and results only. Telemetry and recording storage are optional.
+2. On the game host, use the GC Lobby checkout that provides `external/Start-GCMission.bat`. Copy the [worker settings example](examples/gc-lobby-worker.example.json) to a private location. Set the executable, server JSON, profile and download directories to the same paths used by your working batch launcher. Use a separate writable state directory and set the worker account's `GC_MISSION_LAUNCH_KEY` environment variable to the shared secret.
+3. From the GC Lobby checkout, run `py -3.12 external/source/mission-launcher/server_worker.py --settings "C:/GC/private/worker.json"` on the game host. Keep that worker running while the website is allowed to launch missions. It polls outbound over HTTPS and invokes the same launcher implementation packaged in the batch file.
+4. Sign in with the configured Discord launch role, open a mission, choose **Launch on server**, and confirm. **Queued** means the request is waiting for the worker. **Mission loaded** means the launcher acknowledged startup. If startup fails, the worker's private state directory contains the launch log.
+
+For GC Missions the launcher checks the reviewed runtime requirements from its GitHub Dev header, resolves native dependencies, and omits unrelated mods in the template. For other repositories use GC Lobby's mission-specific profiles. The website supplies the selected scenario, verified world path when available, and known required addons, including the terrain. The game host owns its executable, settings, published addons and startup verification.
