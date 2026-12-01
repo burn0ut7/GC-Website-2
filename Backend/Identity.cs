@@ -34,7 +34,7 @@ public static class Identity
     internal static IResult Notice(string title, string message, int status, bool retry = false, string? loginAction = null) =>
         Results.Content($"""
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-1"><link rel="stylesheet" href="/site.css?v=login-1"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/site.css?v=site-frame-2"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
         <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
         <main class="site-page site-notice"><h1>{title}</h1>{(message.Length > 0 ? $"<p>{HtmlEncoder.Default.Encode(message)}</p>" : "")}{(loginAction is null ? "" : $"<p><a class='btn discord-button' href='{HtmlEncoder.Default.Encode(loginAction)}'><img class='discord-icon' src='/discord.svg' width='20' height='20' alt=''>Continue with Discord</a></p>")}{(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main></body></html>
         """, "text/html; charset=utf-8", statusCode: status);

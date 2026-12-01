@@ -6,8 +6,8 @@
 :root {
   background: #191e18;
   scrollbar-gutter: stable;
-  --site-width: 1200px;
-  --site-gutter: clamp(20px, 4vw, 56px);
+  --site-width: 1620px;
+  --site-gutter: clamp(20px, 3vw, 40px);
   --site-header-height: 72px;
   --page-start: 32px;
   --section-gap: 32px;

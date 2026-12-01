@@ -9,6 +9,14 @@ continuous game capture, follow the [production setup guide](docs/windows-produc
 
 Public website: [new.globalconflicts.net](https://new.globalconflicts.net/). Discord sign-in returns to `https://new.globalconflicts.net/auth/discord/callback`.
 
+## Page width standard
+
+Public and protected content pages use a centered frame up to **1,620 CSS pixels** wide. Each side reserves 3% of the viewport width, with a minimum gutter of 20px and a maximum gutter of 40px. Once the frame reaches its width cap, the extra space is split evenly between the margins.
+
+Use `<body class="field">` and put `site-page` on the main content container. For a full-width section background, apply `width: var(--field-width)` and `margin-inline: auto` to its inner content. The shared header, homepage sections and footer follow the same edges. Keep any narrower reading or form widths on elements inside the frame. The playback map fills the viewport below the shared header.
+
+Change the site-wide cap and gutter through `--site-width` and `--site-gutter` in [dist/site.css](dist/site.css).
+
 ## Run the website
 
 On Windows, install the .NET 10 SDK and PostgreSQL tools, then double-click **Launch.cmd**. A fresh installation creates the website database, connects the worker, and prints the database and backup folders. Use **Backup-Database.cmd** to make a database dump. See [storage locations, setup and restore](docs/database.md).

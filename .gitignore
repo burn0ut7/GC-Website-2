@@ -4,6 +4,7 @@ artifacts/
 .vs/
 .env
 .env.*
+*.env
 *.user
 appsettings.Local.json
 .local/
