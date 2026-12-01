@@ -55,7 +55,9 @@ try {
     Set-PoolVariable 'GC_IIS_UPDATE_EVENT' $source
 
     $subscription = "<QueryList><Query><Select Path='Application'>*[System[Provider[@Name='$source'] and EventID=100]]</Select></Query></QueryList>"
-    $trigger = New-CimInstance -ClientOnly -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger -Property @{ Enabled = $true; Subscription = $subscription }
+    # The class metadata includes the MSFT_TaskTrigger base type required by Register-ScheduledTask.
+    $eventClass = Get-CimClass -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger
+    $trigger = New-CimInstance -ClientOnly -CimClass $eventClass -Property @{ Enabled = $true; Subscription = $subscription }
     $script = Join-Path $dir 'Update-IisWebsite.ps1'
     $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
