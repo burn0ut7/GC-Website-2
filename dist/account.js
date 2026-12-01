@@ -216,8 +216,11 @@ function renderRoles(data){
    const title=document.createElement('h3');const dot=document.createElement('span');dot.className='role-dot';dot.setAttribute('aria-hidden','true');
    if(Number.isInteger(role.color)&&role.color>0&&role.color<=0xffffff)dot.style.backgroundColor='#'+role.color.toString(16).padStart(6,'0');
    title.append(dot,document.createTextNode(role.name));
-   const access=document.createElement('p');access.textContent=role.access.length?role.access.join(' · '):'No additional website access';
-   row.append(title,access);list.append(row);
+   row.append(title);
+   if(role.access.length){
+    const access=document.createElement('p');access.textContent=role.access.join(' · ');row.append(access);
+   }
+   list.append(row);
   }
 }
 async function loadRoles(){
