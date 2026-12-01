@@ -75,10 +75,36 @@ public static class DonationSync
                 && next.ValueKind == JsonValueKind.String) cursor = next.GetString();
             if (cursor is not null && (!cursors.Add(cursor) || cursors.Count > 100)) throw new InvalidDataException("Invalid pagination.");
         } while (cursor is not null);
-        await Save(db, campaign, members.Values, token);
+        // The public creator page publishes its own estimate. Never send creator credentials here.
+        long? earnings = null;
+        try
+        {
+            using var response = await client.GetAsync($"https://www.patreon.com/api/campaigns/{campaign}?fields%5Bcampaign%5D=pledge_sum,pledge_sum_currency,earnings_visibility", token);
+            response.EnsureSuccessStatusCode();
+            using var summary = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+            earnings = PublicEarnings(summary.RootElement, campaign);
+        }
+        catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            // Member pledges can still be shown when the public estimate is unavailable.
+        }
+        await Save(db, campaign, members.Values, token, earnings);
     }
 
-    public static async Task Save(NpgsqlDataSource db, string campaign, IEnumerable<Member> members, CancellationToken token)
+    public static long? PublicEarnings(JsonElement root, string campaign)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || !type.ValueEquals("campaign")
+            || !data.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || !id.ValueEquals(campaign)
+            || !data.TryGetProperty("attributes", out var a) || a.ValueKind != JsonValueKind.Object
+            || !a.TryGetProperty("earnings_visibility", out var visibility) || visibility.ValueKind != JsonValueKind.String || !visibility.ValueEquals("public")
+            || !a.TryGetProperty("pledge_sum_currency", out var currency) || currency.ValueKind != JsonValueKind.String || !currency.ValueEquals("USD")
+            || !a.TryGetProperty("pledge_sum", out var amount) || amount.ValueKind != JsonValueKind.Number
+            || !amount.TryGetInt64(out var cents) || cents < 0) return null;
+        return cents;
+    }
+
+    public static async Task Save(NpgsqlDataSource db, string campaign, IEnumerable<Member> members, CancellationToken token, long? publicEarningsCents = null)
     {
         await using var connection = await db.OpenConnectionAsync(token);
         await using var tx = await connection.BeginTransactionAsync(token);
@@ -94,8 +120,8 @@ public static class DonationSync
             insert.Parameters.AddWithValue(NpgsqlDbType.TimestampTz, (object?)member.SupportingSince ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(token);
         }
-        await using var sync = new NpgsqlCommand("INSERT INTO gc.patreon_campaign_sync(campaign_id,checked_at,currency) VALUES($1,now(),'USD') ON CONFLICT(campaign_id) DO UPDATE SET checked_at=excluded.checked_at,currency=excluded.currency", connection, tx);
-        sync.Parameters.AddWithValue(campaign); await sync.ExecuteNonQueryAsync(token);
+        await using var sync = new NpgsqlCommand("INSERT INTO gc.patreon_campaign_sync(campaign_id,checked_at,currency,public_earnings_cents) VALUES($1,now(),'USD',$2) ON CONFLICT(campaign_id) DO UPDATE SET checked_at=excluded.checked_at,currency=excluded.currency,public_earnings_cents=excluded.public_earnings_cents", connection, tx);
+        sync.Parameters.AddWithValue(campaign); sync.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)publicEarningsCents ?? DBNull.Value); await sync.ExecuteNonQueryAsync(token);
         await tx.CommitAsync(token);
     }
 }

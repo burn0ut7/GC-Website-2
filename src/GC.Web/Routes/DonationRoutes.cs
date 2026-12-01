@@ -12,7 +12,7 @@ public static class DonationRoutes
     public sealed record Donor(string Name, string? AvatarUrl, decimal? MonthlyCents, DateTimeOffset? SupportingSince);
     public sealed record Cost(string Name, decimal MonthlyCents, bool Estimated);
     public sealed record Snapshot(string Status, DateTimeOffset? CheckedAt, decimal? MonthlyCents, int SupporterCount,
-        int AnonymousCount, IReadOnlyList<Donor> Donors);
+        int AnonymousCount, decimal? AnonymousMonthlyCents, IReadOnlyList<Donor> Donors, long? PublicEarningsCents = null);
 
     public static void Map(WebApplication app)
     {
@@ -23,11 +23,11 @@ public static class DonationRoutes
             if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
                 return Results.Json(new { error = "invalid_cost_configuration" }, statusCode: 503);
             var db = http.RequestServices.GetService<NpgsqlDataSource>();
-            var snapshot = new Snapshot("not_configured", null, null, 0, 0, []);
+            var snapshot = new Snapshot("not_configured", null, null, 0, 0, null, []);
             if (db is not null && DonationSync.Enabled(app.Configuration))
             {
                 try { snapshot = await Read(db, app.Configuration["Patreon:CampaignId"]!, http.RequestAborted); }
-                catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, []); }
+                catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, null, []); }
             }
             return Results.Ok(new { currency = "USD", goalCents = costs.Sum(c => c.MonthlyCents), costs,
                 patreonUrl = "https://www.patreon.com/c/globalconflicts/", funding = snapshot });
@@ -90,7 +90,7 @@ public static class DonationRoutes
         await using var command = db.CreateCommand("""
             SELECT s.checked_at,m.subject,m.monthly_cents,m.supporting_since,
                 CASE WHEN u.moderation_state='active' THEN p.display_name END,d.subject,d.avatar_hash,
-                COALESCE(v.anonymous,false),COALESCE(v.show_amount,false)
+                COALESCE(v.anonymous,false),COALESCE(v.show_amount,false),s.public_earnings_cents
             FROM gc.patreon_campaign_sync s
             LEFT JOIN gc.patreon_campaign_members m ON m.campaign_id=s.campaign_id
             LEFT JOIN gc.external_identities e ON e.provider='patreon' AND e.subject=m.subject
@@ -103,26 +103,34 @@ public static class DonationRoutes
         command.Parameters.AddWithValue(campaign);
         await using var reader = await command.ExecuteReaderAsync(token);
         DateTimeOffset? checkedAt = null;
+        long? earnings = null;
         decimal total = 0;
         var complete = true;
         var count = 0;
         var anonymous = 0;
+        decimal? anonymousTotal = 0;
         var donors = new List<Donor>();
         while (await reader.ReadAsync(token))
         {
             checkedAt = reader.GetFieldValue<DateTimeOffset>(0);
+            earnings = reader.IsDBNull(9) ? null : reader.GetInt64(9);
             if (reader.IsDBNull(1)) continue;
             count++;
             decimal? amount = reader.IsDBNull(2) ? null : reader.GetDecimal(2);
             if (amount.HasValue) total += amount.Value; else complete = false;
-            if (reader.IsDBNull(4) || reader.GetBoolean(7)) { anonymous++; continue; }
+            if (reader.IsDBNull(4) || reader.GetBoolean(7))
+            {
+                anonymous++;
+                anonymousTotal += amount;
+                continue;
+            }
             string? avatar = reader.IsDBNull(6) ? null : $"https://cdn.discordapp.com/avatars/{reader.GetString(5)}/{reader.GetString(6)}.png?size=96";
             donors.Add(new(reader.GetString(4), avatar, reader.GetBoolean(8) ? amount : null,
                 reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
         }
-        if (checkedAt is null) return new("awaiting_sync", null, null, 0, 0, []);
+        if (checkedAt is null) return new("awaiting_sync", null, null, 0, 0, null, []);
         var status = checkedAt < DateTimeOffset.UtcNow.AddHours(-1) ? "stale" : complete ? "ready" : "incomplete";
-        return new(status, checkedAt, complete ? total : null, count, anonymous,
-            donors.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray());
+        return new(status, checkedAt, complete ? total : null, count, anonymous, anonymous > 1 ? anonymousTotal : null,
+            donors.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray(), earnings);
     }
 }
