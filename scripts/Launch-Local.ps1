@@ -95,8 +95,9 @@ try {
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
-        Publish-CheckoutIisSite $iisTarget $root $config $managed
+        Publish-CheckoutIisSite $iisTarget $root $config $managed (git rev-parse HEAD)
         & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root
+        if ($worker -and $worker.HasExited) { throw "The website worker exited. See .local\worker-error.log." }
         Write-Host 'Website updates are available from Diagnostics > Refresh from GitHub.'
         exit 0
     }

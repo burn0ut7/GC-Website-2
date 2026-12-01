@@ -152,10 +152,22 @@ function Set-CheckoutConfigPath($next, $settingsPath) {
     $webConfig.Save("$next\web.config")
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
+function Test-CheckoutRelease($origin, $sha, $curlOptions) {
+    try {
+        $health = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/health?launch=$([guid]::NewGuid())"
+        if ($LASTEXITCODE -or ($health | ConvertFrom-Json).version -notlike "*+$sha") { return $false }
+        $ready = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/ready?launch=$([guid]::NewGuid())"
+        return ($LASTEXITCODE -eq 0 -and ($ready | ConvertFrom-Json).status -eq 'ready')
+    } catch { return $false }
+}
+
+function Publish-CheckoutIisSite($target, $checkout, $config, $managed, $sha) {
+    if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
     $next = New-CheckoutSlot $target $checkout
     & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
     if ($LASTEXITCODE -or !(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $next 'GC.Web.dll')).ProductVersion
+    if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
     $localSettings = Join-Path $checkout 'appsettings.Local.json'
@@ -189,14 +201,15 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed) {
     Set-CheckoutSitePath $target $target.Path $next
     try {
         for ($attempt = 0; $attempt -lt 15; $attempt++) {
-            $body = & curl.exe --silent --fail --noproxy '*' --max-time 4 --resolve "new.globalconflicts.net:443:$($target.Address)" https://new.globalconflicts.net/api/ready
-            if ($LASTEXITCODE -eq 0 -and ($body | ConvertFrom-Json).status -eq 'ready') {
-                Write-Host "IIS is ready at https://new.globalconflicts.net ($next)"
+            $origin = 'https://new.globalconflicts.net'
+            $direct = @('--noproxy','*','--resolve',"new.globalconflicts.net:443:$($target.Address)")
+            if ((Test-CheckoutRelease $origin $sha $direct) -and (Test-CheckoutRelease $origin $sha @())) {
+                Write-Host "Verified IIS and the public website at revision $sha ($next)."
                 return
             }
             Start-Sleep -Seconds 1
         }
-        throw 'IIS did not report database readiness. Check Windows Application events for IIS AspNetCore Module V2.'
+        throw 'The IIS binding and public website did not both confirm the requested revision and database readiness.'
     } catch {
         if ($target.Path -ne $checkout) {
             Set-CheckoutSitePath $target $next $target.Path
