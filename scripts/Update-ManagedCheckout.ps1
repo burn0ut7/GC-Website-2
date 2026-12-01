@@ -24,7 +24,9 @@ try {
             Start-Sleep -Seconds 2
         }
     }
-    $sha = (Invoke-RestMethod "$repo/git/ref/heads/main" -TimeoutSec 10).object.sha
+    $remote = 'https://github.com/burn0ut7/GC-Website-2.git'
+    $ref = Invoke-ReleaseGit @('ls-remote','--exit-code',$remote,'refs/heads/main')
+    $sha = ($ref -split '\s+')[0]
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Invalid release revision.' }
     . (Join-Path $PSScriptRoot 'Checkout-Iis.ps1')
     $target = Get-CheckoutIisSite $checkout
@@ -36,11 +38,11 @@ try {
     $failure = Join-Path $PSScriptRoot 'managed-failure.txt'
     if ((Test-Path -LiteralPath $failure) -and (Get-Content -LiteralPath $failure) -eq $sha -and
         (Get-Item -LiteralPath $failure).LastWriteTimeUtc -gt [datetime]::UtcNow.AddMinutes(-2)) { return }
-    try { $release = Invoke-RestMethod "$repo/releases/tags/web-$sha" -TimeoutSec 15 }
+    try { $release = Invoke-RestMethod "$repo/releases/tags/web-${sha}?check=$([DateTime]::UtcNow.Ticks)" -TimeoutSec 15 }
     catch { if ($_.Exception.Response.StatusCode -eq 404) { return }; throw }
     if ($release.draft -or $release.tag_name -ne "web-$sha" -or !($release.assets | Where-Object name -eq 'website.zip')) { throw 'The main release is incomplete.' }
     if ((Invoke-ReleaseGit @('symbolic-ref','--short','HEAD')) -ne 'main' -or (Invoke-ReleaseGit @('status','--porcelain'))) { throw 'The deployment checkout must be clean and on main.' }
-    Invoke-ReleaseGit @('fetch','--no-tags','https://github.com/burn0ut7/GC-Website-2.git','refs/heads/main')
+    Invoke-ReleaseGit @('fetch','--no-tags',$remote,'refs/heads/main')
     if ((Invoke-ReleaseGit @('rev-parse','FETCH_HEAD')) -ne $sha) { return }
     Invoke-ReleaseGit @('merge','--ff-only','--no-overwrite-ignore','FETCH_HEAD')
     if ((Invoke-ReleaseGit @('rev-parse','HEAD')) -ne $sha) { throw 'Checkout revision mismatch.' }
