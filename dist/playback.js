@@ -296,18 +296,9 @@ async function load(recording, selectedSummary) {
     const base = `/api/session-data/recordings/${recording.serverId}/${recording.recordingId}`;
     const info = selectedSummary ?? await get(base, signal);
     if (signal.aborted) return;
-    if (!info.closed)
-      throw new Error(
-        "This recording is still open. End the session and reload to inspect a stable recording.",
-      );
-    if (
-      !info.allBatchesPresent ||
-      info.status === "pending" ||
-      info.status === "incomplete"
-    )
-      throw new Error(
-        "This recording is incomplete or still processing. Reload after intake finishes.",
-      );
+    if (!info.recordCount || !Number.isFinite(info.fromMs) || !Number.isFinite(info.untilMs))
+      throw new Error("No recorded events are available yet.");
+    const partial = !info.closed || !info.allBatchesPresent || info.status === "pending";
     if (info.recordCount > 100000 || info.durationMs > 7200000)
       throw new Error(
         "This first playback viewer supports up to 100,000 records or two hours per recording.",
@@ -352,23 +343,24 @@ async function load(recording, selectedSummary) {
       controls(true);
       update();
       message(
-        `Ready to play · ${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded · ${part.rows.length.toLocaleString()} / ${info.recordCount.toLocaleString()} records${part.complete ? " · checking completeness..." : " · loading more..."}`,
+        `${partial ? "Partial recording" : "Ready to play"} · ${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded · ${part.rows.length.toLocaleString()} / ${info.recordCount.toLocaleString()} records${part.complete ? " · checking completeness..." : " · loading more..."}`,
       );
       // Let the browser paint and accept Play while further windows arrive.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     const verify = await get(base, signal);
     if (signal.aborted) return;
-    if (
-      verify.recordCount !== info.recordCount ||
+    const changed = verify.recordCount !== info.recordCount ||
       verify.validatedBatches !== info.validatedBatches ||
-      verify.status !== info.status
-    )
+      verify.status !== info.status;
+    if (changed && !partial)
       throw new Error(
         "Recording changed during loading. Press Reload to retry.",
       );
     message(
-      `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`,
+      partial
+        ? `Partial recording · ${info.recordCount.toLocaleString()} saved events loaded.${changed ? " Updates are available. Press Refresh to load them." : ""}`
+        : `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`,
     );
     // Statistics are supplemental and must never hold playback hostage.
     void loadPlayers(recording, signal);

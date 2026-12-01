@@ -57,9 +57,16 @@ internal static class SiteOperations
         if (info.GetProperty("fromMs").ValueKind == JsonValueKind.Number)
         {
             var start = info.GetProperty("fromMs").GetDouble();
-            var end = Math.Min(start + 60000, info.GetProperty("untilMs").GetDouble());
-            var sample = await Recordings.Range(db, archive, server, recording, start, end, 0, 1, ct);
-            sampledRecords = JsonSerializer.SerializeToElement(sample).GetProperty("records").GetArrayLength();
+            var end = Math.Min(start + 10000, info.GetProperty("untilMs").GetDouble());
+            var cursor = 0;
+            for (var page = 0; page < 2; page++)
+            {
+                var sample = await Recordings.Range(db, archive, server, recording, start, end, cursor, 500, ct);
+                var window = JsonSerializer.SerializeToElement(sample);
+                sampledRecords += window.GetProperty("records").GetArrayLength();
+                if (window.GetProperty("nextAfterSequence").ValueKind == JsonValueKind.Null) break;
+                cursor = window.GetProperty("nextAfterSequence").GetInt32();
+            }
         }
         return Results.Ok(new { status = info.GetProperty("status"), closed = info.GetProperty("closed"),
             recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords });
