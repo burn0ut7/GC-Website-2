@@ -80,6 +80,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
                 ?? throw new InvalidDataException("Role catalog unavailable.");
             var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
             catalog = document.RootElement.EnumerateArray().OrderByDescending(r => r.GetProperty("position").GetInt32())
+                .ThenBy(r => ulong.Parse(r.GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture))
                 .Select(r => new Role(r.GetProperty("id").GetString()!, r.GetProperty("name").GetString()!,
                     r.GetProperty("color").GetInt32(), r.GetProperty("id").GetString() == configuration["Discord:DeveloperRoleId"] ? access : []))
                 .ToArray();

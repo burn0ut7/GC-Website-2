@@ -27,7 +27,8 @@ function showSection(){
   else link.removeAttribute('aria-current');
  });
  if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});
- if(section==='roles'){if(me)loadRoles();return;}
+ if(me && (section==='roles'||!renderedRoles))loadRoles();
+ if(section==='roles')return;
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
  if(section==='connections'){loadSteam();loadPatreon();}
@@ -180,7 +181,7 @@ if(steamResult){$('#steamMessage').textContent=({conflict:'That Steam account is
 
 let loadingRoles=false, renderedRoles='';
 async function loadRoles(){
- if(loadingRoles||document.hidden||!me||$('#roles').hidden)return;
+ if(loadingRoles||document.hidden||!me)return;
  loadingRoles=true;
  const list=$('#roleList');$('#retryRoles').hidden=true;
  try{
@@ -191,6 +192,7 @@ async function loadRoles(){
   const signature=JSON.stringify(data);
   if(signature===renderedRoles)return;
   renderedRoles=signature;
+  $('#accountRole').textContent=data.roles[0]?.name||'Community account';
   $('#roleChange').textContent=data.changedAt?'Last observed change: '+new Date(data.changedAt).toLocaleString():'';
   list.replaceChildren();
   if(data.status==='not_member'||!data.roles.length){list.textContent=data.status==='not_member'?'You are not a member of our Discord server.':'No assigned roles.';return;}
@@ -202,7 +204,7 @@ async function loadRoles(){
    const access=document.createElement('p');access.textContent=role.access.length?role.access.join(' · '):'No additional website access';
    row.append(title,access);list.append(row);
   }
- }catch(error){renderedRoles='';$('#roleChange').textContent='';list.textContent=error.message;$('#retryRoles').hidden=false;}
+ }catch(error){renderedRoles='';$('#accountRole').textContent='Community account';$('#roleChange').textContent='';list.textContent=error.message;$('#retryRoles').hidden=false;}
  finally{loadingRoles=false;}
 }
 setInterval(loadRoles,20000);
