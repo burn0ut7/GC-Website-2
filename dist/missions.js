@@ -1,4 +1,4 @@
-import {addonGroups} from './mission-addons.mjs?v=2';
+import {addonGroups} from './mission-addons.mjs?v=3';
 import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
 let mapNames=[];
 const $=id=>document.getElementById(id);
@@ -42,20 +42,29 @@ const requestKey = 'mission-launch/' + missionId;
 let requestId = null;
 
 async function showMods(m) {
-  const fallback=addonGroups(m.metadata || {}).required;
-  let items=fallback, message='';
+  const metadata = m.metadata || {};
+  const fallback = addonGroups(metadata).required;
+  const coverage = metadata.addonCoverage === 'editorCapture'
+    ? 'Includes mods recorded by the mission editor. The runtime list has not been reviewed.'
+    : !metadata.requiredAddonIds?.length && !metadata.generated
+      ? 'Only package and terrain dependencies are known for this mission.' : '';
+  function render(workshop, status) {
+    const mods = new Map(fallback.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
+    for (const mod of workshop)
+      if (mod.name !== mod.id || !mods.has(mod.id)) mods.set(mod.id, mod);
+    const items = [...mods.values()].sort((a,b) => a.name.localeCompare(b.name));
+    $('requiredMods').replaceChildren(...items.map(addon => {
+      const row = node('li');
+      row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
+      return row;
+    }));
+    $('modsStatus').textContent = [coverage, status || (!items.length ? 'No mods listed for this mission.' : '')].filter(Boolean).join(' ');
+  }
+  render([], 'Checking Workshop dependencies…');
   try {
     const data=await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
-    if(data.mods.length) items=data.mods;
-    if(!data.complete) message='Some Workshop dependencies could not be verified.';
-  } catch { message='Workshop dependencies are unavailable.'; }
-  const list=$('requiredMods');
-  for(const addon of items) {
-    const row=node('li');
-    row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
-    list.append(row);
-  }
-  $('modsStatus').textContent=message || (items.length ? '' : 'No mods listed for this mission.');
+    render(data.mods, data.complete ? '' : 'Some Workshop dependencies could not be verified.');
+  } catch { render([], 'Workshop dependencies are unavailable.'); }
 }
 
 async function showMission(m) {

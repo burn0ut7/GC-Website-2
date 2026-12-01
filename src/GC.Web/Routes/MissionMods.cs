@@ -15,9 +15,14 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         await using (var query = db.CreateCommand("""
             SELECT metadata->'data'->'requiredAddonIds', metadata->'repositoryFacts'->>'ownerId',
-                   metadata->'repositoryFacts'->'terrain'->>'addonId', repository
+                   metadata->'repositoryFacts'->'terrain'->>'addonId', repository,
+                   CASE WHEN metadata->'data'->>'addonCoverage'='editorCapture'
+                        THEN metadata->'data'->'capturedAddonIds' END,
+                   metadata->'repositoryFacts'->'packDependencies',
+                   metadata->'data'->'generated'->'loadedAddons'
             FROM gc.catalog_missions WHERE id=$1
             """))
         {
@@ -29,11 +34,22 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             else if (row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase))
                 roots.Add("62D55563549DA97C");
             if (!row.IsDBNull(2)) roots.Add(row.GetString(2));
+            if (!row.IsDBNull(4)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(4)) ?? []);
+            if (!row.IsDBNull(5)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(5)) ?? []);
+            if (!row.IsDBNull(6))
+            {
+                using var addons = JsonDocument.Parse(row.GetString(6));
+                foreach (var addon in addons.RootElement.EnumerateArray())
+                    if (addon.TryGetProperty("guid", out var guid) && guid.GetString() is string id &&
+                        addon.TryGetProperty("title", out var title) && title.GetString() is { Length: > 0 } name)
+                        labels[id] = name;
+            }
         }
         var releases = await Task.WhenAll(roots.Where(ValidId).Select(id => id.ToUpperInvariant())
             .Where(id => !Vanilla.Contains(id)).Select(id => Resolve(id, ct)));
         var mods = releases.SelectMany(r => r.Mods).Where(m => !Vanilla.Contains(m.Id))
             .GroupBy(m => m.Id).Select(g => g.FirstOrDefault(m => m.Name != m.Id) ?? g.First())
+            .Select(m => m.Name == m.Id && labels.TryGetValue(m.Id, out var label) ? new Mod(m.Id,label) : m)
             .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
         return Results.Ok(new { mods, complete = releases.All(r => r.Complete) });
     }

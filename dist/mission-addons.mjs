@@ -8,7 +8,7 @@ export function addonGroups(metadata) {
     ['6156F2F771D5D73D', 'Global Conflicts Units']
   ]);
   if (terrain?.addonId) labels.set(terrain.addonId, terrain.name);
-  const vanilla = new Set();
+  const vanilla = new Set(['5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B']);
   for (const row of rows) {
     const id = row.guid?.toUpperCase();
     if (!id) continue;
@@ -25,8 +25,11 @@ export function addonGroups(metadata) {
     const referenced = metadata.generated?.schemaVersion !== 3 && (row.referencedByPlacedPrefab || row.referencedByResource);
     add(referenced ? required : captured, row.guid);
   }
-  for (const id of metadata.capturedAddonIds || []) add(captured, id);
+  const reported = metadata.addonCoverage === 'editorCapture' ? required : captured;
+  for (const id of metadata.capturedAddonIds || []) add(reported, id);
   for (const id of metadata.requiredAddonIds || []) add(required, id);
+  add(required, metadata.repositoryFacts?.ownerId);
+  for (const id of metadata.repositoryFacts?.packDependencies || []) add(required, id);
   add(required, terrain?.addonId);
   const knownNames = new Set([...captured.values(), ...required.values()].map(a => a.name.toLowerCase()));
   for (const mod of metadata.mods || []) {
