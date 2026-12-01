@@ -156,6 +156,8 @@ internal static class Diagnostics
             100 or 110 when value.StartsWith(OperatorPrefix, StringComparison.Ordinal) &&
                 Guid.TryParseExact(value[OperatorPrefix.Length..], "D", out var actor) => $"Update check requested by GC account {actor:D}",
             101 when value == "Package checksum mismatch." => "Release checksum verification failed",
+            101 when value == "Managed PostgreSQL recovery failed before switching the website." ||
+                     value == "Managed PostgreSQL recovery timed out before switching the website." => value,
             101 when value == "Website readiness check failed. Restored the previous IIS path." => "Release failed readiness; previous version restored",
             101 => "Update failed",
             110 => "Website update requested",

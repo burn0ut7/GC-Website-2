@@ -57,7 +57,7 @@ function Complete-Switch {
 try {
     if ($site.Checkout) {
         . (Join-Path $PSScriptRoot 'Checkout-Iis.ps1')
-        $deadline = [DateTime]::UtcNow.AddMinutes(8)
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
         while (!$lock) {
             try { $lock = [IO.File]::Open((Join-Path $site.Checkout '.local\iis-launch.lock'),'Open','Write','None') }
             catch [IO.IOException] {
@@ -78,6 +78,21 @@ try {
             $null = $pool.Recycle()
         } finally { $manager.Dispose() }
         return
+    }
+    if ($site.DatabaseTask) {
+        $before = (Get-ScheduledTaskInfo -TaskName $site.DatabaseTask).LastRunTime
+        Start-ScheduledTask -TaskName $site.DatabaseTask
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 250
+            $task = Get-ScheduledTask -TaskName $site.DatabaseTask
+            $info = Get-ScheduledTaskInfo -TaskName $site.DatabaseTask
+            if ($info.LastRunTime -ne $before -and $task.State -eq 'Ready') {
+                if ($info.LastTaskResult -ne 0) { throw 'Managed PostgreSQL recovery failed before switching the website.' }
+                break
+            }
+            if ($timer.Elapsed.TotalSeconds -ge 25) { throw 'Managed PostgreSQL recovery timed out before switching the website.' }
+        } while ($true)
     }
     Write-DeploymentStep 102 "Checking release"
     if (Test-Path -LiteralPath $pending) { Complete-Switch }

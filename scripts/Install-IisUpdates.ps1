@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9 _-]+$')][string]$SiteName,
     [Parameter(Mandatory)][uri]$PublicOrigin,
-    [string]$Checkout
+    [string]$Checkout,
+    [string]$ManagedRoot, [string]$ManagedBin, [int]$ManagedPort
 )
 $ErrorActionPreference = 'Stop'
 if ($PublicOrigin.Scheme -ne 'https' -or $PublicOrigin.AbsolutePath -ne '/') { throw 'Supply the HTTPS site origin.' }
@@ -32,6 +33,17 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Checkout-Iis.ps1') -Destination $dir -Force
         $state.Checkout = $Checkout
         $state.Pool = $pool.Name
+    }
+    if ($ManagedRoot) {
+        $helper = Join-Path $dir 'Recover-ManagedPostgres.ps1'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Destination $helper -Force
+        $taskName = "GC Website Database - $SiteName"
+        $owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $identity = New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Limited
+        $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Bin "{1}" -DataRoot "{2}" -Port {3}' -f $helper,$ManagedBin,$ManagedRoot,$ManagedPort
+        $repair = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arguments
+        Register-ScheduledTask -TaskName $taskName -Action $repair -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $identity -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew) -Force | Out-Null
+        $state.DatabaseTask = $taskName
     }
     $state | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')
     if (![Diagnostics.EventLog]::SourceExists($source)) { New-EventLog -LogName Application -Source $source }

@@ -68,6 +68,7 @@ jobs:
             exit 0
           fi
           reported=false
+          request_time=$(date -u '+%Y-%m-%d %H:%M:%S')
           curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
           for i in {1..60}; do
             if [[ "$OPERATION" == refresh-missions ]]; then
@@ -88,6 +89,14 @@ jobs:
               fi
               if [[ "$check" == true ]] && curl -fsS --max-time 5 "$ORIGIN/api/ready" | jq -e '.status=="ready"' >/dev/null; then
                 echo "Website operation verified."; exit 0
+              fi
+              if [[ "$OPERATION" == update ]]; then
+                failure=$(report | jq -r --arg since "$request_time" --arg revision "${GITHUB_SHA:0:8}" '
+                  [.events[] | select(.timeUtc >= $since and
+                    ((.id == 105 and (.description | endswith($revision))) or
+                     (.id == 101 and (.description | startswith("Managed PostgreSQL recovery")))))]
+                  | first | .description // empty' || true)
+                if [[ -n "$failure" ]]; then echo "::error::$failure"; exit 1; fi
               fi
             fi
             sleep 8

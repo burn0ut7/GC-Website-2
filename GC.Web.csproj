@@ -18,7 +18,7 @@
     <Content Include="docs/database.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="docs/third-party-notices.txt" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="docs/examples/appsettings.*.example.json" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="scripts/Install-IisUpdates.ps1;scripts/Update-IisWebsite.ps1" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="scripts/Install-IisUpdates.ps1;scripts/Update-IisWebsite.ps1;scripts/Recover-ManagedPostgres.ps1" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="dist/**/*" />
     <Content Include="dist/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="src/GC.Web/Pages/*.html" Link="Pages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

@@ -61,6 +61,15 @@ try {
         $setupBuild = Join-Path $root 'artifacts/database-setup'
         & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild
         if ($LASTEXITCODE -ne 0) { throw 'Database setup build failed.' }
+        # Enroll existing IIS installations even when the following database startup fails.
+        $updateOptions = @{}
+        if ($iisTarget -and (Test-Path -LiteralPath (Join-Path $storage 'setup.xml'))) {
+            $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port}
+            if ($iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
+                & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
+                $updatesInstalled = $true
+            }
+        }
         $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll')
     }
     if ($iisTarget) {
@@ -112,7 +121,11 @@ try {
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
         Publish-CheckoutIisSite $iisTarget $root $config $managed (git rev-parse HEAD)
-        & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root
+        if (!$updatesInstalled) {
+            $updateOptions = @{}
+            if ($managed) { $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port} }
+            & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
+        }
         if ($worker -and $worker.HasExited) { throw "The website worker exited. See .local\worker-error.log." }
         Write-Host 'Website updates are available from Diagnostics > Refresh from GitHub.'
         exit 0

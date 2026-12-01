@@ -185,7 +185,7 @@ function Write-PostgresCrashDiagnostic($bin, $root) {
     }
 }
 # Retry only recovery/connection interruptions. Each caller supplies a replay-safe operation.
-function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$PrivateOutput) {
+function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$PrivateOutput, [scriptblock]$Recover) {
     $elapsed = [Diagnostics.Stopwatch]::StartNew()
     $attempt = 0
     while ($true) {
@@ -196,12 +196,15 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         }
         if ($result.Code -eq 0) { return }
         $transient = $result.Text -match '(?i)57P0[123]|in recovery mode|starting up|shutting down|in read-only mode|read-only transaction|server closed the connection|connection refused|forcibly closed|exception while reading from stream|terminating connection due to'
-        if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 60) {
+        if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 8) {
             if (!$PrivateOutput) { Write-Host $result.Text }
-            if ($transient) { Write-PostgresCrashDiagnostic $bin $root }
+
             throw "$step failed. See $(Join-Path $root 'postgres.log')."
         }
-        if ($attempt -eq 0) { Write-Host "PostgreSQL connection interrupted during $step. Waiting for writable service and retrying..." }
+        if ($attempt -eq 0) {
+            Write-Host "PostgreSQL connection interrupted during $step. Checking the managed cluster..."
+            if ($Recover) { & $Recover }
+        }
         $attempt++
         Start-Sleep -Seconds ([Math]::Min($attempt, 3))
     }
@@ -235,44 +238,49 @@ function Initialize-LocalDatabase($root, $dll) {
                 Invoke-PgTool initdb @('-D',$data,'-U','postgres','-A','scram-sha-256','-E','UTF8','--locale=C',"--pwfile=$pwfile")
             } finally { if(Test-Path $pwfile){Remove-Item -LiteralPath $pwfile} }
         }
-        $pgStatus = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'pg_ctl.exe') -D $data status *> $null; $LASTEXITCODE }
-        if ($pgStatus -eq 3) {
-            $log=Join-Path $root 'postgres.log'
-            $startArgs=@('-D',('"'+$data+'"'),'-l',('"'+$log+'"'),'-o',('"-p '+$settings.Port+' -h 127.0.0.1"'),'-w','start')
-            $launcher=Start-Process (Join-Path $bin 'pg_ctl.exe') -ArgumentList $startArgs -WindowStyle Hidden -PassThru
-            $launcher.WaitForExit()
-            if($launcher.ExitCode -ne 0){
-                Get-Content -LiteralPath $log -Tail 45 -ErrorAction SilentlyContinue |
-                    Select-String 'FATAL:|PANIC:|could not bind|was terminated by exception|database system is shut down' |
-                    Select-Object -Last 6 | ForEach-Object { Write-Host $_.Line }
-                Write-PostgresCrashDiagnostic $bin $root
-                throw "Database startup failed. See $log."
-            }
-        } elseif ($pgStatus -ne 0) { throw "Cannot inspect $data." }
+        & (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Bin $bin -DataRoot $root -Port $settings.Port | Out-Host
         $base="Host=127.0.0.1;Port=$($settings.Port);Database=gc_website2"
         $pgArgs=@('-X','-w','-h','127.0.0.1','-p',"$($settings.Port)",'-U','postgres','-v','ON_ERROR_STOP=1')
         $oldPg=$env:PGPASSWORD
+        $oldTimeout=$env:PGCONNECT_TIMEOUT
         $oldConnection=$env:ConnectionStrings__Gc
         try {
+            $env:PGCONNECT_TIMEOUT='2'
+            $recovery = @{Attempted=$false}
+            $recoverOnce = {
+                if (!$recovery.Attempted) {
+                    $recovery.Attempted=$true
+                    & (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Bin $bin -DataRoot $root -Port $settings.Port | Out-Host
+                }
+            }
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres
             Write-Host 'Checking writable PostgreSQL readiness...'
-            Invoke-DatabaseSetupStep 'database readiness' {
+            Invoke-DatabaseSetupStep 'database readiness' -Recover $recoverOnce -operation {
                 & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c 'BEGIN READ WRITE; SELECT 1; ROLLBACK'
             }
             foreach ($role in 'gc_web','gc_worker') {
                 $secret=Read-LocalSecret $settings[$role]
                 $sql="SELECT 'CREATE ROLE $role LOGIN PASSWORD ''$secret''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$role')"
-                Invoke-DatabaseSetupStep "initializing $role" {
+                Invoke-DatabaseSetupStep "initializing $role" -Recover $recoverOnce -operation {
                     ($sql + [Environment]::NewLine + '\gexec') | & (Join-Path $bin 'psql.exe') @pgArgs -d postgres
                 } -PrivateOutput
             }
             $env:ConnectionStrings__Gc="$base;Username=postgres;Password=$env:PGPASSWORD"
-            Invoke-DatabaseSetupStep 'database migrations' { & dotnet $dll --setup-database }
+            Invoke-DatabaseSetupStep 'database migrations' -Recover $recoverOnce -operation { & dotnet $dll --setup-database }
             Write-Host 'Database migrations applied.'
-            Invoke-DatabaseSetupStep 'runtime grants' {
+            Invoke-DatabaseSetupStep 'runtime grants' -Recover $recoverOnce -operation {
                 & (Join-Path $bin 'psql.exe') @pgArgs -d gc_website2 -1 -q -f (Join-Path $PSScriptRoot 'Grant-Runtime-Access.sql')
             }
-        } finally { $env:PGPASSWORD=$oldPg; $env:ConnectionStrings__Gc=$oldConnection }
+        } finally { $env:PGPASSWORD=$oldPg; $env:PGCONNECT_TIMEOUT=$oldTimeout; $env:ConnectionStrings__Gc=$oldConnection }
         return @{Web="$base;Username=gc_web;Password=$(Read-LocalSecret $settings.gc_web)";Worker="$base;Username=gc_worker;Password=$(Read-LocalSecret $settings.gc_worker)"}
+    } catch {
+        if ($bin -and (Test-Path -LiteralPath (Join-Path $root 'postgres.log'))) {
+            $diagnostic = Join-Path $PSScriptRoot 'Test-ManagedPostgres.ps1'
+            try {
+                Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Bin "{1}" -DataRoot "{2}"' -f $diagnostic,$bin,$root)
+                Write-Host "Database diagnostic output: $(Join-Path $root 'postgres-diagnostic.log')"
+            } catch { Write-Warning 'Could not start the separate database diagnostic.' }
+        }
+        throw
     } finally { $lock.Dispose() }
 }
