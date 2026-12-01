@@ -1,8 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+@font-face{font-family:'DM Sans';src:url('/fonts/dm-sans-latin-ext.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+@font-face{font-family:'DM Sans';src:url('/fonts/dm-sans-latin.woff2') format('woff2');font-weight:400 700;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
 @font-face{font-family:'Lordcorps';src:url('fonts/Lordcorps.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 
 /* Shared frame for public pages, protected workspaces and account notices. */
 :root {
+  background: #191e18;
   scrollbar-gutter: stable;
   --site-width: 1200px;
   --site-gutter: clamp(20px, 4vw, 56px);
@@ -12,10 +14,12 @@
   --field-width: min(var(--site-width), calc(100% - 2 * var(--site-gutter)));
 }
 
-.field .site-page {
+.field .site-page, .field .field-opening {
   width: var(--field-width);
   max-width: none;
   margin: var(--page-start) auto 0;
+}
+.field .site-page {
   padding: 0 0 64px;
   min-width: 0;
 }
@@ -44,7 +48,7 @@
 .site-page .mission-heading h1 {margin-bottom: 8px;}
 .site-page .mission-heading {margin-bottom: 16px;}
 .site-page .mission-heading .muted {margin: 0;}
-.field .field-opening {padding-top: var(--page-start);}
+.field .field-opening {padding-top: 0;}
 .site-page .account-heading, .site-page .funding-heading {margin-bottom: var(--section-gap);}
 .site-page .funding-heading {align-items: flex-start;}
 .site-page .funding-heading h1, .site-page .account-heading h1 {margin: 0;}
