@@ -12,11 +12,12 @@ on:
           - restart
           - diagnostics
           - check-playback
+          - check-session
       server:
         description: Server UUID for check-playback
         type: string
       recording:
-        description: Recording UUID for check-playback
+        description: Recording UUID for check-playback or session UUID for check-session
         type: string
 
 permissions:
@@ -49,7 +50,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             diagnostics) ;;
-            check-playback)
+            check-playback|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
             *) exit 1 ;;
@@ -62,6 +63,10 @@ jobs:
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
+          if [[ "$OPERATION" == check-session ]]; then
+            curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/session/$SERVER/$RECORDING" | jq .
+            exit 0
+          fi
           if [[ "$OPERATION" == check-playback ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING" |
               jq -e '. as $r | $r, (if $r.sampledRecords == 0 then error("No readable recording samples") elif $r.memberRole != "verified" then error("Discord Member role lookup failed") else true end)'

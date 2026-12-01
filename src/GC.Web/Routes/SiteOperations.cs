@@ -33,6 +33,7 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);
+        group.MapGet("/diagnostics/session/{server:guid}/{mission:guid}", CheckSession);
         group.MapPost("/update", () => Signal(110));
         group.MapPost("/restart", () => Signal(111));
         group.MapPost("/refresh-missions", async (NpgsqlDataSource db, CancellationToken ct) =>
@@ -41,6 +42,27 @@ internal static class SiteOperations
             await notify.ExecuteNonQueryAsync(ct);
             return Results.Accepted();
         });
+    }
+
+    private static async Task<IResult> CheckSession(Guid server, Guid mission, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var summary = await Missions.Summary(db, server, mission, ct);
+        if (summary is null) return Results.NotFound();
+        var session = JsonSerializer.SerializeToElement(summary);
+        await using var query = db.CreateCommand("""
+            SELECT 'intake', status, coalesce(error_code,''), count(*) FROM gc.ingest_receipts
+              WHERE server_id=$1 AND stream='telemetry' GROUP BY status,error_code
+            UNION ALL
+            SELECT 'outbox', 'failed', error_code, count(*) FROM gc.delivery_failures
+              WHERE server_id=$1 AND stream='telemetry' GROUP BY error_code
+            """);
+        query.Parameters.AddWithValue(server);
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        var serverTelemetry = new List<object>();
+        while (await reader.ReadAsync(ct))
+            serverTelemetry.Add(new { stage=reader.GetString(0), status=reader.GetString(1), error=reader.GetString(2), batches=reader.GetInt64(3) });
+        return Results.Ok(new { server, mission, recordings=session.GetProperty("recordingIds"),
+            sessionReceipts=session.GetProperty("receipts"), serverTelemetry });
     }
 
     private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,
