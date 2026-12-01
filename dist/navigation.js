@@ -19,6 +19,10 @@
       for(const page of pages){
         const link=document.createElement('a');
         link.href=page.href;
+        if(link.origin!==location.origin){
+          link.target='_blank';
+          link.rel='noopener';
+        }
         link.textContent=page.label;
         const path=location.pathname;
         if(path===page.href)link.setAttribute('aria-current','page');
