@@ -60,7 +60,6 @@ Open **Administration → Database → Browse tables** to search a table, sort i
 
 Environment settings required to enable it:
 
-- `Discord__Enabled=true`
 - `Discord__ClientId` and `Discord__ClientSecret`
 - `Auth__KeysPath`: private persistent directory outside `dist`
 - For private inspector access: `Discord__GuildId`, `Discord__DeveloperRoleId`, and server-only `Discord__BotToken`; no individual user allowlist.

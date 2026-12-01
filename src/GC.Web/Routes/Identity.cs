@@ -18,9 +18,15 @@ public static class Identity
     // Mark HTML routes explicitly. API clients must keep receiving HTTP 401/403.
     internal sealed class ProtectedPage { }
 
+    private static bool DiscordConfigured(IConfiguration configuration) =>
+        !string.IsNullOrWhiteSpace(configuration["Discord:ClientId"]) &&
+        !string.IsNullOrWhiteSpace(configuration["Discord:ClientSecret"]) &&
+        !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Gc")) &&
+        !string.IsNullOrWhiteSpace(configuration["Auth:KeysPath"]);
+
     private static IResult StartDiscord(HttpContext context, IConfiguration configuration, string destination)
     {
-        if (!configuration.GetValue<bool>("Discord:Enabled"))
+        if (!DiscordConfigured(configuration))
             return Notice("Sign-in unavailable", "Discord sign-in is not configured.", 503);
         if (!context.Request.IsHttps)
             return Notice("Secure connection required", "Open the HTTPS website to sign in.", 400);
@@ -115,7 +121,7 @@ public static class Identity
             })
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
-        if (!builder.Configuration.GetValue<bool>("Discord:Enabled")) return;
+        if (!DiscordConfigured(builder.Configuration)) return;
         var clientId = Required(builder.Configuration, "Discord:ClientId");
         var secret = Required(builder.Configuration, "Discord:ClientSecret");
         _ = Required(builder.Configuration, "ConnectionStrings:Gc");
@@ -189,7 +195,7 @@ public static class Identity
         app.MapGet("/api/auth/status", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(new { discordEnabled = app.Configuration.GetValue<bool>("Discord:Enabled"), https = context.Request.IsHttps });
+            return Results.Ok(new { discordEnabled = DiscordConfigured(app.Configuration), https = context.Request.IsHttps });
         });
         app.MapGet("/api/me", async (HttpContext context, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization) =>
         {

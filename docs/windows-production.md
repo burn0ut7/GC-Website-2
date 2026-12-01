@@ -62,7 +62,6 @@ For a first installation, copy the tracked `docs/examples/appsettings.Local.exam
 | Ingest__ArchivePath | C:\GC\Web2\data\archive |
 | Maps__StoragePath | C:\GC\Web2\data\maps |
 | Ingest__Enabled | false for direct worker delivery |
-| Discord__Enabled | true once credentials and database are ready |
 | Discord__ClientId, Discord__ClientSecret | Community application's OAuth credentials |
 | Discord__GuildId, Discord__DeveloperRoleId, Discord__BotToken | Discord server ID, privileged role ID and bot credential |
 | Patreon__PublicOrigin, Steam__PublicOrigin | https://new.globalconflicts.net |
