@@ -19,7 +19,11 @@ public sealed class WebsitePageErrors : IExceptionHandler
         Diagnostics.RecordFailure(exception);
         if (!IsDocument(http)) return false;
         http.Response.Headers.CacheControl = "no-store";
-        if (http.Request.Path != "/" && http.Request.Path != "/index.html")
+        if (http.Request.Path.StartsWithSegments("/playback"))
+        {
+            await Identity.Notice("Playback unavailable", "The website could not open this recording. Reload this page to retry.", StatusCodes.Status503ServiceUnavailable).ExecuteAsync(http);
+        }
+        else if (http.Request.Path != "/" && http.Request.Path != "/index.html")
             http.Response.Redirect(http.Request.PathBase + "/");
         else
             await Page(http.Response.StatusCode).ExecuteAsync(http);

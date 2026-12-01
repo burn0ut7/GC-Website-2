@@ -142,7 +142,7 @@ async function get(url, signal) {
       response.status === 401
         ? "Sign in to view playback."
         : response.status === 403
-          ? "Playback requires the Discord Developer role."
+          ? "Playback requires the Member role in the Global Conflicts Discord."
           : `Could not load data (${response.status}).`,
     );
   const text = await response.text();
@@ -196,44 +196,30 @@ function controls(on) {
 async function list(append = false) {
   const finished = busyRecording();
   try {
-    const result = await get(
-      `/api/session-data/recordings?offset=${append ? nextOffset : 0}${recordingDateQuery()}`,
-    );
-
-    recordings = append
-      ? [...recordings, ...result.recordings]
-      : result.recordings;
-    nextOffset = result.nextOffset;
-    if (!append && initialRecordingLink) {
-
-      const query = new URLSearchParams(location.search);
-      const serverId = query.get("server"), recordingId = query.get("recording");
-      if (serverId && recordingId) {
-        let target = recordings.find(r => r.serverId === serverId && r.recordingId === recordingId);
-        if (!target) {
-          const detail = await get(`/api/session-data/recordings/${encodeURIComponent(serverId)}/${encodeURIComponent(recordingId)}`);
-          target = { serverId, recordingId, missionId: detail.metadata?.missionId,
-            startedAt: detail.metadata?.startedAt, world: detail.metadata?.world };
-          if (target.missionId) {
-            const mission = await get(`/api/session-data/missions/${encodeURIComponent(serverId)}/${encodeURIComponent(target.missionId)}`).catch(() => null);
-            target.missionName = mission?.streams?.history?.metadata?.missionName;
-          }
-          recordings.unshift(target);
-        } else recordings = [target, ...recordings.filter(r => r !== target)];
+    const query = new URLSearchParams(location.search);
+    const serverId = initialRecordingLink && query.get("server");
+    const recordingId = initialRecordingLink && query.get("recording");
+    let selectedSummary;
+    if (!append && serverId && recordingId) {
+      selectedSummary = await get(`/api/session-data/recordings/${encodeURIComponent(serverId)}/${encodeURIComponent(recordingId)}`);
+      const { missionId, startedAt, world } = selectedSummary.metadata ?? {};
+      const target = { serverId, recordingId, missionId, startedAt, world };
+      calendar.selectTimestamp(startedAt);
+      // The session link stays playable even when the calendar listing is unavailable.
+      const day = await get(`/api/session-data/recordings?offset=0${recordingDateQuery()}`).catch(() => null);
+      const same = item => item.serverId === serverId && item.recordingId === recordingId;
+      recordings = [day?.recordings.find(same) ?? target, ...(day?.recordings ?? []).filter(item => !same(item))];
+      nextOffset = day?.nextOffset ?? null;
+    } else {
+      let result = await get(`/api/session-data/recordings?offset=${append ? nextOffset : 0}${recordingDateQuery()}`);
+      if (!append && initialRecordingLink && result.recordings.length) {
+        calendar.selectTimestamp(result.recordings[0].startedAt);
+        result = await get(`/api/session-data/recordings?offset=0${recordingDateQuery()}`);
       }
+      recordings = append ? [...recordings, ...result.recordings] : result.recordings;
+      nextOffset = result.nextOffset;
     }
-    if (!append && initialRecordingLink) {
-      const target = recordings[0];
-      if (target) {
-        calendar.selectTimestamp(target.startedAt);
-        const day = await get(`/api/session-data/recordings?offset=0${recordingDateQuery()}`);
-        recordings = day.recordings;
-        const linked = new URLSearchParams(location.search).get("recording");
-        if (linked === target.recordingId) recordings = [target, ...recordings.filter(r => r.recordingId !== target.recordingId || r.serverId !== target.serverId)];
-        nextOffset = day.nextOffset;
-      }
-      initialRecordingLink = false;
-    }
+    initialRecordingLink = false;
     appliedRecordingDay = calendar.value;
     const old = $("recording").value;
     $("recording").replaceChildren();
@@ -245,7 +231,7 @@ async function list(append = false) {
     }
     $("older").hidden = nextOffset == null;
     if (append) $("recording").value = old;
-    else if (recordings.length) await load(recordings[0]);
+    else if (recordings.length) await load(recordings[0], selectedSummary);
     else {
       abort?.abort(); pause(); model = null; summary = null; current = null;
       controls(false); $("recordingDate").textContent = ""; $("recording").title = "";
@@ -258,7 +244,7 @@ async function list(append = false) {
     message(e.message, true);
   } finally { finished(); }
 }
-async function load(recording) {
+async function load(recording, selectedSummary) {
   const finished = busyRecording();
   $("mapNotice").hidden = true;
   abort?.abort();
@@ -308,7 +294,7 @@ async function load(recording) {
   try {
     draw();
     const base = `/api/session-data/recordings/${recording.serverId}/${recording.recordingId}`;
-    const info = await get(base, signal);
+    const info = selectedSummary ?? await get(base, signal);
     if (signal.aborted) return;
     if (!info.closed)
       throw new Error(

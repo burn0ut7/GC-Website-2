@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using GC.Infrastructure;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
@@ -30,6 +32,7 @@ internal static class SiteOperations
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);
         group.MapPost("/update", () => Signal(110));
         group.MapPost("/restart", () => Signal(111));
         group.MapPost("/refresh-missions", async (NpgsqlDataSource db, CancellationToken ct) =>
@@ -38,6 +41,28 @@ internal static class SiteOperations
             await notify.ExecuteNonQueryAsync(ct);
             return Results.Accepted();
         });
+    }
+
+    private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,
+        IConfiguration configuration, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        var summary = await Recordings.Summary(db, server, recording, ct);
+        if (summary is null) return Results.NotFound();
+        var info = JsonSerializer.SerializeToElement(summary);
+        var archive = configuration["Ingest:ArchivePath"];
+        if (string.IsNullOrWhiteSpace(archive) || !Path.IsPathFullyQualified(archive))
+            return Results.Problem("Recording archive is unconfigured.", statusCode: 503);
+        PrivatePath.EnsureOutsideWebRoot(archive, environment.WebRootPath);
+        var sampledRecords = 0;
+        if (info.GetProperty("fromMs").ValueKind == JsonValueKind.Number)
+        {
+            var start = info.GetProperty("fromMs").GetDouble();
+            var end = Math.Min(start + 60000, info.GetProperty("untilMs").GetDouble());
+            var sample = await Recordings.Range(db, archive, server, recording, start, end, 0, 1, ct);
+            sampledRecords = JsonSerializer.SerializeToElement(sample).GetProperty("records").GetArrayLength();
+        }
+        return Results.Ok(new { status = info.GetProperty("status"), closed = info.GetProperty("closed"),
+            recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords });
     }
 
     private static IResult Signal(int eventId)

@@ -11,6 +11,13 @@ on:
           - update
           - restart
           - diagnostics
+          - check-playback
+      server:
+        description: Server UUID for check-playback
+        type: string
+      recording:
+        description: Recording UUID for check-playback
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +34,8 @@ jobs:
     timeout-minutes: 12
     env:
       OPERATION: ${{ inputs.operation }}
+      SERVER: ${{ inputs.server }}
+      RECORDING: ${{ inputs.recording }}
       ORIGIN: https://new.globalconflicts.net
     steps:
       - name: Request and verify operation
@@ -40,6 +49,9 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             diagnostics) ;;
+            check-playback)
+              uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
             *) exit 1 ;;
           esac
           audience="$ORIGIN/api/operations"
@@ -50,6 +62,11 @@ jobs:
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
+          if [[ "$OPERATION" == check-playback ]]; then
+            curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING" |
+              jq -e '. as $r | $r, (if ($r.closed and $r.sampledRecords > 0) then true else error("No closed recording with readable samples") end)'
+            exit 0
+          fi
           reported=false
           curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
           for i in {1..60}; do
