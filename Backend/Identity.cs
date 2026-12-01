@@ -1,4 +1,7 @@
 using System.Net.Http.Headers;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.WebUtilities;
 using System.Security.Claims;
 using System.Text.Json;
 using GC.Infrastructure;
@@ -24,12 +27,16 @@ public static class Identity
         return Results.Challenge(new AuthenticationProperties { RedirectUri = destination, IsPersistent = true }, ["discord"]);
     }
 
-    private static IResult Notice(string title, string message, int status, bool retry = false) =>
+    private static string ReturnPage(string? returnUrl) =>
+        returnUrl is { Length: <= 4096 } && returnUrl.StartsWith('/') && RedirectHttpResult.IsLocalUrl(returnUrl)
+            ? returnUrl : "/account.html";
+
+    internal static IResult Notice(string title, string message, int status, bool retry = false, string? loginAction = null) =>
         Results.Content($"""
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-1"><link rel="stylesheet" href="/site.css?v=site-frame-1"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-1"><link rel="stylesheet" href="/site.css?v=login-1"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
         <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
-        <main class="site-page site-notice"><h1>{title}</h1><p>{message}</p>{(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main></body></html>
+        <main class="site-page site-notice"><h1>{title}</h1>{(message.Length > 0 ? $"<p>{HtmlEncoder.Default.Encode(message)}</p>" : "")}{(loginAction is null ? "" : $"<p><a class='btn discord-button' href='{HtmlEncoder.Default.Encode(loginAction)}'><img class='discord-icon' src='/discord.svg' width='20' height='20' alt=''>Continue with Discord</a></p>")}{(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main></body></html>
         """, "text/html; charset=utf-8", statusCode: status);
 
     public static void Configure(WebApplicationBuilder builder)
@@ -47,6 +54,8 @@ public static class Identity
             options.SlidingExpiration = false;
             options.Events.OnValidatePrincipal = async context =>
             {
+                // Static files do not use account state. Keep them available during a database outage.
+                if (context.HttpContext.GetEndpoint() is null) { context.RejectPrincipal(); return; }
                 var principal = context.Principal!;
                 if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
                     && long.TryParse(principal.FindFirstValue("gc_session_version") ?? "0", out var version)
@@ -57,15 +66,16 @@ public static class Identity
             options.Events.OnRedirectToLogin = context =>
             {
                 if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>() is not null)
-                    return StartDiscord(context.HttpContext, builder.Configuration,
-                        context.Request.PathBase.Add(context.Request.Path).ToUriComponent() + context.Request.QueryString.ToUriComponent()).ExecuteAsync(context.HttpContext);
-                context.Response.StatusCode = 401;
+                    context.Response.Redirect(QueryHelpers.AddQueryString("/login", "returnUrl",
+                        context.Request.PathBase.Add(context.Request.Path).ToUriComponent() + context.Request.QueryString.ToUriComponent()));
+                else
+                    context.Response.StatusCode = 401;
                 return Task.CompletedTask;
             };
             options.Events.OnRedirectToAccessDenied = context =>
             {
                 if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>() is not null)
-                    context.Response.Redirect(context.Request.PathBase + "/insufficient-permissions");
+                    context.Response.Redirect(context.Request.PathBase + "/");
                 else context.Response.StatusCode = 403;
                 return Task.CompletedTask;
             };
@@ -152,7 +162,10 @@ public static class Identity
         DonationRoutes.Map(app);
         app.MapGet("/account.html", () => Results.File(Path.Combine(app.Environment.WebRootPath, "account.html"), "text/html"))
             .WithMetadata(new ProtectedPage()).RequireAuthorization();
-        app.MapGet("/auth/discord", (HttpContext context) => StartDiscord(context, app.Configuration, context.Request.PathBase + "/account.html"));
+        app.MapGet("/login", (string? returnUrl) => Notice("Sign in", "", 200,
+            loginAction: QueryHelpers.AddQueryString("/auth/discord", "returnUrl", ReturnPage(returnUrl))));
+        app.MapGet("/auth/discord", (HttpContext context, string? returnUrl) =>
+            StartDiscord(context, app.Configuration, ReturnPage(returnUrl)));
         app.MapGet("/insufficient-permissions", () => Notice("Insufficient permissions", "Your Discord account does not have access to this page.", 200));
         app.MapGet("/api/auth/status", (HttpContext context) =>
         {

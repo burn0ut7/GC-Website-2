@@ -43,6 +43,8 @@ internal static class IdentityChecks
             ["Auth:AdminDiscordIds:0"] = "333333333333333333"
         });
         builder.Services.AddSingleton(database);
+        builder.Services.AddProblemDetails();
+        builder.Services.AddExceptionHandler<WebsitePageErrors>();
         Identity.Configure(builder);
         var roleClock = new DiscordRoleChecks.Clock();
         builder.Services.AddSingleton(sp => new DiscordDeveloperAccess(builder.Configuration, sp.GetRequiredService<IHttpClientFactory>(), roleClock));
@@ -58,6 +60,10 @@ internal static class IdentityChecks
         // HTTPS semantics for the real OAuth/cookie handlers; transport stays isolated loopback.
         // This middleware exists only in this test host, never in the shipped website.
         app.Use(async (context, next) => { context.Request.Scheme = "https"; await next(context); });
+        app.UseExceptionHandler();
+        static Microsoft.AspNetCore.Http.IResult Fail() => throw new InvalidOperationException("simulated failure");
+        app.MapGet("/test-page.html", Fail);
+        app.MapGet("/api/test-failure", Fail);
         app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
         Identity.Map(app); AdminData.Map(app);
         await app.StartAsync();
@@ -68,6 +74,13 @@ internal static class IdentityChecks
             app.Configuration["Patreon:PublicOrigin"]=app.Configuration["Steam:PublicOrigin"];
             app.Configuration["Patreon:ClientId"]="test-patreon";app.Configuration["Patreon:ClientSecret"]="test-patreon-secret";app.Configuration["Patreon:CampaignId"]="777";
             using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri(address) };
+            using (var failure = await client.GetAsync("/test-page.html"))
+                if (failure.StatusCode != HttpStatusCode.Redirect || failure.Headers.Location?.OriginalString != "/")
+                    throw new Exception("Page failure did not return the visitor home");
+            await Check(client, "/api/test-failure", 500);
+            var signIn = await client.GetStringAsync("/login?returnUrl=https%3A%2F%2Fexample.com");
+            if (signIn.Contains("example.com") || !signIn.Contains("Continue with Discord"))
+                throw new Exception("Unsafe sign-in destination");
             await Check(client, "/api/admin/data", 401);
             await Login(client, "member", "/account.html");
             await Login(client, "member", "/playback?mission=example");
@@ -90,7 +103,7 @@ internal static class IdentityChecks
             foreach (var page in new[] { "/admin", "/admin/data", "/admin/database", "/playback" })
             {
                 using var denied = await client.GetAsync(page);
-                if (denied.StatusCode != HttpStatusCode.Redirect || denied.Headers.Location?.OriginalString != "/insufficient-permissions")
+                if (denied.StatusCode != HttpStatusCode.Redirect || denied.Headers.Location?.OriginalString != "/")
                     throw new Exception("Missing permissions page for " + page);
             }
             using (var notice = await client.GetAsync("/insufficient-permissions"))
@@ -271,7 +284,18 @@ internal static class IdentityChecks
 
     private static async Task<string> Login(HttpClient client, string code, string page = "/auth/discord")
     {
-        using var start = await client.GetAsync(page);
+        var action = page;
+        if (page != "/auth/discord")
+        {
+            using var challenge = await client.GetAsync(page);
+            var login = challenge.Headers.Location?.OriginalString ?? "";
+            if (!login.StartsWith("/login?")) throw new Exception("Missing on-site login");
+            var html = await client.GetStringAsync(login);
+            var match = System.Text.RegularExpressions.Regex.Match(html, "href='(/auth/discord[^']*)'");
+            if (!match.Success || !html.Contains("Continue with Discord")) throw new Exception("Missing Discord sign-in button");
+            action = System.Net.WebUtility.HtmlDecode(match.Groups[1].Value);
+        }
+        using var start = await client.GetAsync(action);
         var location = start.Headers.Location ?? throw new Exception("Missing Discord redirect");
         var query = QueryHelpers.ParseQuery(location.Query);
         if (location.Host != "discord.com" || query["scope"] != "identify" || query["code_challenge_method"] != "S256")

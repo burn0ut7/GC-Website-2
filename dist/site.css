@@ -55,7 +55,7 @@
 .site-page.aar nav {margin-top: var(--section-gap);}
 .site-page.aar nav a {padding-inline: 16px;}
 .site-notice p {max-width: 65ch;}
-.site-notice a {color: var(--accent);}
+.site-notice a:not(.btn) {color: var(--accent);}
 .field .donation-footer {width: var(--field-width);}
 .playback-page .quiet-header {position: fixed; inset: 0 0 auto; z-index: 10;}
 .playback-page {--ink: #f0e9d5; --accent: #d4b874;}

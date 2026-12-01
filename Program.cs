@@ -61,6 +61,7 @@ if (Array.IndexOf(args,"--import-local-mission") is var importAt && importAt >= 
 if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddSingleton(_ => Database.Open(connectionString));
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<WebsitePageErrors>();
 Identity.Configure(builder);
 builder.Services.AddRateLimiter(options =>
 {
@@ -79,6 +80,13 @@ builder.Services.AddHttpLogging(options =>
 
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseStatusCodePages(async status =>
+{
+    var http = status.HttpContext;
+    if (!WebsitePageErrors.IsDocument(http)) return;
+    http.Response.Headers.CacheControl = "no-store";
+    await WebsitePageErrors.Page(http.Response.StatusCode).ExecuteAsync(http);
+});
 app.UseHttpLogging();
 app.UseRateLimiter();
 app.Use(async (context, next) =>
@@ -86,7 +94,7 @@ app.Use(async (context, next) =>
     if (context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/api/auth") ||
         context.Request.Path.StartsWithSegments("/api/me") || context.Request.Path.StartsWithSegments("/api/admin") ||
         context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/playback") ||
-        context.Request.Path == "/account.html" || context.Request.Path == "/insufficient-permissions")
+        context.Request.Path == "/account.html" || context.Request.Path == "/login" || context.Request.Path == "/insufficient-permissions")
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
