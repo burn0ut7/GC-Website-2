@@ -73,6 +73,85 @@ function Invoke-PgTool($name, [string[]]$arguments) {
 function Read-LocalSecret($secure) {
     return [Net.NetworkCredential]::new('', $secure).Password
 }
+function Test-IsolatedPostgres($bin, $root) {
+    # Use a fresh cluster with the installed binaries, independently of the site's data and configuration.
+    $probe = Join-Path $root ('postgres-test-' + [guid]::NewGuid().ToString('N'))
+    $cluster = Join-Path $probe 'cluster'
+    $passwordFile = Join-Path $probe 'init-password.tmp'
+    $savedPassword = $env:PGPASSWORD
+    $removeProbe = $true
+    $ctl = Join-Path $bin 'pg_ctl.exe'
+    $probeLog = Join-Path $root 'postgres-isolation-test.log'
+    New-Item -ItemType Directory -Path $probe -ErrorAction Stop | Out-Null
+    try {
+        $env:PGPASSWORD = [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllText($passwordFile, $env:PGPASSWORD)
+        & (Join-Path $bin 'initdb.exe') -D $cluster -U postgres -A scram-sha-256 -E UTF8 --locale=C "--pwfile=$passwordFile" *> $null
+        if ($LASTEXITCODE) { throw 'Could not initialize the isolated test cluster.' }
+        $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $socket.Start()
+        try { $port = $socket.LocalEndpoint.Port } finally { $socket.Stop() }
+        $removeProbe = $false
+        $start = Start-Process $ctl -ArgumentList @('-D',('"'+$cluster+'"'),'-l',('"'+$probeLog+'"'),'-o',('"-h 127.0.0.1 -p '+$port+'"'),'-w','start') -WindowStyle Hidden -PassThru
+        $start.WaitForExit()
+        if ($start.ExitCode) { throw "Isolated database startup failed. See $probeLog." }
+        & (Join-Path $bin 'psql.exe') -X -w -h 127.0.0.1 -p $port -U postgres -d postgres -v ON_ERROR_STOP=1 -qAt -c 'SELECT pg_sleep(45)' | Out-Null
+        if ($LASTEXITCODE) { throw "The fresh cluster also lost its connection. See $probeLog." }
+        Write-Host 'Isolation result: the same PostgreSQL binaries held a connection for 45 seconds with fresh data and default settings.'
+        $backup = Get-ChildItem -LiteralPath (Join-Path $root 'backups') -Filter 'website-*.dump' -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($backup) {
+            $testArgs = @('-w','-h','127.0.0.1','-p',"$port",'-U','postgres')
+            & (Join-Path $bin 'createdb.exe') @testArgs gc_recovery_test
+            if ($LASTEXITCODE) { throw 'Could not create the isolated restore database.' }
+            & (Join-Path $bin 'pg_restore.exe') @testArgs --exit-on-error --single-transaction --no-owner --no-acl -d gc_recovery_test $backup.FullName
+            if ($LASTEXITCODE) { throw "Isolated restore of $($backup.Name) failed." }
+            Write-Host "Restore test passed: $($backup.Name) restored into the isolated database."
+        }
+    } finally {
+        $env:PGPASSWORD = $savedPassword
+        if (Test-Path -LiteralPath $passwordFile) { [IO.File]::Delete($passwordFile) }
+        if (!$removeProbe) {
+            & $ctl -D $cluster -m fast -w stop *> $null
+            & $ctl -D $cluster status *> $null
+            $removeProbe = $LASTEXITCODE -eq 3
+        }
+        if ($removeProbe -and ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($probe)) -eq [IO.Path]::GetFullPath($root).TrimEnd('\','/'))) {
+            Remove-Item -LiteralPath $probe -Recurse -Force
+        } else { Write-Warning "Retained the isolated test directory at $probe." }
+    }
+}
+function Write-PostgresCrashDiagnostic($bin, $root) {
+    $logFile = Join-Path $root 'postgres.log'
+    $lastCrash = Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue |
+        Select-String -Pattern 'process \(PID \d+\) was terminated by exception 0x[0-9A-Fa-f]+' | Select-Object -Last 1
+    if ($lastCrash) {
+        Write-Host "Latest PostgreSQL crash in the log: $($lastCrash.Line)"
+        $exe = Join-Path $bin 'postgres.exe'
+        $event = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddHours(-24)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -and $_.Message.IndexOf($exe, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+            Select-Object -First 1
+        if ($event) { Write-Host $event.Message }
+        try { Test-IsolatedPostgres $bin $root } catch { Write-Warning "Isolation result: $($_.Exception.Message)" }
+    }
+}
+function Confirm-PostgresStability($bin, $root, $pgArgs) {
+    $logFile = Join-Path $root 'postgres.log'
+    $pattern = 'process \(PID \d+\) was terminated by exception (0x[0-9A-Fa-f]+)'
+    $recentLog = @(Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue)
+    $crashes = @($recentLog | Select-String -Pattern $pattern)
+    # The observed recovery loop accepted connections for up to 35 seconds.
+    $seconds = if ($crashes.Count -ge 2) { 45 } else { 5 }
+    Write-Host "Checking that one PostgreSQL connection remains open for $seconds seconds..."
+    # Capture stderr too: Windows PowerShell may otherwise throw on a native
+    # stderr record before the exit-code branch can report the server crash.
+    $probeOutput = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c "SELECT pg_sleep($seconds)" 2>&1 }
+    if ($LASTEXITCODE -ne 0) {
+        $probeOutput | ForEach-Object { Write-Host $_ }
+        Write-PostgresCrashDiagnostic $bin $root
+        throw "Database stability check failed. Setup stopped before migrations or website shutdown. See $logFile."
+    }
+}
 function Initialize-LocalDatabase($root, $dll) {
     $data = Join-Path $root 'postgres-data'
     $state = Join-Path $root 'setup.xml'
@@ -108,7 +187,10 @@ function Initialize-LocalDatabase($root, $dll) {
             $startArgs=@('-D',('"'+$data+'"'),'-l',('"'+$log+'"'),'-o',('"-p '+$settings.Port+' -h 127.0.0.1"'),'-w','start')
             $launcher=Start-Process (Join-Path $bin 'pg_ctl.exe') -ArgumentList $startArgs -WindowStyle Hidden -PassThru
             $launcher.WaitForExit()
-            if($launcher.ExitCode -ne 0){throw "Database startup failed. See $log."}
+            if($launcher.ExitCode -ne 0){
+                Write-PostgresCrashDiagnostic $bin $root
+                throw "Database startup failed. See $log."
+            }
         } elseif ($LASTEXITCODE -ne 0) { throw "Cannot inspect $data." }
         $base="Host=127.0.0.1;Port=$($settings.Port);Database=gc_website2"
         $pgArgs=@('-X','-w','-h','127.0.0.1','-p',"$($settings.Port)",'-U','postgres','-v','ON_ERROR_STOP=1')
@@ -116,6 +198,7 @@ function Initialize-LocalDatabase($root, $dll) {
         $oldConnection=$env:ConnectionStrings__Gc
         try {
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres
+            Confirm-PostgresStability $bin $root $pgArgs
             foreach ($role in 'gc_web','gc_worker') {
                 $secret=Read-LocalSecret $settings[$role]
                 $sql="SELECT 'CREATE ROLE $role LOGIN PASSWORD ''$secret''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$role')"

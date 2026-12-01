@@ -44,6 +44,17 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'The website database could not start.' }
         }
     }
+    $managed = !$env:ConnectionStrings__Gc -and !$config.LocalPostgresRoot -and ($config.Storage.Managed -or !$config.ConnectionStrings.Gc)
+    $workerConfig = Join-Path $root 'appsettings.Worker.Local.json'
+    if ($managed) {
+        if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
+        $storage = Get-WebsiteDataRoot
+        # Build setup separately so a failed database check leaves the serving processes in place.
+        $setupBuild = Join-Path $root 'artifacts/database-setup'
+        & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild
+        if ($LASTEXITCODE -ne 0) { throw 'Database setup build failed.' }
+        $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll')
+    }
     if ($iisTarget) {
         $legacyWorker = Get-ScheduledTask -TaskName "GC Website Worker - $($iisTarget.Name)" -ErrorAction SilentlyContinue
         if ($legacyWorker -and $legacyWorker.Actions.Arguments -like '*Start-ManagedWorker.ps1*') {
@@ -63,15 +74,12 @@ try {
         Stop-Process -Id $process.ProcessId -ErrorAction Stop
         Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
     }
-    Write-Host 'Building website...'
-    & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release
-    if ($LASTEXITCODE -ne 0) { throw 'Build failed. The website was not started.' }
-    $managed = !$env:ConnectionStrings__Gc -and !$config.LocalPostgresRoot -and ($config.Storage.Managed -or !$config.ConnectionStrings.Gc)
-    $workerConfig = Join-Path $root 'appsettings.Worker.Local.json'
+    if (!$iisTarget -or !$managed) {
+        Write-Host 'Building website...'
+        & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release
+        if ($LASTEXITCODE -ne 0) { throw 'Build failed. The website was not started.' }
+    }
     if ($managed) {
-        if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
-        $storage = Get-WebsiteDataRoot
-        $connections = Initialize-LocalDatabase $storage (Join-Path $root 'artifacts/build/web/bin/Release/net10.0/GC.Web.dll')
         $env:Storage__DataDirectory = Join-Path $storage 'postgres-data'
         $env:Storage__BackupDirectory = Join-Path $storage 'backups'
         foreach ($setting in @(@('Auth__KeysPath','keys',$config.Auth.KeysPath),@('Ingest__ArchivePath','archive',$config.Ingest.ArchivePath),@('Maps__StoragePath','maps',$config.Maps.StoragePath))) {
