@@ -147,7 +147,7 @@ $('#linkSteam').addEventListener('click',async()=>{
 
  if(dirty()&&!confirm('Leave this page without saving your changes?'))return;
 
- $('#linkSteam').disabled=true;$('#steamMessage').textContent='Opening Steam...';
+ $('#linkSteam').disabled=true;$('#steamMessage').textContent='';
 
  try {const response=await fetch('/api/account/steam/link',{method:'POST',headers:{'X-CSRF-TOKEN':await csrf()}});
 
@@ -212,7 +212,7 @@ async function loadPatreon(){
 $('#retryPatreon').addEventListener('click',loadPatreon);
 $('#linkPatreon').addEventListener('click',async()=>{
  if(dirty()&&!confirm('Leave this page without saving your changes?'))return;
- $('#linkPatreon').disabled=true;$('#patreonMessage').textContent='Opening Patreon...';
+ $('#linkPatreon').disabled=true;$('#patreonMessage').textContent='';
  try{const response=await fetch('/api/account/patreon/link',{method:'POST',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw Error('Could not start Patreon linking. Try again.');const data=await response.json();saved=null;location.assign(data.url);}
  catch(error){$('#patreonMessage').textContent=error.message;$('#linkPatreon').disabled=false;}
 });
