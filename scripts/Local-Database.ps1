@@ -124,7 +124,7 @@ function Initialize-LocalDatabase($root, $dll) {
             }
             $env:ConnectionStrings__Gc="$base;Username=postgres;Password=$env:PGPASSWORD"
             & dotnet $dll --setup-database | Out-Host
-            if($LASTEXITCODE -ne 0){throw 'Website database setup failed.'}
+            if($LASTEXITCODE -ne 0){throw "Website database setup failed on 127.0.0.1 port $($settings.Port). Check the entries for this attempt in $(Join-Path $root 'postgres.log')."}
             Invoke-PgTool psql ($pgArgs+@('-d','gc_website2','-q','-f',(Join-Path $PSScriptRoot 'Grant-Runtime-Access.sql')))
         } finally { $env:PGPASSWORD=$oldPg; $env:ConnectionStrings__Gc=$oldConnection }
         return @{Web="$base;Username=gc_web;Password=$(Read-LocalSecret $settings.gc_web)";Worker="$base;Username=gc_worker;Password=$(Read-LocalSecret $settings.gc_worker)"}

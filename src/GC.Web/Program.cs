@@ -39,7 +39,7 @@ if (provision || args.Contains("--migrate", StringComparer.Ordinal))
             throw new ArgumentException("Set Database to the dedicated website database name.");
         target.Database = "postgres";
         await using var maintenance = Database.Open(target.ConnectionString);
-        await using var session = await maintenance.OpenConnectionAsync();
+        await using var session = await OpenSetupConnection(maintenance);
         await using var check = new NpgsqlCommand("SELECT EXISTS (SELECT FROM pg_database WHERE datname=$1)",session);
         check.Parameters.AddWithValue(name);
         if (!Equals(await check.ExecuteScalarAsync(),true))
@@ -160,3 +160,16 @@ app.MapGet("/api/ready", async (HttpContext context) =>
 });
 
 app.Run();
+
+static async Task<NpgsqlConnection> OpenSetupConnection(NpgsqlDataSource database)
+{
+    for (var attempt = 1; ; attempt++)
+    {
+        try { return await database.OpenConnectionAsync(); }
+        catch (NpgsqlException ex) when (attempt < 3 && ex.InnerException is IOException)
+        {
+            Console.Error.WriteLine($"Database connection interrupted before setup (attempt {attempt}/3). Retrying...");
+            await Task.Delay(TimeSpan.FromSeconds(attempt));
+        }
+    }
+}
