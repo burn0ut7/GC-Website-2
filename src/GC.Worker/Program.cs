@@ -4,7 +4,7 @@ using Quartz;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Worker.Local.json",optional:true,reloadOnChange:false).AddEnvironmentVariables().AddCommandLine(args);
-if (OperatingSystem.IsWindows() && File.Exists(LocalLobbyLauncher.Batch) &&
+if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost &&
     Path.IsPathFullyQualified(builder.Configuration["Ingest:ArchivePath"] ?? ""))
 {
     builder.Configuration["Delivery:ProfilePath"] ??= LocalLobbyLauncher.DefaultCaptureProfile;

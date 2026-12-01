@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using GC.Infrastructure;
 using Npgsql;
 
@@ -16,12 +15,23 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (LobbyLauncherInstall.IsGameHost)
+        {
+            try { await EnsureLauncher(Batch,ct); }
+            catch (InvalidDataException ex) { log.LogWarning(ex,"GC Lobby launcher setup will retry on the next mission request"); }
+        }
         while(!ct.IsCancellationRequested)
         {
             try { await Poll(ct); }
             catch(Exception ex) when(!ct.IsCancellationRequested) { log.LogError(ex,"Local GC Lobby launch worker failed"); }
             await Task.Delay(TimeSpan.FromSeconds(3),ct);
         }
+    }
+
+    private async Task EnsureLauncher(string batch,CancellationToken ct)
+    {
+        if (await LobbyLauncherInstall.Ensure(batch,ct))
+            log.LogInformation("Installed GC Lobby launcher {Revision} at {Batch}",LobbyLauncherInstall.Revision,batch);
     }
 
     private async Task Poll(CancellationToken ct)
@@ -69,7 +79,9 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                 throw new InvalidDataException("This launcher only accepts GC Lobby missions.");
             if(!recovering)
             {
-                if(!File.Exists(batch))throw new InvalidDataException($"The website worker cannot find {batch}.");
+                if(!LobbyLauncherInstall.IsGameHost)
+                    throw new InvalidDataException("The worker could not find the GC Lobby scripts directory or the Reforger server installation on this host.");
+                await EnsureLauncher(batch,ct);
                 Directory.CreateDirectory(directory);
                 var parameters=new { Mission=scenario,WorkerDirectory=directory };
                 await File.WriteAllTextAsync(FileInRun("parameters.json"),JsonSerializer.Serialize(parameters),ct);
@@ -85,14 +97,6 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     "APPDATA","USERNAME","USERDOMAIN","HOMEDRIVE","HOMEPATH","ProgramData","ProgramFiles","ProgramFiles(x86)","SystemDrive"})
                     if(Environment.GetEnvironmentVariable(key) is {} value)info.Environment[key]=value;
                 info.Environment["GC_LOBBY_JOB"]=FileInRun("parameters.json");
-                if(!File.ReadAllText(batch).Contains("--website-launch",StringComparison.Ordinal))
-                {
-                    // Earlier GC launchers expose the same handshake through the regular mission CLI.
-                    if(!Regex.IsMatch(scenario,@"\A\{[A-Fa-f0-9]{16}\}Missions/(?:[\p{L}\p{N} _.,'()\-]+/)*[\p{L}\p{N} _.,'()\-]+\.conf\z") ||
-                        scenario.Split('/').Any(p=>p is "." or ".."))
-                        throw new InvalidDataException("Update Start-GCMission.bat for this mission filename.");
-                    info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} \"{scenario}\" -WorkerDirectory .";
-                }
                 launcher=Process.Start(info)??throw new InvalidDataException("Windows could not open the GC Lobby launcher.");
             }
             else if(!Directory.Exists(directory))
