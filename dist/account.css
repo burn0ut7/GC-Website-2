@@ -78,3 +78,10 @@
 
 #storageLocations {display:grid;grid-template-columns:minmax(8rem,auto) minmax(0,1fr);gap:.5rem 1rem}
 #storageLocations dd {margin:0;overflow-wrap:anywhere}
+
+#accountSearch {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem;}
+#accountSearch label {flex-basis:100%;}
+#accountSearch :is(input,button), #accountMatches select, #moreAccounts {border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--ink); padding:.55rem .75rem;}
+#accountMatches {list-style:none; margin:0; padding:0;}
+#accountMatches li {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; padding:.65rem 0; border-top:1px solid var(--line); overflow-wrap:anywhere;}
+#accountMatches select {margin-inline-start:auto;}

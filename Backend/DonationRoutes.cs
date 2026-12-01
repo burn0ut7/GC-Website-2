@@ -89,12 +89,13 @@ public static class DonationRoutes
         // A single statement reads one consistent snapshot, including current privacy settings.
         await using var command = db.CreateCommand("""
             SELECT s.checked_at,m.subject,m.monthly_cents,m.supporting_since,
-                COALESCE(NULLIF(p.display_name,''),d.display_name),d.subject,d.avatar_hash,
+                CASE WHEN u.moderation_state='active' THEN p.display_name END,d.subject,d.avatar_hash,
                 COALESCE(v.anonymous,false),COALESCE(v.show_amount,false)
             FROM gc.patreon_campaign_sync s
             LEFT JOIN gc.patreon_campaign_members m ON m.campaign_id=s.campaign_id
             LEFT JOIN gc.external_identities e ON e.provider='patreon' AND e.subject=m.subject
             LEFT JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=e.user_id
+            LEFT JOIN gc.users u ON u.id=e.user_id
             LEFT JOIN gc.account_preferences p ON p.user_id=e.user_id
             LEFT JOIN gc.donation_preferences v ON v.user_id=e.user_id
             WHERE s.campaign_id=$1

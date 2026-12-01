@@ -180,6 +180,7 @@ internal static class IdentityChecks
             Console.WriteLine("PASS: Admin account directory and table browser enforce access, allowlists and pagination");
             await Check(client, $"/api/admin/recordings/{Guid.NewGuid()}/{Guid.NewGuid()}", 404);
             await CheckNavigation(client, true, true);
+            await ModerationChecks.Run(client, member, database);
             provider.Developer = false;
             roleClock.Now += TimeSpan.FromMinutes(1);
             await CheckNavigation(client, true, false);

@@ -4,11 +4,11 @@ const status=$('#status');
 
 const defaults={displayName:'',timeZone:'local',clockFormat:'auto',videoVolume:25,reduceMotion:false};
 
-let saved=null,me=null,busy=false,saveUnconfirmed=false,saveTimer;
+let saved=null,me=null,busy=false,saveUnconfirmed=false;
 
 function values(){return {displayName:$('#displayName').value,timeZone:$('#timeZone').value,clockFormat:$('#clockFormat').value,videoVolume:saved?.videoVolume??25,reduceMotion:saved?.reduceMotion??false};}
 
-function fill(value){for(const key of ['displayName','timeZone','clockFormat'])$('#'+key).value=value[key];}
+function fill(value){$('#displayName').setCustomValidity('');for(const key of ['displayName','timeZone','clockFormat'])$('#'+key).value=value[key];}
 
 function dirty(){return saved!==null&&(saveUnconfirmed||Object.entries(values()).some(([key,value])=>value!==saved[key]));}
 
@@ -55,14 +55,23 @@ async function loadAccount(){
 async function csrf(){const response=await fetch('/api/auth/csrf',{cache:'no-store'});if(!response.ok)throw new Error('Your session expired. Reload to sign in.');return (await response.json()).token;}
 
 async function savePreferences(){
- clearTimeout(saveTimer);
  if(busy||!dirty())return;
  busy=true;updateForm();$('#retrySettings').hidden=true;
  try{
   while(dirty()){
    const submitted=values();
    const response=await fetch('/api/account/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(submitted)});
-   if(!response.ok)throw Error(response.status===401?'Your session expired. Reload to sign in.':'Couldn’t save your preferences.');
+   if(!response.ok){
+    const code=(await response.json().catch(()=>({}))).error;
+    if(code==='name_taken'||code==='invalid_name'){
+     if(values().displayName!==submitted.displayName)continue;
+     const message=code==='name_taken'?'That display name is taken.':'Enter a valid display name (1–40 characters).';
+     $('#displayName').setCustomValidity(message);
+     $('#displayName').reportValidity();
+     return;
+    }
+    throw Error(response.status===401?'Your session expired. Reload to sign in.':'Couldn’t save your preferences.');
+   }
    const result=await response.json();
    const edited=Object.entries(values()).some(([key,value])=>value!==submitted[key]);
    saveUnconfirmed=false;saved=result;if(!edited)fill(saved);showName();
@@ -72,11 +81,11 @@ async function savePreferences(){
  finally{busy=false;updateForm();}
 }
 
-$('#displayName').addEventListener('input',()=>{clearTimeout(saveTimer);saveTimer=setTimeout(savePreferences,450);});
+$('#displayName').addEventListener('input',()=>{$('#displayName').setCustomValidity('');});
 $('#preferencesForm').addEventListener('change',savePreferences);
 $('#preferencesForm').addEventListener('submit',event=>{event.preventDefault();savePreferences();});
 $('#resetSettings').addEventListener('click',()=>{
- fill(defaults);savePreferences();
+ fill({...defaults,displayName:saved.displayName});savePreferences();
  if(donationPrivacy.anonymous||donationPrivacy.showAmount){$('#visibilityName').checked=true;saveDonationPrivacy();}
 });
 $('#retrySettings').addEventListener('click',savePreferences);

@@ -42,6 +42,24 @@ public static class Accounts
         identity.Parameters.AddWithValue(subject); identity.Parameters.AddWithValue(id); identity.Parameters.AddWithValue(name);
         identity.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)avatarHash ?? DBNull.Value);
         await identity.ExecuteNonQueryAsync(token);
+        if (existing is null)
+        {
+            await using var reserve = new NpgsqlCommand("""
+                INSERT INTO gc.account_preferences(user_id,display_name)
+                SELECT $1, normalize(trim($2)) WHERE gc.valid_display_name(normalize(trim($2)), $1)
+                ON CONFLICT DO NOTHING
+                """, connection, transaction);
+            reserve.Parameters.AddWithValue(id);
+            reserve.Parameters.AddWithValue(name);
+            if (await reserve.ExecuteNonQueryAsync(token) == 0)
+            {
+                await using var fallback = new NpgsqlCommand("""
+                    INSERT INTO gc.account_preferences(user_id,display_name) VALUES ($1,gc.member_name($1))
+                    """, connection, transaction);
+                fallback.Parameters.AddWithValue(id);
+                await fallback.ExecuteNonQueryAsync(token);
+            }
+        }
         await transaction.CommitAsync(token);
         return id;
     }

@@ -1,0 +1,67 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
+using Npgsql;
+
+namespace GC.Web;
+
+public static class AccountModeration
+{
+    internal sealed class RestrictedAccountException : Exception { }
+
+    internal static async Task<long?> SessionVersion(HttpContext context, Guid id)
+    {
+        var db = context.RequestServices.GetRequiredService<NpgsqlDataSource>();
+        await using var query = db.CreateCommand("""
+            SELECT session_version FROM gc.users WHERE id=$1 AND moderation_state IN ('active','hidden')
+            """);
+        query.Parameters.AddWithValue(id);
+        return await query.ExecuteScalarAsync(context.RequestAborted) as long?;
+    }
+
+    public sealed record Change(string Action, string ExpectedStatus);
+
+    public static void Map(RouteGroupBuilder routes) =>
+        routes.MapPost("/accounts/{id:guid}/moderation", async Task<IResult> (
+            Guid id, Change change, HttpContext context, IAntiforgery csrf, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            try { await csrf.ValidateRequestAsync(context); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
+                return Results.Unauthorized();
+            if (id == actor) return Results.BadRequest(new { error = "self_moderation" });
+            var status = change.Action switch {
+                "hide" => "hidden", "ban" => "banned", "remove" => "removed",
+                "restore" => "active", "reset-name" => change.ExpectedStatus, _ => null
+            };
+            if (status is null || change.ExpectedStatus is not ("active" or "hidden" or "banned" or "removed"))
+                return Results.BadRequest();
+            await using var connection = await db.OpenConnectionAsync(ct);
+            await using var tx = await connection.BeginTransactionAsync(ct);
+            await using var update = new NpgsqlCommand("""
+                UPDATE gc.users SET moderation_state=$2, session_version=session_version +
+                    CASE WHEN $2 IN ('banned','removed') AND moderation_state<>$2 THEN 1 ELSE 0 END
+                WHERE id=$1 AND moderation_state=$3
+                """, connection, tx);
+            update.Parameters.AddWithValue(id);
+            update.Parameters.AddWithValue(status);
+            update.Parameters.AddWithValue(change.ExpectedStatus);
+            if (await update.ExecuteNonQueryAsync(ct) != 1) return Results.Conflict();
+            if (change.Action is "reset-name" or "remove")
+            {
+                await using var reset = new NpgsqlCommand("""
+                    UPDATE gc.account_preferences SET display_name=gc.member_name(user_id) WHERE user_id=$1
+                    """, connection, tx);
+                reset.Parameters.AddWithValue(id);
+                await reset.ExecuteNonQueryAsync(ct);
+            }
+            await using var audit = new NpgsqlCommand("""
+                INSERT INTO gc.account_moderation_log(actor,target,action) VALUES ($1,$2,$3)
+                """, connection, tx);
+            audit.Parameters.AddWithValue(actor);
+            audit.Parameters.AddWithValue(id);
+            audit.Parameters.AddWithValue(change.Action);
+            await audit.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.NoContent();
+        });
+}

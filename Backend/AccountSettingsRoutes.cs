@@ -52,6 +52,10 @@ public static class AccountSettingsRoutes
                 if (value is null) return Results.BadRequest(new { error = "invalid_settings" });
                 return Results.Ok(await AccountPreferences.Save(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), value, context.RequestAborted));
             }
+            catch (PostgresException error) when (error.ConstraintName == "unique_display_name")
+            { return Results.Conflict(new { error = "name_taken" }); }
+            catch (PostgresException error) when (error.ConstraintName is "valid_display_name" or "account_preferences_display_name_check")
+            { return Results.BadRequest(new { error = "invalid_name" }); }
             catch (Exception error) when (error is JsonException or ArgumentException)
             { return Results.BadRequest(new { error = "invalid_settings" }); }
         });

@@ -23,6 +23,10 @@ internal static class AccountSettingsChecks
         }
         try
         {
+            if(await Put(new {displayName="Jürgen"})!=200)
+                throw new Exception("Accented or reserved display name handling failed");
+            foreach(var name in new[]{"", " ", "漢字", "bad🎮", "fake\u202ename"})
+                if(await Put(new{displayName=name})!=400)throw new Exception("Invalid display name accepted");
             if(await Put(input)!=200)throw new Exception("Valid preferences rejected");
             using var persisted=await client.GetAsync("/api/account/settings");
             if(persisted.Headers.CacheControl?.NoStore!=true)throw new Exception("Private preferences cached");

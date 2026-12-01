@@ -7,11 +7,11 @@ public sealed record AccountPreferences(string DisplayName = "", string TimeZone
 {
     public AccountPreferences Validated()
     {
-        if (DisplayName is null || DisplayName.Length > 40 || DisplayName.Any(char.IsControl)
+        if (DisplayName is null || DisplayName.Length > 256 || DisplayName.Any(char.IsControl)
             || TimeZone is not ("local" or "UTC" or "Europe/Berlin")
             || ClockFormat is not ("auto" or "12h" or "24h") || VideoVolume is < 0 or > 100)
             throw new ArgumentException("Invalid account preferences.");
-        return this with { DisplayName = DisplayName.Trim() };
+        return this with { DisplayName = DisplayName.Normalize().Trim(' ') };
     }
 
     public static async Task<AccountPreferences> Read(NpgsqlDataSource database, Guid user, CancellationToken token)

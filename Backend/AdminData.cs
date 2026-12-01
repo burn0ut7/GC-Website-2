@@ -12,6 +12,7 @@ public static class AdminData
         var routes = app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("intake");
         GameRecordRoutes.Map(app,routes);
         AdminDatabase.Map(routes);
+        AccountModeration.Map(routes);
         DatabaseBrowser.Map(routes);
         app.MapGet("/admin/database", () => Results.File(Path.Combine(AppContext.BaseDirectory,"PrivatePages","database.html"),"text/html"))
             .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);

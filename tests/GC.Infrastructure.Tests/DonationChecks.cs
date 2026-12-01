@@ -43,6 +43,15 @@ internal static class DonationChecks
         Check(snapshot.Donors.Count == 2 && snapshot.AnonymousCount == 1 && snapshot.Donors.All(x=>x.MonthlyCents is null), "Default amounts absent from public DTO");
         Check(snapshot.Donors.Single(x=>x.Name=="Visible supporter").AvatarUrl!.Contains("cdn.discordapp.com/avatars/7654321001/"), "Verified Discord avatar used");
         Check(!JsonSerializer.Serialize(snapshot).Contains("private patreon name"), "Patreon names never exposed");
+        await using (var state=db.CreateCommand("UPDATE gc.users SET moderation_state=$1 WHERE id=$2"))
+        {
+            state.Parameters.AddWithValue("hidden"); state.Parameters.AddWithValue(user);
+            await state.ExecuteNonQueryAsync();
+            var hidden=await DonationRoutes.Read(db,"999",default);
+            Check(hidden.AnonymousCount==2 && hidden.MonthlyCents==snapshot.MonthlyCents
+                && hidden.Donors.All(d=>d.Name!="Visible supporter"), "Hidden account stays anonymous in public donations");
+            state.Parameters[0].Value="active";await state.ExecuteNonQueryAsync();
+        }
         await DonationRoutes.SavePrivacy(db,user,new(false,true),default);
         snapshot = await DonationRoutes.Read(db,"999",default);
         Check(snapshot.Donors.Single(x=>x.Name=="Visible supporter").MonthlyCents==500, "Amount appears only after opt-in");

@@ -45,6 +45,15 @@ public static class Identity
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.ExpireTimeSpan = TimeSpan.FromDays(30);
             options.SlidingExpiration = false;
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                var principal = context.Principal!;
+                if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+                    && long.TryParse(principal.FindFirstValue("gc_session_version") ?? "0", out var version)
+                    && await AccountModeration.SessionVersion(context.HttpContext, id) == version) return;
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync("gc-session");
+            };
             options.Events.OnRedirectToLogin = context =>
             {
                 if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>() is not null)
@@ -109,7 +118,10 @@ public static class Identity
                 var database = context.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
                 var avatar = json.RootElement.TryGetProperty("avatar", out var avatarValue) ? avatarValue.GetString() : null;
                 var id = await Accounts.SignInDiscord(database, subject, name, context.HttpContext.RequestAborted, avatar);
-                context.Identity!.AddClaim(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
+                var version = await AccountModeration.SessionVersion(context.HttpContext, id);
+                if (version is null) throw new AccountModeration.RestrictedAccountException();
+                context.Identity!.AddClaim(new Claim("gc_session_version", version.Value.ToString()));
+                context.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
                 context.Identity.AddClaim(new Claim(ClaimTypes.Name, name));
             };
             options.Events.OnRemoteFailure = context =>
@@ -118,6 +130,8 @@ public static class Identity
                 var cause = context.Failure?.GetBaseException();
                 context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("DiscordSignIn")
                     .LogWarning("Discord sign-in failed ({Cause}, trace {Trace})", cause?.GetType().Name, context.HttpContext.TraceIdentifier);
+                if (cause is AccountModeration.RestrictedAccountException)
+                    return Notice("Account unavailable", "Access to this website account has been restricted.", 403).ExecuteAsync(context.HttpContext);
                 var databaseUnavailable = false;
                 for (var error = context.Failure; error is not null; error = error.InnerException)
                     if (error is NpgsqlException) { databaseUnavailable = true; break; }
