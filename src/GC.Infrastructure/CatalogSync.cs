@@ -46,7 +46,17 @@ public sealed class CatalogSync(HttpClient http)
     private async Task Refresh(NpgsqlDataSource db,NpgsqlConnection connection,CatalogSource source,CancellationToken ct)
     {
         var api="https://api.github.com/repos/"+source.Repository;
-        using var commit=JsonDocument.Parse(await Read(api+"/git/ref/heads/"+EscapePath(source.Branch),2*1024*1024,ct));
+        var community=source.Repository.StartsWith("Global-Conflicts-ArmA/",StringComparison.OrdinalIgnoreCase);
+        if(community)source=source with { Branch="dev" };
+        Task<string> ReadBranch()=>Read(api+"/git/ref/heads/"+EscapePath(source.Branch),2*1024*1024,ct);
+        string reference;
+        try { reference=await ReadBranch(); }
+        catch(HttpRequestException error) when(community && error.StatusCode==System.Net.HttpStatusCode.NotFound)
+        {
+            source=source with { Branch="master" };
+            reference=await ReadBranch();
+        }
+        using var commit=JsonDocument.Parse(reference);
         var sha=commit.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
         if(!Regex.IsMatch(sha,"^[0-9a-f]{40}$"))throw new InvalidDataException("Invalid commit");
         await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '4' OR (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3))",connection)) {
@@ -66,8 +76,8 @@ public sealed class CatalogSync(HttpClient http)
         var raw="https://raw.githubusercontent.com/"+source.Repository+"/"+sha+"/";
         var worlds=new RepositoryWorlds(files,p=>Read(raw+EscapePath(p),8*1024*1024,ct),ct);
         var old=new Dictionary<string,CatalogMission>();
-        await using(var cached=new NpgsqlCommand("SELECT metadata->>'snapshot' FROM gc.catalog_missions WHERE repository=$1 ORDER BY listed,available,updated_at",connection)) {
-            cached.Parameters.AddWithValue(source.Repository);await using var r=await cached.ExecuteReaderAsync(ct);
+        await using(var cached=new NpgsqlCommand("SELECT metadata->>'snapshot' FROM gc.catalog_missions WHERE repository=$1 AND (listed OR available) AND EXISTS (SELECT 1 FROM gc.catalog_sources WHERE repository=$1 AND branch=$2) ORDER BY listed,available,updated_at",connection)) {
+            cached.Parameters.AddWithValue(source.Repository);cached.Parameters.AddWithValue(source.Branch);await using var r=await cached.ExecuteReaderAsync(ct);
             while(await r.ReadAsync(ct))if(!r.IsDBNull(0)) {var m=JsonSerializer.Deserialize<CatalogMission>(r.GetString(0),Json)!;old[m.ScenarioPath]=m;}
         }
         using var throttle=new SemaphoreSlim(4);
@@ -98,8 +108,8 @@ public sealed class CatalogSync(HttpClient http)
         var identified=missions.Where(m=>m.ScenarioGuid.Length>0).ToArray();
         if(identified.Select(m=>m.ScenarioGuid).Distinct().Count()!=identified.Length)throw new InvalidDataException("Duplicate scenario identity");
         await using var transaction=await connection.BeginTransactionAsync(ct);
-        await using(var retire=new NpgsqlCommand("UPDATE gc.catalog_missions SET available=false,listed=(listed AND scenario_guid IS NOT NULL) WHERE repository=$1",connection,transaction)) {
-            retire.Parameters.AddWithValue(source.Repository);await retire.ExecuteNonQueryAsync(ct);
+        await using(var retire=new NpgsqlCommand("UPDATE gc.catalog_missions SET available=false,listed=(listed AND scenario_guid IS NOT NULL AND EXISTS (SELECT 1 FROM gc.catalog_sources WHERE repository=$1 AND branch=$2)) WHERE repository=$1",connection,transaction)) {
+            retire.Parameters.AddWithValue(source.Repository);retire.Parameters.AddWithValue(source.Branch);await retire.ExecuteNonQueryAsync(ct);
         }
         foreach(var m in missions) {
             // Promote a pending header in place when its .meta arrives. Preserve stable links.

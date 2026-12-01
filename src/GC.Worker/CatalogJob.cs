@@ -7,7 +7,7 @@ namespace GC.Worker;
 public sealed class CatalogJob(NpgsqlDataSource database,IConfiguration configuration,ILogger<CatalogJob> logger):IJob
 {
     private static readonly CatalogSource[] CommunitySources = [
-        new("Global-Conflicts-ArmA/gc-reforger-missions", "master"),
+        new("Global-Conflicts-ArmA/gc-reforger-missions", "dev"),
         new("Global-Conflicts-ArmA/gc-reforger-training", "master")
     ];
 

@@ -1,3 +1,4 @@
+import {addonGroups} from './mission-addons.mjs?v=1';
 import {factionName} from './faction-name.mjs';
 import {missionTypes, mapName, missionFactions, missionLabels} from './mission-presentation.mjs?v=catalog-facts-1';
 let mapNames=[];
@@ -50,7 +51,7 @@ async function showMission(m) {
     capacity !== '—' && capacity+' players', !m.available && (m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived')].filter(Boolean).join(' · ');
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
-  const factions=missionFactions(meta), mods=meta.mods || [];
+  const factions=missionFactions(meta);
   for(const label of missionLabels(meta,[...(m.tags || []),meta.missionType])) {
     $('tags').append(node('span',label));
   }
@@ -64,19 +65,11 @@ async function showMission(m) {
   facts('Factions',factions.map(name=>factionName(name)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
-  const addonNames=new Map((meta.generated?.loadedAddons || []).map(a=>[a.guid?.toUpperCase(),a.title || a.id]));
-  const terrain=meta.repositoryFacts?.terrain;
-  const packNames={'62D55563549DA97C':'Global Conflicts Missions Dev','623555110E2B2CA0':'Global Conflicts Core','6156F2F771D5D73D':'Global Conflicts Units'};
-  function workshop(id) {
-    const name=addonNames.get(id) || packNames[id] || (id===terrain?.addonId && terrain.name) || id;
-    return link(name,'https://reforger.armaplatform.com/workshop/'+id);
-  }
-  const ids=new Set([...(meta.requiredAddonIds || []),...(terrain?.addonId?[terrain.addonId]:[]),
-    ...mods.filter(mod=>/^[a-f0-9]{16}$/i.test(mod))].map(id=>id.toUpperCase()));
-  const modLinks=[...ids].map(workshop);
-  const names=new Set(modLinks.map(a=>a.textContent.toLowerCase()));
-  facts('Mods',[...modLinks,...mods.filter(mod=>!ids.has(mod.toUpperCase()) && !names.has(mod.toLowerCase()))]);
-  facts('Mission pack dependencies',(meta.repositoryFacts?.packDependencies || []).map(workshop));
+  const groups=addonGroups(meta);
+  const item=addon=>addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name;
+  facts('Mission mods',groups.required.map(item));
+  facts('Additional addons in metadata',groups.captured.map(item));
+  facts('Mission pack dependencies',groups.pack.map(item));
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;
