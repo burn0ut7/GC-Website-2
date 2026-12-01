@@ -9,3 +9,9 @@
 @media(max-width:600px){.donor-avatar {display:none}}
 
 .donation-page[data-pending] :is(.donation-workspace,.donation-footer){visibility:hidden}
+
+.funding-line{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;margin-bottom:12px}
+.funding-line h2{font-size:1rem;font-weight:500;margin:0}
+.funding-figures{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.funding-figures strong{font-size:1.65rem;line-height:1.2;color:var(--ink)}
+#fundingProgress[hidden]{display:none}

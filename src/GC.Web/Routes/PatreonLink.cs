@@ -14,6 +14,7 @@ public static class PatreonLink
     private const string Cookie = "__Host-GC.PatreonLink";
     public static void Configure(IServiceCollection services)
     {
+        services.AddSingleton<PatreonCampaignTotals>();
         services.AddHttpClient("patreon", c => { c.Timeout=TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize=1024*1024; c.DefaultRequestHeaders.UserAgent.ParseAdd("GlobalConflicts-Website/1.0"); })
             .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler { AllowAutoRedirect=false });
         services.AddScoped<PatreonClient>();services.AddScoped<PatreonConnections>();services.AddHostedService<PatreonRefresh>();

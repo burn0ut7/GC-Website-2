@@ -37,7 +37,7 @@ public static class DonationSync
         return new(subject!, monthly, since);
     }
 
-    public static async Task Refresh(NpgsqlDataSource db, HttpClient client, IConfiguration config, CancellationToken token)
+    public static async Task Refresh(NpgsqlDataSource db, HttpClient client, IConfiguration config, PatreonCampaignTotals totals, CancellationToken token)
     {
         var campaign = config["Patreon:CampaignId"]!;
         var access = config["Patreon:CreatorAccessToken"]!;
@@ -75,20 +75,8 @@ public static class DonationSync
                 && next.ValueKind == JsonValueKind.String) cursor = next.GetString();
             if (cursor is not null && (!cursors.Add(cursor) || cursors.Count > 100)) throw new InvalidDataException("Invalid pagination.");
         } while (cursor is not null);
-        // The public creator page publishes its own estimate. Never send creator credentials here.
-        long? earnings = null;
-        try
-        {
-            using var response = await client.GetAsync($"https://www.patreon.com/api/campaigns/{campaign}?fields%5Bcampaign%5D=pledge_sum,pledge_sum_currency,earnings_visibility", token);
-            response.EnsureSuccessStatusCode();
-            using var summary = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
-            earnings = PublicEarnings(summary.RootElement, campaign);
-        }
-        catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or JsonException or OperationCanceledException)
-        {
-            // Member pledges can still be shown when the public estimate is unavailable.
-        }
-        await Save(db, campaign, members.Values, token, earnings);
+        var summary = await totals.Read(campaign, token);
+        await Save(db, campaign, members.Values, token, summary.EarningsCents);
     }
 
     public static long? PublicEarnings(JsonElement root, string campaign)
@@ -126,7 +114,7 @@ public static class DonationSync
     }
 }
 
-public sealed class DonationRefresh(IServiceProvider services, IConfiguration config, ILogger<DonationRefresh> log) : BackgroundService
+public sealed class DonationRefresh(IServiceProvider services, IConfiguration config, PatreonCampaignTotals totals, ILogger<DonationRefresh> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -139,7 +127,7 @@ public sealed class DonationRefresh(IServiceProvider services, IConfiguration co
                     using var scope = services.CreateScope();
                     var db = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
                     using var client = scope.ServiceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("patreon");
-                    await DonationSync.Refresh(db, client, config, stoppingToken);
+                    await DonationSync.Refresh(db, client, config, totals, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

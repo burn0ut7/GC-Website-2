@@ -14,12 +14,13 @@ public static class DonationRoutes
     public sealed record Snapshot(string Status, DateTimeOffset? CheckedAt, decimal? MonthlyCents, int SupporterCount,
         int AnonymousCount, decimal? AnonymousMonthlyCents, IReadOnlyList<Donor> Donors, long? PublicEarningsCents = null);
 
-    private sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, string PatreonUrl, Snapshot Funding);
+    private sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, string PatreonUrl, Snapshot Funding, PatreonCampaignTotals.Totals Campaign);
     private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
     {
         var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 10000, true)];
         if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
             return null;
+        var publicTotals = await http.RequestServices.GetRequiredService<PatreonCampaignTotals>().Read(config["Patreon:CampaignId"], http.RequestAborted);
         var db = http.RequestServices.GetService<NpgsqlDataSource>();
         var snapshot = new Snapshot("not_configured", null, null, 0, 0, null, []);
         if (db is not null && DonationSync.Enabled(config))
@@ -27,7 +28,7 @@ public static class DonationRoutes
             try { snapshot = await Read(db, config["Patreon:CampaignId"]!, http.RequestAborted); }
             catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, null, []); }
         }
-        return new("USD", costs.Sum(c => c.MonthlyCents), costs, "https://www.patreon.com/c/globalconflicts/", snapshot);
+        return new("USD", costs.Sum(c => c.MonthlyCents), costs, "https://www.patreon.com/c/globalconflicts/", snapshot with { PublicEarningsCents = publicTotals.EarningsCents }, publicTotals);
     }
 
     public static void Map(WebApplication app)

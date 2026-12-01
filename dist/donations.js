@@ -7,15 +7,15 @@
  else{const response=await fetch('/api/donations',{cache:'no-store'});if(!response.ok)throw Error();data=await response.json();}
  const f=data.funding;
  $('#goalAmount').textContent=money(data.goalCents);$('#costTotal').textContent=money(data.goalCents);$('#fundingProgress').max=data.goalCents;
- const earnings=f.publicEarningsCents,available=earnings!=null;$('#fundingAmount').textContent=available?money(earnings):(f.status==='not_configured'?'Not connected':'Unavailable');$('#fundingAmount').classList.toggle('unavailable',!available);
+ const campaign=data.campaign,earnings=campaign.earningsCents,available=earnings!=null;$('#fundingAmount').textContent=available?money(earnings):'—';$('#fundingAmount').classList.toggle('unavailable',!available);
  $('#fundingProgress').value=available?Math.min(earnings,data.goalCents):0;$('#fundingProgress').setAttribute('aria-valuetext',available?money(earnings)+' of '+money(data.goalCents):'Funding data unavailable');
- const messages={not_configured:'',awaiting_sync:'Waiting for the first Patreon update.',unavailable:'Patreon totals are temporarily unavailable.',stale:'Last known totals Â· Patreon update delayed.',};
- $('#fundingMessage').textContent=messages[f.status]??(!available?'Patreonâ€™s public monthly earnings estimate is unavailable.':earnings>=data.goalCents?'Monthly goal covered. Thank you!':money(data.goalCents-earnings)+' to reach our monthly goal');
- $('#updatedAt').textContent=f.checkedAt?'Updated '+new Date(f.checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
- $('#supporterCount').textContent=f.checkedAt?String(f.supporterCount):'';const list=$('#donorList');list.replaceChildren();
- const body=(f.donors.length||f.anonymousCount) && GCTables.collection(list,['Supporter','History','Monthly pledge before fees'],'supporters',{searchable:false});
+ $('#fundingProgress').hidden=!available;
+ $('#fundingMessage').textContent=!available?'Patreon funding figure unavailable.':campaign.stale?'Last reported by Patreon.':earnings>=data.goalCents?'Monthly goal covered.':money(data.goalCents-earnings)+' to go';
+ $('#updatedAt').textContent=campaign.checkedAt?'Patreon · '+new Date(campaign.checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+ $('#supporterCount').textContent=String(campaign.paidMembers??(f.checkedAt?f.supporterCount:''));const list=$('#donorList');list.replaceChildren();
+ const body=(f.donors.length||f.anonymousCount) && GCTables.collection(list,['Supporter','History','Monthly pledges (gross)'],'supporters',{searchable:false});
  for(const donor of f.donors)body.append(donorRow(donor));if(f.anonymousCount)body.append(donorRow({name:f.anonymousCount===1?'Anonymous supporter':f.anonymousCount+' anonymous supporters',history:'Thank you for your support.',monthlyCents:f.anonymousMonthlyCents}));
- if(!list.children.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent=f.checkedAt?'No active paid supporters to show yet.':'Supporters will appear once Patreon is connected.';list.append(empty);}
+ if(!list.children.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent=f.checkedAt?'No active paid supporters to show yet.':'Supporter details are temporarily unavailable.';list.append(empty);}
  const rows=$('#costRows');rows.replaceChildren();for(const cost of data.costs){const row=document.createElement('tr'),name=document.createElement('th'),amount=document.createElement('td');name.scope='row';name.textContent=cost.name;amount.textContent=money(cost.monthlyCents);row.append(name,amount);rows.append(row);}
  if(costOrder.sort)costOrder.refresh();
  }catch{$('#fundingAmount').textContent='Unavailable';$('#fundingAmount').classList.add('unavailable');$('#fundingProgress').value=0;$('#fundingProgress').setAttribute('aria-valuetext','Funding data unavailable');$('#updatedAt').textContent='';$('#supporterCount').textContent='';$('#fundingMessage').textContent='Donation information could not be loaded.';$('#donorList').textContent='Supporters are temporarily unavailable.';$('#retryDonations').hidden=false;}finally{document.body.removeAttribute('data-pending');}}
