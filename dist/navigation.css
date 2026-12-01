@@ -8,7 +8,7 @@ body.field > .quiet-header {
   justify-content: space-between;
   gap: 16px;
   margin: 0;
-  padding: 0 24px;
+  padding: 0 calc((100% - var(--field-width)) / 2);
   border: 0;
   color: #f0e9d5;
   background: #191e18;
@@ -29,7 +29,11 @@ body.field > .quiet-header {
 .quiet-header .pages-toggle:focus-visible,
 .quiet-header a:focus-visible {outline: 2px solid #d4b874; outline-offset: 3px;}
 @media (max-width: 640px) {
-  body.field > .quiet-header {padding-inline: 16px;}
   .quiet-header .quiet-brand {font-size: 20px;}
   .quiet-header .pages-toggle {padding: 8px 12px; gap: 10px;}
+}
+@media (max-width: 360px) {
+  body.field > .quiet-header {gap: 8px;}
+  .quiet-header .quiet-brand {font-size: 16px;}
+  .quiet-header .pages-toggle {padding-inline: 8px; gap: 6px; white-space: nowrap;}
 }

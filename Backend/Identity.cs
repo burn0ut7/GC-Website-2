@@ -27,7 +27,7 @@ public static class Identity
     private static IResult Notice(string title, string message, int status, bool retry = false) =>
         Results.Content($"""
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css?v=shared-header-2"><link rel="stylesheet" href="/navigation.css?v=shared-header-2">
+        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css?v=shared-header-2"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
         <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
         <main class="site-page site-notice"><h1>{title}</h1><p>{message}</p>{(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main></body></html>
         """, "text/html; charset=utf-8", statusCode: status);
