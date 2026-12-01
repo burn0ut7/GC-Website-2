@@ -44,7 +44,7 @@ async function loadAccount(){
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;$('#adminLink').hidden=!me.isAdmin;showName();$('#authState').hidden=true;$('#profile').hidden=false;showSection();await Promise.all([loadSettings(),loadSteam(),loadRoles(),loadPatreon(),loadDonationPrivacy()]);
+  me=await response.json();$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();$('#authState').hidden=true;$('#profile').hidden=false;showSection();await Promise.all([loadSettings(),loadSteam(),loadRoles(),loadPatreon(),loadDonationPrivacy()]);
 
  }catch(error){status.textContent=error.message;$('#retryAccount').hidden=false;}
 
