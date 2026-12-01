@@ -44,7 +44,7 @@ jobs:
           token=$(curl -fsS --max-time 15 --get -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             --data-urlencode "audience=$audience" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
           echo "::add-mask::$token"
-          curl -fsS --max-time 20 -X POST -H "Authorization: Bearer $token" "$audience/$OPERATION"
+          curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
           for i in {1..60}; do
             if [[ "$OPERATION" == refresh-missions ]]; then
               status=$(curl -fsS --max-time 5 "$ORIGIN/api/catalog/status?check=$GITHUB_RUN_ID-$i" || true)
