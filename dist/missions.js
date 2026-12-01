@@ -1,3 +1,4 @@
+import {factionName} from './faction-name.mjs';
 import {missionTypes, mapName, missionFactions, missionLabels} from './mission-presentation.mjs?v=metadata-6';
 let mapNames=[];
 const $=id=>document.getElementById(id);
@@ -65,7 +66,7 @@ async function showMission(m) {
     for(const value of values){const item=node('li');item.append(value);list.append(item);}
     $('missionFacts').append(section);
   }
-  facts('Factions',factions);
+  facts('Factions',factions.map(name=>factionName(name)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
   const addonNames=new Map((meta.generated?.loadedAddons || []).map(a=>[a.guid?.toUpperCase(),a.title || a.id]));

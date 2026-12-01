@@ -71,6 +71,14 @@ public static class MissionCatalog
         return new { sources,tags=values };
     }
 
+    private static readonly string EnglishFactionNames = ReadFactionNames();
+    private static string ReadFactionNames()
+    {
+        using var stream=typeof(MissionCatalog).Assembly.GetManifestResourceStream("FactionNames.en.json")!;
+        using var reader=new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private const string PlayedStatuses = "('running','completed','interrupted','crashed')";
 
     public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
@@ -105,8 +113,8 @@ public static class MissionCatalog
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
                 (SELECT jsonb_agg(jsonb_build_object('team',coalesce(nullif(f.name,''),w.key),'commander',c.name))
                  FROM jsonb_array_elements_text(s.metadata->'winningFactions') w(key)
-                 LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'factions')
-                     WHERE value->>'key'=w.key AND value->>'name' NOT LIKE '#%' LIMIT 1) f ON true
+                 LEFT JOIN LATERAL (SELECT CASE WHEN value->>'name' LIKE '#%' THEN $6::jsonb->>(value->>'name') ELSE value->>'name' END AS name FROM jsonb_array_elements(s.metadata->'factions')
+                     WHERE value->>'key'=w.key LIMIT 1) f ON true
                  LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
                      WHERE value->>'faction'=w.key AND (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision
                      ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners
@@ -123,6 +131,7 @@ public static class MissionCatalog
         query.Parameters.AddWithValue(status ?? "");
         query.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)since ?? DBNull.Value);
         query.Parameters.AddWithValue(search ?? "");
+        query.Parameters.AddWithValue(NpgsqlDbType.Jsonb,EnglishFactionNames);
         var plays = new List<object>();
         await using var reader = await query.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))

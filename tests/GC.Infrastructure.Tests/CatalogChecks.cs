@@ -69,6 +69,7 @@ internal static class CatalogChecks
    h["scenarioResource"]="{1111111111111111}Missions/A.conf";h["world"]="{AAAAAAAAAAAAAAAA}World.ent";
    h["closed"]=true;h["endedAt"]=100;h["status"]="completed";h["outcome"]="victory";
    h["resultFactions"]=JsonNode.Parse("""["US"]""");
+   h["factions"]![0]!["name"]="#AR-Faction_US";
    h["winningFactions"]=JsonNode.Parse("""["US"]""");
    h["commanders"]=JsonNode.Parse("""[{"identity":"prior","name":"Previous","faction":"US","factionName":"US","fromSeconds":0,"untilSeconds":50},{"identity":"current","name":"Final CO","faction":"US","factionName":"US","fromSeconds":50,"untilSeconds":100}]""");
    await Intake.Receive(db,archive,server,"history",mission,0,Encoding.UTF8.GetBytes(h.ToJsonString()),default);
@@ -79,6 +80,8 @@ internal static class CatalogChecks
        publicPlays[0]!["recordedPlayers"]!.GetValue<long>()==1 && publicPlays[0]!["recordUrl"] is null,"Play shows final winning commander and recorded participants");
    Check(JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,"running"))!["plays"]!.AsArray().Count==0 &&
        JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,since:1))!["plays"]!.AsArray().Count==0,"Date and status filters apply before pagination");
+   var namedWinner=JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,search:"US Army"))!["plays"]!.AsArray();
+   Check(namedWinner.Count==1 && namedWinner[0]!["winners"]![0]!["team"]!.ToString()=="US Army","Search and display the English faction name on existing plays");
    foreach(var column in new[]{"date","duration","players","status","outcome"})
    {
        var found=JsonSerializer.SerializeToNode(await MissionCatalog.PublicPlays(db,id,0,default,search:"final co",sort:column,descending:false))!;

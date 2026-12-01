@@ -1,3 +1,4 @@
+import {factionName} from './faction-name.mjs';
 import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 
 const $ = id => document.getElementById(id);
@@ -151,8 +152,8 @@ async function showSession(server,id){
   if(s.catalogId)record.append(link('View mission: '+name,missionUrl(s.catalogId)));
   if(meta.description)record.append(el('p',meta.description));
   cards(record,[['Recorded players',number(s.recordedPlayers)],['Player kills',number(s.totals.kills)],['Deaths',number(s.totals.deaths)],['Session duration',duration(meta.observedSeconds)]]);
-  if(meta.winningFactions?.length)record.append(el('p','Winning factions: '+meta.winningFactions.join(', ')));
-  if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders: ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(' · ');leaders.append(person(c.identity,c.name),c.faction?' ('+c.faction+')':'');});record.append(leaders);}
+  if(meta.winningFactions?.length)record.append(el('p','Winning factions: '+meta.winningFactions.map(key=>factionName(meta.factions?.find(f=>f.key===key)?.name,key)).join(', ')));
+  if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders: ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(' · ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName || meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});record.append(leaders);}
   const players=section('Players'),body=table(players,['Player','Team / squad / role','Player kills','Deaths','Play time','Performance']);
   await paginate(players,async after=>{const p=await get(path+'/players'+(after?'?after='+enc(after):''));return {items:p.players,next:p.nextAfter};},
     p=>row(body,[link(p.name||p.identity,playerUrl(p.identity)),assignments(p.details)||'—',number(p.counters.kills),number(p.counters.deaths),duration(p.counters.playSeconds),breakdown(p.counters,p.details)]),'No player stats recorded.');

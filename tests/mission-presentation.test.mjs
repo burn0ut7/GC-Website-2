@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {displayField,factionName} from '../dist/faction-name.mjs';
 import assert from 'node:assert/strict';
 import {mapName, missionFactions, missionTypes, slotLabel} from '../dist/mission-presentation.mjs';
 
@@ -17,4 +18,15 @@ test('factions use observed world and slot keys, not old declarations or unused 
 test('loadout labels preserve authored names and handle game localization keys',()=>{
  assert.equal(slotLabel({name:'Medic',prefab:'x.et'}),'Medic');
  assert.equal(slotLabel({name:'#AR-Medic',prefab:'{123}Prefabs/Character_US_Medic.et'}),'Character US Medic');
+});
+
+test('recorded faction names use English, authored names or the recorded team key',()=>{
+  const source={factions:[{key:'USSR',name:'#AR-Faction_USSR'},{key:'ALT',name:'Local militia'},{key:'MOD',name:'#Mod-Untranslated'}],
+    commanders:[{name:'Smith',faction:'USSR',factionName:'#AR-Faction_USSR'}]};
+  const view=JSON.parse(JSON.stringify(source,displayField));
+  assert.deepEqual(view.factions.map(f=>f.name),['Soviet Army','Local militia','MOD']);
+  assert.equal(view.commanders[0].factionName,'Soviet Army');
+  assert.equal(view.commanders[0].name,'Smith');
+  assert.equal(source.factions[0].name,'#AR-Faction_USSR');
+  assert.equal(factionName('#AR-Faction_US','US'),'US Army');
 });

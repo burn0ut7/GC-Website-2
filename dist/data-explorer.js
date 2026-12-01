@@ -1,3 +1,4 @@
+import {displayField} from './faction-name.mjs';
 import {leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 const $=id=>document.getElementById(id);
 const categories={telemetry:['Telemetry','Movement, units, vehicles and combat samples.'],stats:['Player statistics','Latest cumulative player totals. Revisions are not added together.'],session:['Session events','Joins, departures and recorded mission events.'],history:['Mission & server','Mission outcome, phases and sampled server performance.']};
@@ -8,7 +9,7 @@ async function get(url,options={}){const r=await fetch(url,{cache:'no-store',...
 async function mutate(url,method,body){const {token}=await get('/api/auth/csrf');return get(url,{method,headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/octet-stream'},body});}
 function table(headers,rows){const t=node('table'),head=node('thead'),tr=node('tr');headers.forEach(h=>tr.append(node('th',h)));head.append(tr);t.append(head);const b=node('tbody');for(const row of rows){const r=node('tr');for(const value of row){const c=node('td');value instanceof Node?c.append(value):c.textContent=value??'—';r.append(c);}b.append(r);}t.append(b);return t;}
 function button(label,fn){const b=node('button',label);b.type='button';b.onclick=fn;return b;}
-function fields(value){if(value===null||value===undefined)return node('span','Not recorded');if(typeof value!=='object')return node('span',String(value));const dl=node('dl');for(const [key,v]of Object.entries(value)){dl.append(node('dt',human(key)));const dd=node('dd');if(v&&typeof v==='object'){const d=node('details');d.append(node('summary',Array.isArray(v)?`${v.length} items`:'View fields'),fields(v));dd.append(d);}else dd.textContent=v===null?'Not recorded':String(v);dl.append(dd);}return dl;}
+function fields(value){if(value===null||value===undefined)return node('span','Not recorded');if(typeof value!=='object')return node('span',String(value));const dl=node('dl');for(const [key,v]of Object.entries(value)){dl.append(node('dt',human(key)));const dd=node('dd');if(v&&typeof v==='object'){const d=node('details');d.append(node('summary',Array.isArray(v)?`${v.length} items`:'View fields'),fields(v));dd.append(d);}else dd.textContent=v===null?'Not recorded':String(displayField.call(value,key,v));dl.append(dd);}return dl;}
 function expandable(value){const d=node('details');d.append(node('summary','Details'),fields(value));return d;}
 function datasetRoute(){return `/api/admin/explorer/${selected.serverId}/${stream}/${selected.id}`;}
 function missionRoute(){return `/api/admin/missions/${selected.serverId}/${selected.id}`;}

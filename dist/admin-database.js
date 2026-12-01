@@ -1,3 +1,4 @@
+import {displayField} from './faction-name.mjs';
 (() => {
   const $=id=>document.getElementById(id);
   const grid=$('grid'), body=grid.tBodies[0], dialog=$('record');
@@ -105,7 +106,7 @@
         if(text.length>160 || /^[\[{]/.test(text)){
           const details=element('details');details.append(element('summary','Show value'));
           details.ontoggle=()=>{if(details.open && details.children.length===1){
-            let content=text;try{content=JSON.stringify(JSON.parse(text),null,2);}catch{}
+            let content=text;try{content=JSON.stringify(JSON.parse(text),displayField,2);}catch{}
             details.append(element('pre',content));
           }};dd.append(details);
         }else {
