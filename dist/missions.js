@@ -40,6 +40,27 @@ let access = {};
 const api = '/api/mission-launch/' + encodeURIComponent(missionId);
 const requestKey = 'mission-launch/' + missionId;
 let requestId = null;
+let trackingLaunch = false;
+let resultPending = false;
+function trackLaunch(active) {
+  trackingLaunch = active;
+  resultPending = !active;
+  $('loadAction').textContent = active ? 'View launch status' : 'View launch result';
+}
+$('loadDialog').addEventListener('close', () => {
+  if (resultPending) {
+    resultPending = false;
+    $('loadAction').textContent = 'Load mission';
+  }
+});
+function showLaunchProgress() {
+  $('loadTitle').textContent = 'Mission launch';
+  $('loadMessage').textContent = $('missionName').textContent;
+  $('confirmLoad').hidden = true;
+  $('dismissLoad').textContent = 'Close';
+  if (!$('loadDialog').open) $('loadDialog').showModal();
+  $('dismissLoad').focus();
+}
 
 async function showMods(m) {
   const metadata = m.metadata || {};
@@ -101,10 +122,13 @@ async function showMission(m) {
   $('loadMission').hidden = !access.allowed;
   const unavailable = !m.available || !m.scenarioId || meta.missionType==='BROKEN';
   $('loadMission').disabled = unavailable;
-  if(access.allowed && (unavailable || access.configured===false))
-    $('launchStatus').textContent = unavailable ? 'This mission is unavailable for launch.' : 'The game server launcher has not been configured.';
-  $('loadMessage').textContent = 'Launching '+m.name+' will end any current session on the server.';
-  if(access.allowed && access.configured!==false && !$('loadMission').disabled && (requestId=sessionStorage.getItem(requestKey))) monitor();
+  if(unavailable) $('loadMission').title = 'This mission is unavailable for launch.';
+  if(access.allowed && access.configured!==false && !unavailable && (requestId=sessionStorage.getItem(requestKey))) {
+    trackLaunch(true);
+    $('launchStatus').textContent = 'Checking launch status…';
+    showLaunchProgress();
+    void monitor();
+  }
   await Promise.all([plays(),summary]);
 }
 
@@ -186,14 +210,13 @@ const states={queued:'Queued. Waiting for the GC Lobby launcher…',running:'Sta
 function finish(status) {
   $('launchStatus').textContent=states[status];
   if(['completed','failed','cancelled'].includes(status)) {
-    sessionStorage.removeItem(requestKey); requestId=null; $('loadMission').disabled=false;
+    sessionStorage.removeItem(requestKey); requestId=null; trackLaunch(false);
   }
 }
 async function monitor() {
-  $('loadMission').disabled=true;
   try {
     const r=await fetch(api+'/'+requestId,{cache:'no-store'});
-    if(r.status===404) { $('launchStatus').textContent='Request not found. Try loading again.'; $('loadMission').disabled=false; return; }
+    if(r.status===404) { $('launchStatus').textContent='Request not found. Try loading again.'; sessionStorage.removeItem(requestKey); requestId=null; trackLaunch(false); return; }
     if(r.status===401 || r.status===403){$('launchStatus').textContent='Launch access expired.';$('loadMission').hidden=true;return;}
     if(!r.ok)throw Error();
     const report=await r.json();
@@ -220,16 +243,23 @@ async function monitor() {
   } catch { $('launchStatus').textContent='Reconnecting to launch status…'; }
   if(requestId)setTimeout(monitor,3000);
 }
-$('loadMission').onclick=()=>{ const offline=access.configured===false;
+$('loadMission').onclick=()=>{
+  if(trackingLaunch || resultPending) { showLaunchProgress(); return; }
+  const offline=access.configured===false;
   $('loadTitle').textContent=offline?'Game host connection required':'Launch this mission on the GC server?';
-  if(offline)$('loadMessage').textContent='The website has no GC Lobby launcher configured. No launch request has been sent.';
+  $('loadMessage').textContent = offline ? 'The website has no GC Lobby launcher configured.' :
+    'Launching '+$('missionName').textContent+' will end any current session on the server.';
+  $('dismissLoad').textContent=offline?'Close':'Cancel';
+  $('launchStatus').textContent='';
+  $('launchLog').hidden=true;
   $('confirmLoad').hidden=offline;
   $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
-$('loadDialog').addEventListener('close',async()=>{
-  if($('loadDialog').returnValue!=='load' || access.configured===false)return;
+$('confirmLoad').onclick=async()=>{
+  if(trackingLaunch || access.configured===false)return;
   $('launchLog').replaceChildren(); $('launchLog').hidden=true;
-  $('loadMission').disabled=true;
+  trackLaunch(true);
   $('launchStatus').textContent='Requesting launch…';
+  showLaunchProgress();
   try {
     const session=await fetch('/api/auth/csrf',{cache:'no-store'});
     if(!session.ok)throw Error(session.status===401?'Sign in again to load a mission.':'Could not verify launch access.');
@@ -240,6 +270,6 @@ $('loadDialog').addEventListener('close',async()=>{
     if(!r.ok)throw Error(r.status===403?'Launch permission denied.':(await r.json().catch(()=>({}))).error || 'Could not request launch.');
     finish((await r.json()).status);
     if(requestId)monitor();
-  } catch(e){ $('launchStatus').textContent=e.message; $('loadMission').disabled=false; }
-});
+  } catch(e){ $('launchStatus').textContent=e.message; trackLaunch(false); }
+};
 start();

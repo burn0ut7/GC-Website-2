@@ -58,3 +58,9 @@
 
 #missionAddons ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.45rem 1.5rem;padding-left:1.25rem}
 #missionAddons h2 {margin:1.5rem 0 .75rem}
+
+#loadDialog {margin:auto;max-width:calc(100vw - 2rem);max-height:90dvh;overflow:auto}
+#loadDialog:has(#launchStatus:not(:empty)) {width:min(40rem,90vw)}
+#launchStatus {font-weight:600}
+#launchLog {max-height:45dvh;overflow:auto;padding-inline-start:1.75rem;line-height:1.5;overscroll-behavior:contain}
+#launchLog li + li {margin-top:.4rem}
