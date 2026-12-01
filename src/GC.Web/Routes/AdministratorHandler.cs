@@ -5,8 +5,10 @@ using Npgsql;
 
 namespace GC.Web;
 
-public sealed class AdministratorRequirement(string? roleSetting = null) : IAuthorizationRequirement
+public sealed class AdministratorRequirement(string? roleSetting = null, string? alternate = null, bool exact = false) : IAuthorizationRequirement
 {
+    public string? Alternate { get; } = alternate;
+    public bool Exact { get; } = exact;
     public string? RoleSetting { get; } = roleSetting;
 }
 
@@ -23,7 +25,9 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         var cancellation = (context.Resource as HttpContext)?.RequestAborted ?? CancellationToken.None;
         var identity = await Accounts.DiscordIdentity(database, user, cancellation);
         var fresh = requirement.RoleSetting is not null && context.Resource is HttpContext http && HttpMethods.IsPost(http.Request.Method);
-        if (identity is { } discord && await access.HasRole(discord.Subject, cancellation, requirement.RoleSetting, fresh))
+        if (identity is not { } discord) return;
+        if (await access.HasRole(discord.Subject, cancellation, requirement.RoleSetting, fresh, requirement.Exact) ||
+            (requirement.Alternate is { } other && await access.HasRole(discord.Subject, cancellation, other, fresh, true)))
             context.Succeed(requirement);
     }
 }

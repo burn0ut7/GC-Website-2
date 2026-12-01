@@ -16,6 +16,7 @@ public sealed class WebsitePageErrors : IExceptionHandler
 
     public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
     {
+        Diagnostics.RecordFailure(exception);
         if (!IsDocument(http)) return false;
         http.Response.Headers.CacheControl = "no-store";
         if (http.Request.Path != "/" && http.Request.Path != "/index.html")

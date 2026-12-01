@@ -13,9 +13,10 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, (bool Allowed, DateTimeOffset Until)> cache = new();
 
-    public async Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false)
+    public async Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false, bool exact = false)
     {
-        var role = (roleSetting is null ? null : configuration[roleSetting]) ?? configuration["Discord:DeveloperRoleId"];
+        var role = (roleSetting is null ? null : configuration[roleSetting]) ?? (exact ? null : configuration["Discord:DeveloperRoleId"]);
+        if (!Snowflake(role)) return false;
         var key = string.Join("|", configuration["Discord:GuildId"], role,
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
         await gate.WaitAsync(token);

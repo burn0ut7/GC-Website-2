@@ -6,6 +6,9 @@ $ProgressPreference = 'SilentlyContinue'
 $site = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'site.json') -Raw | ConvertFrom-Json
 Add-Type -Path "$env:windir\System32\inetsrv\Microsoft.Web.Administration.dll"
 
+function Write-DeploymentStep($id, $message) {
+    Write-EventLog -LogName Application -Source "GC Website Update - $($site.Site)" -EntryType Information -EventId $id -Message $message
+}
 function Get-SitePath {
     $manager = New-Object Microsoft.Web.Administration.ServerManager
     try {
@@ -42,9 +45,11 @@ function Complete-Switch {
     if ((Get-SitePath) -eq $change.Next -and !(Confirm-Release $change.Sha)) {
         Set-Content -LiteralPath $failed -Value $change.Sha
         Switch-SitePath $change.Next $change.Previous
+        Write-DeploymentStep 105 $change.Sha
         Remove-Item -LiteralPath $pending
         throw 'Website readiness check failed. Restored the previous IIS path.'
     }
+    if ((Get-SitePath) -eq $change.Next) { Write-DeploymentStep 104 $change.Sha }
     Remove-Item -LiteralPath $pending
 }
 
@@ -62,14 +67,15 @@ try {
         $target = Get-CheckoutIisSite $site.Checkout
         if (!$target -or $target.Name -ne $site.Site -or $target.Pool -ne $site.Pool) { throw 'Checkout IIS site or application pool changed.' }
     }
+    Write-DeploymentStep 102 "Checking release"
     if (Test-Path -LiteralPath $pending) { Complete-Switch }
     $current = Get-SitePath
     $api = 'https://api.github.com/repos/burn0ut7/GC-Website-2'
     $sha = (Invoke-RestMethod "$api/git/ref/heads/main" -TimeoutSec 5).object.sha
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Invalid GitHub commit.' }
     $installed = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $current 'GC.Web.dll')).ProductVersion
-    if ($installed -like "*+$sha") { return }
-    if ((Test-Path -LiteralPath $failed) -and (Get-Content -LiteralPath $failed) -eq $sha) { return }
+    if ($installed -like "*+$sha") { Write-DeploymentStep 106 $sha; return }
+    if ((Test-Path -LiteralPath $failed) -and (Get-Content -LiteralPath $failed) -eq $sha) { Write-DeploymentStep 108 $sha; return }
 
     # A push can start the website before the matching package finishes building.
     for ($attempt = 0; $attempt -lt 10; $attempt++) {
@@ -77,7 +83,7 @@ try {
             $release = Invoke-RestMethod "$api/releases/tags/web-$sha" -TimeoutSec 10
             break
         } catch {
-            if ($site.Checkout -and $_.Exception.Response.StatusCode -eq 404) { return }
+            if ($site.Checkout -and $_.Exception.Response.StatusCode -eq 404) { Write-DeploymentStep 109 $sha; return }
             if ($_.Exception.Response.StatusCode -ne 404 -or $attempt -eq 9) { throw }
             Start-Sleep -Seconds 30
         }
@@ -109,6 +115,7 @@ try {
     }
     @{ Previous = $current; Next = $next; Sha = $sha } | ConvertTo-Json | Set-Content "$pending.tmp"
     Move-Item -LiteralPath "$pending.tmp" -Destination $pending
+    Write-DeploymentStep 103 $sha
     Switch-SitePath $current $next
     Complete-Switch
 } catch {

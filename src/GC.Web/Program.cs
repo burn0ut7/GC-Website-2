@@ -95,7 +95,7 @@ app.UseHttpLogging();
 app.UseRateLimiter();
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/api/auth") ||
+    if (context.Request.Path.StartsWithSegments("/diagnostics") || context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/api/auth") ||
         context.Request.Path.StartsWithSegments("/api/me") || context.Request.Path.StartsWithSegments("/api/admin") ||
         context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/playback") ||
         context.Request.Path == "/account.html" || context.Request.Path == "/login" || context.Request.Path == "/insufficient-permissions")
@@ -125,6 +125,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 Identity.Map(app);
 AdminData.Map(app);
+Diagnostics.Map(app);
 MapPackages.Map(app);
 Integrations.Map(app);
 CatalogRoutes.Map(app);

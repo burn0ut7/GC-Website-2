@@ -6,7 +6,7 @@ public static class SiteNavigation
     public const string AdminPolicy = "administrator";
     public sealed record Page(string Label, string Href, string? Policy = null, bool SignedIn = false, string? AnonymousLabel = null);
     // Add future pages here; protected routes must enforce the same policy.
-    public static readonly Page[] Pages = [new("Home", "/"), new("Account", "/account.html", AnonymousLabel: "Sign in"), new("After Action Report", "/aar"), new("Donations", "/donations.html"), new("Wiki", "https://github.com/Global-Conflicts-ArmA/gc-reforger-missions/wiki"), new("Administration", "/admin", AdminPolicy)];
+    public static readonly Page[] Pages = [new("Home", "/"), new("Account", "/account.html", AnonymousLabel: "Sign in"), new("After Action Report", "/aar"), new("Donations", "/donations.html"), new("Wiki", "https://github.com/Global-Conflicts-ArmA/gc-reforger-missions/wiki"), new("Administration", "/admin", AdminPolicy), new("Diagnostics", "/diagnostics", Diagnostics.View)];
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
     {
         context.Response.Headers.CacheControl = "no-store";

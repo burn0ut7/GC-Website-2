@@ -1,0 +1,10 @@
+.diagnostics dl {display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin:24px 0 36px}
+.diagnostics dl div {background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+.diagnostics dt {font-size:.875rem;color:var(--muted)}
+.diagnostics dd {margin:8px 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.diagnostics section header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.diagnostics section h2 {margin:0}
+.diagnostics table {border-collapse:collapse;width:100%;text-align:left}
+.diagnostics th,.diagnostics td {padding:12px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.diagnostics th {color:var(--muted);font-size:.875rem}
+@media(max-width:700px){.diagnostics dl {grid-template-columns:1fr}}

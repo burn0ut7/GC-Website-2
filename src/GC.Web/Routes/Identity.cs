@@ -109,6 +109,10 @@ public static class Identity
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy("administrator", policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement()));
+            options.AddPolicy(Diagnostics.View, policy => policy.RequireAuthenticatedUser()
+                .AddRequirements(new AdministratorRequirement("Discord:DiagnosticsRoleId", "Discord:OperatorRoleId", exact: true)));
+            options.AddPolicy(Diagnostics.Operate, policy => policy.RequireAuthenticatedUser()
+                .AddRequirements(new AdministratorRequirement("Discord:OperatorRoleId", exact: true)));
             options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement("MissionLaunch:RoleId")));
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();
