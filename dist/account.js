@@ -36,7 +36,7 @@ function showSection(){
   else link.removeAttribute('aria-current');
  });
  if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});
- if(me && (section==='roles'||!renderedRoles))loadRoles();
+ if(me && section==='roles')loadRoles();
  if(section==='roles')return;
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
@@ -52,11 +52,11 @@ async function loadAccount(){
 
   const response=await fetch('/api/account/settings/profile',{cache:'no-store'});
 
-  if(response.status===401){const configResponse=await fetch('/api/auth/status',{cache:'no-store'});if(!configResponse.ok)throw new Error('Sign-in is temporarily unavailable.');const config=await configResponse.json();status.textContent=!config.discordEnabled?'Discord sign-in has not been configured on this server yet.':!config.https?'Open the HTTPS version of this website to sign in.':'Sign in to manage your profile and preferences.';$('#signIn').hidden=!(config.discordEnabled&&config.https);$('#authState').hidden=false;return;}
+  if(response.status===401){clearRoleCache();const configResponse=await fetch('/api/auth/status',{cache:'no-store'});if(!configResponse.ok)throw new Error('Sign-in is temporarily unavailable.');const config=await configResponse.json();status.textContent=!config.discordEnabled?'Discord sign-in has not been configured on this server yet.':!config.https?'Open the HTTPS version of this website to sign in.':'Sign in to manage your profile and preferences.';$('#signIn').hidden=!(config.discordEnabled&&config.https);$('#authState').hidden=false;return;}
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();showAvatar(me.avatarUrl);$('#authState').hidden=true;$('#profile').hidden=false;showSection();
+  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();showAvatar(me.avatarUrl);$('#authState').hidden=true;restoreRoles();$('#profile').hidden=false;showSection();loadRoles();
 
  }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 
@@ -98,7 +98,7 @@ $('#signOut').addEventListener('click',async event=>{
 
  event.target.disabled=true;
 
- try{const response=await fetch('/auth/logout',{method:'POST',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw new Error('Sign-out failed. Try again.');saved=null;location.replace('/');}
+ try{const response=await fetch('/auth/logout',{method:'POST',headers:{'X-CSRF-TOKEN':await csrf()}});if(!response.ok)throw new Error('Sign-out failed. Try again.');me=null;clearRoleCache();saved=null;location.replace('/');}
 
  catch(error){$('#sessionMessage').textContent=error.message;event.target.disabled=false;}
 
@@ -110,7 +110,6 @@ window.addEventListener('hashchange',showSection);
 
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 
-loadAccount();
 
 
 
@@ -179,21 +178,26 @@ const steamResult=new URLSearchParams(location.search).get('steam');
 if(steamResult){$('#steamMessage').textContent=({conflict:'That Steam account is already linked, or this account already has a different Steam account. No connections were changed.',failed:'Steam could not be verified. Try linking again.'})[steamResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 
+const roleCacheKey='gc.accountRoles.v1';
 let loadingRoles=false, renderedRoles='';
-async function loadRoles(){
- if(loadingRoles||document.hidden||!me)return;
- loadingRoles=true;
- const list=$('#roleList');$('#retryRoles').hidden=true;
+function clearRoleCache(){
+ try{sessionStorage.removeItem(roleCacheKey);}catch{}
+ renderedRoles='';$('#accountRole').textContent='';$('#roleChange').textContent='';$('#roleList').replaceChildren();
+}
+function restoreRoles(){
  try{
-  const response=await fetch('/api/account/roles',{cache:'no-store'});
-  if(!response.ok)throw Error('Could not load your roles. Try again.');
-  const data=await response.json();
-  if(data.status==='unavailable')throw Error(data.detail||'Discord roles are temporarily unavailable.');
-  if(data.displayName && saved){saved.displayName=data.displayName;showName();}
-  const signature=JSON.stringify(data);
+  const cache=JSON.parse(sessionStorage.getItem(roleCacheKey));
+  if(cache?.accountId===me.id && cache.discordId===me.discordId && Date.now()-cache.time<3600000)
+   renderRoles(cache.snapshot);
+  else clearRoleCache();
+ }catch{clearRoleCache();}
+}
+function renderRoles(data){
+ const list=$('#roleList');
+  const signature=JSON.stringify([data.status,data.roles,data.changedAt]);
   if(signature===renderedRoles)return;
   renderedRoles=signature;
-  $('#accountRole').textContent=data.roles[0]?.name||'Community account';
+  $('#accountRole').textContent=data.roles[0]?.name||'';
   $('#roleChange').textContent=data.changedAt?'Last observed change: '+new Date(data.changedAt).toLocaleString():'';
   list.replaceChildren();
   if(data.status==='not_member'||!data.roles.length){list.textContent=data.status==='not_member'?'You are not a member of our Discord server.':'No assigned roles.';return;}
@@ -205,8 +209,27 @@ async function loadRoles(){
    const access=document.createElement('p');access.textContent=role.access.length?role.access.join(' · '):'No additional website access';
    row.append(title,access);list.append(row);
   }
- }catch(error){renderedRoles='';$('#accountRole').textContent='Community account';$('#roleChange').textContent='';list.textContent=error.message;$('#retryRoles').hidden=false;}
- finally{loadingRoles=false;}
+}
+async function loadRoles(){
+ if(loadingRoles||document.hidden||!me)return;
+ loadingRoles=true;
+ const account=me;
+ try{
+  const response=await fetch('/api/account/roles',{cache:'no-store'});
+  if(account!==me)return;
+  if(response.status===401||response.status===403)clearRoleCache();
+  if(!response.ok)throw Error('Could not load your roles. Try again.');
+  const data=await response.json();
+  if(account!==me)return;
+  if(data.status!=='ok' && data.status!=='not_member')throw Error(data.detail||'Discord roles are temporarily unavailable.');
+  if(data.displayName && saved){saved.displayName=data.displayName;showName();}
+  const snapshot={status:data.status,roles:data.roles,changedAt:data.changedAt};
+  renderRoles(snapshot);
+  try{sessionStorage.setItem(roleCacheKey,JSON.stringify({accountId:me.id,discordId:me.discordId,time:Date.now(),snapshot}));}catch{}
+  $('#roleError').hidden=true;$('#retryRoles').hidden=true;
+ }catch(error){
+  if(account===me){$('#roleError').textContent=error.message;$('#roleError').hidden=false;$('#retryRoles').hidden=false;}
+ }finally{loadingRoles=false;}
 }
 setInterval(loadRoles,20000);
 document.addEventListener('visibilitychange',loadRoles);
@@ -277,3 +300,5 @@ async function saveDonationPrivacy(){
  }finally{donationPrivacyBusy=false;updateForm();}
 }
 $('#donationPrivacyFields').addEventListener('change',saveDonationPrivacy);
+
+loadAccount();
