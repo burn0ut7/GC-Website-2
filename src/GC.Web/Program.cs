@@ -17,10 +17,6 @@ var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
 PrivateWebSettings.Load(builder.Configuration, privateSettings);
 builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
 
-// The public site's Discord guild is fixed unless an installation supplies its own valid ID.
-if (!ulong.TryParse(builder.Configuration["Discord:GuildId"], out var configuredGuild) || configuredGuild == 0)
-    builder.Configuration["Discord:GuildId"] = "635885194288562206";
-
 // Older server environments use the original PATREON_* names. Canonical settings take precedence.
 foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret", "PATREON_SECRET"),
     ("CreatorAccessToken", "PATREON_ACCESS_TOKEN") })
