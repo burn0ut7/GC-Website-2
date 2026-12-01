@@ -3,6 +3,7 @@
 
 /* Shared frame for public pages, protected workspaces and account notices. */
 :root {
+  scrollbar-gutter: stable;
   --site-width: 1200px;
   --site-gutter: clamp(20px, 4vw, 56px);
   --site-header-height: 72px;
