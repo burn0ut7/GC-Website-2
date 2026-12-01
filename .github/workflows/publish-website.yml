@@ -42,7 +42,7 @@ jobs:
             --data-urlencode "audience=$endpoint" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
           echo "::add-mask::$token"
           status=$(curl --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
-            --request POST --header "Authorization: Bearer $token" \
+            --data '' --header "Authorization: Bearer $token" \
             --output /dev/null --write-out '%{http_code}' "$endpoint")
           case "$status" in
             202) echo 'IIS accepted the deployment notification.' ;;
