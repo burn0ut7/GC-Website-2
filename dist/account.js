@@ -12,7 +12,7 @@ function fill(value){for(const key of ['displayName','timeZone','clockFormat'])$
 
 function dirty(){return saved!==null&&(saveUnconfirmed||Object.entries(values()).some(([key,value])=>value!==saved[key]));}
 
-function feedback(message,kind=''){const target=$('#saveStatus');target.textContent=message;target.className='feedback '+kind;}
+function preferenceError(message){const target=$('#saveStatus');target.hidden=!message;target.textContent=message;}
 
 function updateForm(){$('#resetSettings').disabled=busy||saved===null||donationPrivacyBusy||$('#donationPrivacyFields').disabled;}
 
@@ -61,15 +61,14 @@ async function savePreferences(){
  try{
   while(dirty()){
    const submitted=values();
-   feedback('Saving…');
    const response=await fetch('/api/account/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(submitted)});
    if(!response.ok)throw Error(response.status===401?'Your session expired. Reload to sign in.':'Couldn’t save your preferences.');
    const result=await response.json();
    const edited=Object.entries(values()).some(([key,value])=>value!==submitted[key]);
    saveUnconfirmed=false;saved=result;if(!edited)fill(saved);showName();
   }
-  feedback('');
- }catch(error){saveUnconfirmed=true;feedback(error.message,'error');$('#retrySettings').hidden=false;}
+  preferenceError('');
+ }catch(error){saveUnconfirmed=true;preferenceError(error.message);$('#retrySettings').hidden=false;}
  finally{busy=false;updateForm();}
 }
 
