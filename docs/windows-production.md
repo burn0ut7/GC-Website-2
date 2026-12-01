@@ -71,6 +71,14 @@ For a first installation, copy the tracked `docs/examples/appsettings.Local.exam
 
 Recycle only the new pool after configuration changes. Open the old site and the new site's `/api/health` and `/api/ready` over public HTTPS. Expect 200 from both new endpoints. A working landing page alone can conceal a missing database.
 
+### Checkout deployment with Launch.cmd
+
+For the Git-based installation at `C:\www\GC-Website-2`, use the existing HTTPS binding for `new.globalconflicts.net:443` and a dedicated application pool running as ApplicationPoolIdentity. Point the site at `artifacts\web` under the checkout. Run **Launch.cmd as administrator** under the Windows account that initialized the managed PostgreSQL cluster. Repeat this command after a restart or to pull and deploy an update.
+
+The launcher verifies the machine-wide .NET 10 runtime, ASP.NET Core runtime, IIS module and IIS configuration section. If any are missing, it installs or repairs the Microsoft Hosting Bundle using the signed installer and its published SHA-512 checksum. If Windows requests a reboot, restart the server and run Launch.cmd again. The checkout launcher uses the configured HTTPS binding and certificate.
+
+The launcher builds the web and worker, runs the existing managed database migration, and publishes the web application to alternating `artifacts\iis\blue` and `artifacts\iis\green` folders. IIS starts the web application, and the worker runs in the background. Configure private web settings in the checkout's `appsettings.Local.json`. The launcher generates an access-controlled IIS settings file with the web database login. It checks the local HTTPS binding and database readiness after switching the site, restoring the previous published path if readiness fails. This checkout workflow updates on Launch.cmd runs. The scheduled package updater below is for separately managed release installations.
+
 ### Automatic website updates
 
 Once the site is serving HTTPS and `/api/ready` reports ready, enable updates once from elevated 64-bit Windows PowerShell on the server. Use the actual IIS site name. Both installer scripts ship in the published web folder.

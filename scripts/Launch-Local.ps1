@@ -4,9 +4,29 @@ Set-Location -LiteralPath $root
 . (Join-Path $PSScriptRoot 'Local-Database.ps1')
 try {
     . (Join-Path $PSScriptRoot 'Ensure-Dotnet.ps1')
+    # Existing Launch.cmd calls this script even on the first pull of the IIS bootstrap.
+    if ($root -eq 'C:\www\GC-Website-2' -and (Test-Path "$env:windir\System32\inetsrv\appcmd.exe")) {
+        $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+        if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            $elevated = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+            exit $elevated.ExitCode
+        }
+    }
+    . (Join-Path $PSScriptRoot 'Checkout-Iis.ps1')
+    $iisTarget = Get-CheckoutIisSite $root
+    if ($iisTarget) {
+        $locks = New-Item -ItemType Directory -Force -Path (Join-Path $root '.local')
+        $iisLock = [IO.File]::Open((Join-Path $locks.FullName 'iis-launch.lock'),'OpenOrCreate','Write','None')
+        $iisTarget = Get-CheckoutIisSite $root
+        if (!$iisTarget) { throw 'The IIS site changed during startup.' }
+        Install-IisHostingBundle
+    }
     Ensure-WebsiteDotnet
     $config = $null
     $localConfig = Join-Path $root 'appsettings.Local.json'
+    if ($iisTarget -and !(Test-Path -LiteralPath $localConfig) -and (Test-Path -LiteralPath (Join-Path $root 'artifacts\web\appsettings.Local.json'))) {
+        $localConfig = Join-Path $root 'artifacts\web\appsettings.Local.json'
+    }
     if (Test-Path -LiteralPath $localConfig) {
         $config = Get-Content -LiteralPath $localConfig -Raw | ConvertFrom-Json
         $pgRoot = $config.LocalPostgresRoot
@@ -64,6 +84,10 @@ try {
         $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
+    if ($iisTarget) {
+        Publish-CheckoutIisSite $iisTarget $root $config $managed
+        exit 0
+    }
     Write-Host 'Starting website. Open the listening address printed below. Press Ctrl+C to stop.'
     try { & dotnet (Join-Path $root 'artifacts\build\web\bin\Release\net10.0\GC.Web.dll') }
     finally { if ($worker -and -not $worker.HasExited) { Stop-Process -Id $worker.Id } }
@@ -71,4 +95,4 @@ try {
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
-}
+} finally { if ($iisLock) { $iisLock.Dispose() } }
