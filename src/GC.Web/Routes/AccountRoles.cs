@@ -17,6 +17,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     private readonly SemaphoreSlim[] memberGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
     private readonly SemaphoreSlim catalogGate = new(1);
     private Role[] catalog = [];
+    private string? catalogGuild;
     private long catalogVersion = -1;
     private DateTime catalogUntil;
     private long retryAfterTicks;
@@ -72,13 +73,35 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         finally { gate.Release(); }
     }
 
-    private async Task<Role[]> Catalog(string guild, string credential, CancellationToken token)
+    internal async Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
+    {
+        var ids=new List<string?> { configuration["Discord:DeveloperRoleId"], configuration["MissionLaunch:RoleId"] };
+        ids.AddRange(configuration.GetSection("MissionLaunch:RoleIds").Get<string[]>() ?? []);
+        if(configuration["Discord:GuildId"] is { Length: >0 } guild && configuration["Discord:BotToken"] is { Length: >0 } credential)
+        {
+            try
+            {
+                var roles=await Catalog(guild,credential,token,fresh);
+                var names=new HashSet<string>(["Developer","Admin","Game Master","Game Masters","Arma GM"],StringComparer.OrdinalIgnoreCase);
+                ids.AddRange(roles.Where(r=>names.Contains(r.Name.Trim())).GroupBy(r=>r.Name.Trim(),StringComparer.OrdinalIgnoreCase)
+                    .Where(group=>group.Count()==1).Select(group=>group.Single().Id));
+            }
+            catch(Exception error) when(error is HttpRequestException or OperationCanceledException or JsonException
+                or InvalidDataException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
+            {
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        return ids.OfType<string>().ToArray();
+    }
+
+    private async Task<Role[]> Catalog(string guild, string credential, CancellationToken token, bool fresh=false)
     {
         await catalogGate.WaitAsync(token);
         try
         {
             var version = gateway.CatalogVersion;
-            if (catalogVersion == version && catalogUntil > DateTime.UtcNow) return catalog;
+            if (!fresh && catalogGuild==guild && catalogVersion == version && catalogUntil > DateTime.UtcNow) return catalog;
             using var document = await Fetch($"guilds/{guild}/roles", credential, token)
                 ?? throw new InvalidDataException("Role catalog unavailable.");
             var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
@@ -87,6 +110,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
                 .Select(r => new Role(r.GetProperty("id").GetString()!, r.GetProperty("name").GetString()!,
                     r.GetProperty("color").GetInt32(), r.GetProperty("id").GetString() == configuration["Discord:DeveloperRoleId"] ? access : []))
                 .ToArray();
+            catalogGuild=guild;
             catalogVersion = version;
             catalogUntil = DateTime.UtcNow.AddMinutes(1);
             return catalog;

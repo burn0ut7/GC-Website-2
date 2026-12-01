@@ -13,17 +13,23 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, (bool Allowed, DateTimeOffset Until)> cache = new();
 
-    public async Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false, bool exact = false)
+    public Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false, bool exact = false)
     {
         var role = (roleSetting is null ? null : configuration[roleSetting]) ?? (exact ? null : configuration["Discord:DeveloperRoleId"]);
-        if (!Snowflake(role)) return false;
-        var key = string.Join("|", configuration["Discord:GuildId"], role,
+        return HasAnyRole(subject,[role],token,fresh);
+    }
+
+    public async Task<bool> HasAnyRole(string subject, IEnumerable<string?> roles, CancellationToken token, bool fresh)
+    {
+        var allowedRoles=roles.OfType<string>().Where(Snowflake).ToHashSet(StringComparer.Ordinal);
+        if(allowedRoles.Count==0)return false;
+        var key = string.Join("|", configuration["Discord:GuildId"], string.Join(",",allowedRoles.Order(StringComparer.Ordinal)),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
         await gate.WaitAsync(token);
         try
         {
             if (!fresh && cache.TryGetValue(key, out var entry) && entry.Until > time.GetUtcNow()) return entry.Allowed;
-            var allowed = await VerifyRole(subject, role, token);
+            var allowed = await VerifyRole(subject, allowedRoles, token);
             token.ThrowIfCancellationRequested();
             if (cache.Count >= 1024) cache.Clear();
             cache[key] = (allowed, time.GetUtcNow().AddSeconds(allowed ? 30 : 5));
@@ -32,11 +38,11 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
         finally { gate.Release(); }
     }
 
-    private async Task<bool> VerifyRole(string subject, string? role, CancellationToken token)
+    private async Task<bool> VerifyRole(string subject, HashSet<string> allowedRoles, CancellationToken token)
     {
         var guild = configuration["Discord:GuildId"];
         var credential = configuration["Discord:BotToken"];
-        if (!Snowflake(guild) || !Snowflake(role) || !Snowflake(subject) || string.IsNullOrWhiteSpace(credential)
+        if (!Snowflake(guild) || !Snowflake(subject) || string.IsNullOrWhiteSpace(credential)
             || time.GetUtcNow().Ticks < Interlocked.Read(ref retryAfterTicks)) return false;
         try
         {
@@ -68,7 +74,7 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
             var root = document.RootElement;
             // Verify the response belongs to the requested, server-verified Discord identity.
             return root.GetProperty("user").GetProperty("id").GetString() == subject
-                && root.GetProperty("roles").EnumerateArray().Any(value => value.GetString() == role);
+                && root.GetProperty("roles").EnumerateArray().Any(value => value.GetString() is {} id && allowedRoles.Contains(id));
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException
             or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or IOException)

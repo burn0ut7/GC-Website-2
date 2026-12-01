@@ -35,7 +35,7 @@ public static class WebMissionLaunch
             return await next(context);
         });
         group.MapGet("/access", async (HttpContext http, IAuthorizationService auth) =>
-            Results.Ok(new { allowed = server!=Guid.Empty && (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
+            Results.Ok(new { configured = server!=Guid.Empty, allowed = (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
                 records = (await auth.AuthorizeAsync(http.User, http, SiteNavigation.AdminPolicy)).Succeeded }));
         group.MapPost("/{id:guid}", async (Guid id, Submission input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {

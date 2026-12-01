@@ -7,7 +7,7 @@
 <section id="catalog"><h1>Missions</h1><a class="page-back" id="recordsNav" href="/aar">← After Action Report</a><form id="filters"><input id="search" type="search" placeholder="Search missions" aria-label="Search missions" maxlength="200"><select id="tag" aria-label="Mission type or tag"><option value="">All tags</option></select><button type="submit">Search</button></form><p id="freshness" class="muted"></p><div class="table-scroll"><table><thead><tr><th>Mission</th><th>Type</th><th>Map</th><th>Author</th><th>Players</th><th>Played</th><th>Last played</th></tr></thead><tbody id="missions"></tbody></table></div><button id="more" hidden>More missions</button></section>
 <section id="detail" hidden>
   <header class="mission-heading"><div><h1 id="missionName"></h1><p id="missionMeta" class="muted"></p></div>
-    <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> Launch on server</button></header>
+    <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> Load mission</button></header>
   <a class="page-back" href="/missions">← Missions</a>
   <p id="launchStatus" role="status"></p>
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
@@ -24,4 +24,4 @@
   </section>
   <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><form method="dialog"><button autofocus>Cancel</button><button id="confirmLoad" value="load">Launch mission</button></form></dialog>
-</section><p id="status" role="status"></p></main><script type="module" src="/missions.js?v=server-launch-1"></script></body></html>
+</section><p id="status" role="status"></p></main><script type="module" src="/missions.js?v=mission-launch-roles-1"></script></body></html>

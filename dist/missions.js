@@ -79,9 +79,13 @@ async function showMission(m) {
   facts('Mission pack dependencies',(meta.repositoryFacts?.packDependencies || []).map(workshop));
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
-  $('loadMission').hidden = !(access.allowed && m.available && m.scenarioId && meta.missionType!=='BROKEN');
+  $('loadMission').hidden = !access.allowed;
+  const unavailable = !m.available || !m.scenarioId || meta.missionType==='BROKEN';
+  $('loadMission').disabled = unavailable || access.configured===false;
+  if(access.allowed && $('loadMission').disabled)
+    $('launchStatus').textContent = unavailable ? 'This mission is unavailable for launch.' : 'The game server launcher has not been configured.';
   $('loadMessage').textContent = 'Launching '+m.name+' will end any current session on the server.';
-  if(access.allowed && (requestId=sessionStorage.getItem(requestKey))) monitor();
+  if(access.allowed && !$('loadMission').disabled && (requestId=sessionStorage.getItem(requestKey))) monitor();
   await Promise.all([plays(),summary]);
 }
 
