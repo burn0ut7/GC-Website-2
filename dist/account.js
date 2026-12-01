@@ -123,6 +123,9 @@ async function loadSteam(){
 
   const {enabled,connection}=await response.json();const linked=!!connection.steamId;
 
+  const profileLink=$('#playerStatsLink');
+  profileLink.hidden=connection.status!=='matched';
+  if(!profileLink.hidden)profileLink.href='/players?identity='+encodeURIComponent(connection.armaIdentity);
   $('#steamState').textContent=linked?'Connected':'Not connected';$('#steamState').classList.toggle('connected',linked);
 
   

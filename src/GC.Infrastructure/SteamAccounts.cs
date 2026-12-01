@@ -88,7 +88,9 @@ public static class SteamAccounts
         return await reader.ReadAsync(token)?new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),identity):null;
     }
 
-    public static async Task<object> Read(NpgsqlDataSource db, Guid user, CancellationToken token)
+    public sealed record Connection(string? SteamId, Guid? ArmaIdentity, string Status);
+
+    public static async Task<Connection> Read(NpgsqlDataSource db, Guid user, CancellationToken token)
     {
         await using var command = db.CreateCommand("""
             SELECT e.subject,v.identity,
@@ -100,6 +102,6 @@ public static class SteamAccounts
         string? steam=null; Guid? identity=null; bool observed=false;
         await using (var reader=await command.ExecuteReaderAsync(token))
             if(await reader.ReadAsync(token)) { steam=reader.GetString(0);identity=reader.IsDBNull(1)?null:reader.GetGuid(1);observed=reader.GetBoolean(2); }
-        return new { steamId=steam, armaIdentity=identity, status=steam is null?"not_linked":identity.HasValue?"matched":observed?"conflict":"awaiting_server" };
+        return new(steam, identity, steam is null?"not_linked":identity.HasValue?"matched":observed?"conflict":"awaiting_server");
     }
 }

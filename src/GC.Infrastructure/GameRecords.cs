@@ -26,14 +26,18 @@ public static class GameRecords
     {
         await using var q=db.CreateCommand($"""
             WITH participants AS (SELECT * FROM gc.mission_players WHERE identity=$1)
-            SELECT p.name,(SELECT count(*) FROM participants),{TotalCounters}
+            SELECT p.name,(SELECT count(*) FROM participants),{TotalCounters},
+                (SELECT prefs.display_name FROM gc.verified_game_identities g
+                 JOIN gc.external_identities e ON e.provider='steam' AND e.subject=g.steam_id
+                 JOIN gc.account_preferences prefs ON prefs.user_id=e.user_id
+                 WHERE g.identity::text=$1)
             FROM participants p {SessionDates}
             ORDER BY coalesce(s.started_at,b.started_at) DESC NULLS LAST,p.server_id,p.mission_id LIMIT 1
             """);
         q.Parameters.AddWithValue(identity);
         await using var r=await q.ExecuteReaderAsync(ct);
         if(!await r.ReadAsync(ct))return null;
-        return new { identity,name=r.GetString(0),sessions=r.GetInt64(1),totals=Json(r,2) };
+        return new { identity,name=r.GetString(0),sessions=r.GetInt64(1),totals=Json(r,2),accountName=r.IsDBNull(3)?null:r.GetString(3) };
     }
 
     public static async Task<object> PlayerSessions(NpgsqlDataSource db,string identity,int offset,CancellationToken ct)

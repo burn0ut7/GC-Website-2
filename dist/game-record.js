@@ -3,7 +3,8 @@ import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=meta
 
 const $ = id => document.getElementById(id);
 const record = $('record');
-const api = '/api/admin/game';
+const ownProfile = location.pathname === '/account/player';
+const api = ownProfile ? '/api/account/game' : '/api/admin/game';
 const params = new URLSearchParams(location.search);
 const enc = encodeURIComponent;
 const playerUrl = identity => '/players?identity=' + enc(identity);
@@ -57,7 +58,7 @@ async function paginate(parent,load,render,empty){
     return pending;
   }
   more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});
-  GCTables.local(table,{label:parent.querySelector('h2')?.textContent.toLowerCase() || 'players',
+  GCTables.local(table,{label:parent.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
     prepare:async()=>{while(!finished && table.isConnected)await page();}});
   await page();
 }
@@ -134,13 +135,81 @@ async function showSessions(){
   more.onclick=()=>void load();await load(true);
 }
 async function showPlayer(identity){
-  const p=await get(api+'/player?identity='+enc(identity));heading(p.name||identity,'Player profile · Recorded career totals');
+  const p=await get(api+'/player?identity='+enc(identity));
+  heading(p.name||identity,'');$('subtitle').hidden=true;
+  record.classList.add('player-profile');
+  if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account · '+p.accountName));record.append(tags);}
   cards(record,[['Sessions played',number(p.sessions)],['Player kills',number(p.totals.kills)],['Deaths',number(p.totals.deaths)],['Play time',duration(p.totals.playSeconds)]]);
-  stats(section('Overall stats'),p.totals);
-  record.append(el('p','Totals include sessions with recorded player stats. A dash means the stat was not recorded.'));
-  const history=section('Sessions played'),body=table(history,['Session','Mission','Player kills','Deaths','Play time','Performance']);
-  await paginate(history,async cursor=>{const p=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:cursor??0}));return {items:p.sessions,next:p.nextOffset};},
-    s=>{const tr=row(body,[link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[4].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
+  const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
+  const panels=[];
+  function panel(label){
+    const button=el('button',label),content=section(label);
+    content.firstChild.className='visually-hidden';
+    panels.push([button,content]);tabs.append(button);
+    button.onclick=()=>{for(const [tab,view] of panels){view.hidden=tab!==button;tab.setAttribute('aria-pressed',String(tab===button));}};
+    return content;
+  }
+  const overall=panel('Overall stats'),history=panel('Sessions played'),records=panel('Records');
+  panels[0][0].click();
+  const totals=table(overall,['Statistic','Category','Total']);
+  for(const [group,fields] of groups){
+    for(const [key,label] of Object.entries(fields)){
+      const value=p.totals[key];if(value==null)continue;
+      const tr=row(totals,[label,group,key.includes('Seconds')?duration(value):number(value)+(key.endsWith('Metres')?' m':'')]);
+      tr.cells[2].dataset.sort=value;
+    }
+  }
+  GCTables.local(totals.closest('table'),{label:'statistics'});
+  if(!totals.rows.length)overall.append(el('p','No recorded statistics.'));
+  const body=table(history,['Session','Mission','Player kills','Deaths','Play time','Performance']);
+  const sessions=paginate(history,async cursor=>{const p=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:cursor??0}));return {items:p.sessions,next:p.nextOffset};},
+    s=>{const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[4].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
+  await Promise.all([sessions,playerRecords(records,identity)]);
+}
+
+async function playerRecords(panel,identity){
+  const endpoint=api+'/player/records?identity='+enc(identity);
+  const list=el('div');panel.append(list);
+  async function refresh(){
+    list.replaceChildren();
+    const body=table(list,['Date','Type','Record','Added by']);
+    await paginate(list,async cursor=>get(endpoint+(cursor?'&before='+cursor:'')),item=>{
+      const stamp=new Date(item.createdAt);
+      const labels={warning:'Warning',ban:'Ban record',note:'Note'};
+      const tr=row(body,[stamp.toLocaleString(),item.adminOnly?'Admin-only note':labels[item.kind],item.message,item.author]);
+      tr.cells[0].dataset.sort=stamp.getTime();
+    },'No records.');
+  }
+  if(!ownProfile){
+    const editor=el('details');editor.className='record-editor';
+    editor.append(el('summary','Add record'));panel.prepend(editor);
+    const form=el('form');
+    const kind=el('select');
+    for(const [key,label] of [['warning','Warning'],['ban','Ban record'],['note','Note']])kind.add(new Option(label,key));
+    const kindLabel=el('label','Type');kind.id='recordType';kindLabel.htmlFor=kind.id;
+    const message=el('textarea');message.required=true;message.maxLength=2000;message.rows=3;
+    const messageLabel=el('label','Details');messageLabel.append(message);
+    const privacy=el('label'),check=el('input');check.type='checkbox';
+    privacy.append(check,' Admin-only note');privacy.hidden=true;
+    const visibility=el('small','Visible to the player.');
+    function update(){privacy.hidden=kind.value!=='note';if(privacy.hidden)check.checked=false;
+      visibility.textContent=check.checked?'Visible to developers only.':kind.value==='ban'?'Visible to the player. Records a ban without changing access.':'Visible to the player.';}
+    kind.onchange=check.onchange=update;
+    const submit=el('button','Add record'),error=el('p');error.setAttribute('role','alert');
+    form.append(kindLabel,kind,messageLabel,privacy,visibility,submit,error);editor.append(form);
+    form.onsubmit=async event=>{
+      event.preventDefault();if(submit.disabled)return;submit.disabled=true;error.textContent='';
+      try {
+        const csrf=await get('/api/auth/csrf');
+        const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.token},
+          body:JSON.stringify({kind:kind.value,message:message.value,adminOnly:check.checked})});
+        if(!response.ok)throw Error('Could not add this record.');
+        form.reset();update();editor.open=false;
+        await refresh();
+      }catch(e){error.textContent=e.message;editor.open=true;}finally{submit.disabled=false;}
+    };
+  }
+  await refresh();
 }
 async function showSession(server,id){
   const path='/api/admin/missions/'+enc(server)+'/'+enc(id);

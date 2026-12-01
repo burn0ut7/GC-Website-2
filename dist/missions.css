@@ -45,3 +45,13 @@
   #playsTable td:last-child {grid-column:1/-1}
   #missionFacts section {grid-template-columns:80px minmax(0,1fr)}
 }
+.player-profile .mission-stats {grid-template-columns:repeat(4,minmax(0,1fr))}
+.player-profile .session-tabs {margin-bottom:1.25rem;flex-wrap:wrap}
+.player-profile .record-editor {margin-bottom:1rem}
+.record-editor summary {cursor:pointer;color:var(--accent);width:fit-content}
+.record-editor form {display:grid;gap:.75rem;max-width:36rem;margin:1rem 0}
+.record-editor :is(select,textarea) {display:block;margin-top:.3rem;width:100%;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);padding:.5rem}
+.record-editor button {justify-self:start}
+.player-profile td {overflow-wrap:anywhere}
+.player-profile .visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:600px){.player-profile .mission-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

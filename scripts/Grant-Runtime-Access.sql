@@ -37,3 +37,4 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON gc.patreon_connections,gc.patreon_link_chal
 
 GRANT SELECT,INSERT,UPDATE ON gc.donation_preferences,gc.patreon_campaign_sync TO gc_web;
 GRANT SELECT,INSERT,UPDATE,DELETE ON gc.patreon_campaign_members TO gc_web;
+GRANT SELECT, INSERT ON gc.player_records TO gc_web;

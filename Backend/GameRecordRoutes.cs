@@ -8,7 +8,7 @@ public static class GameRecordRoutes
 {
     public static void Map(WebApplication app,RouteGroupBuilder admin)
     {
-        foreach(var page in new[]{"/sessions","/sessions/{server:guid}/{session:guid}","/players"})
+        foreach(var page in new[]{"/sessions","/sessions/{server:guid}/{session:guid}"})
             app.MapGet(page,()=>Results.File(Path.Combine(AppContext.BaseDirectory,"PrivatePages","game-record.html"),"text/html"))
                 .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
 
@@ -33,9 +33,6 @@ public static class GameRecordRoutes
         });
         routes.MapGet("/players",async(string? search,int? offset,string? sort,string? direction,HttpContext context,CancellationToken ct)=>
             search?.Length>200 || offset is <0 or >100000 || sort is not (null or "name" or "sessions")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc")));
-        routes.MapGet("/player",async(string identity,HttpContext context,CancellationToken ct)=>
-            identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());
-        routes.MapGet("/player/sessions",async(string identity,int? offset,HttpContext context,CancellationToken ct)=>
-            identity.Length is 0 or >256 || offset is <0 or >100000?Results.BadRequest():Results.Ok(await GameRecords.PlayerSessions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,offset??0,ct)));
+        PlayerProfileRoutes.Map(app, routes);
     }
 }

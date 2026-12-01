@@ -23,6 +23,7 @@ internal static class ModerationChecks
         admin.DefaultRequestHeaders.Add("Cookie", adminCookie + "; " + proof.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
         try
         {
+            await PlayerRecordChecks.Run(admin,member,target,csrf.GetProperty("token").GetString()!,db);
             using var collision = new HttpRequestMessage(HttpMethod.Put,"/api/account/settings"){
                 Content=JsonContent.Create(new {displayName="ÉXAMPLE PLAYER"})};
             collision.Headers.Add("X-CSRF-TOKEN",csrf.GetProperty("token").GetString());
