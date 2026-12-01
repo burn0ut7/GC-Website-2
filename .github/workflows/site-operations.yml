@@ -64,7 +64,7 @@ jobs:
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
           if [[ "$OPERATION" == check-playback ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING" |
-              jq -e '. as $r | $r, (if $r.sampledRecords > 0 then true else error("No readable recording samples") end)'
+              jq -e '. as $r | $r, (if $r.sampledRecords == 0 then error("No readable recording samples") elif $r.memberRole != "verified" then error("Discord Member role lookup failed") else true end)'
             exit 0
           fi
           reported=false

@@ -16,6 +16,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
 PrivateWebSettings.Load(builder.Configuration, privateSettings);
 builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
+if ((!ulong.TryParse(builder.Configuration["Discord:GuildId"], out var guildId) || guildId == 0) &&
+    ulong.TryParse(builder.Configuration["Deployment:DiscordGuildId"], out var deploymentGuild) && deploymentGuild != 0)
+    builder.Configuration["Discord:GuildId"] = deploymentGuild.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
 // Older server environments use the original PATREON_* names. Canonical settings take precedence.
 foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret", "PATREON_SECRET"),

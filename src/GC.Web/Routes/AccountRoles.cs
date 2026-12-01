@@ -73,6 +73,22 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         finally { gate.Release(); }
     }
 
+    internal async Task<string> CheckMemberRole(CancellationToken token)
+    {
+        var guild = configuration["Discord:GuildId"];
+        if (!ulong.TryParse(guild, out var id) || id == 0) return "missing_guild";
+        var credential = configuration["Discord:BotToken"];
+        if (string.IsNullOrWhiteSpace(credential)) return "missing_bot_token";
+        Role[] catalog;
+        try { catalog = await Catalog(guild!, credential, token); }
+        catch (HttpRequestException e) { return e.StatusCode is {} code ? $"discord_{(int)code}" : "discord_unreachable"; }
+        var configured = configuration["Discord:MemberRoleId"];
+        var matches = string.IsNullOrEmpty(configured)
+            ? catalog.Count(role => role.Name.Trim().Equals("Member", StringComparison.OrdinalIgnoreCase))
+            : catalog.Count(role => role.Id == configured);
+        return matches == 1 ? "verified" : "missing_or_ambiguous_role";
+    }
+
     internal Task<string[]> SessionReadIds(CancellationToken token)
     {
         var memberId=configuration["Discord:MemberRoleId"];

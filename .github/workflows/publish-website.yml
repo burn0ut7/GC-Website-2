@@ -17,6 +17,19 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore GC.Web.csproj --locked-mode
       - run: dotnet publish GC.Web.csproj -c Release --no-restore -o "${{ runner.temp }}/website"
+      - name: Include the production Discord guild setting
+        shell: pwsh
+        env:
+          GUILD_ID: ${{ vars.GC_DISCORD_GUILD_ID }}
+        run: |
+          [ulong]$parsed = 0
+          if ($env:GUILD_ID -notmatch '^[1-9][0-9]{0,19}$' -or ![ulong]::TryParse($env:GUILD_ID, [ref]$parsed)) {
+            throw 'Set GC_DISCORD_GUILD_ID to the production Discord server ID in repository variables.'
+          }
+          $file = Join-Path $env:RUNNER_TEMP 'website/appsettings.json'
+          $settings = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json -AsHashtable
+          $settings['Deployment'] = @{ DiscordGuildId = $env:GUILD_ID }
+          $settings | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $file -Encoding utf8
       - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
       - run: dotnet build src/GC.Worker/GC.Worker.csproj -c Release --no-restore
       - name: Publish the package for this commit

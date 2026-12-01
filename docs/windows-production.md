@@ -68,6 +68,8 @@ For a first installation, copy the tracked `docs/examples/appsettings.Local.exam
 | Patreon__ClientId, Patreon__ClientSecret, Patreon__CampaignId | Patreon v2 client and numeric GC campaign ID |
 | Patreon__CreatorAccessToken | Campaign owner's server-only credential for donation totals |
 
+GitHub release packages use the repository variable `GC_DISCORD_GUILD_ID` as a fallback when IIS has no valid guild ID. A valid host setting takes precedence. The bot credential stays on the host.
+
 Recycle only the new pool after configuration changes. Open the old site and the new site's `/api/health` and `/api/ready` over public HTTPS. Expect 200 from both new endpoints. A working landing page alone can conceal a missing database.
 
 ### Checkout deployment with Launch.cmd

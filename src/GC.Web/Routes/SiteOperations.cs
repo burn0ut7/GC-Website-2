@@ -44,7 +44,7 @@ internal static class SiteOperations
     }
 
     private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,
-        IConfiguration configuration, IWebHostEnvironment environment, CancellationToken ct)
+        IConfiguration configuration, IWebHostEnvironment environment, AccountRoles roles, CancellationToken ct)
     {
         var summary = await Recordings.Summary(db, server, recording, ct);
         if (summary is null) return Results.NotFound();
@@ -69,7 +69,8 @@ internal static class SiteOperations
             }
         }
         return Results.Ok(new { status = info.GetProperty("status"), closed = info.GetProperty("closed"),
-            recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords });
+            recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords,
+            memberRole = await roles.CheckMemberRole(ct) });
     }
 
     private static IResult Signal(int eventId)
