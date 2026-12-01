@@ -3,3 +3,9 @@
 This repository owns the website and its offline map extractor. Website source, builds, packages, installation, configuration, and runtime dependencies are independent from Lobby2 and Reforger MCP.
 
 Do not link source files from sibling projects or bundle MCP into the website. Optional developer tools may be used through an explicitly defined API; they are not application dependencies. Existing API data contracts are allowed.
+
+# Website release verification
+
+The production website at https://new.globalconflicts.net is the acceptance environment for website changes. Test the affected behavior locally, then commit and push the verified changes to GitHub. Follow the release workflow through deployment. Check that production serves the intended Git SHA at /api/health, reports database readiness at /api/ready, and that the affected feature works on the live site.
+
+For signed-in features, use an authorized production session or ask the user to confirm the result in theirs. Report exactly what was verified and keep the feature check open until it passes.

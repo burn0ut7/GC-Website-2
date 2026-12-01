@@ -2,8 +2,7 @@
 
 ## Decision
 
-Use one community-owned Discord application for website OAuth and, when needed,
-the future bot. OAuth client credentials and a bot token are different credentials
+Use one community-owned Discord application for website OAuth and the role listener. OAuth client credentials and a bot token are different credentials
 with different purposes. A bot process is not required for website sign-in.
 Do not register a second application merely to isolate features; use a separate
 development registration only if needed to isolate credentials and callbacks.
@@ -40,7 +39,7 @@ The existing internal `administrator` policy and `isAdmin` response field now me
 Developer-role access; they do not imply the Discord Administrator permission.
 
 The website makes the REST lookup directly. The bot must be a member of the intended
-guild, but no bot process, Gateway connection, webhook or bot rewrite is required.
+guild, and privileged access checks work independently of the Gateway listener.
 Reuse the community-owned application where appropriate; do not reset a live bot's
 token merely to configure this site. Store its token server-side alongside the OAuth
 secret, never in JavaScript, cookies, logs or Git. The code only reads membership.
@@ -56,6 +55,25 @@ and revocation behavior. No long-lived stale-role fallback is implemented.
 References: [Discord OAuth](https://docs.discord.com/developers/topics/oauth2),
 [Get Guild Member](https://docs.discord.com/developers/resources/guild#get-guild-member),
 [rate limits](https://docs.discord.com/developers/topics/rate-limits).
+
+## Player role updates
+
+Enable **Server Members Intent** under **Bot** in the Discord Developer Portal for the
+configured application. The web host opens one Gateway connection per instance with
+the Guilds and Guild Members intents. It listens for joins, departures, membership
+changes and role catalog changes. It does not request a guild-wide member download.
+
+Migration 017 and the web runtime grants store one membership snapshot per linked
+account and guild. The first observation establishes a baseline. A later difference
+in membership or assigned role IDs records the time the website observed it.
+The Roles & access account tab and the Discord roles player-profile tab refresh every
+20 seconds while visible. Game profiles resolve through the verified Steam link.
+
+After startup or reconnection the next view reconciles older snapshots through REST.
+While connected, viewed memberships reconcile at least every 30 minutes. While
+disconnected, views use a 30-second freshness window. The role catalog is shared
+for up to one minute and guild role events invalidate it earlier. No background job
+polls the player list. Discord outages can leave gaps in observed changes.
 
 ## Review of the old website
 

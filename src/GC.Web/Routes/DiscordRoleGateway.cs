@@ -1,0 +1,88 @@
+using Discord;
+using Discord.WebSocket;
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Web;
+
+public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider services,
+    ILogger<DiscordRoleGateway> logger) : BackgroundService
+{
+    private long liveSince;
+    public DateTime FreshSince(DateTime now)
+    {
+        var ticks = Interlocked.Read(ref liveSince);
+        return ticks == 0 ? now.AddSeconds(-30) : new DateTime(Math.Max(ticks, now.AddMinutes(-30).Ticks), DateTimeKind.Utc);
+    }
+
+    public long CatalogVersion => Interlocked.Read(ref catalogVersion);
+    private long catalogVersion;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var db = services.GetService<NpgsqlDataSource>();
+        var token = config["Discord:BotToken"];
+        if (db is null || string.IsNullOrWhiteSpace(token) || !ulong.TryParse(config["Discord:GuildId"], out var guildId)) return;
+        using var client = new DiscordSocketClient(new DiscordSocketConfig {
+            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMembers,
+            AlwaysDownloadUsers = false, MessageCacheSize = 0
+        });
+        Task Catalog(SocketRole role)
+        {
+            if (role.Guild.Id == guildId) Interlocked.Increment(ref catalogVersion);
+            return Task.CompletedTask;
+        }
+        Task State(bool available)
+        {
+            Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
+            Interlocked.Increment(ref catalogVersion);
+            return Task.CompletedTask;
+        }
+        async Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles)
+        {
+            if (guild != guildId) return;
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                await DiscordMemberRoles.Save(db, guild.ToString(), user.ToString(), member,
+                    roles.Select(id => id.ToString()), DateTime.UtcNow, deadline.Token);
+            }
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            {
+                // Reconcile missed updates on the next display read.
+                Interlocked.Exchange(ref liveSince, DateTime.UtcNow.Ticks);
+                logger.LogWarning("Discord role update could not be saved ({Cause}).", e.GetType().Name);
+            }
+        }
+        client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
+        client.GuildUnavailable += g => g.Id == guildId ? State(false) : Task.CompletedTask;
+        client.Disconnected += _ => State(false);
+        client.RoleCreated += Catalog;
+        client.RoleUpdated += (_, role) => Catalog(role);
+        client.RoleDeleted += Catalog;
+        client.UserJoined += u => Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds);
+        client.UserLeft += (g,u) => Save(g.Id, u.Id, false, []);
+        client.GuildMemberUpdated += (before,u) =>
+            before.HasValue && ((IGuildUser)before.Value).RoleIds.ToHashSet().SetEquals(((IGuildUser)u).RoleIds)
+                ? Task.CompletedTask : Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await client.LoginAsync(TokenType.Bot, token);
+                await client.StartAsync();
+                // Discord.Net handles resumable disconnects. Retry terminal disconnects slowly.
+                do { await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken); }
+                while (client.ConnectionState != ConnectionState.Disconnected);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (Exception e)
+            {
+                logger.LogWarning("Discord role listener unavailable ({Cause}). Check bot credentials and Server Members Intent.", e.GetType().Name);
+            }
+            finally { await State(false); await client.StopAsync(); }
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+        }
+    }
+}

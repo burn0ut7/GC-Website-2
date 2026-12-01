@@ -48,6 +48,12 @@ public static class PlayerProfileRoutes
     {
         routes.MapGet("/player",async(string identity,HttpContext context,CancellationToken ct)=>
             identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());
+        routes.MapGet("/player/roles", async (string identity, NpgsqlDataSource db, AccountRoles roles, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(identity, out var id) || await SteamAccounts.Resolve(db, id, ct) is not {} account)
+                return new AccountRoles.Snapshot("unlinked", []);
+            return await roles.Read(db, account.DiscordId, ct);
+        });
         routes.MapGet("/player/sessions",async(string identity,int? offset,HttpContext context,CancellationToken ct)=>
             identity.Length is 0 or >256 || offset is <0 or >100000?Results.BadRequest():Results.Ok(await GameRecords.PlayerSessions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,offset??0,ct)));
         routes.MapGet("/player/records", async Task<IResult> (string identity, long? before,

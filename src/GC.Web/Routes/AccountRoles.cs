@@ -8,71 +8,91 @@ using Npgsql;
 namespace GC.Web;
 
 // A display snapshot only. Protected routes still enforce AdministratorHandler.
-public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactory clients)
+public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactory clients, DiscordRoleGateway gateway)
 {
     public sealed record Role(string Id, string Name, int Color, string[] Access);
-    public sealed record Snapshot(string Status, Role[] Roles);
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly Dictionary<string, (Snapshot Value, DateTimeOffset Until)> cache = new();
-    private DateTimeOffset retryAfter;
+    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null);
+    private readonly SemaphoreSlim[] memberGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
+    private readonly SemaphoreSlim catalogGate = new(1);
+    private Role[] catalog = [];
+    private long catalogVersion = -1;
+    private DateTime catalogUntil;
+    private long retryAfterTicks;
 
-    public async Task<Snapshot> Read(string subject, CancellationToken token)
+    public async Task<Snapshot> Read(NpgsqlDataSource db, string subject, CancellationToken token)
     {
+        var guild = configuration["Discord:GuildId"];
+        var credential = configuration["Discord:BotToken"];
+        if (string.IsNullOrWhiteSpace(guild) || string.IsNullOrWhiteSpace(credential)) return new("unavailable", []);
+        var gate = memberGates[(int)((uint)subject.GetHashCode() % memberGates.Length)];
         await gate.WaitAsync(token);
         try
         {
-            var now = DateTimeOffset.UtcNow;
-            if (cache.TryGetValue(subject, out var cached) && cached.Until > now) return cached.Value;
-            var guild = configuration["Discord:GuildId"];
-            var credential = configuration["Discord:BotToken"];
-            if (string.IsNullOrWhiteSpace(guild) || string.IsNullOrWhiteSpace(credential)) return new("unavailable", []);
-            if (retryAfter > now) return new("unavailable", []);
-            Snapshot result;
-            try
+            var observed = DateTime.UtcNow;
+            var membership = await DiscordMemberRoles.Read(db, guild, subject, gateway.FreshSince(observed), token);
+            if (membership is null)
             {
                 using var member = await Fetch($"guilds/{guild}/members/{subject}", credential, token);
-                if (member is null) result = new("not_member", []);
-                else
-                {
-                    if (member.RootElement.GetProperty("user").GetProperty("id").GetString() != subject)
-                        throw new InvalidDataException("Unexpected member identity.");
-                    var ids = member.RootElement.GetProperty("roles").EnumerateArray().Select(x => x.GetString()).ToHashSet();
-                    using var catalog = await Fetch($"guilds/{guild}/roles", credential, token)
-                        ?? throw new InvalidDataException("Role catalog unavailable.");
-                    var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
-                    var roles = catalog.RootElement.EnumerateArray().Where(r => ids.Contains(r.GetProperty("id").GetString()))
-                        .OrderByDescending(r => r.GetProperty("position").GetInt32())
-                        .Select(r => new Role(r.GetProperty("id").GetString()!, r.GetProperty("name").GetString()!,
-                            r.GetProperty("color").GetInt32(), r.GetProperty("id").GetString() == configuration["Discord:DeveloperRoleId"] ? access : []))
-                        .ToArray();
-                    result = new("ok", roles);
-                }
+                if (member is not null && member.RootElement.GetProperty("user").GetProperty("id").GetString() != subject)
+                    throw new InvalidDataException("Unexpected member identity.");
+                var ids = member?.RootElement.GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray() ?? [];
+                await DiscordMemberRoles.Save(db, guild, subject, member is not null, ids, observed, token);
+                membership = await DiscordMemberRoles.Read(db, guild, subject, DateTime.UnixEpoch, token);
             }
-            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
-                or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)
-            {
-                token.ThrowIfCancellationRequested();
-                result = new("unavailable", []);
-            }
-            if (cache.Count >= 1024) cache.Clear();
-            cache[subject] = (result, now.AddSeconds(result.Status == "ok" ? 30 : 5));
-            return result;
+            if (membership is null) return new("unavailable", []);
+            if (!membership.Member) return new("not_member", [], membership.ChangedAt);
+            if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt);
+            var assigned = membership.RoleIds.ToHashSet();
+            var roles = await Catalog(guild, credential, token);
+            return new("ok", roles.Where(r => assigned.Contains(r.Id)).ToArray(), membership.ChangedAt);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
+            or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)
+        {
+            token.ThrowIfCancellationRequested();
+            return new("unavailable", []);
         }
         finally { gate.Release(); }
     }
 
+    private async Task<Role[]> Catalog(string guild, string credential, CancellationToken token)
+    {
+        await catalogGate.WaitAsync(token);
+        try
+        {
+            var version = gateway.CatalogVersion;
+            if (catalogVersion == version && catalogUntil > DateTime.UtcNow) return catalog;
+            using var document = await Fetch($"guilds/{guild}/roles", credential, token)
+                ?? throw new InvalidDataException("Role catalog unavailable.");
+            var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
+            catalog = document.RootElement.EnumerateArray().OrderByDescending(r => r.GetProperty("position").GetInt32())
+                .Select(r => new Role(r.GetProperty("id").GetString()!, r.GetProperty("name").GetString()!,
+                    r.GetProperty("color").GetInt32(), r.GetProperty("id").GetString() == configuration["Discord:DeveloperRoleId"] ? access : []))
+                .ToArray();
+            catalogVersion = version;
+            catalogUntil = DateTime.UtcNow.AddMinutes(1);
+            return catalog;
+        }
+        finally { catalogGate.Release(); }
+    }
+
     private async Task<JsonDocument?> Fetch(string path, string credential, CancellationToken token)
     {
+        if (Interlocked.Read(ref retryAfterTicks) > DateTime.UtcNow.Ticks) throw new HttpRequestException("Discord rate limit.");
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://discord.com/api/v10/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bot", credential);
         using var client = clients.CreateClient("discord-roles");
         client.MaxResponseContentBufferSize = 512 * 1024;
         using var response = await client.SendAsync(request, token);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            using var error = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+            if (error.RootElement.GetProperty("code").GetInt32() is 10007 or 10013) return null;
+        }
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             var delay = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30);
-            retryAfter = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(delay.TotalSeconds, 1, 3600));
+            Interlocked.Exchange(ref retryAfterTicks, DateTime.UtcNow.AddSeconds(Math.Clamp(delay.TotalSeconds, 1, 3600)).Ticks);
         }
         response.EnsureSuccessStatusCode();
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
@@ -87,6 +107,6 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         if (database is null) return Results.StatusCode(503);
         var discord = await Accounts.DiscordIdentity(database, id, context.RequestAborted);
         if (discord is null) return Results.Unauthorized();
-        return Results.Ok(await roles.Read(discord.Value.Subject, context.RequestAborted));
+        return Results.Ok(await roles.Read(database, discord.Value.Subject, context.RequestAborted));
     }).RequireAuthorization();
 }

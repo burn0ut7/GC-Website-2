@@ -150,6 +150,23 @@ async function showPlayer(identity){
     return content;
   }
   const overall=panel('Overall stats'),history=panel('Sessions played'),records=panel('Records');
+  const roles=panel('Discord roles'),roleList=el('p','Loading roles…'),changed=el('small');
+  roles.append(roleList,changed);
+  let loadingRoles=false;
+  async function refreshRoles(){
+    if(loadingRoles||roles.hidden||document.hidden)return;
+    loadingRoles=true;
+    try{
+      const data=await get(api+'/player/roles?identity='+enc(identity));
+      const statuses={unlinked:'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:'Discord roles are temporarily unavailable.'};
+      roleList.textContent=statuses[data.status]??(data.roles.map(role=>role.name).join(' · ')||'No assigned roles.');
+      changed.textContent=data.changedAt?'Last observed change · '+new Date(data.changedAt).toLocaleString():'';
+    }catch(error){roleList.textContent=error.message;changed.textContent='';}
+    finally{loadingRoles=false;}
+  }
+  panels.at(-1)[0].addEventListener('click',refreshRoles);
+  document.addEventListener('visibilitychange',refreshRoles);
+  setInterval(refreshRoles,20000);
   panels[0][0].click();
   const totals=table(overall,['Statistic','Category','Total']);
   for(const [group,fields] of groups){

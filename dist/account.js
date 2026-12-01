@@ -27,10 +27,10 @@ function showSection(){
   else link.removeAttribute('aria-current');
  });
  if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});
+ if(section==='roles'){if(me)loadRoles();return;}
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
  if(section==='connections'){loadSteam();loadPatreon();}
- else if(section==='roles')loadRoles();
  else loadDonationPrivacy();
 }
 
@@ -178,13 +178,20 @@ const steamResult=new URLSearchParams(location.search).get('steam');
 if(steamResult){$('#steamMessage').textContent=({conflict:'That Steam account is already linked, or this account already has a different Steam account. No connections were changed.',failed:'Steam could not be verified. Try linking again.'})[steamResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 
+let loadingRoles=false, renderedRoles='';
 async function loadRoles(){
- const list=$('#roleList');list.replaceChildren();$('#retryRoles').hidden=true;
+ if(loadingRoles||document.hidden||!me||$('#roles').hidden)return;
+ loadingRoles=true;
+ const list=$('#roleList');$('#retryRoles').hidden=true;
  try{
   const response=await fetch('/api/account/roles',{cache:'no-store'});
   if(!response.ok)throw Error('Could not load your roles. Try again.');
   const data=await response.json();
   if(data.status==='unavailable')throw Error('Discord roles are temporarily unavailable.');
+  const signature=JSON.stringify(data);
+  if(signature===renderedRoles)return;
+  renderedRoles=signature;
+  $('#roleChange').textContent=data.changedAt?'Last observed change: '+new Date(data.changedAt).toLocaleString():'';
   list.replaceChildren();
   if(data.status==='not_member'||!data.roles.length){list.textContent=data.status==='not_member'?'You are not a member of our Discord server.':'No assigned roles.';return;}
   for(const role of data.roles){
@@ -195,8 +202,11 @@ async function loadRoles(){
    const access=document.createElement('p');access.textContent=role.access.length?role.access.join(' · '):'No additional website access';
    row.append(title,access);list.append(row);
   }
- }catch(error){list.textContent=error.message;$('#retryRoles').hidden=false;}
+ }catch(error){renderedRoles='';$('#roleChange').textContent='';list.textContent=error.message;$('#retryRoles').hidden=false;}
+ finally{loadingRoles=false;}
 }
+setInterval(loadRoles,20000);
+document.addEventListener('visibilitychange',loadRoles);
 $('#retryRoles').addEventListener('click',loadRoles);
 
 async function loadPatreon(){
