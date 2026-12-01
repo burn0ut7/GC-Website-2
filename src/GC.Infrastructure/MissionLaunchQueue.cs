@@ -8,6 +8,7 @@ namespace GC.Infrastructure;
 public static class MissionLaunchQueue
 {
     public sealed record Claim(Guid ClaimId);
+    public sealed record Progress(Guid ClaimId, string Stage);
     public sealed record Completion(Guid ClaimId, string Status, string Summary, string PlanSha256, int? ProcessId);
 
     public static async Task<object?> Take(NpgsqlDataSource db, Guid server, Claim request, CancellationToken ct)
@@ -49,6 +50,21 @@ public static class MissionLaunchQueue
         manifest = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3))
     };
 
+    public static async Task<bool> Report(NpgsqlDataSource db, Guid server, Guid request, Progress progress, CancellationToken ct)
+    {
+        if(progress.ClaimId==Guid.Empty || progress.Stage is not ("planReady" or "startupRequested"))
+            throw new ArgumentException("Invalid launch stage");
+        await using var query=db.CreateCommand("""
+            UPDATE gc.mission_launch_requests
+            SET outcome=coalesce(outcome,'{}'::jsonb) || jsonb_build_object('progress',
+                jsonb_build_object($4::text,now()) || coalesce(outcome->'progress','{}'::jsonb))
+            WHERE server_id=$1 AND request_id=$2 AND claim_id=$3 AND status='running'
+            """);
+        query.Parameters.AddWithValue(server); query.Parameters.AddWithValue(request);
+        query.Parameters.AddWithValue(progress.ClaimId); query.Parameters.AddWithValue(progress.Stage);
+        return await query.ExecuteNonQueryAsync(ct)==1;
+    }
+
     public static async Task<bool> Finish(NpgsqlDataSource db, Guid server, Guid request, Completion result, CancellationToken ct)
     {
         if (request == Guid.Empty || result.ClaimId == Guid.Empty || result.Status is not ("completed" or "failed") ||
@@ -58,9 +74,9 @@ public static class MissionLaunchQueue
             throw new ArgumentException("Invalid launch outcome");
         var outcome = JsonSerializer.Serialize(new { summary = result.Summary, planSha256 = result.PlanSha256, processId = result.ProcessId });
         await using var update = db.CreateCommand("""
-            UPDATE gc.mission_launch_requests SET status=$4,outcome=$5,finished_at=coalesce(finished_at,now())
+            UPDATE gc.mission_launch_requests SET status=$4,outcome=coalesce(outcome,'{}'::jsonb) || $5,finished_at=coalesce(finished_at,now())
             WHERE server_id=$1 AND request_id=$2 AND claim_id=$3
-              AND (status='running' OR (status=$4 AND outcome=$5))
+              AND (status='running' OR (status=$4 AND (outcome-'progress')=$5))
             """);
         update.Parameters.AddWithValue(server); update.Parameters.AddWithValue(request); update.Parameters.AddWithValue(result.ClaimId);
         update.Parameters.AddWithValue(result.Status); update.Parameters.AddWithValue(NpgsqlDbType.Jsonb, outcome);

@@ -109,6 +109,15 @@ public static class Integrations
             catch (InvalidOperationException) { return Results.Conflict(new { error = "launch_already_claimed" }); }
             catch (ArgumentException) { return Results.BadRequest(new { error = "invalid_claim" }); }
         });
+        worker.MapPost("/{id:guid}/progress", async (HttpContext context, Guid id, MissionLaunchQueue.Progress progress, CancellationToken ct) =>
+        {
+            try
+            {
+                return await MissionLaunchQueue.Report(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),launchServer,id,progress,ct)
+                    ? Results.NoContent() : Results.Conflict();
+            }
+            catch(ArgumentException) { return Results.BadRequest(); }
+        });
         worker.MapPost("/{id:guid}/result", async (HttpContext context, Guid id, MissionLaunchQueue.Completion result, CancellationToken ct) =>
         {
             try

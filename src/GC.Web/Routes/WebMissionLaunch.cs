@@ -58,14 +58,22 @@ public static class WebMissionLaunch
             if (server==Guid.Empty || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db)
                 return Results.StatusCode(503);
             await using var query = db.CreateCommand("""
-                SELECT status FROM gc.mission_launch_requests
+                SELECT status,requested_at,claimed_at,finished_at,outcome->>'processId',
+                       outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested'
+                FROM gc.mission_launch_requests
                 WHERE request_id=$1 AND catalog_id=$2 AND server_id=$3 AND requester_identity=$4
                 """);
             query.Parameters.AddWithValue(requestId);
             query.Parameters.AddWithValue(id);
             query.Parameters.AddWithValue(server);
             query.Parameters.AddWithValue("website:" + http.User.FindFirstValue(ClaimTypes.NameIdentifier));
-            return await query.ExecuteScalarAsync(ct) is string status ? Results.Ok(new { status }) : Results.NotFound();
+            await using var row=await query.ExecuteReaderAsync(ct);
+            if(!await row.ReadAsync(ct))return Results.NotFound();
+            return Results.Ok(new { status=row.GetString(0), queuedAt=row.GetDateTime(1),
+                claimedAt=row.IsDBNull(2)?(DateTime?)null:row.GetDateTime(2),
+                finishedAt=row.IsDBNull(3)?(DateTime?)null:row.GetDateTime(3),
+                processId=row.IsDBNull(4)?null:row.GetString(4),planReadyAt=row.IsDBNull(5)?null:row.GetString(5),
+                startupRequestedAt=row.IsDBNull(6)?null:row.GetString(6) });
         }).RequireAuthorization("mission-launch");
     }
 }

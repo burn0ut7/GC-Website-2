@@ -81,11 +81,11 @@ async function showMission(m) {
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;
   const unavailable = !m.available || !m.scenarioId || meta.missionType==='BROKEN';
-  $('loadMission').disabled = unavailable || access.configured===false;
-  if(access.allowed && $('loadMission').disabled)
+  $('loadMission').disabled = unavailable;
+  if(access.allowed && (unavailable || access.configured===false))
     $('launchStatus').textContent = unavailable ? 'This mission is unavailable for launch.' : 'The game server launcher has not been configured.';
   $('loadMessage').textContent = 'Launching '+m.name+' will end any current session on the server.';
-  if(access.allowed && !$('loadMission').disabled && (requestId=sessionStorage.getItem(requestKey))) monitor();
+  if(access.allowed && access.configured!==false && !$('loadMission').disabled && (requestId=sessionStorage.getItem(requestKey))) monitor();
   await Promise.all([plays(),summary]);
 }
 
@@ -177,13 +177,31 @@ async function monitor() {
     if(r.status===404) { $('launchStatus').textContent='Request not found. Try loading again.'; $('loadMission').disabled=false; return; }
     if(r.status===401 || r.status===403){$('launchStatus').textContent='Launch access expired.';$('loadMission').hidden=true;return;}
     if(!r.ok)throw Error();
-    finish((await r.json()).status);
+    const report=await r.json();
+    finish(report.status);
+    const entries=[[report.queuedAt,'Website queued the mission.'],
+      [report.claimedAt,'Game host received the mission and began launch preparation.'],
+      [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],
+      [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.'],
+      [report.finishedAt,report.status==='completed'?'Server confirmed mission startup (PID '+report.processId+').':
+        'Launch failed. Check launcher.log on the game host.']];
+    const log=$('launchLog');
+    log.replaceChildren(...entries.filter(([time])=>time).map(([time,message])=>node('li',new Date(time).toLocaleTimeString()+' — '+message)));
+    log.hidden=!log.childElementCount;
+    if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
+      $('launchStatus').textContent='Still waiting for the game host. Check that the GC Lobby worker is running.';
+
   } catch { $('launchStatus').textContent='Reconnecting to launch status…'; }
   if(requestId)setTimeout(monitor,3000);
 }
-$('loadMission').onclick=()=>{ $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
+$('loadMission').onclick=()=>{ const offline=access.configured===false;
+  $('loadTitle').textContent=offline?'Game host connection required':'Launch this mission on the GC server?';
+  if(offline)$('loadMessage').textContent='The website has no GC Lobby launcher configured. No launch request has been sent.';
+  $('confirmLoad').hidden=offline;
+  $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
 $('loadDialog').addEventListener('close',async()=>{
-  if($('loadDialog').returnValue!=='load')return;
+  if($('loadDialog').returnValue!=='load' || access.configured===false)return;
+  $('launchLog').replaceChildren(); $('launchLog').hidden=true;
   $('loadMission').disabled=true;
   $('launchStatus').textContent='Requesting launch…';
   try {
