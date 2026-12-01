@@ -1,3 +1,4 @@
+import {drawStaticMap} from './playback-terrain.mjs';
 import {TerrainCompositor} from './playback-terrain-gpu.mjs';
 import {TerrainVectors} from './playback-terrain-vectors.mjs';
 // World-anchored tiles: bounded cache, one worker job, visible work before prefetch.
@@ -14,6 +15,7 @@ export class TerrainRenderer {
     this.visible = new Set();
     this.queue = [];
     this.wanted = new Set();
+    this.overlay = canvas;
     if(canvas) {
       const background=document.createElement('canvas');
       background.className='terrain-canvas';background.setAttribute('aria-hidden','true');
@@ -22,12 +24,11 @@ export class TerrainRenderer {
         this.compositor=new TerrainCompositor(background,changed);
         const geometry=document.createElement('canvas'),scenery=document.createElement('canvas'),power=document.createElement('canvas');
         for(const layer of [geometry,scenery,power]){layer.className='terrain-canvas';layer.setAttribute('aria-hidden','true');canvas.before(layer);}
-        this.vectors=new TerrainVectors(geometry,power,changed,failed);
+        this.vectors=new TerrainVectors(geometry,power,changed,error=>this.fail(error));
         this.scenery=new TerrainCompositor(scenery,changed,true);
       }
-      catch(error){this.compositorError=error;failed(error);}
+      catch(error){this.fail(error);return;}
     }
-    if(this.compositorError)return;
     try {
       this.worker = new Worker(new URL('./playback-terrain-worker.mjs', import.meta.url), {type:'module'});
       this.worker.onmessage = ({data}) => this.receive(data);
@@ -42,11 +43,26 @@ export class TerrainRenderer {
     this.queue = [];
     this.clearTiles();
     closeFrame(this.overview); this.overview=null;
+    this.vectors?.worker?.terminate();
+    if (this.overlay && !this.fallback) {
+      const layer = document.createElement('canvas');
+      layer.className = 'terrain-canvas';
+      layer.setAttribute('aria-hidden', 'true');
+      this.fallback = layer.getContext('2d');
+      for (const previous of this.overlay.parentElement.querySelectorAll('.terrain-canvas')) previous.remove();
+      this.overlay.before(layer);
+      this.compositor = this.scenery = this.vectors = null;
+    }
     this.failed(error);
+    this.changed();
   }
   update(scene, view, width, height, dpr, zooming) {
-    if (!this.worker || width <= 0 || height <= 0) return;
     this.scene = scene;
+    if (!this.worker || width <= 0 || height <= 0) return;
+    if ([this.compositor, this.scenery, this.vectors?.geometry, this.vectors?.power].some(surface => surface?.lost)) {
+      this.fail(new Error('Terrain graphics context lost.'));
+      return;
+    }
     this.zooming = Boolean(zooming);
     this.latestView={view:{...view},width,height,dpr};
     const options = Object.fromEntries(Object.entries(scene.options).filter(([key])=>!['terrainTrees','terrainBushes','terrainRocks','sceneryOpacity','terrainPower',...(this.vectors?['terrainRoads','terrainBuildings']:[])].includes(key)));
@@ -65,19 +81,25 @@ export class TerrainRenderer {
       closeFrame(this.overview);
       this.detail = this.overview = null;
       const generation = ++this.generation;
-      // Transfer each source once per scene/layer change, not once per pan.
-      Promise.allSettled(Object.entries(images).map(async ([name,img]) => [name,await createImageBitmap(img)]))
-        .then(results => {
-          const entries = results.filter(r=>r.status === 'fulfilled').map(r=>r.value);
-          const failure = results.find(r=>r.status === 'rejected');
-          if (failure) { entries.forEach(([,bitmap])=>bitmap.close()); throw failure.reason; }
-          if (generation !== this.generation || !this.worker) {
-            entries.forEach(([,bitmap])=>bitmap.close());
-            return;
-          }
-          this.worker.postMessage({type:'scene', generation, config:scene.mapConfig,
-            data:scene.terrainData, options, images:Object.fromEntries(entries)}, entries.map(e=>e[1]));
-        }).catch(error=> { if (generation === this.generation) this.fail(error); });
+      // GPU compositing owns the original rasters. Contour tiles only need to
+      // know which layers are present, even on a full-resolution addon map.
+      if (options.directRasters) {
+        this.worker.postMessage({type:'scene', generation, config:scene.mapConfig,
+          data:scene.terrainData, options, images:{}, rasterLayers:Object.keys(images)});
+      } else {
+        Promise.allSettled(Object.entries(images).map(async ([name,img]) => [name,await createImageBitmap(img)]))
+          .then(results => {
+            const entries = results.filter(r=>r.status === 'fulfilled').map(r=>r.value);
+            const failure = results.find(r=>r.status === 'rejected');
+            if (failure) { entries.forEach(([,bitmap])=>bitmap.close()); throw failure.reason; }
+            if (generation !== this.generation || !this.worker) {
+              entries.forEach(([,bitmap])=>bitmap.close());
+              return;
+            }
+            this.worker.postMessage({type:'scene', generation, config:scene.mapConfig,
+              data:scene.terrainData, options, images:Object.fromEntries(entries)}, entries.map(e=>e[1]));
+          }).catch(error=> { if (generation === this.generation) this.fail(error); });
+      }
     }
     if (this.optionsKey !== optionsKey && this.ready) {
       this.optionsKey = optionsKey;
@@ -205,7 +227,25 @@ export class TerrainRenderer {
     this.changed();
   }
   paint(ctx, view, width, height) {
-    if(this.compositorError) return;
+    if (this.fallback) {
+      const scene = this.scene;
+      if (!scene) return;
+      const dpr = ctx.getTransform().a;
+      const key = JSON.stringify([width, height, dpr, view.x, view.z, view.scale, scene.options,
+        scene.mapImage?.src, Object.entries(scene.naturalImages).map(([name, image]) => [name, image.src])]);
+      if (this.fallbackKey === key && this.config === scene.mapConfig && this.data === scene.terrainData) return;
+      const target = this.fallback, layer = target.canvas;
+      const w = Math.round(width * dpr), h = Math.round(height * dpr);
+      if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
+      target.setTransform(dpr, 0, 0, dpr, 0, 0);
+      target.fillStyle = '#192017';
+      target.fillRect(0, 0, width, height);
+      drawStaticMap(target, view, width, height, scene);
+      this.fallbackKey = key;
+      this.config = scene.mapConfig;
+      this.data = scene.terrainData;
+      return;
+    }
     const overlay=ctx,dpr=ctx.getTransform().a;
     if(this.compositor) {
       const images=new Set(Object.values(this.scene?.naturalImages??{}));

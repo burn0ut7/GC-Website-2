@@ -19,7 +19,7 @@ function render(view,width,height,dpr) {
   const bottom=view.z-height/(2*view.scale)-margin, top=view.z+height/(2*view.scale)+margin;
   const topography=query?.([left,bottom,right,top]);
   let contourLabels=[];
-  if(scene.options.terrainContours && contourStyle(view.scale,Boolean(scene.options.terrainRelief&&scene.naturalImages.relief)).labels) {
+  if(scene.options.terrainContours && contourStyle(view.scale,Boolean(scene.options.terrainRelief&&scene.hasRelief)).labels) {
     if(!labelLayouts.has(view.scale)) {
       labelLayouts.set(view.scale,contourLabelLayout(ctx,scene.topography??[],view.scale,contourIntervalForScale(view.scale)));
       if(labelLayouts.size>4)labelLayouts.delete(labelLayouts.keys().next().value);
@@ -32,9 +32,9 @@ function render(view,width,height,dpr) {
   else {ctx.fillStyle='#192017'; ctx.fillRect(0,0,width,height);}
   // Native imagery is composed once on the GPU, never downsampled into an overview
   // and enlarged again. Only contours need asynchronous raster tiles in this mode.
-  const surface=direct?{mapConfig:null,mapImage:null,naturalImages:{relief:scene.naturalImages.relief}}:{};
+  const surface=direct?{mapConfig:null,mapImage:null,naturalImages:{relief:scene.hasRelief}}:{};
   drawStaticMap(ctx,view,width,height,{...scene,...surface,topography,contourLabels,options:{...scene.options,
-    ...(direct?{terrainWater:scene.options.terrainWater&&!scene.naturalImages.inlandWater}:{}),terrainTrees:false,terrainBushes:false,terrainRocks:false,terrainPower:false,sceneryOpacity:100}});
+    ...(direct?{terrainWater:scene.options.terrainWater&&!scene.hasInlandWater}:{}),terrainTrees:false,terrainBushes:false,terrainRocks:false,terrainPower:false,sceneryOpacity:100}});
   const image=canvas.transferToImageBitmap();
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,width,height);
@@ -52,6 +52,8 @@ self.onmessage = ({data}) => {
       generation=data.generation;labelLayouts.clear();
       const {base,...naturalImages}=data.images;
       scene={mapConfig:data.config,mapImage:base,naturalImages,options:data.options,
+        hasRelief:Boolean(naturalImages.relief || data.rasterLayers?.includes("relief")),
+        hasInlandWater:Boolean(naturalImages.inlandWater || data.rasterLayers?.includes("inlandWater")),
         topography:data.data ? prepareTopography(data.data) : null};
       query=scene.topography ? terrainIndex(scene.topography) : null;
       overview();

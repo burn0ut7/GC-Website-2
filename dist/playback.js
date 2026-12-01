@@ -101,16 +101,17 @@ function roleGlyph(image) {
   return roleGlyphs.get(image.src);
 }
 // Category symbols stay upright; the pointer carries world orientation.
-function drawFacing(p, heading, color, radius) {
+function drawFacing(p, heading, color, scale) {
   if (heading === null || !checked("facing")) return;
   ctx.save();
   ctx.translate(...p);
   ctx.rotate((heading * Math.PI) / 180);
+  ctx.scale(scale, scale);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(0, -radius - 12);
-  ctx.lineTo(5, -radius - 2);
-  ctx.lineTo(-5, -radius - 2);
+  ctx.moveTo(0, -26);
+  ctx.lineTo(5, -16);
+  ctx.lineTo(-5, -16);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -974,8 +975,7 @@ let drawRequested = false;
 let zoomUntil = 0, zoomPending = false;
 function draw() { drawRequested = true; }
 const terrainRenderer = new TerrainRenderer(() => draw(), error => {
-  $("terrainCoverage").textContent = "Terrain rendering unavailable. Reload to retry.";
-  console.error("Terrain renderer:", error);
+  console.warn("Switching playback terrain to the 2D renderer.", error);
 }, canvas);
 function drawNow() {
   const target = model?.actors.get(following);
@@ -1002,7 +1002,7 @@ function paintTerrain() {
   terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,
     performance.now() < zoomUntil);
   try {terrainRenderer.paint(ctx, view, width, height);}
-  catch(error) {terrainRenderer.compositorError=error;terrainRenderer.fail(error);}
+  catch(error) {terrainRenderer.fail(error);}
 }
 function paintRecording() {
   if (selectedBuilding?.points && checked("terrainBuildings")) {
@@ -1068,9 +1068,13 @@ function paintRecording() {
     const sizing = unitSymbolSize(state.kind, icon, view.scale, checked("worldScaleUnits"), baseRadius);
     const radius = sizing.radius;
     if (showIcon) {
+      if (state.kind !== "vehicle") {
+        // Anchor every pointer to the speaking marker footprint, independent of its current glyph.
+        const facing = unitSymbolSize(state.kind, icon, view.scale, checked("worldScaleUnits"), 14);
+        drawFacing(p, state.heading, color, facing.factor);
+      }
       ctx.save();
       ctx.translate(...p);ctx.scale(sizing.factor,sizing.factor);ctx.translate(-p[0],-p[1]);
-      if (state.kind !== "vehicle") drawFacing(p, state.heading, color, baseRadius);
       ctx.fillStyle = color;
       ctx.strokeStyle = "#10170f";
       ctx.lineWidth = 2;
@@ -1383,6 +1387,7 @@ $("exportForm").onsubmit = async event => {
         while (true) {
           signal.throwIfAborted();
           paintTerrain();
+          if (terrainRenderer.fallback) break;
           if (!terrainRenderer.worker && mapConfig)
             throw new Error("Map terrain is unavailable. Reload playback and try again.");
           if (!terrainRenderer.worker || (terrainRenderer.ready &&

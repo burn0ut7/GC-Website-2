@@ -5,7 +5,7 @@ class GeometrySurface {
     this.canvas=canvas;this.buffers=new Map();
     this.gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,stencil:false,premultipliedAlpha:true});
     if(!this.gl)throw new Error('WebGL 2 is required for map geometry.');
-    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;});
+    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;changed();});
     canvas.addEventListener('webglcontextrestored',()=>{this.buffers.clear();this.initialize();this.lost=false;changed();});
     this.initialize();
   }

@@ -7,7 +7,7 @@ export class TerrainCompositor {
     this.gl=canvas.getContext('webgl2',{alpha:transparent,antialias:false,depth:false,stencil:false,premultipliedAlpha:true});
     if(!this.gl) throw new Error('WebGL 2 is required for terrain rendering.');
     this.textures=new Map();this.globalAlpha=1;this.stack=[];
-    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;});
+    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;changed();});
     canvas.addEventListener('webglcontextrestored',()=>{this.textures.clear();this.initialize();this.lost=false;changed();});
     this.initialize();
   }
