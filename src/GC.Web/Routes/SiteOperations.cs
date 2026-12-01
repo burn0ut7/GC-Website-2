@@ -61,7 +61,17 @@ internal static class SiteOperations
         var serverTelemetry = new List<object>();
         while (await reader.ReadAsync(ct))
             serverTelemetry.Add(new { stage=reader.GetString(0), status=reader.GetString(1), error=reader.GetString(2), batches=reader.GetInt64(3) });
-        return Results.Ok(new { server, mission, recordings=session.GetProperty("recordingIds"),
+        var history = session.GetProperty("streams").GetProperty("history");
+        var phases = new List<string>();
+        if (history.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("phases", out var entries) &&
+            entries.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in entries.EnumerateArray())
+                if (entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("phase", out var phase) &&
+                    phase.ValueKind == JsonValueKind.String && phase.GetString() is { } name)
+                    phases.Add(name);
+        }
+        return Results.Ok(new { server, mission, phases, recordings=session.GetProperty("recordingIds"),
             sessionReceipts=session.GetProperty("receipts"), serverTelemetry });
     }
 
