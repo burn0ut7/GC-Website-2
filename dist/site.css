@@ -73,3 +73,38 @@ table tr[hidden] {display:none!important}
 .map-grid {overflow-x:auto}
 .map-grid table {width:100%;text-align:left;border-collapse:collapse}
 .map-grid :is(th,td) {padding:.5rem;border-bottom:1px solid var(--line)}
+
+.login-layout {
+  min-height: calc(100svh - var(--site-header-height));
+  display: grid;
+  place-items: center;
+  padding: 32px var(--site-gutter) clamp(40px, 10vh, 120px);
+}
+.login-card {
+  width: min(100%, 26rem);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+  box-shadow: 0 14px 42px #0003;
+}
+.login-banner {
+  height: clamp(88px, 12vh, 124px);
+  background: linear-gradient(0deg, #242b2055, transparent 70%), url("/community.jpg") center / cover;
+}
+.login-content {padding: clamp(24px, 4vw, 36px);}
+.login-content h1 {margin: 0 0 24px; font-size: 32px; letter-spacing: -.035em;}
+.login-discord {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  color: #fff;
+  background: #515cd6;
+  font-weight: 650;
+}
+.login-discord img {filter: brightness(0) invert(1);}
+.login-discord:hover {background: #4852c5;}

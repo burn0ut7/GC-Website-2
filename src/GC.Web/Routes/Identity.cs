@@ -31,12 +31,32 @@ public static class Identity
         returnUrl is { Length: <= 4096 } && returnUrl.StartsWith('/') && RedirectHttpResult.IsLocalUrl(returnUrl)
             ? returnUrl : "/account.html";
 
-    internal static IResult Notice(string title, string message, int status, bool retry = false, string? loginAction = null) =>
+    private static IResult Login(string action) => IdentityPage("Sign in", 200, $"""
+        <main class="login-layout">
+          <section class="login-card" aria-labelledby="login-title">
+            <div class="login-banner" aria-hidden="true"></div>
+            <div class="login-content">
+              <h1 id="login-title">Member sign-in</h1>
+              <a class="login-discord" href="{HtmlEncoder.Default.Encode(action)}">
+                <img src="/discord.svg" width="21" height="21" alt="">Sign in with Discord
+              </a>
+            </div>
+          </section>
+        </main>
+        """);
+
+    internal static IResult Notice(string title, string message, int status, bool retry = false) =>
+        IdentityPage(title, status, $"""
+        <main class="site-page site-notice"><h1>{HtmlEncoder.Default.Encode(title)}</h1><p>{HtmlEncoder.Default.Encode(message)}</p>
+        {(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main>
+        """);
+
+    private static IResult IdentityPage(string title, int status, string content) =>
         Results.Content($"""
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{title} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/site.css?v=site-frame-2"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+        <title>{HtmlEncoder.Default.Encode(title)} · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/site.css?v=member-login-1"><link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
         <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
-        <main class="site-page site-notice"><h1>{title}</h1>{(message.Length > 0 ? $"<p>{HtmlEncoder.Default.Encode(message)}</p>" : "")}{(loginAction is null ? "" : $"<p><a class='btn discord-button' href='{HtmlEncoder.Default.Encode(loginAction)}'><img class='discord-icon' src='/discord.svg' width='20' height='20' alt=''>Continue with Discord</a></p>")}{(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main></body></html>
+        {content}</body></html>
         """, "text/html; charset=utf-8", statusCode: status);
 
     public static void Configure(WebApplicationBuilder builder)
@@ -162,8 +182,7 @@ public static class Identity
         DonationRoutes.Map(app);
         app.MapGet("/account.html", () => Results.File(Path.Combine(app.Environment.WebRootPath, "account.html"), "text/html"))
             .WithMetadata(new ProtectedPage()).RequireAuthorization();
-        app.MapGet("/login", (string? returnUrl) => Notice("Sign in", "", 200,
-            loginAction: QueryHelpers.AddQueryString("/auth/discord", "returnUrl", ReturnPage(returnUrl))));
+        app.MapGet("/login", (string? returnUrl) => Login(QueryHelpers.AddQueryString("/auth/discord", "returnUrl", ReturnPage(returnUrl))));
         app.MapGet("/auth/discord", (HttpContext context, string? returnUrl) =>
             StartDiscord(context, app.Configuration, ReturnPage(returnUrl)));
         app.MapGet("/insufficient-permissions", () => Notice("Insufficient permissions", "Your Discord account does not have access to this page.", 200));
