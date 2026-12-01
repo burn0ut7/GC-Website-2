@@ -72,7 +72,7 @@ public static class Identity
         builder.Services.AddHttpClient("discord-roles", client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(3);
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("DiscordBot (https://globalconflicts.net, 1.0)");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("DiscordBot (https://new.globalconflicts.net, 1.0)");
             })
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");

@@ -7,6 +7,8 @@ No production services are installed automatically.
 For a parallel Windows deployment with IIS, PostgreSQL, Discord, Patreon and
 continuous game capture, follow the [production setup guide](docs/windows-production.md).
 
+Public website: [new.globalconflicts.net](https://new.globalconflicts.net/). Discord sign-in returns to `https://new.globalconflicts.net/auth/discord/callback`.
+
 ## Run the website
 
 On Windows, install the .NET 10 SDK and PostgreSQL tools, then double-click **Launch.cmd**. A fresh installation creates the website database, connects the worker, and prints the database and backup folders. Use **Backup-Database.cmd** to make a database dump. See [storage locations, setup and restore](docs/database.md).

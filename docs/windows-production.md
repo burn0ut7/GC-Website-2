@@ -1,6 +1,6 @@
 # Run GC Website 2 alongside the legacy site
 
-Use the existing Windows server and give Website 2 its own HTTPS hostname, IIS site, application pool and PostgreSQL database. This guide uses `beta.globalconflicts.net` as an example. Substitute the name you control everywhere, including both OAuth providers. The game writes capture files, a separate Windows service delivers them, and IIS serves the website. Capture can begin before anyone signs into the new site.
+Use the existing Windows server and give Website 2 its own HTTPS hostname, IIS site, application pool and PostgreSQL database. The public website is served directly at `https://new.globalconflicts.net`. Use this hostname for the IIS binding and all production sign-ins. The game writes capture files, a separate Windows service delivers them, and IIS serves the website. Capture can begin before anyone signs into the new site.
 
 ## 1. Establish who captures each mission
 
@@ -47,14 +47,14 @@ After initial creation, the PostgreSQL administrator can revoke CREATEDB with `A
 
 ## 3. Publish the second hostname in IIS
 
-1. At the DNS provider add a beta A record for the server's public IPv4 address, or a CNAME to its existing canonical hostname. Publish IPv6 only if the server is reachable over IPv6. Obtain a certificate covering the exact new hostname and configure renewal.
-2. In IIS Manager create a dedicated application pool, e.g. GCWeb2, with No Managed Code, 64-bit enabled and Load User Profile enabled for Windows DPAPI. Create a new website using that pool and the published **web** directory. Add an HTTPS binding on port 443 with the beta hostname, Require Server Name Indication, and its certificate. Check any existing wildcard/default bindings. Apply HTTP-to-HTTPS redirection to the beta hostname if serving port 80.
+1. At the DNS provider verify the `new` A record points to the website server. Publish IPv6 only if the server is reachable over IPv6. Obtain a certificate covering the exact new hostname and configure renewal.
+2. In IIS Manager create a dedicated application pool, e.g. GCWeb2, with No Managed Code, 64-bit enabled and Load User Profile enabled for Windows DPAPI. Create a new website using that pool and the published **web** directory. Add an HTTPS binding on port 443 with `new.globalconflicts.net`, Require Server Name Indication, and its certificate. Check any existing wildcard/default bindings. Serve the published application at this binding. Remove any forwarding rule on this hostname that sends visitors to another site.
 3. Give the pool identity read/execute on the web deployment, modify on its private persistent key directory and read on the capture archive. Configure Application Initialization, pool start mode AlwaysRunning, idle timeout zero and site preload so Patreon refreshes run between visits. The capture worker starts separately.
 4. Set the web configuration in service-scoped settings or an ACL-protected `appsettings.Local.json` beside GC.Web.dll, outside dist. Environment variable names below use double underscores for nested JSON keys. Restrict secret files to administrators and their consuming identity, and preserve them across deployments.
 
 | Web setting | Production value |
 | --- | --- |
-| AllowedHosts | beta.globalconflicts.net |
+| AllowedHosts | new.globalconflicts.net |
 | ConnectionStrings__Gc | Dedicated gc_web connection |
 | Auth__KeysPath | Absolute persistent directory such as C:\GCData\WebKeys |
 | Ingest__ArchivePath | Absolute shared private archive such as C:\GCData\Archive |
@@ -62,7 +62,7 @@ After initial creation, the PostgreSQL administrator can revoke CREATEDB with `A
 | Discord__Enabled | true once credentials and database are ready |
 | Discord__ClientId, Discord__ClientSecret | Community application's OAuth credentials |
 | Discord__GuildId, Discord__DeveloperRoleId, Discord__BotToken | Discord server ID, privileged role ID and bot credential |
-| Patreon__PublicOrigin, Steam__PublicOrigin | https://beta.globalconflicts.net |
+| Patreon__PublicOrigin, Steam__PublicOrigin | https://new.globalconflicts.net |
 | Patreon__ClientId, Patreon__ClientSecret, Patreon__CampaignId | Patreon v2 client and numeric GC campaign ID |
 | Patreon__CreatorAccessToken | Campaign owner's server-only credential for donation totals |
 
@@ -70,11 +70,11 @@ Recycle only the new pool after configuration changes. Open the old site and the
 
 ## 4. Connect Discord and Patreon
 
-In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://beta.globalconflicts.net/auth/discord/callback` alongside the legacy redirect. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and Developer role ID. Assign that role only to people trusted with the website's privileged operations, including data removal. Usernames, role names and paid support do not grant access.
+In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://new.globalconflicts.net/auth/discord/callback` as the callback for this website. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and Developer role ID. Assign that role only to people trusted with the website's privileged operations, including data removal. Usernames, role names and paid support do not grant access.
 
 Visit `/account.html`, sign in as an ordinary member and confirm the private admin API denies access. With a Developer-role account verify the inspector opens. Remove the role from a test account and verify access expires after the positive cache window (30 seconds). Confirm legacy login still works. A first Discord login creates a Website 2 account; legacy records require an explicit identity migration. [Discord identity details](discord-identity.md)
 
-In the [Patreon client portal](https://www.patreon.com/portal/registration/register-clients), register the exact redirect `https://beta.globalconflicts.net/auth/patreon/callback` on the campaign's v2 client. Retrieve the numeric campaign ID using the owner's campaigns endpoint. Account linking uses identity and identity.memberships. The separate creator token for campaign-wide totals needs campaigns and campaigns.members. From a signed-in website account link a consenting test patron under Connected accounts. Check status and timestamp, then check `/donations.html` after a refresh cycle (about 15 minutes). Confirm amount visibility and anonymity preferences before announcing the page. Replace the default $100 estimated budget with approved costs through Donations:Costs. [Patreon setup](patreon.md) · [Donation totals and privacy](donations.md)
+In the [Patreon client portal](https://www.patreon.com/portal/registration/register-clients), register the exact redirect `https://new.globalconflicts.net/auth/patreon/callback` on the campaign's v2 client. Retrieve the numeric campaign ID using the owner's campaigns endpoint. Account linking uses identity and identity.memberships. The separate creator token for campaign-wide totals needs campaigns and campaigns.members. From a signed-in website account link a consenting test patron under Connected accounts. Check status and timestamp, then check `/donations.html` after a refresh cycle (about 15 minutes). Confirm amount visibility and anonymity preferences before announcing the page. Replace the default $100 estimated budget with approved costs through Donations:Costs. [Patreon setup](patreon.md) · [Donation totals and privacy](donations.md)
 
 ## 5. Run the capture worker continuously
 
@@ -106,7 +106,7 @@ Direct delivery needs no public intake token. It archives closed files and commi
 ## 6. Prove capture and recovery before announcing the URL
 
 - In the inspector, match the rehearsal mission and recording IDs. Check statistics, session events, mission history and telemetry individually. Confirm receipts become projected, the recording closes and counters match the source. An HTTP 202 or fresh heartbeat alone proves less than this.
-- On the rehearsal profile, stop the worker while the game writes a batch. Verify the marker remains. Restart, verify the backlog drains and the batch appears once. Stop only the beta IIS pool during another capture and verify the worker keeps archiving. Restore the pool and verify the mission appears. Reboot during a maintenance window and confirm automatic recovery without an interactive login.
+- On the rehearsal profile, stop the worker while the game writes a batch. Verify the marker remains. Restart, verify the backlog drains and the batch appears once. Stop only the Website 2 IIS pool during another capture and verify the worker keeps archiving. Restore the pool and verify the mission appears. Reboot during a maintenance window and confirm automatic recovery without an interactive login.
 - Monitor the 30-second heartbeat in gc.worker_heartbeat, oldest pending marker during active missions, accepted receipts awaiting projection, rejected/failed receipts, gc.delivery_failures, and disk space on both profile and archive volumes. Alert staff when the worker misses several heartbeats or backlog age keeps growing. Check the first real event under normal player load.
 - Schedule off-host PostgreSQL backups and coordinated snapshots of archive bytes, outstanding profile files, persistent keys and recoverable service identity/configuration. Choose retention and alert thresholds from actual event volume. Rehearse a restore into isolation and open a known recording under the restored site's identity. Preserve source data until reconciliation and restore succeed.
-- To roll back a web release, stop only the beta pool and restore a schema-compatible build. Keep capture running. For a worker rollback, stop delivery while the game buffers files and verify disk capacity. Record the last acknowledged batch before changing consumer ownership. Never restore an old database over new receipts without reconciling the archive and intervening deliveries.
+- To roll back a web release, stop only the Website 2 pool and restore a schema-compatible build. Keep capture running. For a worker rollback, stop delivery while the game buffers files and verify disk capacity. Record the last acknowledged batch before changing consumer ownership. Never restore an old database over new receipts without reconciling the archive and intervening deliveries.
