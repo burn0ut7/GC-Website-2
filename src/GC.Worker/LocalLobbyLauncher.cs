@@ -1,0 +1,129 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Worker;
+
+public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLauncher> log) : BackgroundService
+{
+    private const string Batch = @"C:\ArmAServers\scripts\reforger\Start-GCMission.bat";
+    private const string Config = @"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json";
+    private static readonly Guid Server = MissionLaunchQueue.LocalLobby;
+    private static readonly TimeSpan Deadline = TimeSpan.FromMinutes(12);
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while(!ct.IsCancellationRequested)
+        {
+            try { await Poll(ct); }
+            catch(Exception ex) when(!ct.IsCancellationRequested) { log.LogError(ex,"Local GC Lobby launch worker failed"); }
+            await Task.Delay(TimeSpan.FromSeconds(3),ct);
+        }
+    }
+
+    private async Task Poll(CancellationToken ct)
+    {
+        await using var connection=await db.OpenConnectionAsync(ct);
+        await using var next=new NpgsqlCommand("SELECT claim_id,claimed_at FROM gc.mission_launch_requests WHERE server_id=$1 AND status IN ('running','queued') ORDER BY claimed_at NULLS LAST LIMIT 1",connection);
+        next.Parameters.AddWithValue(Server);
+        Guid? existing;
+        DateTime started;
+        await using(var reader=await next.ExecuteReaderAsync(ct))
+        {
+            if(!await reader.ReadAsync(ct))return;
+            existing=reader.IsDBNull(0)?null:reader.GetGuid(0);
+            started=reader.IsDBNull(1)?DateTime.UtcNow:reader.GetDateTime(1);
+        }
+        // Concurrent worker instances may observe the same request. Only one supervises its file handoff.
+        await using var gate=new NpgsqlCommand("SELECT pg_try_advisory_lock(hashtextextended('gc-local-lobby-launch',0))",connection);
+        if(await gate.ExecuteScalarAsync(ct) is not true)return;
+        try
+        {
+            var job=await MissionLaunchQueue.Take(db,Server,new(existing??Guid.NewGuid()),ct);
+            if(job is null || job.Status!="running")return;
+            var result=await Launch(job,existing.HasValue,started,Batch,Config,ct);
+            await MissionLaunchQueue.Finish(db,Server,job.RequestId,result,ct);
+        }
+        finally
+        {
+            await using var unlock=new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('gc-local-lobby-launch',0))",connection);
+            await unlock.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task<MissionLaunchQueue.Completion> Launch(MissionLaunchQueue.Assignment job,bool recovering,DateTime started,string batch,string config,CancellationToken ct)
+    {
+        var directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GC Website","mission-launch",job.RequestId.ToString("N"));
+        string FileInRun(string name)=>Path.Combine(directory,name);
+        var scenario=job.Manifest.GetProperty("scenario").GetString()!;
+        string hash="";
+        Process? launcher=null;
+        try
+        {
+            if(!job.Manifest.GetProperty("source").GetProperty("repository").GetString()!.Equals("Global-Conflicts-ArmA/gc-reforger-missions",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("This launcher only accepts GC Lobby missions.");
+            if(!recovering)
+            {
+                if(!File.Exists(batch))throw new InvalidDataException($"The website worker cannot find {batch}.");
+                if(!File.Exists(config))throw new InvalidDataException($"The website worker cannot find {config}.");
+                Directory.CreateDirectory(directory);
+                var parameters=new { Mission=scenario,Config=config,WorkerDirectory=directory,StartupTimeoutSeconds=600 };
+                await File.WriteAllTextAsync(FileInRun("parameters.json"),JsonSerializer.Serialize(parameters),ct);
+                var assignment=new { scenario,requiredAddonIds=job.Manifest.GetProperty("requiredAddonIds"),world=job.Manifest.GetProperty("metadata").GetProperty("world") };
+                await File.WriteAllTextAsync(FileInRun("assignment.json"),JsonSerializer.Serialize(assignment),ct);
+                var cmd=Path.Combine(Environment.SystemDirectory,"cmd.exe");
+                // Keep the process environment private. Only a fixed batch path and fixed job switch reach cmd.
+                var info=new ProcessStartInfo(cmd){WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=false};
+                // START opens a separate visible console on the interactive worker's desktop.
+                info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} --website-launch";
+                info.Environment.Clear();
+                foreach(var key in new[]{"SystemRoot","WINDIR","PATH","PATHEXT","COMSPEC","TEMP","TMP","USERPROFILE","LOCALAPPDATA",
+                    "APPDATA","USERNAME","USERDOMAIN","HOMEDRIVE","HOMEPATH","ProgramData","ProgramFiles","ProgramFiles(x86)","SystemDrive"})
+                    if(Environment.GetEnvironmentVariable(key) is {} value)info.Environment[key]=value;
+                info.Environment["GC_LOBBY_JOB"]=FileInRun("parameters.json");
+                if(!File.ReadAllText(batch).Contains("--website-launch",StringComparison.Ordinal))
+                {
+                    // Earlier GC launchers expose the same handshake through the regular mission CLI.
+                    if(!Regex.IsMatch(scenario,@"\A\{[A-Fa-f0-9]{16}\}Missions/(?:[\p{L}\p{N} _.,'()\-]+/)*[\p{L}\p{N} _.,'()\-]+\.conf\z") ||
+                        scenario.Split('/').Any(p=>p is "." or ".."))
+                        throw new InvalidDataException("Update Start-GCMission.bat for this mission filename.");
+                    info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} \"{scenario}\" -Config \"{config}\" -WorkerDirectory . -StartupTimeoutSeconds 600";
+                }
+                launcher=Process.Start(info)??throw new InvalidDataException("Windows could not open the GC Lobby launcher.");
+            }
+            else if(!Directory.Exists(directory))
+                throw new InvalidDataException("Launch was interrupted before handoff. Submit a new launch.");
+
+            async Task WaitFor(string file)
+            {
+                while(!File.Exists(FileInRun(file)))
+                {
+                    if(launcher?.HasExited==true)throw new InvalidDataException("Start-GCMission.bat exited before confirming startup. Check its console and launcher log.");
+                    if(DateTime.UtcNow-started>Deadline)throw new InvalidDataException("Start-GCMission.bat timed out waiting for mission startup.");
+                    await Task.Delay(500,ct);
+                }
+            }
+            await WaitFor("plan.json");
+            hash=Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(FileInRun("plan.json"),ct)));
+            await MissionLaunchQueue.Report(db,Server,job.RequestId,new(job.ClaimId,"planReady"),ct);
+            await File.WriteAllTextAsync(FileInRun("start"),"",ct);
+            await MissionLaunchQueue.Report(db,Server,job.RequestId,new(job.ClaimId,"startupRequested"),ct);
+            await WaitFor("ready.json");
+            using var receipt=JsonDocument.Parse(await File.ReadAllBytesAsync(FileInRun("ready.json"),ct));
+            if(!scenario.Equals(receipt.RootElement.GetProperty("scenario").GetString(),StringComparison.OrdinalIgnoreCase) ||
+               !receipt.RootElement.GetProperty("processId").TryGetInt32(out int pid) || pid<=0)
+                throw new InvalidDataException("GC Lobby returned a mismatched mission startup receipt.");
+            return new(job.ClaimId,"completed","GC Lobby confirmed mission startup.",hash,pid);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception or JsonException or KeyNotFoundException)
+        {
+            log.LogWarning(ex,"GC Lobby launch {RequestId} failed",job.RequestId);
+            if(Directory.Exists(directory))await File.WriteAllTextAsync(FileInRun("stop"),"",ct);
+            return new(job.ClaimId,"failed",ex is InvalidDataException ? ex.Message : "The worker could not complete the local batch handoff. Check the host worker log.",hash,null);
+        }
+        finally { launcher?.Dispose(); }
+    }
+}

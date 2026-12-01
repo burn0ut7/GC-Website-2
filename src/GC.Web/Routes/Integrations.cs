@@ -96,7 +96,7 @@ public static class Integrations
         var workerDigest=string.IsNullOrEmpty(workerKey) ? expected : SHA256.HashData(Encoding.UTF8.GetBytes(workerKey));
         var worker=app.MapGroup("/api/v1/catalog/launch-worker").RequireRateLimiting("intake");
         worker.AddEndpointFilter((context,next)=>{
-            if(launchServer==Guid.Empty) return ValueTask.FromResult<object?>(Results.Json(new { error="launch_worker_not_configured" },statusCode:503));
+            if(launchServer==Guid.Empty || launchServer==MissionLaunchQueue.LocalLobby) return ValueTask.FromResult<object?>(Results.Json(new { error="launch_worker_not_configured" },statusCode:503));
             return AuthorizeKey(context.HttpContext,workerDigest) is {} denial ? ValueTask.FromResult<object?>(denial) : next(context);
         });
         worker.MapPost("/claim", async (HttpContext context, MissionLaunchQueue.Claim request, CancellationToken ct) =>

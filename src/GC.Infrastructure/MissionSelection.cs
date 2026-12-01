@@ -106,6 +106,8 @@ public static class MissionSelection
             resolvedWorld=reader.IsDBNull(5)?null:reader.GetString(5);
             terrainAddon=reader.IsDBNull(6)?null:reader.GetString(6);
         }
+        if(server==MissionLaunchQueue.LocalLobby && !repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions",StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The local GC Lobby launcher supports GC missions only.");
         if(managedLauncher && resolvedWorld is not null)
         {
             // The importer verified this on-disk path against the header's world GUID.

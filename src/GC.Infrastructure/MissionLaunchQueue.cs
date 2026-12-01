@@ -7,11 +7,14 @@ namespace GC.Infrastructure;
 /// <summary>Server-scoped durable handoff. Claims never expire into a duplicate server restart.</summary>
 public static class MissionLaunchQueue
 {
+    // Reserved database queue for the website worker on the Reforger host.
+    public static readonly Guid LocalLobby = new("d13fab91-d82d-452e-8796-d10e0e2bf460");
+    public sealed record Assignment(Guid RequestId,Guid MissionId,string Status,Guid ClaimId,JsonElement Manifest);
     public sealed record Claim(Guid ClaimId);
     public sealed record Progress(Guid ClaimId, string Stage);
     public sealed record Completion(Guid ClaimId, string Status, string Summary, string PlanSha256, int? ProcessId);
 
-    public static async Task<object?> Take(NpgsqlDataSource db, Guid server, Claim request, CancellationToken ct)
+    public static async Task<Assignment?> Take(NpgsqlDataSource db, Guid server, Claim request, CancellationToken ct)
     {
         if (request.ClaimId == Guid.Empty) throw new ArgumentException("Claim identity required");
         await using var connection = await db.OpenConnectionAsync(ct);
@@ -23,14 +26,14 @@ public static class MissionLaunchQueue
         {
             prior.Parameters.AddWithValue(server); prior.Parameters.AddWithValue(request.ClaimId);
             await using var reader = await prior.ExecuteReaderAsync(ct);
-            if (await reader.ReadAsync(ct)) return Assignment(reader, request.ClaimId);
+            if (await reader.ReadAsync(ct)) return ReadAssignment(reader, request.ClaimId);
         }
         await using (var active = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM gc.mission_launch_requests WHERE server_id=$1 AND status='running')", connection, tx))
         {
             active.Parameters.AddWithValue(server);
             if ((bool)(await active.ExecuteScalarAsync(ct))!) throw new InvalidOperationException("Another worker owns this server's request");
         }
-        object? result = null;
+        Assignment? result = null;
         await using (var claim = new NpgsqlCommand("""
             UPDATE gc.mission_launch_requests SET status='running',claim_id=$2,claimed_at=now()
             WHERE request_id=(SELECT request_id FROM gc.mission_launch_requests WHERE server_id=$1 AND status='queued' ORDER BY requested_at,request_id LIMIT 1)
@@ -39,16 +42,15 @@ public static class MissionLaunchQueue
         {
             claim.Parameters.AddWithValue(server); claim.Parameters.AddWithValue(request.ClaimId);
             await using var reader = await claim.ExecuteReaderAsync(ct);
-            if (await reader.ReadAsync(ct)) result = Assignment(reader, request.ClaimId);
+            if (await reader.ReadAsync(ct)) result = ReadAssignment(reader, request.ClaimId);
         }
         await tx.CommitAsync(ct);
         return result;
     }
 
-    private static object Assignment(NpgsqlDataReader reader, Guid claim) => new {
-        requestId = reader.GetGuid(0), missionId = reader.GetGuid(1), status = reader.GetString(2), claimId = claim,
-        manifest = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3))
-    };
+    private static Assignment ReadAssignment(NpgsqlDataReader reader, Guid claim) => new(
+        reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), claim,
+        JsonSerializer.Deserialize<JsonElement>(reader.GetString(3)));
 
     public static async Task<bool> Report(NpgsqlDataSource db, Guid server, Guid request, Progress progress, CancellationToken ct)
     {

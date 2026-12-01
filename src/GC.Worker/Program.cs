@@ -66,6 +66,7 @@ builder.Services.AddQuartz("GC", options =>
 });
 builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 builder.Services.AddHostedService<CatalogRefreshListener>();
+if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLauncher>();
 var host = builder.Build();
 if (!await Database.IsReady(host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(), default))
     throw new InvalidOperationException("Apply database migrations before starting the worker.");

@@ -27,7 +27,9 @@ public static class WebMissionLaunch
     public static void Map(WebApplication app)
     {
         var server=Server(app.Configuration);
-        var managedLauncher=!string.IsNullOrEmpty(app.Configuration["MissionLaunch:WorkerKey"]);
+        if(server==Guid.Empty && OperatingSystem.IsWindows())server=MissionLaunchQueue.LocalLobby;
+        var local=server==MissionLaunchQueue.LocalLobby;
+        var managedLauncher=local || !string.IsNullOrEmpty(app.Configuration["MissionLaunch:WorkerKey"]);
         var group = app.MapGroup("/api/mission-launch");
         group.AddEndpointFilter(async (context, next) =>
         {
@@ -35,7 +37,7 @@ public static class WebMissionLaunch
             return await next(context);
         });
         group.MapGet("/access", async (HttpContext http, IAuthorizationService auth) =>
-            Results.Ok(new { configured = server!=Guid.Empty, allowed = (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
+            Results.Ok(new { configured = server!=Guid.Empty, local, allowed = (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
                 records = (await auth.AuthorizeAsync(http.User, http, SiteNavigation.AdminPolicy)).Succeeded }));
         group.MapPost("/{id:guid}", async (Guid id, Submission input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {
@@ -59,7 +61,7 @@ public static class WebMissionLaunch
                 return Results.StatusCode(503);
             await using var query = db.CreateCommand("""
                 SELECT status,requested_at,claimed_at,finished_at,outcome->>'processId',
-                       outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested'
+                       outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested',outcome->>'summary'
                 FROM gc.mission_launch_requests
                 WHERE request_id=$1 AND catalog_id=$2 AND server_id=$3 AND requester_identity=$4
                 """);
@@ -73,7 +75,8 @@ public static class WebMissionLaunch
                 claimedAt=row.IsDBNull(2)?(DateTime?)null:row.GetDateTime(2),
                 finishedAt=row.IsDBNull(3)?(DateTime?)null:row.GetDateTime(3),
                 processId=row.IsDBNull(4)?null:row.GetString(4),planReadyAt=row.IsDBNull(5)?null:row.GetString(5),
-                startupRequestedAt=row.IsDBNull(6)?null:row.GetString(6) });
+                startupRequestedAt=row.IsDBNull(6)?null:row.GetString(6),
+                detail=local && row.GetString(0)=="failed" && !row.IsDBNull(7)?row.GetString(7):null });
         }).RequireAuthorization("mission-launch");
     }
 }

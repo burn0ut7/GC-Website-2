@@ -46,7 +46,13 @@ The mission page shows public play dates, durations, recorded player counts, sta
 The website queues the selected catalogue ID for its configured launch server. The browser follows that request through queued, running and terminal states. The request records the website account UUID. The server identity, executable, config and mod selection come from trusted server-side configuration. Run the GC Lobby dedicated worker on that host with its `startMission` settings to use Start-GCMission. Special missions can use a separate catalogue repository and an operator-configured native mission profile.
 
 
-### Connect the GC Lobby launcher
+### IIS and Reforger on the same Windows host
+
+Run the updated website checkout's `Launch.cmd` from the signed-in Windows desktop. This starts the website worker and applies its local database grants. In the default Windows setup, **Load mission** queues the selected GC mission for this worker. It opens a visible command prompt running `C:\ArmAServers\scripts\reforger\Start-GCMission.bat` with `C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json`. Keep the Windows user signed in to see the console. The launcher must support GC Lobby's worker-directory handoff. The website records completion after the launcher returns a matching mission startup receipt.
+
+The shared-host setup requires no pairing key or separate GC Lobby listener. Existing installations with explicit remote launch or intake settings retain their configured server routing.
+
+### Connect a separate GC Lobby game host
 
 1. In the website's private configuration, set `MissionLaunch__ServerId` to a stable UUID for the game server and `MissionLaunch__WorkerKey` to a randomly generated secret of at least 32 characters. The equivalent JSON keys are `MissionLaunch.ServerId` and `MissionLaunch.WorkerKey`. If intake is already enabled, use its existing server UUID. The dedicated key authorizes worker claims, progress and results only. Telemetry and recording storage are optional.
 2. On the interactive Windows game host, update GC Lobby and open `external/Listen-For-Website-Missions.bat`. It accepts the shared key from `GC_MISSION_LAUNCH_KEY` or a private prompt. Keep this listener running.

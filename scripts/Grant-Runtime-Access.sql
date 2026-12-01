@@ -25,6 +25,7 @@ GRANT SELECT ON gc.catalog_sources,gc.catalog_missions,gc.catalog_sessions TO gc
 -- FOR SHARE validates an available mission while its launch manifest is snapshotted.
 GRANT UPDATE(available) ON gc.catalog_missions TO gc_web;
 GRANT SELECT,INSERT,UPDATE ON gc.mission_launch_requests TO gc_web;
+GRANT SELECT, UPDATE(status,claim_id,claimed_at,outcome,finished_at) ON gc.mission_launch_requests TO gc_worker;
 GRANT INSERT,UPDATE ON gc.catalog_sources,gc.catalog_missions TO gc_worker;
 GRANT UPDATE ON gc.mission_players TO gc_worker;
 

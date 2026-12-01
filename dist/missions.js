@@ -14,8 +14,13 @@ async function get(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)thr
 
 let next=null,sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
+function summaryLabels(metadata,tags) {
+  const mods=new Set((metadata?.mods || []).map(value=>value.toLowerCase()));
+  return missionLabels(metadata,tags).filter(value=>!mods.has(value.toLowerCase()));
+}
+
 let listVersion=0;
-async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...missionLabels(m.metadata,m.tags),...(!m.available&&m.metadata?.kind!=='test'?[m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
+async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...summaryLabels(m.metadata,m.tags),...(!m.available&&m.metadata?.kind!=='test'?[m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
 
 async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[]);if(missionId){
   $('catalog').hidden=true;
@@ -52,24 +57,24 @@ async function showMission(m) {
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
   const factions=missionFactions(meta);
-  for(const label of missionLabels(meta,[...(m.tags || []),meta.missionType])) {
+  for(const label of summaryLabels(meta,[...(m.tags || []),meta.missionType])) {
     $('tags').append(node('span',label));
   }
-  function facts(title,values) {
+  function facts(title,values,target=$('missionFacts')) {
     if(!values.length)return;
     const section=node('section'), list=node('ul');
     section.append(node('h2',title),list);
     for(const value of values){const item=node('li');item.append(value);list.append(item);}
-    $('missionFacts').append(section);
+    target.append(section);
   }
   facts('Factions',factions.map(name=>factionName(name)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
   const groups=addonGroups(meta);
   const item=addon=>addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name;
-  facts('Mission mods',groups.required.map(item));
-  facts('Additional addons in metadata',groups.captured.map(item));
-  facts('Mission pack dependencies',groups.pack.map(item));
+  facts('Mission mods',groups.required.map(item),$('missionAddons'));
+  facts('Additional addons in metadata',groups.captured.map(item),$('missionAddons'));
+  facts('Mission pack dependencies',groups.pack.map(item),$('missionAddons'));
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;
@@ -177,12 +182,12 @@ async function monitor() {
       [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],
       [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.'],
       [report.finishedAt,report.status==='completed'?'Server confirmed mission startup (PID '+report.processId+').':
-        'Launch failed. Check launcher.log on the game host.']];
+        (report.detail || 'Launch failed. Check launcher.log on the game host.')]];
     const log=$('launchLog');
     log.replaceChildren(...entries.filter(([time])=>time).map(([time,message])=>node('li',new Date(time).toLocaleTimeString()+' — '+message)));
     log.hidden=!log.childElementCount;
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
-      $('launchStatus').textContent='Still waiting for the game host. Check that the GC Lobby worker is running.';
+      $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
 
   } catch { $('launchStatus').textContent='Reconnecting to launch status…'; }
   if(requestId)setTimeout(monitor,3000);

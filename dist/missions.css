@@ -55,3 +55,6 @@
 .player-profile td {overflow-wrap:anywhere}
 .player-profile .visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:600px){.player-profile .mission-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#missionAddons ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.45rem 1.5rem;padding-left:1.25rem}
+#missionAddons h2 {margin:1.5rem 0 .75rem}
