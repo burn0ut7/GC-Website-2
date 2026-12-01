@@ -10,4 +10,4 @@ The production website at https://new.globalconflicts.net is the acceptance envi
 
 For signed-in features, use an authorized production session or ask the user to confirm the result in theirs. Report exactly what was verified and keep the feature check open until it passes.
 
-Use the `dev` branch for all Global Conflicts mod repositories, including mission headers, companion catalogs, addon metadata and launch inputs. Use `master` when that repository has no `dev` branch, as with the separate GC training repository.
+Use the `dev` branch for all Global Conflicts mod repositories, including mission headers, companion catalogs, addon metadata and launch inputs. Use `main` when GitHub confirms that `dev` is absent. The standalone GC training repository may use `master` if both branches are absent.

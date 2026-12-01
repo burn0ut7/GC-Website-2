@@ -8,7 +8,7 @@ public sealed class CatalogJob(NpgsqlDataSource database,IConfiguration configur
 {
     private static readonly CatalogSource[] CommunitySources = [
         new("Global-Conflicts-ArmA/gc-reforger-missions", "dev"),
-        new("Global-Conflicts-ArmA/gc-reforger-training", "master")
+        new("Global-Conflicts-ArmA/gc-reforger-training", "dev")
     ];
 
     internal static async Task Refresh(NpgsqlDataSource database, IConfiguration configuration, ILogger logger, CancellationToken token)

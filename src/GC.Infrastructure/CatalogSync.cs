@@ -43,19 +43,33 @@ public sealed class CatalogSync(HttpClient http)
         }
     }
 
+    private async Task<(CatalogSource, string)> ResolveBranch(CatalogSource source, CancellationToken ct)
+    {
+        string[] branches = [source.Branch];
+        if (source.Repository.StartsWith("Global-Conflicts-ArmA/", StringComparison.OrdinalIgnoreCase))
+        {
+            branches = source.Repository.Equals("Global-Conflicts-ArmA/gc-reforger-training", StringComparison.OrdinalIgnoreCase)
+                ? ["dev", "main", "master"] : ["dev", "main"];
+        }
+        for (int index = 0; ; index++)
+        {
+            var branch = branches[index];
+            try {
+                var url = $"https://api.github.com/repos/{source.Repository}/git/ref/heads/{EscapePath(branch)}";
+                return (source with { Branch = branch }, await Read(url, 2*1024*1024, ct));
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound && index + 1 < branches.Length)
+            {
+                // Only an absent ref permits selecting another branch.
+            }
+        }
+    }
+
     private async Task Refresh(NpgsqlDataSource db,NpgsqlConnection connection,CatalogSource source,CancellationToken ct)
     {
         var api="https://api.github.com/repos/"+source.Repository;
-        var community=source.Repository.StartsWith("Global-Conflicts-ArmA/",StringComparison.OrdinalIgnoreCase);
-        if(community)source=source with { Branch="dev" };
-        Task<string> ReadBranch()=>Read(api+"/git/ref/heads/"+EscapePath(source.Branch),2*1024*1024,ct);
         string reference;
-        try { reference=await ReadBranch(); }
-        catch(HttpRequestException error) when(community && error.StatusCode==System.Net.HttpStatusCode.NotFound)
-        {
-            source=source with { Branch="master" };
-            reference=await ReadBranch();
-        }
+        (source, reference) = await ResolveBranch(source, ct);
         using var commit=JsonDocument.Parse(reference);
         var sha=commit.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
         if(!Regex.IsMatch(sha,"^[0-9a-f]{40}$"))throw new InvalidDataException("Invalid commit");
