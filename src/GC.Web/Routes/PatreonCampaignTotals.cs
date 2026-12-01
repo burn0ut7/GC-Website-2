@@ -5,7 +5,8 @@ namespace GC.Web;
 // The goal uses public campaign data even while private supporter records are syncing.
 public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
 {
-    public sealed record Totals(long? EarningsCents, int? PaidMembers, DateTimeOffset? CheckedAt, bool Stale = false);
+    public sealed record Totals(long? EarningsCents, int? PaidMembers, DateTimeOffset? CheckedAt, bool Stale = false,
+        [property: System.Text.Json.Serialization.JsonIgnore] string? Lookup = null);
     private readonly SemaphoreSlim gate = new(1);
     private string? cachedCampaign;
     private Totals cached = new(null, null, null);
@@ -13,7 +14,7 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
 
     public async Task<Totals> Read(string? campaign, CancellationToken ct)
     {
-        if (!PatreonClient.ValidId(campaign)) return new(null, null, null);
+        if (!PatreonClient.ValidId(campaign)) return new(null, null, null, Lookup: "campaign_not_configured");
         await gate.WaitAsync(ct);
         try
         {
@@ -37,13 +38,16 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
             var attributes = data.GetProperty("attributes");
             int? paid = attributes.TryGetProperty("paid_member_count", out var count) && count.ValueKind == JsonValueKind.Number
                 && count.TryGetInt32(out var n) && n >= 0 ? n : null;
-            cached = new(DonationSync.PublicEarnings(root, campaign!), paid, now);
+            var earnings = DonationSync.PublicEarnings(root, campaign!);
+            cached = new(earnings, paid, now, Lookup: earnings.HasValue ? "ok" : "no_public_usd_estimate");
             retryAt = now.AddMinutes(15);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
             retryAt = DateTimeOffset.UtcNow.AddMinutes(1);
-            cached = cached.CheckedAt > DateTimeOffset.UtcNow.AddHours(-1) ? cached with { Stale = true } : new(null, null, null);
+            var reason = e switch { HttpRequestException h when h.StatusCode.HasValue => $"http_{(int)h.StatusCode}",
+                HttpRequestException h => h.HttpRequestError.ToString(), OperationCanceledException => "timeout", _ => "invalid_response" };
+            cached = cached.CheckedAt > DateTimeOffset.UtcNow.AddHours(-1) ? cached with { Stale = true, Lookup = reason } : new(null, null, null, Lookup: reason);
         }
         finally { gate.Release(); }
         return cached;

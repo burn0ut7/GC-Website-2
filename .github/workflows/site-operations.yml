@@ -10,6 +10,7 @@ on:
           - refresh-missions
           - update
           - restart
+          - diagnostics
 
 permissions:
   contents: read
@@ -38,12 +39,18 @@ jobs:
             update) gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
+            diagnostics) ;;
             *) exit 1 ;;
           esac
           audience="$ORIGIN/api/operations"
           token=$(curl -fsS --max-time 15 --get -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             --data-urlencode "audience=$audience" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
           echo "::add-mask::$token"
+          report() {
+            curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
+          }
+          if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
+          reported=false
           curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
           for i in {1..60}; do
             if [[ "$OPERATION" == refresh-missions ]]; then
@@ -58,6 +65,9 @@ jobs:
                 check=$(jq -r --arg sha "$GITHUB_SHA" '.version | endswith("+"+$sha)' <<< "$health" || true)
               else
                 check=$(jq -r --arg before "$previous" '.instance != null and .instance != $before' <<< "$health" || true)
+              fi
+              if [[ "$check" == true && "$reported" == false ]]; then
+                if report; then reported=true; fi
               fi
               if [[ "$check" == true ]] && curl -fsS --max-time 5 "$ORIGIN/api/ready" | jq -e '.status=="ready"' >/dev/null; then
                 echo "Website operation verified."; exit 0

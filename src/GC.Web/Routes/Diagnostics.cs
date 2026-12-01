@@ -70,6 +70,47 @@ internal static class Diagnostics
             """, "text/html; charset=utf-8");
     }
 
+    internal static async Task<IResult> OperationReport(HttpContext http, IConfiguration config, PatreonCampaignTotals totals)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var ct = http.RequestAborted;
+        var db = http.RequestServices.GetService<NpgsqlDataSource>();
+        var database = "not_configured";
+        DateTime? workerLastSeen = null;
+        if (db is not null)
+        {
+            try
+            {
+                database = await Database.IsReady(db, ct) ? "ready" : "schema_mismatch";
+                await using var beat = db.CreateCommand("SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='scheduler'");
+                workerLastSeen = await beat.ExecuteScalarAsync(ct) as DateTime?;
+            }
+            catch (PostgresException e) { database = "postgres_" + e.SqlState; }
+            catch (Exception e) when (e is NpgsqlException or TimeoutException)
+            {
+                database = e.GetBaseException() is System.Net.Sockets.SocketException socket
+                    ? socket.SocketErrorCode.ToString() : e.GetBaseException().GetType().Name;
+            }
+        }
+        var source = Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT");
+        List<Activity> events = [];
+        var eventLog = "not_configured";
+        if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(source) && !source.Contains('\''))
+        {
+            try { events = RecentEvents(source); eventLog = "ok"; }
+            catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or SecurityException) { eventLog = e.GetType().Name; }
+        }
+        var campaignId = config["Patreon:CampaignId"];
+        var campaign = await totals.Read(campaignId, ct);
+        return Results.Ok(new {
+            version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            database, workerLastSeen, eventLog,
+            events = events.Select(e => new { e.TimeUtc, e.Id, description = e.Description.Split(" by GC account ")[0] }),
+            patreon = new { campaignId = PatreonClient.ValidId(campaignId) ? campaignId : null, lookup = campaign.Lookup,
+                campaign.CheckedAt, campaign.EarningsCents, campaign.PaidMembers }
+        });
+    }
+
     private static string History(string? source)
     {
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(source)) return "<p>IIS deployment history is unavailable on this host.</p>";
@@ -92,7 +133,7 @@ internal static class Diagnostics
     {
         var rows = new List<Activity>();
         var query = new EventLogQuery("Application", PathType.LogName,
-            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 110]]") { ReverseDirection = true };
+            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 111]]") { ReverseDirection = true };
         using var reader = new EventLogReader(query);
         while (rows.Count < 30)
         {
@@ -117,6 +158,8 @@ internal static class Diagnostics
             101 when value == "Package checksum mismatch." => "Release checksum verification failed",
             101 when value == "Website readiness check failed. Restored the previous IIS path." => "Release failed readiness; previous version restored",
             101 => "Update failed",
+            110 => "Website update requested",
+            111 => "Website restart requested",
             102 => "Updater started",
             103 => "Switching website release" + revision,
             104 => "Release passed readiness" + revision,
