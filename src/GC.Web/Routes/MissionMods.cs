@@ -72,7 +72,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             if (props.GetProperty("asset").GetProperty("id").GetString() != id) throw new InvalidDataException();
             return props.Clone();
         }
-        var asset = (await Page("")).GetProperty("asset");
+        var asset = (await Page("?check=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds())).GetProperty("asset");
         var result = new List<Mod> { new(id, asset.GetProperty("name").GetString()!) };
         var deps = asset.GetProperty("dependencies");
         var current = asset.GetProperty("currentVersionNumber").GetString();
