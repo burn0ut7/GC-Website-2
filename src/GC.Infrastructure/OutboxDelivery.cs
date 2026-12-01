@@ -33,7 +33,11 @@ public static class OutboxDelivery
             await using(ownership)
             {
                 var deferred=new HashSet<string>(StringComparer.Ordinal);
-                await using(var failures=database.CreateCommand("SELECT filename FROM gc.delivery_failures WHERE server_id=$1 AND stream=$2 AND next_attempt_at>now()"))
+                // Retry telemetry rejected by the older decoder immediately on upgrade.
+                await using(var failures=database.CreateCommand("""
+                    SELECT filename FROM gc.delivery_failures WHERE server_id=$1 AND stream=$2 AND next_attempt_at>now()
+                      AND NOT (stream='telemetry' AND error_code='invalid_source')
+                    """))
                 {
                     failures.Parameters.AddWithValue(server);failures.Parameters.AddWithValue(source.Key);
                     await using var reader=await failures.ExecuteReaderAsync(token);
@@ -47,18 +51,22 @@ public static class OutboxDelivery
                     if(attempted++>=8)break; // Per-stream fairness; telemetry cannot starve statistics/history.
                     token.ThrowIfCancellationRequested();
                     var path=Path.Combine(directory,filename);
+                    var invalidCode = "invalid_source";
                     try
                     {
+                        if(source.Key=="telemetry") invalidCode="invalid_marker";
                         RejectLink(marker);RejectLink(path);
                         if(new FileInfo(marker).Length!=5||await File.ReadAllTextAsync(marker,token)!="ready")
                             throw new InvalidDataException("Incomplete publication marker.");
                         byte[] bytes;
+                        if(source.Key=="telemetry") invalidCode="invalid_payload";
                         await using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
                         {
                             if(file.Length<=0||file.Length>LobbyBatch.MaximumBytes(source.Key))throw new InvalidDataException("Invalid source size.");
                             bytes=new byte[(int)file.Length];await file.ReadExactlyAsync(bytes,token);
                         }
                         using var batch=LobbyBatch.Read(bytes);
+                        if(source.Key=="telemetry") invalidCode="outbox_identity_mismatch";
                         if(batch.Stream!=source.Key||batch.FileName!=filename||
                             (batch.Stream=="history"&&batch.Root.GetProperty("serverId").GetGuid()!=server))
                             throw new InvalidDataException("Outbox identity mismatch.");
@@ -72,7 +80,7 @@ public static class OutboxDelivery
                     }
                     catch(Exception error)when(LobbyBatch.IsInvalid(error)||error is IOException or UnauthorizedAccessException)
                     {
-                        await Failure(database,server,source.Key,filename,LobbyBatch.IsInvalid(error)?"invalid_source":"source_unavailable",token);
+                        await Failure(database,server,source.Key,filename,LobbyBatch.IsInvalid(error)?invalidCode:"source_unavailable",token);
                     }
                 }
             }

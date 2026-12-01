@@ -45,8 +45,8 @@
       },
       "Lobby2.Contracts": {
         "type": "Transitive",
-        "resolved": "1.1.2",
-        "contentHash": "0w2uLHZ/ZBOhfPnKgjJ60Eb64frBudEYxkNI8rmheZ9hijMVlCDSdY8eE72x8TN4yIQA3CJXyTw7AMwDmJ6iJA=="
+        "resolved": "1.1.3",
+        "contentHash": "o0KeZeeM8DhcORAiOkCVwBRtpHdhaFQ6Qz4y+nLuX30GNazLwzgLuc5BY2cMP6ewcM07kXPYfUzw2KrxHwdM6A=="
       },
       "Microsoft.Bcl.Cryptography": {
         "type": "Transitive",
@@ -122,7 +122,7 @@
       "gc.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Lobby2.Contracts": "[1.1.2, )",
+          "Lobby2.Contracts": "[1.1.3, )",
           "Npgsql": "[10.0.3, )"
         }
       }

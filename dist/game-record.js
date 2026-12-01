@@ -106,7 +106,7 @@ async function showSessions(){
     if(ids.length===1)play=link('▶','/playback?'+new URLSearchParams({server:s.serverId,recording:ids[0]}));
     else if(ids.length>1)play=link('▶',sessionUrl({...s,sessionId:s.missionId})+'#playback');
     else {play=el('button','▶');play.disabled=true;}
-    play.className='session-play';play.title=ids.length?'Play '+name:'No recording available';play.setAttribute('aria-label',play.title);
+    play.className='session-play';play.title=ids.length?'Play '+name:'No replay telemetry has been indexed for this session.';play.setAttribute('aria-label',play.title);
     row(body,[play,link(date(s.startedAt),sessionUrl({...s,sessionId:s.missionId})),s.catalogId?link(name,missionUrl(s.catalogId)):name,s.map||'—',m.outcome||'—',duration(m.observedSeconds)]);
   }
   async function load(reset=false){
@@ -254,6 +254,7 @@ async function showSession(server,id){
       e=>{row(rows,[duration(e.sessionSeconds),e.type,person(e.actor,e.actorName),person(e.target,e.targetName)]).cells[0].dataset.sort=e.sessionSeconds;},'No events recorded.');
   }
   if(summary.recordingIds?.length){const replays=section('Playback');replays.id='playback';for(const [i,r] of summary.recordingIds.entries())replays.append(link('Recording '+(i+1),'/playback?'+new URLSearchParams({server,recording:r})),document.createTextNode(' '));}
+  else section('Playback').append(el('p','No replay telemetry has been indexed for this session. A recording link appears here once the server data is processed.'));
   const coverage=section('Recording coverage');for(const [key,v] of Object.entries(summary.streams||{}))coverage.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
 }
 (async()=>{try{const path=location.pathname.replace(/\/$/,'');if(path==='/sessions'){await showSessions();return;}else if(path.startsWith('/sessions/')){const [, ,server,id]=path.split('/');await showSession(server,id);}else if(params.has('identity'))await showPlayer(params.get('identity'));else await showPlayers();$('status').textContent='';}catch(e){$('status').textContent=e.message;}})();
