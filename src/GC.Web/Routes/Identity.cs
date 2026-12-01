@@ -123,6 +123,7 @@ public static class Identity
             options.AddPolicy(Diagnostics.Operate, policy => policy.RequireAuthenticatedUser()
                 .AddRequirements(new AdministratorRequirement("Discord:OperatorRoleId", exact: true)));
             options.AddPolicy(SessionReadRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionReadRequirement()));
+            options.AddPolicy(MapManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MapManagementRequirement()));
             options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new MissionLaunchRequirement()));
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();

@@ -23,6 +23,8 @@ public sealed class WebsitePageErrors : IExceptionHandler
         {
             await Identity.Notice("Playback unavailable", "The website could not open this recording. Reload this page to retry.", StatusCodes.Status503ServiceUnavailable).ExecuteAsync(http);
         }
+        else if (http.Request.Path == "/admin/maps")
+            await Identity.Notice("Map packages unavailable", "Reload this page to retry.", StatusCodes.Status503ServiceUnavailable).ExecuteAsync(http);
         else if (http.Request.Path != "/" && http.Request.Path != "/index.html")
             http.Response.Redirect(http.Request.PathBase + "/");
         else

@@ -18,6 +18,12 @@ public sealed class SessionReadRequirement : AdministratorRequirement
     public const string Message = "Viewing sessions and replays requires the Member role in the Global Conflicts Discord. The website could not verify access for this account.";
 }
 
+public sealed class MapManagementRequirement : AdministratorRequirement
+{
+    public const string Policy = "manage-maps";
+    public const string Message = "Adding map packages requires the Admin or Developer role in the Global Conflicts Discord.";
+}
+
 public sealed class MissionLaunchRequirement : AdministratorRequirement { }
 
 // Resolve authority on every request; no privileged role is cached in the login cookie.
@@ -38,6 +44,13 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         {
             var ids=await services.GetRequiredService<AccountRoles>().SessionReadIds(cancellation);
             if (await access.HasAnyRole(discord.Subject,ids,cancellation,false)) context.Succeed(requirement);
+            return;
+        }
+        if (requirement is MapManagementRequirement)
+        {
+            var refresh = context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
+            var ids = await services.GetRequiredService<AccountRoles>().MapManagementIds(refresh, cancellation);
+            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;
         }
         if (requirement is MissionLaunchRequirement)

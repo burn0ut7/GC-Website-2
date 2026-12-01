@@ -233,6 +233,9 @@ public sealed class MapPackages(string root)
             var path = Path.Combine(root, "previews", file);
             return File.Exists(path) ? Results.File(path, "image/webp") : Results.NotFound();
         }).RequireAuthorization(SiteNavigation.AdminPolicy);
+        app.MapGet("/admin/maps", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "maps.html"), "text/html"))
+            .WithMetadata(new Identity.ProtectedPage(MapManagementRequirement.Message)).RequireAuthorization(MapManagementRequirement.Policy);
+        app.MapGet("/api/admin/maps/access", () => Results.NoContent()).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/missing", async Task<IResult> (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -254,8 +257,8 @@ public sealed class MapPackages(string root)
                     missing.Add(new { world, recordingCount = reader.GetInt64(1), status = match is null ? "missing" : "raster" });
             }
             return Results.Ok(missing);
-        }).RequireAuthorization(SiteNavigation.AdminPolicy);
-        app.MapGet("/api/admin/maps", () => Results.Json(store.Active())).RequireAuthorization(SiteNavigation.AdminPolicy);
+        }).RequireAuthorization(MapManagementRequirement.Policy);
+        app.MapGet("/api/admin/maps", () => Results.Json(store.Active())).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/{id}/export", (string id) =>
         {
             if (!Id.IsMatch(id)) return Results.NotFound();
@@ -263,7 +266,7 @@ public sealed class MapPackages(string root)
             if (item is null) return Results.NotFound();
             var path = Path.Combine(root, id, (string)item["revision"]!, "package.zip");
             return File.Exists(path) ? Results.File(path, "application/zip", id + ".zip") : Results.NotFound();
-        }).RequireAuthorization(SiteNavigation.AdminPolicy);
+        }).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapPost("/api/admin/maps", async (HttpContext context, IAntiforgery csrf, ILogger<MapPackages> logger) =>
         {
             try { await csrf.ValidateRequestAsync(context); }
@@ -279,7 +282,7 @@ public sealed class MapPackages(string root)
             }
             catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException or ArgumentException or OverflowException)
             { return Results.BadRequest(new { error = error is InvalidDataException ? error.Message : "Invalid map manifest or asset data." }); }
-        }).RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("intake");
+        }).RequireAuthorization(MapManagementRequirement.Policy).RequireRateLimiting("intake");
         app.MapGet("/map-packages/{id}/{revision}/{**asset}", (string id, string revision, string asset) =>
         {
             if (!Id.IsMatch(id) || !Regex.IsMatch(revision, "^[a-f0-9]{64}$") || !Asset.IsMatch(asset) || asset == "manifest.json") return Results.NotFound();

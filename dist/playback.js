@@ -382,6 +382,7 @@ async function load(recording, selectedSummary) {
     controls(!!model);
   } finally { finished(); }
 }
+let mapManagementAccess;
 function mapNotice(world, failed = false, raster = false) {
   $("mapNotice").hidden = false;
   $("mapNoticeTitle").textContent = raster ? "Basic map only" : failed ? "Map could not load" : "Map background missing";
@@ -391,7 +392,11 @@ function mapNotice(world, failed = false, raster = false) {
     ? "Playback can continue without the background. Reload to retry, or check the map package."
     : `This replay has no map package${world ? ": " + world : "; its world was not recorded"}. Actors and events can still play. Enable Show grid under Map for coordinates.`;
   $("mapNoticeAction").textContent = failed ? "Manage maps →" : "Add map package →";
-  $("mapNoticeAction").href = "/admin?world=" + encodeURIComponent(world || "") + "#maps";
+  const action = $("mapNoticeAction");
+  action.href = "/admin/maps?world=" + encodeURIComponent(world || "");
+  mapManagementAccess ??= fetch("/api/admin/maps/access", {cache: "no-store"})
+    .then(response => response.ok).catch(() => false);
+  void mapManagementAccess.then(allowed => { action.hidden = !allowed; });
 }
 async function loadMap(info, recording, signal) {
   try {

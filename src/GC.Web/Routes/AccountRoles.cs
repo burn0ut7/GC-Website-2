@@ -96,6 +96,16 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             string.IsNullOrEmpty(memberId) ? ["Member"] : [],false,token);
     }
 
+    internal Task<string[]> MapManagementIds(bool fresh, CancellationToken token)
+    {
+        var names = new List<string>();
+        var admin = configuration["Discord:AdminRoleId"];
+        var developer = configuration["Discord:DeveloperRoleId"];
+        if (string.IsNullOrWhiteSpace(admin)) names.Add("Admin");
+        if (string.IsNullOrWhiteSpace(developer)) names.Add("Developer");
+        return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token);
+    }
+
     internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
     {
         var ids=new List<string?> { configuration["Discord:DeveloperRoleId"], configuration["MissionLaunch:RoleId"] };

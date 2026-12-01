@@ -18,8 +18,6 @@
 
       message.textContent = missing.length ? `${missing.length} recorded world${missing.length === 1 ? " needs" : "s need"} attention.` : 'All recorded worlds have detailed maps.';
 
-      const requestedMap = document.getElementById('requestedMap');
-      if (requestedMap.dataset.world && !missing.some(item => item.world === requestedMap.dataset.world)) requestedMap.hidden = true;
       const body=missing.length && GCTables.collection(list,['World','Replays','Status',''],'missing maps');
       for (const item of missing) {
 
@@ -58,7 +56,7 @@
 
     const response = await fetch('/api/admin/maps');
 
-    if (!response.ok) throw new Error('Map administration is unavailable. Sign in with Developer access.');
+    if (!response.ok) throw new Error('Map administration is unavailable. Sign in with Admin or Developer access.');
 
     const maps = await response.json(), target = document.getElementById('mapList');
 

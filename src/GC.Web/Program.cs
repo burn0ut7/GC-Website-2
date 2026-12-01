@@ -124,6 +124,12 @@ app.Use(async (context, next) =>
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Frame-Options"] = "DENY";
     }
+    // Replay links from earlier releases used the general admin page.
+    if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path == "/admin" && context.Request.Query.ContainsKey("world"))
+    {
+        context.Response.Redirect(context.Request.PathBase + "/admin/maps" + context.Request.QueryString);
+        return;
+    }
     // Page URLs and shared asset URLs persist across releases. Revalidate their
     // cached copies together so navigation always uses the current site layout.
     context.Response.OnStarting(() =>
