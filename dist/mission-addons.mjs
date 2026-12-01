@@ -33,8 +33,6 @@ export function addonGroups(metadata) {
     if (!knownNames.has(mod.toLowerCase()) && !captured.has(mod.toUpperCase())) add(required, mod);
   }
   for (const key of required.keys()) captured.delete(key);
-  const pack = new Map();
-  for (const id of metadata.repositoryFacts?.packDependencies || []) add(pack, id);
   const sorted = group => [...group.values()].sort((a,b) => a.name.localeCompare(b.name));
-  return {required: sorted(required), captured: sorted(captured), pack: sorted(pack)};
+  return {required: sorted(required), captured: sorted(captured)};
 }

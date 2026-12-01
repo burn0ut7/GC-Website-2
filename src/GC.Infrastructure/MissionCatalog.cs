@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -47,7 +48,7 @@ public static class MissionCatalog
         while (await r.ReadAsync(ct)) {
             if (rows.Count == 50) return new { missions=rows, nextOffset=(int?)(offset+50) };
             rows.Add(new { id=r.GetGuid(0),name=r.GetString(1),author=r.GetString(2),tags=r.GetFieldValue<string[]>(3),
-                maxPlayers=r.IsDBNull(4)?(int?)null:r.GetInt32(4),available=r.GetBoolean(5),metadata=JsonSerializer.Deserialize<JsonElement>(r.GetString(6)),
+                maxPlayers=r.IsDBNull(4)?(int?)null:r.GetInt32(4),available=r.GetBoolean(5),metadata=DisplayMetadata(r.GetString(6)),
                 updatedAt=r.GetDateTime(7),playCount=r.GetInt64(8),lastPlayedAt=r.IsDBNull(9)?(long?)null:r.GetInt64(9),
                 scenarioId=r.GetString(10)==""?null:"{"+r.GetString(10)+"}"+r.GetString(11),worldGuid=r.GetString(12) });
         }
@@ -61,7 +62,7 @@ public static class MissionCatalog
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),
             scenarioPath=r.GetString(3),name=r.GetString(4),author=r.GetString(5),description=r.GetString(6),tags=r.GetFieldValue<string[]>(7),
-            maxPlayers=r.IsDBNull(8)?(int?)null:r.GetInt32(8),metadata=JsonSerializer.Deserialize<JsonElement>(r.GetString(9)),available=r.GetBoolean(10),updatedAt=r.GetDateTime(11) };
+            maxPlayers=r.IsDBNull(8)?(int?)null:r.GetInt32(8),metadata=DisplayMetadata(r.GetString(9)),available=r.GetBoolean(10),updatedAt=r.GetDateTime(11) };
     }
 
     public static async Task<object> Status(NpgsqlDataSource db,CancellationToken ct)
@@ -76,6 +77,27 @@ public static class MissionCatalog
     }
 
     private static readonly string EnglishFactionNames = ReadFactionNames();
+    private static readonly Dictionary<string,string> FactionLabels = new(
+        JsonSerializer.Deserialize<Dictionary<string,string>>(EnglishFactionNames)!, StringComparer.OrdinalIgnoreCase);
+
+    private static JsonObject DisplayMetadata(string json)
+    {
+        var metadata = JsonNode.Parse(json)!.AsObject();
+        var labels = metadata["factionNames"] as JsonObject ?? new JsonObject();
+        var generated = metadata["generated"];
+        void Label(JsonNode? value)
+        {
+            if (value?.GetValue<string>() is not {Length: > 0} key) return;
+            string? name = labels[key]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(name) && !name.StartsWith('#') && name != key) return;
+            labels[key] = FactionLabels.GetValueOrDefault(name ?? "") ?? FactionLabels.GetValueOrDefault(key) ?? "Unknown faction";
+        }
+        foreach (var key in generated?["factions"]?.AsArray() ?? []) Label(key);
+        foreach (var slot in generated?["playerSlots"]?.AsArray() ?? []) { Label(slot?["faction"]); Label(slot?["loadoutFaction"]); }
+        foreach (var force in metadata["forces"]?.AsArray() ?? []) Label(force?["faction"]);
+        if (labels.Parent is null) metadata["factionNames"] = labels;
+        return metadata;
+    }
     private static string ReadFactionNames()
     {
         using var stream=typeof(MissionCatalog).Assembly.GetManifestResourceStream("FactionNames.en.json")!;
@@ -115,7 +137,7 @@ public static class MissionCatalog
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
-                (SELECT jsonb_agg(jsonb_build_object('team',coalesce(nullif(f.name,''),w.key),'commander',c.name))
+                (SELECT jsonb_agg(jsonb_build_object('team',coalesce($6::jsonb->>f.name,nullif(f.name,''),$6::jsonb->>w.key,'Unknown faction'),'commander',c.name))
                  FROM jsonb_array_elements_text(s.metadata->'winningFactions') w(key)
                  LEFT JOIN LATERAL (SELECT CASE WHEN value->>'name' LIKE '#%' THEN $6::jsonb->>(value->>'name') ELSE value->>'name' END AS name FROM jsonb_array_elements(s.metadata->'factions')
                      WHERE value->>'key'=w.key LIMIT 1) f ON true

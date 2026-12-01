@@ -11,7 +11,7 @@
   <a class="page-back" href="/missions">← Missions</a>
   <p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch history" hidden></ol>
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
-  <div id="missionAddons" aria-label="Mission addons"></div>
+  <a id="missionModsLink">Mission mods</a>
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>
   <section class="plays" aria-labelledby="playsHeading">
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
@@ -25,4 +25,11 @@
   </section>
   <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><form method="dialog"><button autofocus>Cancel</button><button id="confirmLoad" value="load">Launch mission</button></form></dialog>
-</section><p id="status" role="status"></p></main><script type="module" src="/missions.js?v=lobby-startup-2"></script></body></html>
+</section>
+<section id="modsPage" hidden><h1>Mission mods</h1><a class="page-back" id="modsBack"></a>
+  <div id="missionAddons">
+    <section hidden><h2>Required mods</h2><ul id="requiredMods"></ul></section>
+    <section hidden><h2>Additional add-ons in metadata</h2><ul id="capturedMods"></ul></section>
+    <p id="modsEmpty" hidden>No mods listed for this mission.</p>
+  </div>
+</section><p id="status" role="status"></p></main><script type="module" src="/missions.js?v=mission-mods-1"></script></body></html>

@@ -118,6 +118,18 @@ public static class MissionMetadata
         var min = Count(root, "minPlayers"); var recommended = Count(root, "recommendedPlayers");
         if (maxPlayers is <= 0 or > 10000 || min > maxPlayers || recommended > maxPlayers || recommended < min) throw new InvalidDataException("Invalid player range");
         result["schemaVersion"] = 1;
+        if (root.TryGetProperty("factionNames", out var names))
+        {
+            if (names.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid faction names");
+            var labels = new JsonObject();
+            foreach (var field in names.EnumerateObject())
+            {
+                if (labels.Count >= 128 || field.Name.Length is 0 or > 80 || field.Name.Any(char.IsControl))
+                    throw new InvalidDataException("Invalid faction key");
+                labels[field.Name] = Text(names, field.Name, 160);
+            }
+            result["factionNames"] = labels;
+        }
         result["minPlayers"] = min; result["recommendedPlayers"] = recommended;
         result["era"] = Text(root, "era"); result["map"] = Text(root, "map");
         result["details"] = Text(root, "details", 20000); result["previewResource"] = Text(root, "previewResource", 512);
