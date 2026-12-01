@@ -4,7 +4,7 @@
   const header=document.querySelector('.quiet-header');if(!header||header.querySelector('.site-navigation'))return;
   cleanup?.abort();cleanup=new AbortController();const signal=cleanup.signal;
   const nav=document.createElement('nav');nav.className='site-navigation';nav.setAttribute('aria-label','Website pages');
-  nav.innerHTML='<button type="button" class="pages-toggle" aria-expanded="false" aria-controls="sitePages">Explore pages <span aria-hidden="true">☰</span></button><div id="sitePages" class="pages-panel" hidden></div>';
+  nav.innerHTML='<button type="button" class="pages-toggle" aria-expanded="false" aria-controls="sitePages">Explore <span aria-hidden="true">☰</span></button><div id="sitePages" class="pages-panel" hidden></div>';
   const brand=document.createElement('a');brand.className='quiet-brand';brand.href='/';brand.textContent='Global Conflicts';
   header.replaceChildren(brand,nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let request=0,pinned=false,opened=false;
   async function refresh(){
