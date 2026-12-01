@@ -70,11 +70,16 @@ public static class MissionCatalog
         await using var q=db.CreateCommand("SELECT repository,branch,commit_sha,checked_at,succeeded_at,error,issues FROM gc.catalog_sources s WHERE s.repository NOT LIKE 'local/%' OR EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.listed) ORDER BY repository");
         var sources=new List<object>(); await using(var r=await q.ExecuteReaderAsync(ct))
             while(await r.ReadAsync(ct)) sources.Add(new { repository=r.GetString(0),branch=r.GetString(1),commit=r.IsDBNull(2)?null:r.GetString(2),
-                checkedAt=r.IsDBNull(3)?(DateTime?)null:r.GetDateTime(3),succeededAt=r.IsDBNull(4)?(DateTime?)null:r.GetDateTime(4),error=r.IsDBNull(5)?null:r.GetString(5),issues=JsonSerializer.Deserialize<JsonElement>(r.GetString(6)) });
+                checkedAt=r.IsDBNull(3)?(DateTime?)null:r.GetDateTime(3),succeededAt=r.IsDBNull(4)?(DateTime?)null:r.GetDateTime(4),error=r.IsDBNull(5)?null:r.GetString(5),issues=MissionIssues(r.GetString(0),r.GetString(6)) });
         await using var tags=db.CreateCommand("SELECT DISTINCT unnest(tags) tag FROM gc.catalog_missions WHERE listed ORDER BY tag");
         var values=new List<string>();await using(var r=await tags.ExecuteReaderAsync(ct)) while(await r.ReadAsync(ct))values.Add(r.GetString(0));
         return new { sources,tags=values };
     }
+
+    // Older workers also recorded an invalid-header issue for the non-playable base template.
+    private static JsonElement[] MissionIssues(string repository,string json) =>
+        (JsonSerializer.Deserialize<JsonElement[]>(json) ?? []).Where(issue =>
+            !issue.TryGetProperty("path", out var path) || !CatalogSync.IsLobbyTemplate(repository,path.GetString())).ToArray();
 
     private static readonly string EnglishFactionNames = ReadFactionNames();
     private static readonly Dictionary<string,string> FactionLabels = new(

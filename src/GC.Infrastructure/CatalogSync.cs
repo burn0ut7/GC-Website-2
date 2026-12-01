@@ -13,6 +13,10 @@ public sealed record CatalogSource(string Repository, string Branch);
 /// <summary>Commit-pinned snapshots. A failed/incomplete fetch never removes catalogue entries.</summary>
 public sealed class CatalogSync(HttpClient http)
 {
+    internal static bool IsLobbyTemplate(string repository, string? path) =>
+        repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(path, "Missions/0_LobbyHeader_Base.conf", StringComparison.OrdinalIgnoreCase);
+
     private const int ParserVersion=17;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
@@ -85,7 +89,7 @@ public sealed class CatalogSync(HttpClient http)
         if(tree.RootElement.GetProperty("truncated").GetBoolean())throw new InvalidDataException("Incomplete tree");
         var files=tree.RootElement.GetProperty("tree").EnumerateArray().Where(x=>x.GetProperty("type").GetString()=="blob")
             .ToDictionary(x=>x.GetProperty("path").GetString()!,x=>x.GetProperty("sha").GetString()!,StringComparer.Ordinal);
-        var paths=files.Keys.Where(p=>(p.StartsWith("Missions/",StringComparison.OrdinalIgnoreCase)||p.StartsWith("Configs/Missions/",StringComparison.OrdinalIgnoreCase))&&p.EndsWith(".conf",StringComparison.OrdinalIgnoreCase)).Order().ToArray();
+        var paths=files.Keys.Where(p=>(p.StartsWith("Missions/",StringComparison.OrdinalIgnoreCase)||p.StartsWith("Configs/Missions/",StringComparison.OrdinalIgnoreCase))&&p.EndsWith(".conf",StringComparison.OrdinalIgnoreCase)&&!IsLobbyTemplate(source.Repository,p)).Order().ToArray();
         if(paths.Length==0||paths.Length>5000)throw new InvalidDataException("Unexpected mission count");
         var raw="https://raw.githubusercontent.com/"+source.Repository+"/"+sha+"/";
         var worlds=new RepositoryWorlds(files,p=>Read(raw+EscapePath(p),8*1024*1024,ct),ct);
