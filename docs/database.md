@@ -1,12 +1,26 @@
 # Website storage and recovery
 
+## Where player data lives
+
+PostgreSQL stores player accounts, linked identities, mission history and statistics. The website's `ConnectionStrings:Gc` setting selects the database. Its physical files live on the PostgreSQL host. Copying a website release to IIS transfers application files only.
+
+With `Launch.cmd`, player records live in **`GC-Website-2\data\postgres-data`**. The same `data` folder holds maps, capture archives, authentication keys and backups. For IIS, use the same layout under a stable installation parent, for example `C:\GC\Web2\data\postgres-data` beside `C:\GC\Web2\web` and `C:\GC\Web2\worker`. Choose that database directory when provisioning the PostgreSQL service. IIS release switches then reuse the same storage.
+
+For an existing installation, connect to the website's configured database as a PostgreSQL administrator and run:
+
+```sql
+SELECT current_database(), current_setting('data_directory');
+```
+
+Changing the connection string selects a database. Moving existing player records to a new server requires a database backup and restore as described below.
+
 ## First launch on Windows
 
-1. Install the .NET 10 SDK and PostgreSQL server binaries with command-line tools. The launcher starts its own loopback-only cluster. For a portable installation, set GC_POSTGRES_BIN to the folder containing initdb.exe, pg_ctl.exe, psql.exe, pg_dump.exe and pg_restore.exe.
-2. Double-click Launch.cmd. On a fresh checkout it creates gc_website2, sets up separate website and worker logins, applies schema migrations and grants, then starts both applications. Future launches reuse the database and apply pending migrations. Allow the first build to finish.
+1. On 64-bit Windows, double-click `Launch.cmd`. It reuses installed .NET 10 and PostgreSQL tools or downloads verified Windows binaries into `data\tools`. First-time downloads require internet access. A missing Microsoft Visual C++ runtime can prompt for administrator approval. To select an existing PostgreSQL installation, set `GC_POSTGRES_BIN` to its bin folder.
+2. On a fresh checkout the launcher creates gc_website2, sets up separate website and worker logins, applies schema migrations and grants, then starts both applications. Future launches reuse the database and apply pending migrations. Allow the first build to finish.
 3. Open the printed website address. Visit /api/ready to check schema readiness. Discord, Patreon, Steam and game capture each require their own configuration. See docs/windows-production.md for connections and the game profile handoff.
 
-The default storage root is %LOCALAPPDATA%\GCWebsite\Website2 for the Windows user running the launcher. To choose another private folder outside the checkout, set GC_WEBSITE_DATA before first launch and use that same setting for launch and backup. GC_WEBSITE_PORT sets the initial PostgreSQL port (default 55432). The saved port is reused. Keep the same PostgreSQL major version for an existing cluster until you perform a database upgrade.
+The default storage root is the checkout's `data` folder. Git and publish exclude runtime data. The tracked seed catalog under `data\mission-catalog` ships with the application. To choose a private folder outside the checkout, set `GC_WEBSITE_DATA` before first launch and use the same setting for backups. `GC_WEBSITE_PORT` sets the initial PostgreSQL port (otherwise the first available port starting at 55432). Later launches reuse the saved port. A previous managed installation under `%LOCALAPPDATA%\GCWebsite\Website2` is detected before creating a new one. To relocate it, stop its cluster and copy its complete storage with the encrypted setup file under the same Windows account. For an external database, use a logical backup and restore. Set `Storage:Managed` to true for a migrated managed installation that also keeps explicit private web and worker connections.
 
 | Contents | Default managed location |
 | --- | --- |

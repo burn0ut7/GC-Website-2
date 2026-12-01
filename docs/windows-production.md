@@ -58,8 +58,9 @@ For a first installation, copy the tracked `appsettings.Local.example.json` from
 | --- | --- |
 | AllowedHosts | new.globalconflicts.net |
 | ConnectionStrings__Gc | Dedicated gc_web connection |
-| Auth__KeysPath | Absolute persistent directory such as C:\GCData\WebKeys |
-| Ingest__ArchivePath | Absolute shared private archive such as C:\GCData\Archive |
+| Auth__KeysPath | C:\GC\Web2\data\keys |
+| Ingest__ArchivePath | C:\GC\Web2\data\archive |
+| Maps__StoragePath | C:\GC\Web2\data\maps |
 | Ingest__Enabled | false for direct worker delivery |
 | Discord__Enabled | true once credentials and database are ready |
 | Discord__ClientId, Discord__ClientSecret | Community application's OAuth credentials |
@@ -105,7 +106,7 @@ For the same-host setup, use a dedicated Windows service identity with Log on as
   "Telemetry": { "Enabled": true },
   "Ingest": {
     "ServerId": "<UUID from this profile's Lobby2History/server-id.txt>",
-    "ArchivePath": "C:\\GCData\\Archive"
+    "ArchivePath": "C:\\GC\\Web2\\data\\archive"
   }
 }
 ```

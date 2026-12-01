@@ -6,9 +6,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <UserSecretsId>GC-Website-2-local-auth</UserSecretsId>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;.local/**;src/**;tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;.local/**;src/**;tests/**;data/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="data/mission-catalog/**/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings.Worker.Local.json;map-export.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.Local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.Local.example.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />

@@ -19,7 +19,7 @@ Change the site-wide cap and gutter through `--site-width` and `--site-gutter` i
 
 ## Run the website
 
-On Windows, install the .NET 10 SDK and PostgreSQL tools, then double-click **Launch.cmd**. A fresh installation creates the website database, connects the worker, and prints the database and backup folders. Use **Backup-Database.cmd** to make a database dump. See [storage locations, setup and restore](docs/database.md).
+On 64-bit Windows, double-click **Launch.cmd**. It checks for .NET 10 and PostgreSQL, downloads missing tools on first use, creates or starts the database, applies migrations and starts the website and worker. Player records live in **`data\postgres-data`**, uploaded maps in **`data\maps`**, and capture files in **`data\archive`** inside this folder. Run **Backup-Database.cmd** to create a dump in **`data\backups`**. See [storage locations, setup and restore](docs/database.md).
 
 On each launch from a Git checkout of `main`, the launcher checks the commit on `origin/main`. It budgets 1.8 seconds for the network probe. Matching versions continue directly into normal startup. A newer commit fast-forwards a clean checkout before building. Offline launches, other branches and local changes use the installed source. IIS uses the [background startup updater](docs/windows-production.md#automatic-website-updates).
 

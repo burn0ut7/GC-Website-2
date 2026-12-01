@@ -8,6 +8,8 @@ artifacts/
 *.user
 appsettings.Local.json
 .local/
+/data/*
+!/data/mission-catalog/
 node_modules/
 map-export.local.json
 

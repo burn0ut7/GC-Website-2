@@ -3,6 +3,8 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
 . (Join-Path $PSScriptRoot 'Local-Database.ps1')
 try {
+    . (Join-Path $PSScriptRoot 'Ensure-Dotnet.ps1')
+    Ensure-WebsiteDotnet
     $config = $null
     $localConfig = Join-Path $root 'appsettings.Local.json'
     if (Test-Path -LiteralPath $localConfig) {
@@ -34,14 +36,11 @@ try {
     Write-Host 'Building website...'
     & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. The website was not started.' }
-    $managed = !$env:ConnectionStrings__Gc -and !$config.ConnectionStrings.Gc -and !$config.LocalPostgresRoot
+    $managed = !$env:ConnectionStrings__Gc -and !$config.LocalPostgresRoot -and ($config.Storage.Managed -or !$config.ConnectionStrings.Gc)
     $workerConfig = Join-Path $root 'appsettings.Worker.Local.json'
     if ($managed) {
-        if (Test-Path $workerConfig) { throw 'An existing worker configuration was found. Set the matching website ConnectionStrings:Gc before launch.' }
+        if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
         $storage = Get-WebsiteDataRoot
-        if ([IO.Path]::GetFullPath($storage).TrimEnd('\','/') -eq $root -or [IO.Path]::GetFullPath($storage).StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Choose a private GC_WEBSITE_DATA folder outside the website checkout.'
-        }
         $connections = Initialize-LocalDatabase $storage (Join-Path $root 'bin/Release/net10.0/GC.Web.dll')
         $env:Storage__DataDirectory = Join-Path $storage 'postgres-data'
         $env:Storage__BackupDirectory = Join-Path $storage 'backups'

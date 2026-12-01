@@ -1,10 +1,23 @@
 # Private, per-Windows-user installation used by Launch.cmd.
 function Get-WebsiteDataRoot {
-    if ($env:GC_WEBSITE_DATA) { return [IO.Path]::GetFullPath($env:GC_WEBSITE_DATA) }
-    return Join-Path $env:LOCALAPPDATA 'GCWebsite\Website2'
+    $checkout = Split-Path $PSScriptRoot -Parent
+    if ($env:GC_WEBSITE_DATA) {
+        $path = [IO.Path]::GetFullPath($env:GC_WEBSITE_DATA).TrimEnd('\','/')
+        if (($path -eq $checkout -or $path.StartsWith($checkout+'\',[StringComparison]::OrdinalIgnoreCase)) -and $path -ne (Join-Path $checkout 'data')) {
+            throw 'Use the checkout data folder or a private location outside the checkout for GC_WEBSITE_DATA.'
+        }
+        return $path
+    }
+    $previous = Join-Path $env:LOCALAPPDATA 'GCWebsite\Website2'
+    $storage = Join-Path (Split-Path $PSScriptRoot -Parent) 'data'
+    if ((Test-Path (Join-Path $previous 'setup.xml')) -and !(Test-Path (Join-Path $storage 'setup.xml'))) {
+        throw "Found an existing installation at $previous. Stop its PostgreSQL cluster and copy its storage into $storage, or set GC_WEBSITE_DATA to $previous."
+    }
+    return $storage
 }
 function Find-PostgresBin {
     if ($env:GC_POSTGRES_BIN) { $bin = $env:GC_POSTGRES_BIN }
+    elseif (Test-Path (Join-Path (Get-WebsiteDataRoot) 'tools/pgsql/bin/pg_ctl.exe')) { $bin = Join-Path (Get-WebsiteDataRoot) 'tools/pgsql/bin' }
     elseif ($found = Get-Command pg_ctl.exe -ErrorAction SilentlyContinue) { $bin = Split-Path $found.Source }
     else {
         $bin = Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\pg_ctl.exe" -ErrorAction SilentlyContinue |
@@ -12,9 +25,46 @@ function Find-PostgresBin {
             Select-Object -First 1 -ExpandProperty DirectoryName
     }
     if (!$bin -or !(Test-Path (Join-Path $bin 'initdb.exe'))) {
-        throw 'Install PostgreSQL server and command-line tools for Windows, or set GC_POSTGRES_BIN to their bin folder. Then run Launch.cmd again.'
+        if ($env:GC_POSTGRES_BIN) { throw 'GC_POSTGRES_BIN does not contain PostgreSQL server tools.' }
+        $bin = Install-PortablePostgres
     }
     return $bin
+}
+function Install-PortablePostgres {
+    $tools = Join-Path (Get-WebsiteDataRoot) 'tools'
+    $stage = Join-Path $tools ("download-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+    $zip = Join-Path $stage 'postgres.zip'
+    try {
+        Write-Host 'Installing PostgreSQL 17 tools for this website (first launch)...'
+        & curl.exe --fail --location --silent --show-error --retry 2 -o $zip 'https://get.enterprisedb.com/postgresql/postgresql-17.12-1-windows-x64-binaries.zip'
+        if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne 'A2CD8A774389347B70BE7748AC4A37EF43CB6EE539C5FC3E85AE264B15E4A04C') { throw 'PostgreSQL download failed verification.' }
+        & tar.exe -xf $zip -C $stage pgsql/bin pgsql/lib pgsql/share
+        if ($LASTEXITCODE) { throw 'Could not unpack PostgreSQL.' }
+        $runtime = Join-Path ([Environment]::SystemDirectory) 'vcruntime140.dll'
+        if (!(Test-Path -LiteralPath $runtime)) {
+            $installer = Join-Path $stage 'vc_redist.x64.exe'
+            & curl.exe --fail --location --silent --show-error -o $installer 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+            if ($LASTEXITCODE) { throw 'Could not download the Microsoft Visual C++ runtime.' }
+            $signature = Get-AuthenticodeSignature -FilePath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw 'Unexpected Visual C++ installer signature.' }
+            $process = Start-Process -FilePath $installer -ArgumentList '/install /quiet /norestart' -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -notin 0,3010) { throw "Visual C++ installation returned $($process.ExitCode)." }
+        }
+        Publish-LocalToolDirectory (Join-Path $stage 'pgsql') (Join-Path $tools 'pgsql')
+        return Join-Path $tools 'pgsql/bin'
+    } finally {
+        if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($stage)) -eq [IO.Path]::GetFullPath($tools)) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
+        }
+    }
+}
+function Publish-LocalToolDirectory($source, $destination) {
+    # Antivirus can briefly hold a just-extracted executable open on Windows.
+    for ($attempt = 0; ; $attempt++) {
+        try { [IO.Directory]::Move($source, $destination); return }
+        catch [UnauthorizedAccessException] { if ($attempt -ge 8) { throw }; Start-Sleep -Milliseconds 500 }
+    }
 }
 function Invoke-PgTool($name, [string[]]$arguments) {
     & (Join-Path $bin "$name.exe") @arguments | Out-Host
@@ -24,16 +74,20 @@ function Read-LocalSecret($secure) {
     return [Net.NetworkCredential]::new('', $secure).Password
 }
 function Initialize-LocalDatabase($root, $dll) {
-    $bin = Find-PostgresBin
     $data = Join-Path $root 'postgres-data'
     $state = Join-Path $root 'setup.xml'
     New-Item -ItemType Directory -Force -Path $root | Out-Null
     $lock = [IO.File]::Open((Join-Path $root 'setup.lock'),'OpenOrCreate','Write','None')
     try {
+        $bin = Find-PostgresBin
         if (!(Test-Path $state)) {
             if (Test-Path $data) { throw "Existing PostgreSQL folder without setup.xml at $root. Restore its setup information or choose a fresh GC_WEBSITE_DATA." }
             $settings = @{Port=55432}
             if ($env:GC_WEBSITE_PORT) { $settings.Port=[int]$env:GC_WEBSITE_PORT }
+            else {
+                $busy = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
+                while ($busy -contains $settings.Port) { $settings.Port++ }
+            }
             foreach ($role in 'postgres','gc_web','gc_worker') {
                 $settings[$role]=ConvertTo-SecureString ([guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')) -AsPlainText -Force
             }

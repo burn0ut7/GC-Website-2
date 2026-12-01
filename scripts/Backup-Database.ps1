@@ -24,7 +24,7 @@ try {
         $arguments=@('-h',$connection['host'],'-p',"$port",'-U',$user,'-d',$connection['database'])
         if(!$Destination){$Destination=Join-Path $config.LocalPostgresRoot 'backups'}
     } else {
-        if ($env:ConnectionStrings__Gc -or $config.ConnectionStrings.Gc -or $config.LocalPostgresRoot) {
+        if ($env:ConnectionStrings__Gc -or ($config.ConnectionStrings.Gc -and !$config.Storage.Managed) -or $config.LocalPostgresRoot) {
             throw 'This site uses a configured database. Follow docs/database.md under Configured database backup to select its host and backup account.'
         }
         if (!(Test-Path (Join-Path $root 'setup.xml'))) { throw "No managed installation at $root. Run Launch.cmd first or use -External." }
