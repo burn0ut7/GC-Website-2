@@ -141,7 +141,13 @@ CatalogRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
 var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version }));
+app.MapGet("/api/health", (HttpContext http) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    var receipt = Path.Combine(AppContext.BaseDirectory, "App_Data", "worker-release.txt");
+    var workerVerified = version is not null && File.Exists(receipt) && version.EndsWith("+" + File.ReadAllText(receipt).Trim(), StringComparison.Ordinal);
+    return Results.Ok(new { status = "ok", version, workerVerified });
+});
 app.MapGet("/api/ready", async (HttpContext context) =>
 {
     var database = context.RequestServices.GetService<NpgsqlDataSource>();

@@ -17,6 +17,8 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore GC.Web.csproj --locked-mode
       - run: dotnet publish GC.Web.csproj -c Release --no-restore -o "${{ runner.temp }}/website"
+      - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
+      - run: dotnet build src/GC.Worker/GC.Worker.csproj -c Release --no-restore
       - name: Publish the package for this commit
         shell: pwsh
         env:
@@ -50,20 +52,20 @@ jobs:
             404) echo '::error::Deployment endpoint is missing. Run the updated Launch.cmd once on the IIS host to enroll it.'; exit 1 ;;
             *) echo "::error::Deployment notification returned HTTP $status"; exit 1 ;;
           esac
-      - name: Verify the live release and database readiness
+      - name: Verify the live release, database and worker
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           origin=https://new.globalconflicts.net
-          for attempt in {1..24}; do
+          for attempt in {1..90}; do
             health=$(curl -fsS --max-time 5 "$origin/api/health?release=$GITHUB_SHA" || true)
             version=$(jq -er '.version | select(test("^[a-zA-Z0-9.+-]{1,100}$"))' <<< "$health" || true)
-            if [[ "$version" == *"+$GITHUB_SHA" ]]; then
+            if [[ "$version" == *"+$GITHUB_SHA" ]] && jq -e '.workerVerified == true' <<< "$health" >/dev/null; then
               ready=$(curl -fsS --max-time 5 "$origin/api/ready?release=$GITHUB_SHA" || true)
               if jq -e '.status == "ready"' <<< "$ready" >/dev/null; then
-                echo "Verified $GITHUB_SHA on IIS with database ready."
+                echo "Verified $GITHUB_SHA on IIS with database ready and worker heartbeat verified."
                 exit 0
               fi
             fi
@@ -74,7 +76,7 @@ jobs:
                 exit 0
               fi
             fi
-            echo "Attempt $attempt of 24. IIS version: ${version:-unavailable}"
+            echo "Attempt $attempt of 90. IIS version: ${version:-unavailable}"
             sleep 10
           done
           echo "::error::IIS did not confirm this release and database readiness. Check the site's deployment events in /diagnostics or the server Application log."
