@@ -25,8 +25,8 @@ async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[])
   $('catalog').hidden=true;
   $('recordsNav').hidden=true;
   const m=await get('/api/catalog/'+encodeURIComponent(missionId));
-  if(new URLSearchParams(location.search).get('view')==='mods') showMods(m);
-  else { $('detail').hidden=false; await showMission(m); }
+  $('detail').hidden=false;
+  await showMission(m);
 }else{await list();const data=await get('/api/catalog/status').catch(()=>null);if(!data){freshness.textContent='Update status unavailable.';return;}for(const tag of data.tags){const o=node('option',missionFactionName(tag, {}, tag.startsWith('#') ? 'Unknown faction' : tag));o.value=tag;$('tag').append(o);}const issues=data.sources.flatMap(s=>(s.issues||[]).map(i=>({...i,repository:s.repository})));if(issues.length){const details=node('details');details.append(node('summary',issues.length+' source file'+(issues.length===1?' needs':'s need')+' attention'));for(const issue of issues)details.append(node('p',issue.path+' · '+(issue.reason==='missing_scenario_identity'?'Missing .conf.meta: listed, launch unavailable':issue.retained?'Last valid version retained':'Missing or invalid mission header')));$('freshness').after(details);}const dates=data.sources.map(s=>s.succeededAt).filter(Boolean).sort();$('freshness').textContent=data.sources.some(s=>s.error)?'Update unavailable · showing the last successful import':data.sources.length>0&&data.sources.every(s=>s.branch==='local')?'Test mission library':dates.length?'Automatically updated · checked '+new Date(dates[0]).toLocaleString():'Waiting for the first automatic import';}}catch(e){$('status').textContent=e.message;}}
 
 const catalogOrder=GCTables.controls($('missions').closest('table'),{keys:['name','type','map','author','players','plays','last'],input:$('search'),change:()=>list()});
@@ -41,22 +41,21 @@ const api = '/api/mission-launch/' + encodeURIComponent(missionId);
 const requestKey = 'mission-launch/' + missionId;
 let requestId = null;
 
-function showMods(m) {
-  $('modsPage').hidden=false;
-  $('modsBack').textContent='← '+m.name.trim();
-  $('modsBack').href='/missions?id='+encodeURIComponent(m.id);
-  document.title='Mission mods — '+m.name.trim();
-  const groups=addonGroups(m.metadata || {});
-  for(const [id,items] of [['requiredMods',groups.required],['capturedMods',groups.captured]]) {
-    const list=$(id);
-    list.parentElement.hidden=!items.length;
-    for(const addon of items) {
-      const row=node('li');
-      row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
-      list.append(row);
-    }
+async function showMods(m) {
+  const fallback=addonGroups(m.metadata || {}).required;
+  let items=fallback, message='';
+  try {
+    const data=await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
+    if(data.mods.length) items=data.mods;
+    if(!data.complete) message='Some Workshop dependencies could not be verified.';
+  } catch { message='Workshop dependencies are unavailable.'; }
+  const list=$('requiredMods');
+  for(const addon of items) {
+    const row=node('li');
+    row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
+    list.append(row);
   }
-  $('modsEmpty').hidden=groups.required.length+groups.captured.length>0;
+  $('modsStatus').textContent=message || (items.length ? '' : 'No mods listed for this mission.');
 }
 
 async function showMission(m) {
@@ -87,7 +86,7 @@ async function showMission(m) {
   facts('Factions',factions.map(key=>missionFactionName(key,meta)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
-  $('missionModsLink').href='/missions?id='+encodeURIComponent(m.id)+'&view=mods';
+  void showMods(m);
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;

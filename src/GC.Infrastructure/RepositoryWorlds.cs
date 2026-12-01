@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace GC.Infrastructure;
 
 public sealed record MissionTerrain(string Name, string? AddonId);
-public sealed record RepositoryMissionFacts(string Version, MissionTerrain? Terrain, string[] PackDependencies, string? ResolvedWorld=null);
+public sealed record RepositoryMissionFacts(string Version, MissionTerrain? Terrain, string[] PackDependencies, string? ResolvedWorld=null, string? OwnerId=null);
 
 // Resolve world identities from the same commit as the mission header. A resource hint
 // may retain an old filename after a world is moved or renamed.
@@ -25,7 +25,7 @@ internal sealed class RepositoryWorlds
         this.read=read;
         var inputs=files.Where(f=>f.Key.EndsWith(".ent",StringComparison.OrdinalIgnoreCase) ||
             f.Key.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase) || f.Key=="addon.gproj").OrderBy(f=>f.Key,StringComparer.Ordinal);
-        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("2\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
+        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("3\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
         identities=new(async ()=>{
             var byId=new ConcurrentBag<(string Id,string Path)>();
             await Parallel.ForEachAsync(files.Keys.Where(p=>p.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase)),
@@ -74,7 +74,8 @@ internal sealed class RepositoryWorlds
             if(!parent.Success)break;
             world=parent.Groups[1].Value;
         }
-        return new(Version,terrain,await dependencies.Value,resolvedWorld);
+        var ownerId=files.ContainsKey("addon.gproj") ? MissionConfig.Read(await Blob("addon.gproj")).Text("GUID") : null;
+        return new(Version,terrain,await dependencies.Value,resolvedWorld,ownerId);
     }
 
     private static MissionTerrain? Terrain(string id,string path,bool inherited)

@@ -26,6 +26,15 @@ foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret
         builder.Configuration[key] = builder.Configuration[alias];
 }
 
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<MissionMods>();
+builder.Services.AddHttpClient("reforger-workshop", client =>
+{
+    client.BaseAddress = new Uri("https://reforger.armaplatform.com/workshop/");
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+});
+
 var connectionString = builder.Configuration.GetConnectionString("Gc");
 bool provision = args.Contains("--setup-database", StringComparer.Ordinal);
 if (provision || args.Contains("--migrate", StringComparer.Ordinal))

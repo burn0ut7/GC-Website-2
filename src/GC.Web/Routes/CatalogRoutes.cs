@@ -19,6 +19,8 @@ public static class CatalogRoutes
         Guard(group);
         group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,string? sort,string? direction,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct,sort,direction=="desc",
             sort=="map" || !string.IsNullOrEmpty(search) ? MapPackages.FromConfiguration(context.RequestServices.GetRequiredService<IConfiguration>()).AvailableMaps(context.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath).Select(m=>new SessionMapIdentity((string)m!["name"]!, (string)m["worldSuffix"]!)).ToArray() : null)));
+        group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>
+            mods.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct));
         MapPlays(group, false);
         group.MapGet("/{id:guid}/play-summary", async (HttpContext context, Guid id, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.PlaySummary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct)));

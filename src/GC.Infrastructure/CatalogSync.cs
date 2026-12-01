@@ -13,7 +13,7 @@ public sealed record CatalogSource(string Repository, string Branch);
 /// <summary>Commit-pinned snapshots. A failed/incomplete fetch never removes catalogue entries.</summary>
 public sealed class CatalogSync(HttpClient http)
 {
-    private const int ParserVersion=16;
+    private const int ParserVersion=17;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -221,6 +221,11 @@ public sealed class CatalogSync(HttpClient http)
                 row=>row!["guid"]!.GetValue<string>(), row=>row!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
             metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels.TryGetValue(id,out var title)&&!string.IsNullOrWhiteSpace(title)?title:id).Distinct().Order());
         }
+        var extraRoots=header.Array("m_aRuntimeAddonIds").Concat(header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0])).ToArray();
+        if(extraRoots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z"))) throw new InvalidDataException("Invalid mission addon identity");
+        if(extraRoots.Length>0)
+            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(metadata["requiredAddonIds"]!.Deserialize<string[]>()!
+                .Concat(extraRoots).Select(id=>id.ToUpperInvariant()).Distinct().Order());
         var tags=MissionMetadata.SearchTags(metadata);
         return new(scenario.Groups[1].Value.ToUpperInvariant(),worldId.Groups[1].Value.ToUpperInvariant(),path,name,header.Text("m_sAuthor"),header.Text("m_sDescription"),tags,max,JsonSerializer.SerializeToElement(metadata),hash);
     }
