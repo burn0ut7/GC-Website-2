@@ -158,7 +158,7 @@ async function showPlayer(identity){
     loadingRoles=true;
     try{
       const data=await get(api+'/player/roles?identity='+enc(identity));
-      const statuses={unlinked:'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:'Discord roles are temporarily unavailable.'};
+      const statuses={unlinked:'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:data.detail||'Discord roles are temporarily unavailable.'};
       roleList.textContent=statuses[data.status]??(data.roles.map(role=>role.name).join(' · ')||'No assigned roles.');
       changed.textContent=data.changedAt?'Last observed change · '+new Date(data.changedAt).toLocaleString():'';
     }catch(error){roleList.textContent=error.message;changed.textContent='';}

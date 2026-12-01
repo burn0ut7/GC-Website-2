@@ -187,7 +187,7 @@ async function loadRoles(){
   const response=await fetch('/api/account/roles',{cache:'no-store'});
   if(!response.ok)throw Error('Could not load your roles. Try again.');
   const data=await response.json();
-  if(data.status==='unavailable')throw Error('Discord roles are temporarily unavailable.');
+  if(data.status==='unavailable')throw Error(data.detail||'Discord roles are temporarily unavailable.');
   const signature=JSON.stringify(data);
   if(signature===renderedRoles)return;
   renderedRoles=signature;

@@ -11,7 +11,9 @@ namespace GC.Web;
 public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactory clients, DiscordRoleGateway gateway)
 {
     public sealed record Role(string Id, string Name, int Color, string[] Access);
-    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null);
+    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null, string? Detail = null);
+    private static Snapshot Unavailable(string detail) => new("unavailable", [], Detail: detail);
+
     private readonly SemaphoreSlim[] memberGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
     private readonly SemaphoreSlim catalogGate = new(1);
     private Role[] catalog = [];
@@ -23,7 +25,10 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     {
         var guild = configuration["Discord:GuildId"];
         var credential = configuration["Discord:BotToken"];
-        if (string.IsNullOrWhiteSpace(guild) || string.IsNullOrWhiteSpace(credential)) return new("unavailable", []);
+        if (!ulong.TryParse(guild, out var guildId) || guildId == 0)
+            return Unavailable("The website needs a valid Discord server ID (Discord:GuildId).");
+        if (string.IsNullOrWhiteSpace(credential))
+            return Unavailable("The Discord bot token is missing from the website configuration (Discord:BotToken).");
         var gate = memberGates[(int)((uint)subject.GetHashCode() % memberGates.Length)];
         await gate.WaitAsync(token);
         try
@@ -39,7 +44,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
                 await DiscordMemberRoles.Save(db, guild, subject, member is not null, ids, observed, token);
                 membership = await DiscordMemberRoles.Read(db, guild, subject, DateTime.UnixEpoch, token);
             }
-            if (membership is null) return new("unavailable", []);
+            if (membership is null) return Unavailable("Your linked Discord membership could not be saved. Try again.");
             if (!membership.Member) return new("not_member", [], membership.ChangedAt);
             if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt);
             var assigned = membership.RoleIds.ToHashSet();
@@ -50,7 +55,16 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)
         {
             token.ThrowIfCancellationRequested();
-            return new("unavailable", []);
+            return Unavailable(error switch
+            {
+                HttpRequestException { StatusCode: HttpStatusCode.Unauthorized } => "Discord rejected the website’s bot token.",
+                HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound } =>
+                    "The Discord bot cannot access the configured server. Check the server ID and bot membership.",
+                HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "Discord has asked the website to wait. Try again shortly.",
+                OperationCanceledException => "Discord took too long to respond. Try again.",
+                HttpRequestException => "The website could not reach the Discord roles service. Try again.",
+                _ => "The website could not read the role data returned by Discord."
+            });
         }
         finally { gate.Release(); }
     }
@@ -78,7 +92,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
 
     private async Task<JsonDocument?> Fetch(string path, string credential, CancellationToken token)
     {
-        if (Interlocked.Read(ref retryAfterTicks) > DateTime.UtcNow.Ticks) throw new HttpRequestException("Discord rate limit.");
+        if (Interlocked.Read(ref retryAfterTicks) > DateTime.UtcNow.Ticks) throw new HttpRequestException("Discord rate limit.", null, HttpStatusCode.TooManyRequests);
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://discord.com/api/v10/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bot", credential);
         using var client = clients.CreateClient("discord-roles");
