@@ -10,7 +10,6 @@ namespace GC.Worker;
 public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLauncher> log) : BackgroundService
 {
     private const string Batch = @"C:\ArmAServers\scripts\reforger\Start-GCMission.bat";
-    private const string Config = @"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json";
     private static readonly Guid Server = MissionLaunchQueue.LocalLobby;
     private static readonly TimeSpan Deadline = TimeSpan.FromMinutes(12);
 
@@ -44,7 +43,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
         {
             var job=await MissionLaunchQueue.Take(db,Server,new(existing??Guid.NewGuid()),ct);
             if(job is null || job.Status!="running")return;
-            var result=await Launch(job,existing.HasValue,started,Batch,Config,ct);
+            var result=await Launch(job,existing.HasValue,started,Batch,ct);
             await MissionLaunchQueue.Finish(db,Server,job.RequestId,result,ct);
         }
         finally
@@ -54,7 +53,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
         }
     }
 
-    private async Task<MissionLaunchQueue.Completion> Launch(MissionLaunchQueue.Assignment job,bool recovering,DateTime started,string batch,string config,CancellationToken ct)
+    private async Task<MissionLaunchQueue.Completion> Launch(MissionLaunchQueue.Assignment job,bool recovering,DateTime started,string batch,CancellationToken ct)
     {
         var directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GC Website","mission-launch",job.RequestId.ToString("N"));
         string FileInRun(string name)=>Path.Combine(directory,name);
@@ -68,11 +67,10 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
             if(!recovering)
             {
                 if(!File.Exists(batch))throw new InvalidDataException($"The website worker cannot find {batch}.");
-                if(!File.Exists(config))throw new InvalidDataException($"The website worker cannot find {config}.");
                 Directory.CreateDirectory(directory);
-                var parameters=new { Mission=scenario,Config=config,WorkerDirectory=directory,StartupTimeoutSeconds=600 };
+                var parameters=new { Mission=scenario,WorkerDirectory=directory };
                 await File.WriteAllTextAsync(FileInRun("parameters.json"),JsonSerializer.Serialize(parameters),ct);
-                var assignment=new { scenario,requiredAddonIds=job.Manifest.GetProperty("requiredAddonIds"),world=job.Manifest.GetProperty("metadata").GetProperty("world") };
+                var assignment=new { scenario };
                 await File.WriteAllTextAsync(FileInRun("assignment.json"),JsonSerializer.Serialize(assignment),ct);
                 var cmd=Path.Combine(Environment.SystemDirectory,"cmd.exe");
                 // Keep the process environment private. Only a fixed batch path and fixed job switch reach cmd.
@@ -90,7 +88,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     if(!Regex.IsMatch(scenario,@"\A\{[A-Fa-f0-9]{16}\}Missions/(?:[\p{L}\p{N} _.,'()\-]+/)*[\p{L}\p{N} _.,'()\-]+\.conf\z") ||
                         scenario.Split('/').Any(p=>p is "." or ".."))
                         throw new InvalidDataException("Update Start-GCMission.bat for this mission filename.");
-                    info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} \"{scenario}\" -Config \"{config}\" -WorkerDirectory . -StartupTimeoutSeconds 600";
+                    info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} \"{scenario}\" -WorkerDirectory .";
                 }
                 launcher=Process.Start(info)??throw new InvalidDataException("Windows could not open the GC Lobby launcher.");
             }
@@ -101,7 +99,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
             {
                 while(!File.Exists(FileInRun(file)))
                 {
-                    if(launcher?.HasExited==true)throw new InvalidDataException("Start-GCMission.bat exited before confirming startup. Check its console and launcher log.");
+                    if(launcher?.HasExited==true)throw new InvalidDataException($"Start-GCMission.bat exited before confirming startup (exit code {launcher.ExitCode}). Check the console and verify the host has the current GC Lobby launcher.");
                     if(DateTime.UtcNow-started>Deadline)throw new InvalidDataException("Start-GCMission.bat timed out waiting for mission startup.");
                     await Task.Delay(500,ct);
                 }
