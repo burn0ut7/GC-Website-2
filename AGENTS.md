@@ -6,7 +6,7 @@ Do not link source files from sibling projects or bundle MCP into the website. O
 
 # Website release verification
 
-The production website at https://new.globalconflicts.net is the acceptance environment for website changes. Test the affected behavior locally, then commit and push the verified changes to GitHub. Confirm GitHub published the package. The operator chooses when to deploy using Diagnostics > Refresh from GitHub. After the operator requests the update, verify deployment. Check that production serves the intended Git SHA at /api/health, reports database readiness at /api/ready, and that the affected feature works on the live site.
+The production website at https://new.globalconflicts.net is the acceptance environment for website changes. Test the affected behavior locally, then commit and push the verified changes to GitHub. Confirm GitHub published the package. Deploy each published website update to production and verify it without asking the operator to choose the timing. Check that production serves the intended Git SHA at /api/health, reports database readiness at /api/ready, and that the affected feature works on the live site.
 
 For signed-in features, use an authorized production session or ask the user to confirm the result in theirs. Report exactly what was verified and keep the feature check open until it passes.
 
