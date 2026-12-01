@@ -1,4 +1,4 @@
-import {slotLabel} from './mission-presentation.mjs?v=metadata-6';
+import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 
 const $ = id => document.getElementById(id);
 const record = $('record');
@@ -14,7 +14,7 @@ const duration = n => n == null ? '—' : n < 60 ? Math.floor(n) + ' sec' : (n >
 const groups = [
   ['Combat', {kills:'Player kills',aiKills:'AI kills',teamKills:'Team kills',deaths:'Deaths',deathsByPlayers:'Deaths to players',deathsByAI:'Deaths to AI',shots:'Shots fired',grenades:'Grenades'}],
   ['Time & movement',{playSeconds:'Play time',walkMetres:'Distance on foot',driveMetres:'Distance driven',pilotMetres:'Distance piloted',radioSecondsClientReported:'Radio time (client reported)'}],
-  ['Teamwork',{bandagesOthers:'Teammates bandaged',commanderMissions:'Missions as commander',leaderMissions:'Missions as leader'}]
+  ['Teamwork',{bandagesOthers:'Teammates bandaged',...leadershipStatLabels}]
 ];
 function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;}
 function link(text,href){const e=el('a',text);e.href=href;return e;}

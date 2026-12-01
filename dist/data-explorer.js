@@ -1,7 +1,8 @@
+import {leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 const $=id=>document.getElementById(id);
 const categories={telemetry:['Telemetry','Movement, units, vehicles and combat samples.'],stats:['Player statistics','Latest cumulative player totals. Revisions are not added together.'],session:['Session events','Joins, departures and recorded mission events.'],history:['Mission & server','Mission outcome, phases and sampled server performance.']};
 let stream='telemetry',offset=0,nextOffset=null,selected=null,summary=null,pane='records',cursor=null,generation=0,listGeneration=0,recordGeneration=0;
-const human=s=>s.replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
+const human=s=>Object.hasOwn(leadershipStatLabels,s)?leadershipStatLabels[s]:s.replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 async function get(url,options={}){const r=await fetch(url,{cache:'no-store',...options});if(!r.ok){let text=`Request failed (${r.status}).`;try{text=(await r.json()).error||text;}catch{}throw Error(text);}return r.json();}
 async function mutate(url,method,body){const {token}=await get('/api/auth/csrf');return get(url,{method,headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/octet-stream'},body});}

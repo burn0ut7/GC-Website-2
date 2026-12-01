@@ -27,3 +27,5 @@ export function missionLabels(metadata = {}) {
     ...(metadata.assetTypes || []), ...missionFactions(metadata), ...(metadata.mods || []),
     ...(metadata.tags || [])].filter(Boolean))];
 }
+
+export const leadershipStatLabels = {commanderMissions:'CO', leaderMissions:'Leadership'};
