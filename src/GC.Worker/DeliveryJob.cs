@@ -11,6 +11,6 @@ public sealed class DeliveryJob(NpgsqlDataSource database,IConfiguration configu
     {
         if(!configuration.GetValue<bool>("Delivery:Enabled"))return;
         await OutboxDelivery.Deliver(database,configuration["Delivery:ProfilePath"]!,configuration["Ingest:ArchivePath"]!,
-            Guid.Parse(configuration["Ingest:ServerId"]!),token);
+            Guid.TryParse(configuration["Ingest:ServerId"],out var server) ? server : null,token);
     }
 }

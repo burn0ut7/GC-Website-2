@@ -4,6 +4,14 @@ using Quartz;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Worker.Local.json",optional:true,reloadOnChange:false).AddEnvironmentVariables().AddCommandLine(args);
+if (OperatingSystem.IsWindows() && File.Exists(LocalLobbyLauncher.Batch) &&
+    Path.IsPathFullyQualified(builder.Configuration["Ingest:ArchivePath"] ?? ""))
+{
+    builder.Configuration["Delivery:ProfilePath"] ??= LocalLobbyLauncher.DefaultCaptureProfile;
+    builder.Configuration["Delivery:Enabled"] ??= "true";
+    builder.Configuration["Missions:Enabled"] ??= "true";
+    builder.Configuration["Telemetry:Enabled"] ??= "true";
+}
 var connection = builder.Configuration.GetConnectionString("Gc")
     ?? throw new InvalidOperationException("ConnectionStrings__Gc is required. The worker never falls back to an in-memory database.");
 builder.Services.AddWindowsService(options => options.ServiceName = "GC Worker");
@@ -13,9 +21,9 @@ var missionsEnabled = builder.Configuration.GetValue<bool>("Missions:Enabled");
 var deliveryEnabled = builder.Configuration.GetValue<bool>("Delivery:Enabled");
 if ((telemetryEnabled || missionsEnabled || deliveryEnabled) && (!Path.IsPathFullyQualified(builder.Configuration["Ingest:ArchivePath"] ?? "")))
     throw new InvalidOperationException("Data processing requires an absolute private Ingest:ArchivePath.");
-if(deliveryEnabled&&(!Path.IsPathFullyQualified(builder.Configuration["Delivery:ProfilePath"]??"")||
-    !Guid.TryParse(builder.Configuration["Ingest:ServerId"],out var server)||server==Guid.Empty))
-    throw new InvalidOperationException("Delivery requires an absolute server profile path and Ingest:ServerId.");
+if(deliveryEnabled && (!Path.IsPathFullyQualified(builder.Configuration["Delivery:ProfilePath"]??"") ||
+    (builder.Configuration["Ingest:ServerId"] is {Length: >0} id && (!Guid.TryParse(id,out var server)||server==Guid.Empty))))
+    throw new InvalidOperationException("Delivery requires an absolute server profile path and a valid server ID when configured.");
 builder.Services.AddQuartz("GC", options =>
 {
     options.UseDefaultThreadPool(pool => pool.MaxConcurrency = 2);

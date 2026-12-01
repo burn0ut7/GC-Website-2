@@ -12,7 +12,7 @@ Apply migrations through 005 with the schema owner, then apply `scripts/Grant-Ru
 - `Ingest__ArchivePath`: absolute private archive directory, outside all public roots.
 - `Ingest__ServerId`: the UUID already in `Lobby2History/server-id.txt`.
 
-Run the published GC.Worker application. No HTTP credential is needed for same-host delivery; it calls the same intake implementation directly. REST intake remains available for a separate trusted server. All flags default off. Persisted jobs also check their enable flags at execution.
+Run the published GC.Worker application. No HTTP credential is needed for same-host delivery; it calls the same intake implementation directly. REST intake remains available for a separate trusted server. On the shared Windows host, the worker enables delivery, session/statistics projection and replay projection by default when the installed GC mission launcher and private archive are configured. It reads the launcher's default game profile at `C:\Users\Administrator\Documents\My Games\ArmaReforger\profile`. Explicit worker settings take precedence. Without a configured server ID it uses the identity the game writes in that profile, and waits for it on first launch. Other installations enable the jobs explicitly. Persisted jobs also check their enable flags at execution.
 
 Restrict profile/archive access to the game and worker service accounts. The web service needs archive read access for telemetry; REST intake additionally needs archive write access. Do not grant browser users file access. Directory links are unsupported. Configure reverse-proxy request limits for the documented body limits if REST ingestion is enabled.
 

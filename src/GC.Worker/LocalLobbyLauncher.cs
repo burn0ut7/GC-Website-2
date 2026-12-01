@@ -9,7 +9,8 @@ namespace GC.Worker;
 
 public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLauncher> log) : BackgroundService
 {
-    private const string Batch = @"C:\ArmAServers\scripts\reforger\Start-GCMission.bat";
+    internal const string Batch = @"C:\ArmAServers\scripts\reforger\Start-GCMission.bat";
+    internal const string DefaultCaptureProfile = @"C:\Users\Administrator\Documents\My Games\ArmaReforger\profile";
     private static readonly Guid Server = MissionLaunchQueue.LocalLobby;
     private static readonly TimeSpan Deadline = TimeSpan.FromMinutes(12);
 
