@@ -14,6 +14,7 @@
     <Content Update="appsettings.Local.example.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <ProjectReference Include="src/GC.Infrastructure/GC.Infrastructure.csproj" />
     <Content Include="docs/database.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="scripts/Install-IisUpdates.ps1;scripts/Update-IisWebsite.ps1" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="dist/**/*" />
     <Content Include="dist/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="PrivatePages/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

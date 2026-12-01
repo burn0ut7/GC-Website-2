@@ -70,6 +70,21 @@ For a first installation, copy the tracked `appsettings.Local.example.json` from
 
 Recycle only the new pool after configuration changes. Open the old site and the new site's `/api/health` and `/api/ready` over public HTTPS. Expect 200 from both new endpoints. A working landing page alone can conceal a missing database.
 
+### Automatic website updates
+
+Once the site is serving HTTPS and `/api/ready` reports ready, enable updates once from elevated 64-bit Windows PowerShell on the server. Use the actual IIS site name. Both installer scripts ship in the published web folder.
+
+```powershell
+cd C:\GC\Web2\web
+.\scripts\Install-IisUpdates.ps1 -SiteName 'GCWeb2' -PublicOrigin 'https://new.globalconflicts.net'
+```
+
+IIS serves the installed version immediately. Each application start signals a Windows scheduled task to compare its installed commit with GitHub `main`. GitHub Actions publishes a website ZIP for each commit. When the commits differ, the task downloads that commit's package, checks its SHA-256 digest and assembly version, and expands it beside the current release before switching the site's physical path. This keeps network and download time off the startup path. Activation restarts the application. The task verifies the running commit and database readiness and switches back if verification fails.
+
+Keep private settings at the original `C:\GC\Web2\web\appsettings.Local.json` location, or set the dedicated pool's `GC_WEB_CONFIG_PATH` to an absolute private JSON file. The installer pins an existing private file there across releases. Put site-specific IIS settings on the site or pool and use absolute paths for persistent keys, archives and imported maps. The versioned web folders contain the published application and its stock `web.config`. The worker and database migrations have separate deployment steps.
+
+The scheduled task and Application event source are named `GC Website Update - <IIS site name>`. The task runs outside the application pool under SYSTEM and stores releases beneath `%ProgramFiles%\GC Website Updates\<IIS site name>`. Keep write access there restricted to administrators and SYSTEM. Event 101 records update errors. To retry a release that failed readiness, fix the cause, remove that site's `failed-version.txt` and run the scheduled task. To hold a version, disable the task before recycling the site. Keep the original settings directory and the current and rollback releases when reclaiming disk space.
+
 ## 4. Connect Discord and Patreon
 
 In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://new.globalconflicts.net/auth/discord/callback` as the callback for this website. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and Developer role ID. Assign that role only to people trusted with the website's privileged operations, including data removal. Usernames, role names and paid support do not grant access.

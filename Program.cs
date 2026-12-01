@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.AspNetCore.HttpLogging;
 using GC.Infrastructure;
 using Npgsql;
@@ -12,7 +13,8 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 
 // Optional private local configuration. Environment/command-line settings still win.
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
+builder.Configuration.AddJsonFile(privateSettings ?? "appsettings.Local.json", optional: privateSettings is null, reloadOnChange: false)
     .AddEnvironmentVariables().AddCommandLine(args);
 
 var connectionString = builder.Configuration.GetConnectionString("Gc");
@@ -126,7 +128,8 @@ Integrations.Map(app);
 CatalogRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version }));
 app.MapGet("/api/ready", async (HttpContext context) =>
 {
     var database = context.RequestServices.GetService<NpgsqlDataSource>();
@@ -143,4 +146,15 @@ app.MapGet("/api/ready", async (HttpContext context) =>
     }
 });
 
+// The server-side installer registers the event source and its deployment task.
+// Signal it after startup so GitHub and package downloads never block requests.
+if (Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT") is { Length: > 0 } source)
+{
+    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try { System.Diagnostics.EventLog.WriteEntry(source, "Website started", System.Diagnostics.EventLogEntryType.Information, 100); }
+        catch (Exception ex) { app.Logger.LogWarning(ex, "Could not signal the IIS website update task"); }
+    }));
+}
 app.Run();
