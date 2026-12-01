@@ -30,7 +30,7 @@ New Lobby2 history includes `scenarioResource`, read from the native mission hea
 
 Statistics retain the latest cumulative snapshot, including assignment intervals and roles. Session history contains commander intervals, factions, explicit outcome and winners; unknown outcomes remain unknown. A participating team not listed among explicit winners is labelled “Did not win.” Player counters shown in team lists are labelled session totals because a player may switch teams. Arma player identity links data within a session; Discord account association still needs a verified Arma account-linking flow.
 
-The catalogue and basic play counts are public. Detailed session/player history and replay remain Developer-only, matching existing playback access. No authentication is bypassed by a replay link. The link selects its exact recording even when older than the first recording page.
+The catalogue and basic play counts are public. Session lists, session details and playback are available to signed-in users with the GC Discord Member role or the configured Developer role. The website resolves Member by its unique role name, or by `Discord:MemberRoleId` when configured. Player administration keeps its existing permissions. No authentication is bypassed by a replay link. The link selects its exact recording even when older than the first recording page.
 
 ## Server API
 
@@ -52,7 +52,7 @@ To reproduce after applying migrations, run the website executable with the sche
 
 The manifest is authored test metadata. Tags Testing/Lobby2 describe this test entry; author and capacity are unknown. World GUID comes from Lobby2 worlds/examples/arland/Arland_Lobby.ent.meta. The local world-only definition keeps scenarioId null and available false: the server must not offer it as a launchable scenario. Its authored metadata now comes from Lobby2 `Configs/Missions/ArlandLobby.conf`, an unlisted authoring example; this local import does not invent a launchable scenario GUID. Public UI shows Test mission rather than Archived. Once a real mission header is authored, import its actual scenario identity.
 
-Legacy Workbench history using the exact authored $Lobby2 world alias can match this definition. Alias matches must be unique across all stored definitions; names and terrain names are never used for matching. Hidden definitions continue participating in ambiguity checks. Detailed statistics/history remain Developer-only; summaries count recorded sessions, distinct player identities, recordings and cumulative player counters without synthesizing missing values.
+Legacy Workbench history using the exact authored $Lobby2 world alias can match this definition. Alias matches must be unique across all stored definitions; names and terrain names are never used for matching. Hidden definitions continue participating in ambiguity checks. Session statistics and history use the same Member access policy. Summaries count recorded sessions, distinct player identities, recordings and cumulative player counters without synthesizing missing values.
 
 ## Categorized authored metadata
 

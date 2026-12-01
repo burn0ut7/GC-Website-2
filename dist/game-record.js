@@ -4,7 +4,7 @@ import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=meta
 const $ = id => document.getElementById(id);
 const record = $('record');
 const ownProfile = location.pathname === '/account/player';
-const api = ownProfile ? '/api/account/game' : '/api/admin/game';
+const api = ownProfile ? '/api/account/game' : location.pathname.startsWith('/sessions') ? '/api/session-data/game' : '/api/admin/game';
 const params = new URLSearchParams(location.search);
 const enc = encodeURIComponent;
 const playerUrl = identity => '/players?identity=' + enc(identity);
@@ -229,7 +229,7 @@ async function playerRecords(panel,identity){
   await refresh();
 }
 async function showSession(server,id){
-  const path='/api/admin/missions/'+enc(server)+'/'+enc(id);
+  const path='/api/session-data/missions/'+enc(server)+'/'+enc(id);
   const s=await get(api+'/sessions/'+enc(server)+'/'+enc(id)),summary=s.summary||{},meta=s.metadata||summary.streams?.history?.metadata||{};
   const knownProfiles=new Set(s.profileIdentities||[]);
   const person=(identity,name)=>knownProfiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');

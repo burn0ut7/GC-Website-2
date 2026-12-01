@@ -2,11 +2,17 @@ using Npgsql;
 namespace GC.Web;
 public static class PlaybackRoutes
 {
-    public static void Map(WebApplication app,RouteGroupBuilder admin)
+    public static void Map(WebApplication app,RouteGroupBuilder admin, RouteGroupBuilder member)
     {
         app.MapGet("/playback",()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","playback.html"),"text/html"))
-            .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
-        admin.MapGet("/recordings",async Task<IResult> (HttpContext context,int? offset,long? startedFrom,long? startedUntil)=>
+            .WithMetadata(new Identity.ProtectedPage(SessionReadRequirement.Message)).RequireAuthorization(SessionReadRequirement.Policy);
+        MapList(admin);
+        MapList(member);
+    }
+
+    private static void MapList(RouteGroupBuilder routes)
+    {
+        routes.MapGet("/recordings",async Task<IResult> (HttpContext context,int? offset,long? startedFrom,long? startedUntil)=>
         {
             var skip=offset??0;if(skip<0||skip>1000000)return Results.BadRequest();
             if ((startedFrom.HasValue != startedUntil.HasValue) || (startedFrom.HasValue && (startedFrom < 0 || startedUntil <= startedFrom))) return Results.BadRequest();

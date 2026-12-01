@@ -222,7 +222,7 @@ public sealed class MapPackages(string root)
         var store = FromConfiguration(app.Configuration);
         var root = store.rootPath;
         JsonArray AvailableMaps() => store.AvailableMaps(app.Environment.WebRootPath);
-        app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(SiteNavigation.AdminPolicy);
+        app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(SessionReadRequirement.Policy);
         // Public catalogue needs map identities, never protected replay assets.
         app.MapGet("/api/catalog/maps", () => Results.Json(AvailableMaps().Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
@@ -285,7 +285,7 @@ public sealed class MapPackages(string root)
             if (!Id.IsMatch(id) || !Regex.IsMatch(revision, "^[a-f0-9]{64}$") || !Asset.IsMatch(asset) || asset == "manifest.json") return Results.NotFound();
             var path = Path.Combine(root, id, revision, asset.Replace('/', Path.DirectorySeparatorChar));
             return File.Exists(path) ? Results.File(path, asset.EndsWith(".json") ? "application/json" : asset.EndsWith(".webp") ? "image/webp" : "image/png") : Results.NotFound();
-        }).RequireAuthorization(SiteNavigation.AdminPolicy);
+        }).RequireAuthorization(SessionReadRequirement.Policy);
     }
 
     private static IEnumerable<string> WorldSuffixes(JsonNode map)

@@ -16,7 +16,10 @@ namespace GC.Web;
 public static class Identity
 {
     // Mark HTML routes explicitly. API clients must keep receiving HTTP 401/403.
-    internal sealed class ProtectedPage { }
+    internal sealed class ProtectedPage(string? accessMessage = null)
+    {
+        public string? AccessMessage { get; } = accessMessage;
+    }
 
     private static bool DiscordConfigured(IConfiguration configuration) =>
         !string.IsNullOrWhiteSpace(configuration["Discord:ClientId"]) &&
@@ -100,7 +103,13 @@ public static class Identity
             };
             options.Events.OnRedirectToAccessDenied = context =>
             {
-                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>() is not null)
+                var page = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>();
+                if (page?.AccessMessage is { } message)
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                    return Notice("Access required", message, StatusCodes.Status403Forbidden).ExecuteAsync(context.HttpContext);
+                }
+                if (page is not null)
                     context.Response.Redirect(context.Request.PathBase + "/");
                 else context.Response.StatusCode = 403;
                 return Task.CompletedTask;
@@ -113,6 +122,7 @@ public static class Identity
                 .AddRequirements(new AdministratorRequirement("Discord:DiagnosticsRoleId", "Discord:OperatorRoleId", exact: true)));
             options.AddPolicy(Diagnostics.Operate, policy => policy.RequireAuthenticatedUser()
                 .AddRequirements(new AdministratorRequirement("Discord:OperatorRoleId", exact: true)));
+            options.AddPolicy(SessionReadRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionReadRequirement()));
             options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new MissionLaunchRequirement()));
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();

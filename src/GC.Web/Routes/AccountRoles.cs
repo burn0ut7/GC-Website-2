@@ -73,17 +73,28 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         finally { gate.Release(); }
     }
 
-    internal async Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
+    internal Task<string[]> SessionReadIds(CancellationToken token)
+    {
+        var memberId=configuration["Discord:MemberRoleId"];
+        return ResolveRoleIds([configuration["Discord:DeveloperRoleId"],memberId],
+            string.IsNullOrEmpty(memberId) ? ["Member"] : [],false,token);
+    }
+
+    internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
     {
         var ids=new List<string?> { configuration["Discord:DeveloperRoleId"], configuration["MissionLaunch:RoleId"] };
         ids.AddRange(configuration.GetSection("MissionLaunch:RoleIds").Get<string[]>() ?? []);
-        if(configuration["Discord:GuildId"] is { Length: >0 } guild && configuration["Discord:BotToken"] is { Length: >0 } credential)
+        return ResolveRoleIds(ids,["Developer","Admin","Game Master","Game Masters","Arma GM"],fresh,token);
+    }
+
+    private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token)
+    {
+        if(names.Length>0 && configuration["Discord:GuildId"] is { Length: >0 } guild && configuration["Discord:BotToken"] is { Length: >0 } credential)
         {
             try
             {
                 var roles=await Catalog(guild,credential,token,fresh);
-                var names=new HashSet<string>(["Developer","Admin","Game Master","Game Masters","Arma GM"],StringComparer.OrdinalIgnoreCase);
-                ids.AddRange(roles.Where(r=>names.Contains(r.Name.Trim())).GroupBy(r=>r.Name.Trim(),StringComparer.OrdinalIgnoreCase)
+                ids.AddRange(roles.Where(r=>names.Contains(r.Name.Trim(),StringComparer.OrdinalIgnoreCase)).GroupBy(r=>r.Name.Trim(),StringComparer.OrdinalIgnoreCase)
                     .Where(group=>group.Count()==1).Select(group=>group.Single().Id));
             }
             catch(Exception error) when(error is HttpRequestException or OperationCanceledException or JsonException

@@ -13,6 +13,9 @@ public static class CatalogRoutes
         var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);
         MapSessions(admin, _=>null);
         MapPlays(admin, true);
+        var member=app.MapGroup("/api/session-data/catalog").RequireAuthorization(SessionReadRequirement.Policy);
+        Guard(member);
+        MapPlays(member,true);
     }
     public static void MapRead(RouteGroupBuilder group)
     {

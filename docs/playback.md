@@ -54,7 +54,7 @@ The earlier investigation notes below describe the initial capture before this
 producer update; their missing-impact limitation no longer applies to the new
 capture. Complete AI census and dedicated multiplayer latency remain untested.
 
-Open https://localhost:5081/playback after signing in with a Discord account carrying the configured Developer role. Playback also appears in Explore pages. Both the page and every recording/mission request enforce that role on the server.
+Open `/playback` after signing in with a GC Discord Member or Developer account. Session and playback read APIs check the same access policy as their pages.
 
 Choose a closed recording, press Play, drag the timeline or click an activity event. Use player/AI/vehicle checkboxes and individual actor checkboxes. Select an actor to view stance, equipment and its recorded vehicle/seat. Pan by dragging and zoom with the wheel or buttons. Mission statistics are latest cumulative totals, not reconstructed totals at the playhead.
 

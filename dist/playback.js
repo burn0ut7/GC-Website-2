@@ -197,7 +197,7 @@ async function list(append = false) {
   const finished = busyRecording();
   try {
     const result = await get(
-      `/api/admin/recordings?offset=${append ? nextOffset : 0}${recordingDateQuery()}`,
+      `/api/session-data/recordings?offset=${append ? nextOffset : 0}${recordingDateQuery()}`,
     );
 
     recordings = append
@@ -211,11 +211,11 @@ async function list(append = false) {
       if (serverId && recordingId) {
         let target = recordings.find(r => r.serverId === serverId && r.recordingId === recordingId);
         if (!target) {
-          const detail = await get(`/api/admin/recordings/${encodeURIComponent(serverId)}/${encodeURIComponent(recordingId)}`);
+          const detail = await get(`/api/session-data/recordings/${encodeURIComponent(serverId)}/${encodeURIComponent(recordingId)}`);
           target = { serverId, recordingId, missionId: detail.metadata?.missionId,
             startedAt: detail.metadata?.startedAt, world: detail.metadata?.world };
           if (target.missionId) {
-            const mission = await get(`/api/admin/missions/${encodeURIComponent(serverId)}/${encodeURIComponent(target.missionId)}`).catch(() => null);
+            const mission = await get(`/api/session-data/missions/${encodeURIComponent(serverId)}/${encodeURIComponent(target.missionId)}`).catch(() => null);
             target.missionName = mission?.streams?.history?.metadata?.missionName;
           }
           recordings.unshift(target);
@@ -226,7 +226,7 @@ async function list(append = false) {
       const target = recordings[0];
       if (target) {
         calendar.selectTimestamp(target.startedAt);
-        const day = await get(`/api/admin/recordings?offset=0${recordingDateQuery()}`);
+        const day = await get(`/api/session-data/recordings?offset=0${recordingDateQuery()}`);
         recordings = day.recordings;
         const linked = new URLSearchParams(location.search).get("recording");
         if (linked === target.recordingId) recordings = [target, ...recordings.filter(r => r.recordingId !== target.recordingId || r.serverId !== target.serverId)];
@@ -307,7 +307,7 @@ async function load(recording) {
   message("Loading recording details...");
   try {
     draw();
-    const base = `/api/admin/recordings/${recording.serverId}/${recording.recordingId}`;
+    const base = `/api/session-data/recordings/${recording.serverId}/${recording.recordingId}`;
     const info = await get(base, signal);
     if (signal.aborted) return;
     if (!info.closed)
@@ -570,7 +570,7 @@ async function loadPlayers(recording, signal) {
     let after = null;
     do {
       const page = await get(
-        `/api/admin/missions/${recording.serverId}/${recording.missionId}/players${after ? "?after=" + encodeURIComponent(after) : ""}`,
+        `/api/session-data/missions/${recording.serverId}/${recording.missionId}/players${after ? "?after=" + encodeURIComponent(after) : ""}`,
         signal,
       );
       if (signal.aborted) return;

@@ -12,6 +12,12 @@ public class AdministratorRequirement(string? roleSetting = null, string? altern
     public string? RoleSetting { get; } = roleSetting;
 }
 
+public sealed class SessionReadRequirement : AdministratorRequirement
+{
+    public const string Policy = "session-read";
+    public const string Message = "Viewing sessions and replays requires the Member role in the Global Conflicts Discord. The website could not verify access for this account.";
+}
+
 public sealed class MissionLaunchRequirement : AdministratorRequirement { }
 
 // Resolve authority on every request; no privileged role is cached in the login cookie.
@@ -28,6 +34,12 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         var identity = await Accounts.DiscordIdentity(database, user, cancellation);
         var fresh = requirement.RoleSetting is not null && context.Resource is HttpContext http && HttpMethods.IsPost(http.Request.Method);
         if (identity is not { } discord) return;
+        if (requirement is SessionReadRequirement)
+        {
+            var ids=await services.GetRequiredService<AccountRoles>().SessionReadIds(cancellation);
+            if (await access.HasAnyRole(discord.Subject,ids,cancellation,false)) context.Succeed(requirement);
+            return;
+        }
         if (requirement is MissionLaunchRequirement)
         {
             var refresh=context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
