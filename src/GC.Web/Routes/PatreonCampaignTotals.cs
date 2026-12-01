@@ -52,7 +52,7 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients, IConfigura
         {
             retryAt = DateTimeOffset.UtcNow.AddMinutes(1);
             var reason = e switch { HttpRequestException h when h.StatusCode.HasValue => $"{h.Data["stage"] ?? "public"}_http_{(int)h.StatusCode}",
-                HttpRequestException h => h.HttpRequestError.ToString(), OperationCanceledException => "timeout", _ => "invalid_response" };
+                HttpRequestException h => h.HttpRequestError.ToString(), OperationCanceledException => "timeout", _ => e.Data["stage"] as string ?? "invalid_response" };
             cached = cached.CheckedAt > DateTimeOffset.UtcNow.AddHours(-1) ? cached with { Stale = true, Lookup = reason } : new(null, null, null, Lookup: reason);
         }
         finally { gate.Release(); }
@@ -73,18 +73,24 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients, IConfigura
                 error.Data["stage"] = stage;
                 throw error;
             }
-            response.EnsureSuccessStatusCode();
-            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+            try { return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct)); }
+            catch (JsonException e)
+            {
+                e.Data["stage"] = path.StartsWith("v2/") ? "creator_settings_non_json" : "creator_totals_non_json";
+                throw;
+            }
         }
-        using var info = await Fetch($"v2/campaigns/{id}?fields%5Bcampaign%5D=currency,is_monthly,show_earnings");
+        using var info = await Fetch($"v2/campaigns/{id}?fields%5Bcampaign%5D=currency,is_monthly");
         var resource = info.RootElement.GetProperty("data");
         var settings = resource.GetProperty("attributes");
         if (resource.GetProperty("id").GetString() != id || settings.GetProperty("currency").GetString() != "USD"
-            || !settings.GetProperty("is_monthly").GetBoolean() || !settings.GetProperty("show_earnings").GetBoolean())
+            || !settings.GetProperty("is_monthly").GetBoolean())
             return new(null, null, now, Lookup: "no_public_monthly_usd_estimate");
 
         using var campaigns = await Fetch("api/current_user/campaigns?include=&fields%5Bcampaign%5D=pledge_sum,earnings_visibility");
-        foreach (var item in campaigns.RootElement.GetProperty("data").EnumerateArray())
+        if (!campaigns.RootElement.TryGetProperty("data", out var campaignList) || campaignList.ValueKind != JsonValueKind.Array)
+            return new(null, null, now, Lookup: "creator_campaign_list_missing");
+        foreach (var item in campaignList.EnumerateArray())
         {
             if (item.GetProperty("id").GetString() != id || !item.GetProperty("type").ValueEquals("campaign")) continue;
             var attrs = item.GetProperty("attributes");
