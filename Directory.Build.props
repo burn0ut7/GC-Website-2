@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'GC.Web' and '$(ArtifactsPath)' == ''">
+    <BaseOutputPath>artifacts/build/web/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>artifacts/build/web/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

@@ -15,7 +15,7 @@ def main():
     parser.add_argument('--batch-size', type=int, choices=range(1,51), default=50, metavar='1..50', help='Number of object previews staged together')
     parser.add_argument('--recipe',type=Path,help='A custom map recipe')
     args=parser.parse_args()
-    if not args.settings.exists(): raise SystemExit('Copy map-export.example.json to map-export.local.json and set your local paths first.')
+    if not args.settings.exists(): raise SystemExit('Copy docs/examples/map-export.example.json to map-export.local.json and set your local paths first.')
     settings=json.loads(args.settings.read_text(encoding='utf-8-sig'))
     run(['dotnet','build',ROOT/'src/GC.MapExtract','-c','Release','--nologo'])
     helper=load('workshop-map.py')

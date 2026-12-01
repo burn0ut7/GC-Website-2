@@ -28,8 +28,6 @@ Account > Profile & preferences > Donation privacy lets each signed-in person hi
 
 The public API joins current profile choices on each request and sends no internal user/Patreon IDs, tokens, raw Patreon names or hidden per-person amounts. Responses are `no-store`; privacy changes take effect on the next page fetch. Names sort alphabetically, never by hidden donation amount. Unlinking Patreon removes the website identity from the list while retaining campaign totals. Discord avatars are captured on subsequent Discord sign-in; older accounts show initials until they sign in again. Image failures also show initials.
 
-## Validation
-
-`dotnet run --project tests/GC.Infrastructure.Tests -- --donations` with `GC_TEST_ADMIN_CONNECTION` set creates and drops only a random test database. It exercises migrations, provider pagination, partial refresh retention, monthly calculations, donor privacy serialization, protected settings routes, CSRF and account ownership. Live Patreon verification requires configured creator and OAuth credentials.
+## Patreon API references
 
 API references: https://docs.patreon.com/#get-api-oauth2-v2-campaigns-campaign_id-members and https://docs.patreon.com/#member .

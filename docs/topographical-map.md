@@ -52,7 +52,6 @@ Generated files are `arland-relief.webp`, `arland-trees.webp`, `arland-bushes.we
 
 ```text
 python scripts/build-arland-natural.py <GC_MapDetail_Arland.json> <GC_MapScenery_Arland.tsv> dist/maps <arland-ground.png>
-python tests/natural_map_test.py
 ```
 
 Research inspiration: [TilW's Enhanced Map Tool guide](https://github.com/Til-Weimann/tilw-terrain-tools/wiki/Enhanced-Map-Tool) and [Enhanced Maps](https://reforger.armaplatform.com/workshop/644B042109700804). Their workflow combines exported heights with individual plant positions. No reference-mod textures or code were copied. Installed Tree export tool was inspected for API evidence only: `TILW_TreeExportTool.c` SHA-256 `0d42ec8864f80371ced7edae95786fa3b535f58924a0e2922a1b2c3f8d285c25`, lines 47–61 and 81–87. Installed native declarations: BaseWorld.QueryEntitiesByAABB, IEntity.GetWorldBounds, ETreeSoundTypes. The website implementation is independently authored.

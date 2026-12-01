@@ -78,10 +78,6 @@ SCR_MapEntity.c WorldToScreen (lines 898–941) maps X east/right and Z north/up
 
 ## Checks
 
-`node --test tests/playback.test.mjs` covers seek reversal, death/despawn, seats, shot evidence and discontinuities. If the private local exported capture exists under artifacts/playback-fixture, the same test additionally checks its 495 real records, 59 shots, three deaths and stance values. Capture files are ignored and are not shipped.
-
-The .NET infrastructure test suite exercises anonymous/member denial, Developer access, permission-filtered navigation, recording list fields and pagination, using a disposable database. Browser testing uses the real captured data behind a temporary loopback-only fixture; no auth weakening is required on the website.
-
 Final verification (2026-11-02): Release build passed with no warnings/errors; ten playback tests passed; database/authentication suite passed including recording directory pagination and Developer access. Browser verified real-capture event seeking, play/pause advancement, actor selection, all/none and player filtering; narrow viewport had no horizontal overflow. Running site's protected routes return 401 anonymously; map and module assets return 200. Independent review approved after regression fixes.
 
 ## Factions and shot-evidence follow-up
@@ -173,13 +169,10 @@ remain inspectable under Server data. These are client-reported capture signals,
 not audio or proof of reception. Old recordings have no voice indicators.
 The model reconstructs speech on seek and clears it on ownership changes/death.
 
-
 ## Terrain rendering and performance (November 2026)
 
 Terrain is composited with WebGL 2 beneath the existing 2D actor, label and interaction overlay. An indexed worker rasterizes world-anchored 512-pixel tiles with 32-pixel filtering gutters. Resolution levels round up to the display's pixel density; moving or zooming no longer suspends detail generation until the gesture ends. Tiles remain cached across pans, visible work precedes adjacent-area prefetch, and only one worker job is dispatched per display update. Global contour-label layouts keep collision decisions consistent across tile boundaries.
 
 The retained bitmap budget is 256 MiB, increased to fit the current visible working set on unusually large/HiDPI displays. Visible tiles are never evicted for prefetch. This is not a total browser-memory cap: GPU textures, source rasters and map geometry also occupy memory. Eviction releases both bitmap resources and, at the next draw, their GPU textures. Oversized source rasters are uploaded in native-resolution chunks with one-pixel sampling gutters; no source downsampling is introduced. Scenery visibility and opacity remain independent controls without rerasterizing terrain. GPU context restoration reuploads retained data. A graphics failure reports the unavailable state without stopping the playback animation loop.
-
-Validation uses `node --test tests/playback*.test.mjs` and the local browser harnesses in `artifacts/preview-quality/`. `anizay-perf-warm.cjs` waits for all 154,682 Anizay features, all six natural rasters and the initial tile work to finish before moving the camera. The workload uses a real single-player recording; it does not establish performance for a large multiplayer recording. `anizay-tile-quality.cjs` checks layer controls, graphics-context restoration and fractional-scale chunk boundaries against an unsplit image.
 
 Unvisited areas and newly requested zoom levels still need rendering; cached coverage remains visible while that work completes. Source raster detail itself is finite. These limitations are distinct from reducing resolution during dragging. Keep map-package presence, full-detail coverage, worst-frame timing and memory alongside average frame rate in future optimization checks. Package-side precomputed tiles are a possible next step only if profiling shows first-visit generation is a material bottleneck.

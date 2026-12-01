@@ -14,8 +14,6 @@ Launch request IDs are idempotent and bound to the server, mission and requester
 
 The immutable manifest records the scenario resource, normalized `requiredAddonIds`, source metadata, dependency coverage and `execution: pending-worker`. Legacy data retains `declared-only` coverage. The external worker resolves the owning addon, dependency closure and versions, validates its trusted deployment, and acknowledges execution. Do not treat partial authoring evidence as exhaustive or fall back to all installed mods. No commands or machine paths are accepted from game clients.
 
-Validation: `dotnet build tests/GC.Infrastructure.Tests/GC.Infrastructure.Tests.csproj -o artifacts/voting-tests --no-restore`, then the `--catalog` suite with a process-scoped local PostgreSQL test-admin connection. Tests use disposable databases. The existing `--voting-live` fixture also serves these routes for end-to-end MCP checks and restores the private profile configuration on exit.
-
 ## Dedicated worker handoff
 
 Mission selection now snapshots the scenario, normalized required addon GUIDs,
@@ -40,13 +38,6 @@ claim before making the request and reconcile ambiguous process ownership after
 a crash. A new selection cancels queued requests but never steals a running one.
 The website records the worker's outcome; it does not inspect game processes or
 certify engine readiness itself. Website roles do not authorize these routes.
-
-`tests/GC.Infrastructure.Tests --launch-live <header.conf> <private-output-dir>`
-is an explicit local experiment: it imports that real saved header into a fresh
-disposable database, queues through the authenticated production HTTP route and
-serves the claim/result endpoints. `fixture.json` contains a private test key.
-Create `stop.txt` in its output directory to stop and drop the test database.
-
 
 ## Website mission launch
 

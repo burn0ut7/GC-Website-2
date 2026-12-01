@@ -41,7 +41,7 @@ try {
     if ($managed) {
         if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
         $storage = Get-WebsiteDataRoot
-        $connections = Initialize-LocalDatabase $storage (Join-Path $root 'bin/Release/net10.0/GC.Web.dll')
+        $connections = Initialize-LocalDatabase $storage (Join-Path $root 'artifacts/build/web/bin/Release/net10.0/GC.Web.dll')
         $env:Storage__DataDirectory = Join-Path $storage 'postgres-data'
         $env:Storage__BackupDirectory = Join-Path $storage 'backups'
         foreach ($setting in @(@('Auth__KeysPath','keys',$config.Auth.KeysPath),@('Ingest__ArchivePath','archive',$config.Ingest.ArchivePath),@('Maps__StoragePath','maps',$config.Maps.StoragePath))) {
@@ -65,7 +65,7 @@ try {
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     Write-Host 'Starting website. Open the listening address printed below. Press Ctrl+C to stop.'
-    try { & dotnet (Join-Path $root 'bin\Release\net10.0\GC.Web.dll') }
+    try { & dotnet (Join-Path $root 'artifacts\build\web\bin\Release\net10.0\GC.Web.dll') }
     finally { if ($worker -and -not $worker.HasExited) { Stop-Process -Id $worker.Id } }
     exit $LASTEXITCODE
 } catch {

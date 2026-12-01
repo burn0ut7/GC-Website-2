@@ -11,6 +11,8 @@ appsettings.Local.json
 /data/*
 !/data/mission-catalog/
 node_modules/
+__pycache__/
+*.pyc
 map-export.local.json
 
 appsettings.Worker.Local.json

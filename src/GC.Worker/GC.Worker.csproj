@@ -7,6 +7,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../docs/third-party-notices.txt" Link="docs/third-party-notices.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../GC.Infrastructure/GC.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.14" />
     <PackageReference Include="Quartz.Extensions.Hosting" Version="4.6.2" />

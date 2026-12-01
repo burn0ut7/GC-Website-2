@@ -61,8 +61,6 @@ Use a typed, server-owned command mailbox or authenticated server polling. Bind 
 
 ## Evidence
 
-`Test-Backend.ps1` creates and drops only a random test database. Synthetic tests exercise all four streams, worker restart, a delayed revision, duplicate acknowledgement, storage failure/recovery, orphan publication recovery, conflicting events, bounded reads and authorization. Existing migration, OAuth and telemetry checks run alongside them.
-
 A controlled Workbench session on 2026-11-02 passed through lobby, slotting, briefing, game and production mission end. Its private copied outputs contained 50 batches: 4 statistics, 8 session, 14 history, 24 native telemetry. End-to-end comparison verified 10 session events, 27 telemetry records, latest player counters and sampled performance against source files. This is a small functional capture, not a high-load or visual playback proof. Originals and ready markers were preserved. No private captures are committed.
 
 ## Interactive local gameplay proof — 2026-11-02
