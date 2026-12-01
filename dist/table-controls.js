@@ -2,12 +2,12 @@
 window.GCTables = (() => {
   const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
   const bindings=new WeakMap();
-  function controls(table, {keys, input, toolbar, label='rows', state={}, change}) {
+  function controls(table, {keys, input, toolbar, searchable=true, label='rows', state={}, change}) {
     const heads = [...table.tHead.rows[0].cells];
     const buttons = [];
-    const search = input || document.createElement('input');
-    search.classList.add('table-search');
-    if (!input) {
+    const search = searchable ? (input || document.createElement('input')) : null;
+    search?.classList.add('table-search');
+    if (search && !input) {
       search.type='search';
       search.className='table-search';
       search.placeholder='Search '+label;
@@ -15,15 +15,16 @@ window.GCTables = (() => {
       if(toolbar)toolbar.prepend(search);
       else (table.closest('.table-scroll') || table).before(search);
     }
-    const query={search:search.value,sort:state.sort || '',direction:state.direction || 'asc'};
-    bindings.get(search)?.abort();
+    const query={search:search?.value ?? '',sort:state.sort || '',direction:state.direction || 'asc'};
+    const bindingKey=search || table;
+    bindings.get(bindingKey)?.abort();
     const binding=new AbortController();
-    bindings.set(search,binding);
+    bindings.set(bindingKey,binding);
     let timer;
     binding.signal.addEventListener('abort',()=>clearTimeout(timer));
     function update() {
       clearTimeout(timer);
-      query.search=search.value.trim();
+      query.search=search?.value.trim() || '';
       heads.forEach((head,i)=>{
         if(!buttons[i])return;
         const active=keys[i]===query.sort;
@@ -40,12 +41,12 @@ window.GCTables = (() => {
       arrow.setAttribute('aria-hidden','true');b.append(arrow);head.replaceChildren(b);buttons[i]=b;
       b.onclick=()=>{query.direction=query.sort===keys[i]&&query.direction==='asc'?'desc':'asc';query.sort=keys[i];apply();};
     });
-    search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(apply,180);},{signal:binding.signal});
-    search.form?.addEventListener('submit',e=>{e.preventDefault();apply();},{signal:binding.signal});
+    search?.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(apply,180);},{signal:binding.signal});
+    search?.form?.addEventListener('submit',e=>{e.preventDefault();apply();},{signal:binding.signal});
     update();
     return query;
   }
-  function local(table,{input,toolbar,label,prepare,keys}={}) {
+  function local(table,{input,toolbar,label,prepare,keys,searchable=true}={}) {
     const body=table.tBodies[0];
     const headings=[...table.tHead.rows[0].cells];
     keys ||= headings.map((h,i)=>h.textContent.trim()?String(i):null);
@@ -87,15 +88,16 @@ window.GCTables = (() => {
         message.textContent='No matching records.';message.hidden=visible>0 || !term;
       } catch {if(version===revision){message.textContent='Could not load records. Try again.';message.hidden=false;}}
     }
-    return controls(table,{keys,input,toolbar,label,change});
+    const query=controls(table,{keys,input,toolbar,label,change,searchable});
+    return Object.assign(query,{refresh:()=>change(query)});
   }
-  function collection(container, headings, label) {
+  function collection(container, headings, label, {searchable=true}={}) {
     container.replaceChildren();
     const table=document.createElement('table'),head=table.createTHead().insertRow();
     for(const title of headings){const cell=document.createElement('th');cell.scope='col';cell.textContent=title;head.append(cell);}
     const body=table.createTBody();
     container.append(table);
-    local(table,{label});
+    local(table,{label,searchable});
     return body;
   }
   return {controls,local,collection};
