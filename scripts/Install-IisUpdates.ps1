@@ -3,9 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9 _-]+$')][string]$SiteName,
     [Parameter(Mandatory)][uri]$PublicOrigin,
-    [string]$Checkout,
-    [string]$ManagedStorage,
-    [switch]$Unattended
+    [string]$Checkout
 )
 $ErrorActionPreference = 'Stop'
 if ($PublicOrigin.Scheme -ne 'https' -or $PublicOrigin.AbsolutePath -ne '/') { throw 'Supply the HTTPS site origin.' }
@@ -29,30 +27,11 @@ try {
     if ($Checkout) {
         $Checkout = (Resolve-Path -LiteralPath $Checkout).Path
         if ($path -notin @("$Checkout\artifacts\iis\blue","$Checkout\artifacts\iis\green")) {
-            throw 'Publish a checkout slot before registering automatic deployment.'
+            throw 'Publish a checkout slot before registering manual updates.'
         }
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Checkout-Iis.ps1') -Destination $dir -Force
         $state.Checkout = $Checkout
         $state.Pool = $pool.Name
-    }
-    $workerTask = "GC Website Worker - $SiteName"
-    $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $workerRegistration = Get-ScheduledTask -TaskName $workerTask -ErrorAction SilentlyContinue
-    $updaterRegistration = Get-ScheduledTask -TaskName $source -ErrorAction SilentlyContinue
-    if ($ManagedStorage) {
-        $state.Storage = (Resolve-Path -LiteralPath $ManagedStorage).Path
-        $state.Archive = $env:Ingest__ArchivePath
-        foreach ($scriptName in 'Update-ManagedCheckout.ps1','Start-ManagedWorker.ps1') {
-            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $scriptName) -Destination $dir -Force
-        }
-        $needsRegistration = !$workerRegistration -or !$updaterRegistration -or
-            $workerRegistration.Principal.UserId -ne $currentUser -or $updaterRegistration.Principal.UserId -ne $currentUser -or
-            $updaterRegistration.Actions.Arguments -notlike '*Update-ManagedCheckout.ps1*'
-        if ($needsRegistration) {
-            if ($Unattended) { throw 'Managed release task enrollment is missing.' }
-            $credential = Get-Credential -UserName $currentUser -Message 'Authorize unattended GC releases and the worker under the managed database owner account.'
-            if (!$credential -or $credential.UserName -ne $currentUser) { throw 'Enrollment requires the Windows account that initialized the managed database.' }
-        }
     }
     $state | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')
     if (![Diagnostics.EventLog]::SourceExists($source)) { New-EventLog -LogName Application -Source $source }
@@ -75,28 +54,15 @@ try {
     }
     Set-PoolVariable 'GC_IIS_UPDATE_EVENT' $source
 
-    $subscription = "<QueryList><Query><Select Path='Application'>*[System[Provider[@Name='$source'] and EventID=100]]</Select></Query></QueryList>"
+    Set-PoolVariable 'GC_MANUAL_UPDATE_EVENT' '110'
+
+    $subscription = "<QueryList><Query><Select Path='Application'>*[System[Provider[@Name='$source'] and EventID=110]]</Select></Query></QueryList>"
     # The class metadata includes the MSFT_TaskTrigger base type required by Register-ScheduledTask.
     $eventClass = Get-CimClass -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger
     $trigger = New-CimInstance -ClientOnly -CimClass $eventClass -Property @{ Enabled = $true; Subscription = $subscription }
     $script = Join-Path $dir 'Update-IisWebsite.ps1'
-    $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
+    $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -OperatorRefresh"
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-    if ($ManagedStorage) {
-        $statePath = Join-Path $dir 'site.json'
-        if ($needsRegistration) {
-            $shell = "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
-            $workerAction = New-ScheduledTaskAction -Execute $shell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$dir\Start-ManagedWorker.ps1`" -StatePath `"$statePath`""
-            $workerSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-            $taskLogin = @{ User=$currentUser; Password=$credential.GetNetworkCredential().Password }
-            Register-ScheduledTask -TaskName $workerTask -Action $workerAction -Settings $workerSettings @taskLogin -RunLevel Limited -Force | Out-Null
-            $deployAction = New-ScheduledTaskAction -Execute $shell -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$dir\Update-ManagedCheckout.ps1`" -StatePath `"$statePath`""
-            Register-ScheduledTask -TaskName $source -Action $deployAction -Trigger $trigger -Settings $settings @taskLogin -RunLevel Highest -Force | Out-Null
-        }
-        Start-ScheduledTask -TaskName $workerTask
-    } else {
-        Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
-    }
+    Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
     $iis.CommitChanges()
-    if (!$Unattended) { Start-ScheduledTask -TaskName $source }
 } finally { $iis.Dispose() }

@@ -74,8 +74,6 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<WebsitePageErrors>();
 Identity.Configure(builder);
-var updateSource = Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT");
-if (!string.IsNullOrEmpty(updateSource)) ReleaseNotifications.Configure(builder);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -141,13 +139,7 @@ CatalogRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
 var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-app.MapGet("/api/health", (HttpContext http) =>
-{
-    http.Response.Headers.CacheControl = "no-store";
-    var receipt = Path.Combine(AppContext.BaseDirectory, "App_Data", "worker-release.txt");
-    var workerVerified = version is not null && File.Exists(receipt) && version.EndsWith("+" + File.ReadAllText(receipt).Trim(), StringComparison.Ordinal);
-    return Results.Ok(new { status = "ok", version, workerVerified });
-});
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version }));
 app.MapGet("/api/ready", async (HttpContext context) =>
 {
     var database = context.RequestServices.GetService<NpgsqlDataSource>();
@@ -164,16 +156,4 @@ app.MapGet("/api/ready", async (HttpContext context) =>
     }
 });
 
-// The server-side installer registers the event source and its deployment task.
-// Signal it after startup so GitHub and package downloads never block requests.
-if (updateSource is { Length: > 0 } source)
-{
-    ReleaseNotifications.Map(app, source);
-    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        try { System.Diagnostics.EventLog.WriteEntry(source, "Website started", System.Diagnostics.EventLogEntryType.Information, 100); }
-        catch (Exception ex) { app.Logger.LogWarning(ex, "Could not signal the IIS website update task"); }
-    }));
-}
 app.Run();

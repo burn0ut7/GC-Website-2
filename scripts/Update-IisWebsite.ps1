@@ -1,5 +1,6 @@
 # Runs outside the app pool. The installer places this script and site.json
 # under Program Files so the website's read-only identity cannot modify them.
+param([switch]$OperatorRefresh)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -71,11 +72,11 @@ try {
     if (Test-Path -LiteralPath $pending) { Complete-Switch }
     $current = Get-SitePath
     $api = 'https://api.github.com/repos/burn0ut7/GC-Website-2'
-    $sha = (Invoke-RestMethod "$api/git/ref/heads/main" -TimeoutSec 5).object.sha
+    $sha = (Invoke-RestMethod "$api/git/ref/heads/main?check=$([DateTime]::UtcNow.Ticks)" -TimeoutSec 5).object.sha
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Invalid GitHub commit.' }
     $installed = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $current 'GC.Web.dll')).ProductVersion
     if ($installed -like "*+$sha") { Write-DeploymentStep 106 $sha; return }
-    if ((Test-Path -LiteralPath $failed) -and (Get-Content -LiteralPath $failed) -eq $sha) { Write-DeploymentStep 108 $sha; return }
+    if (!$OperatorRefresh -and (Test-Path -LiteralPath $failed) -and (Get-Content -LiteralPath $failed) -eq $sha) { Write-DeploymentStep 108 $sha; return }
 
     # A push can start the website before the matching package finishes building.
     for ($attempt = 0; $attempt -lt 10; $attempt++) {

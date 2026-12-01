@@ -55,7 +55,7 @@ internal static class Diagnostics
             action = $"""
                 <form method="post" action="/diagnostics/check-release">
                   <input type="hidden" name="{Encode(tokens.FormFieldName)}" value="{Encode(tokens.RequestToken)}">
-                  <button class="btn" type="submit">Check for website update</button>
+                  <button class="btn" type="submit">Refresh from GitHub</button>
                 </form>
                 """;
         }
@@ -88,21 +88,19 @@ internal static class Diagnostics
     internal sealed record Activity(string? TimeUtc, int Id, string Description);
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal static List<Activity> RecentEvents(string source, bool forWorkflow = false)
+    private static List<Activity> RecentEvents(string source)
     {
         var rows = new List<Activity>();
         var query = new EventLogQuery("Application", PathType.LogName,
-            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 109]]") { ReverseDirection = true };
+            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 110]]") { ReverseDirection = true };
         using var reader = new EventLogReader(query);
         while (rows.Count < 30)
         {
             using var record = reader.ReadEvent();
             if (record is null) break;
             var value = record.Properties.FirstOrDefault()?.Value as string ?? "";
-            var description = forWorkflow && record.Id == 100 && value.StartsWith(OperatorPrefix, StringComparison.Ordinal)
-                ? "Operator requested update" : Describe(record.Id, value);
             rows.Add(new(record.TimeCreated?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                record.Id, description));
+                record.Id, Describe(record.Id, value)));
         }
         return rows;
     }
@@ -114,7 +112,7 @@ internal static class Diagnostics
         {
             100 when value == "Website started" => "Website started",
             100 when value == "GitHub published a website release" => "GitHub notified the website",
-            100 when value.StartsWith(OperatorPrefix, StringComparison.Ordinal) &&
+            100 or 110 when value.StartsWith(OperatorPrefix, StringComparison.Ordinal) &&
                 Guid.TryParseExact(value[OperatorPrefix.Length..], "D", out var actor) => $"Update check requested by GC account {actor:D}",
             101 when value == "Package checksum mismatch." => "Release checksum verification failed",
             101 when value == "Website readiness check failed. Restored the previous IIS path." => "Release failed readiness; previous version restored",
@@ -157,7 +155,9 @@ internal static class Diagnostics
         lock (RequestLock)
         {
             if (DateTimeOffset.UtcNow < nextRequest) return Results.Text("An update check was requested recently. Try again in a minute.", statusCode: 429);
-            EventLog.WriteEntry(source, OperatorPrefix + actor.ToString("D"), EventLogEntryType.Information, 100);
+            // Existing IIS installations listen for event 100 until their installer is updated.
+            var eventId = Environment.GetEnvironmentVariable("GC_MANUAL_UPDATE_EVENT") == "110" ? 110 : 100;
+            EventLog.WriteEntry(source, OperatorPrefix + actor.ToString("D"), EventLogEntryType.Information, eventId);
             nextRequest = DateTimeOffset.UtcNow.AddMinutes(1);
         }
         return Results.Redirect("/diagnostics");
