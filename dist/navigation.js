@@ -4,13 +4,11 @@
   const header=document.querySelector('.quiet-header');if(!header||header.querySelector('.site-navigation'))return;
   cleanup?.abort();cleanup=new AbortController();const signal=cleanup.signal;
   const nav=document.createElement('nav');nav.className='site-navigation';nav.setAttribute('aria-label','Website pages');
-  nav.innerHTML='<button type="button" class="pages-toggle" aria-expanded="false" aria-controls="sitePages">Explore pages <span aria-hidden="true">☰</span></button><div id="sitePages" class="pages-panel" hidden><p>Loading pages…</p></div>';
-  header.append(nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let request=0,pinned=false;
+  nav.innerHTML='<button type="button" class="pages-toggle" aria-expanded="false" aria-controls="sitePages">Explore pages <span aria-hidden="true">☰</span></button><div id="sitePages" class="pages-panel" hidden></div>';
+  header.append(nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let request=0,pinned=false,opened=false;
   async function refresh(){
     const version=++request;
     const message=document.createElement('p');
-    message.textContent='Loading pages…';
-    panel.replaceChildren(message);
     try{
       const response=await fetch('/api/navigation',{cache:'no-store'});
       if(!response.ok)throw Error();
@@ -27,14 +25,15 @@
                 (page.href==='/admin' && path.startsWith('/admin/')))link.setAttribute('aria-current','location');
         panel.append(link);
       }
+      panel.hidden=false;
     }catch{
       if(version!==request)return;
       message.textContent='Pages unavailable. Close and try again.';
-      panel.replaceChildren(message);
+      panel.replaceChildren(message);panel.hidden=false;
     }
   }
-  function open(){if(!panel.hidden)return;panel.hidden=false;button.setAttribute('aria-expanded','true');refresh();}
-  function close(){pinned=false;panel.hidden=true;button.setAttribute('aria-expanded','false');}
+  function open(){if(opened)return;opened=true;button.setAttribute('aria-expanded','true');refresh();}
+  function close(){opened=false;++request;pinned=false;panel.hidden=true;button.setAttribute('aria-expanded','false');}
   button.addEventListener('click',()=>{if(pinned)close();else{open();pinned=true;}});
   nav.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')open();});nav.addEventListener('pointerleave',()=>{if(!nav.contains(document.activeElement))close();});
   nav.addEventListener('focusout',event=>{if(!nav.contains(event.relatedTarget))close();});

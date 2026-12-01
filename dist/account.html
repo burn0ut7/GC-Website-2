@@ -15,7 +15,7 @@
 
 <div class="account-heading"><h1>Account</h1></div>
 
-<div id="authState"><p id="status" role="status">Loading your account…</p><a class="btn discord-button" id="signIn" href="/auth/discord" hidden><img class="discord-icon" src="/discord.svg" alt="" width="20" height="20">Sign in with Discord</a><button id="retryAccount" class="secondary-button" hidden>Try again</button></div>
+<div id="authState" hidden><p id="status" role="status"></p><a class="btn discord-button" id="signIn" href="/auth/discord" hidden><img class="discord-icon" src="/discord.svg" alt="" width="20" height="20">Sign in with Discord</a><button id="retryAccount" class="secondary-button" hidden>Try again</button></div>
 
 <div id="profile" class="account-layout" hidden>
 
@@ -71,12 +71,12 @@
 
 
 
-<article class="connection-row"><span class="provider-mark provider-steam" aria-hidden="true"><img src="/steam.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Steam <span id="steamState" class="connection-state">Loading...</span></h3></div><button id="linkSteam" class="connection-button connection-button-primary" disabled>Link Steam</button><button id="unlinkSteam" class="connection-button" aria-label="Disconnect Steam" hidden>Disconnect</button></article>
+<article class="connection-row"><span class="provider-mark provider-steam" aria-hidden="true"><img src="/steam.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Steam <span id="steamState" class="connection-state"></span></h3></div><button id="linkSteam" class="connection-button connection-button-primary" disabled>Link Steam</button><button id="unlinkSteam" class="connection-button" aria-label="Disconnect Steam" hidden>Disconnect</button></article>
 
 
 <p id="steamMessage" class="feedback" role="status"></p><button id="retrySteam" class="secondary-button" hidden>Retry connection status</button>
 
-<article class="connection-row"><span class="provider-mark provider-patreon" aria-hidden="true"><img src="/patreon.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Patreon <span id="patreonState" class="connection-state">Loading...</span></h3><span id="patreonSupport" class="field-help"></span></div><button id="linkPatreon" class="connection-button connection-button-primary" disabled>Link Patreon</button><button id="unlinkPatreon" class="connection-button" aria-label="Disconnect Patreon" hidden>Disconnect</button></article>
+<article class="connection-row"><span class="provider-mark provider-patreon" aria-hidden="true"><img src="/patreon.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Patreon <span id="patreonState" class="connection-state"></span></h3><span id="patreonSupport" class="field-help"></span></div><button id="linkPatreon" class="connection-button connection-button-primary" disabled>Link Patreon</button><button id="unlinkPatreon" class="connection-button" aria-label="Disconnect Patreon" hidden>Disconnect</button></article>
 
 </div>
 
@@ -87,5 +87,5 @@
 
 </div></div>
 
-</main><script src="/account.js?v=profile-autosave-1"></script><script src="/navigation.js?v=1"></script></body></html>
+</main><script src="/account.js?v=account-startup-1"></script><script src="/navigation.js?v=1"></script></body></html>
 

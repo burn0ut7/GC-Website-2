@@ -8,8 +8,6 @@ async function loadAccountPreferences(){
  window.gcPreferences=undefined;
  updateSessionTimes();
  try{
-  const response=await fetch('/api/me',{cache:'no-store'});
-  if(!shell.isConnected||!response.ok)return;
   const settings=await fetch('/api/account/settings',{cache:'no-store'});
   if(settings.ok&&shell.isConnected){window.gcPreferences=await settings.json();updateSessionTimes();}
  }catch{/* Keep default preferences when the account is unavailable. */}

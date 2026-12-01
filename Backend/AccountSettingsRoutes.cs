@@ -17,9 +17,18 @@ public static class AccountSettingsRoutes
             http.Response.Headers.CacheControl = "no-store";
             var database = http.RequestServices.GetService<NpgsqlDataSource>();
             if (database is null) return Results.StatusCode(503);
-            if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
-                || await Accounts.DiscordIdentity(database,user,http.RequestAborted) is null) return Results.Unauthorized();
+            if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var user)) return Results.Unauthorized();
+            var identity=await Accounts.DiscordIdentity(database,user,http.RequestAborted);
+            if (identity is null) return Results.Unauthorized();
+            http.Items[typeof(AccountSettingsRoutes)]=identity.Value;
             return await next(context);
+        });
+        routes.MapGet("/profile", async (HttpContext context) =>
+        {
+            var id=User(context);
+            var (discordId,name)=((string,string))context.Items[typeof(AccountSettingsRoutes)]!;
+            var settings=await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,context.RequestAborted);
+            return Results.Ok(new {id,discordId,name,settings});
         });
         routes.MapGet("", async Task<IResult> (HttpContext context) => Results.Ok(
             await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), context.RequestAborted)));

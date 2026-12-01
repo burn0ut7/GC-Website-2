@@ -73,6 +73,7 @@ internal static class IdentityChecks
             await Login(client, "member", "/playback?mission=example");
             await Check(client, "/api/admin/recordings", 401);
             await Check(client, "/api/account/settings", 401);
+            await Check(client, "/api/account/settings/profile", 401);
             await Check(client,"/api/account/patreon",401);
             await Check(client, "/api/admin/database/users", 401);
             await Check(client, "/api/admin/accounts", 401);
@@ -108,6 +109,14 @@ internal static class IdentityChecks
                 if(settings.RootElement.GetProperty("videoVolume").GetInt32()!=25)throw new Exception("Preferences leaked across accounts");
             using var me = JsonDocument.Parse(await client.GetStringAsync("/api/me"));
             var account = me.RootElement.GetProperty("id").GetGuid();
+            using(var response=await client.GetAsync("/api/account/settings/profile"))
+            {
+                response.EnsureSuccessStatusCode();
+                using var profile=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if(response.Headers.CacheControl?.NoStore!=true || profile.RootElement.GetProperty("id").GetGuid()!=account
+                    || profile.RootElement.GetProperty("settings").GetProperty("videoVolume").GetInt32()!=25)
+                    throw new Exception("Account startup response must contain the current user's uncached preferences");
+            }
             if (!me.RootElement.GetProperty("isAdmin").GetBoolean() || me.RootElement.GetProperty("discordId").GetString() != "222222222222222222")
                 throw new Exception("Verified Discord account not reflected in profile");
             await Check(client, "/api/admin/data", 200);

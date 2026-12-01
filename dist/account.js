@@ -18,35 +18,37 @@ function updateForm(){$('#resetSettings').disabled=busy||saved===null||donationP
 
 function showName(){const name=saved?.displayName||me.name;$('#accountName').textContent=name;$('#initials').textContent=Array.from(name).slice(0,2).join('').toUpperCase();}
 
-function showSection(){const section=['connections','roles'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';for(const name of ['preferences','connections','roles'])$('#'+name).hidden=name!==section;document.querySelectorAll('[data-section]').forEach(link=>{if(link.dataset.section===section)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});}
-
-async function loadSettings(){
-
- $('#preferenceFields').disabled=true;$('#retrySettings').hidden=true;feedback('Loading settings…');
-
- try{const response=await fetch('/api/account/settings',{cache:'no-store'});if(!response.ok)throw new Error(response.status===401?'Your session expired. Reload to sign in.':'Settings could not be loaded. Try again.');saved=await response.json();fill(saved);showName();$('#preferenceFields').disabled=false;feedback('');}
-
- catch(error){feedback(error.message,'error');$('#retrySettings').hidden=false;}
-
- updateForm();
-
+const loadedSections=new Set();
+function showSection(){
+ const section=['connections','roles'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';
+ for(const name of ['preferences','connections','roles'])$('#'+name).hidden=name!==section;
+ document.querySelectorAll('[data-section]').forEach(link=>{
+  if(link.dataset.section===section)link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
+ });
+ if(location.hash==='#donations')$('#donations').scrollIntoView({block:'start'});
+ if(!me || loadedSections.has(section))return;
+ loadedSections.add(section);
+ if(section==='connections'){loadSteam();loadPatreon();}
+ else if(section==='roles')loadRoles();
+ else loadDonationPrivacy();
 }
 
 async function loadAccount(){
 
- $('#retryAccount').hidden=true;status.textContent='Loading your account…';
+ $('#retryAccount').hidden=true;$('#authState').hidden=true;status.textContent='';
 
  try{
 
-  const response=await fetch('/api/me',{cache:'no-store'});
+  const response=await fetch('/api/account/settings/profile',{cache:'no-store'});
 
-  if(response.status===401){const configResponse=await fetch('/api/auth/status',{cache:'no-store'});if(!configResponse.ok)throw new Error('Sign-in is temporarily unavailable.');const config=await configResponse.json();status.textContent=!config.discordEnabled?'Discord sign-in has not been configured on this server yet.':!config.https?'Open the HTTPS version of this website to sign in.':'Sign in to manage your profile and preferences.';$('#signIn').hidden=!(config.discordEnabled&&config.https);return;}
+  if(response.status===401){const configResponse=await fetch('/api/auth/status',{cache:'no-store'});if(!configResponse.ok)throw new Error('Sign-in is temporarily unavailable.');const config=await configResponse.json();status.textContent=!config.discordEnabled?'Discord sign-in has not been configured on this server yet.':!config.https?'Open the HTTPS version of this website to sign in.':'Sign in to manage your profile and preferences.';$('#signIn').hidden=!(config.discordEnabled&&config.https);$('#authState').hidden=false;return;}
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();$('#authState').hidden=true;$('#profile').hidden=false;showSection();await Promise.all([loadSettings(),loadSteam(),loadRoles(),loadPatreon(),loadDonationPrivacy()]);
+  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();$('#authState').hidden=true;$('#profile').hidden=false;showSection();
 
- }catch(error){status.textContent=error.message;$('#retryAccount').hidden=false;}
+ }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 
 }
 
@@ -78,7 +80,7 @@ $('#resetSettings').addEventListener('click',()=>{
  fill(defaults);savePreferences();
  if(donationPrivacy.anonymous||donationPrivacy.showAmount){$('#visibilityName').checked=true;saveDonationPrivacy();}
 });
-$('#retrySettings').addEventListener('click',()=>saved?savePreferences():loadSettings());
+$('#retrySettings').addEventListener('click',savePreferences);
 $('#retryAccount').addEventListener('click',loadAccount);
 
 $('#signOut').addEventListener('click',async event=>{
@@ -164,7 +166,7 @@ if(steamResult){$('#steamMessage').textContent=({linked:'Steam connected.',cance
 
 
 async function loadRoles(){
- const list=$('#roleList');list.textContent='Loading roles...';$('#retryRoles').hidden=true;
+ const list=$('#roleList');list.replaceChildren();$('#retryRoles').hidden=true;
  try{
   const response=await fetch('/api/account/roles',{cache:'no-store'});
   if(!response.ok)throw Error('Could not load your roles. Try again.');
