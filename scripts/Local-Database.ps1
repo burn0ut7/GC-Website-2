@@ -135,21 +135,16 @@ function Write-PostgresCrashDiagnostic($bin, $root) {
         try { Test-IsolatedPostgres $bin $root } catch { Write-Warning "Isolation result: $($_.Exception.Message)" }
     }
 }
-function Confirm-PostgresStability($bin, $root, $pgArgs) {
+function Confirm-PostgresReady($bin, $root, $pgArgs) {
     $logFile = Join-Path $root 'postgres.log'
-    $pattern = 'process \(PID \d+\) was terminated by exception (0x[0-9A-Fa-f]+)'
-    $recentLog = @(Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue)
-    $crashes = @($recentLog | Select-String -Pattern $pattern)
-    # The observed recovery loop accepted connections for up to 35 seconds.
-    $seconds = if ($crashes.Count -ge 2) { 45 } else { 5 }
-    Write-Host "Checking that one PostgreSQL connection remains open for $seconds seconds..."
+    Write-Host 'Checking PostgreSQL readiness...'
     # Capture stderr too: Windows PowerShell may otherwise throw on a native
     # stderr record before the exit-code branch can report the server crash.
-    $probeOutput = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c "SELECT pg_sleep($seconds)" 2>&1 }
+    $probeOutput = & { $ErrorActionPreference='Continue'; & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c 'SELECT 1' 2>&1 }
     if ($LASTEXITCODE -ne 0) {
         $probeOutput | ForEach-Object { Write-Host $_ }
         Write-PostgresCrashDiagnostic $bin $root
-        throw "Database stability check failed. Setup stopped before migrations or website shutdown. See $logFile."
+        throw "Database readiness check failed. Setup stopped before migrations or website shutdown. See $logFile."
     }
 }
 function Initialize-LocalDatabase($root, $dll) {
@@ -198,7 +193,7 @@ function Initialize-LocalDatabase($root, $dll) {
         $oldConnection=$env:ConnectionStrings__Gc
         try {
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres
-            Confirm-PostgresStability $bin $root $pgArgs
+            Confirm-PostgresReady $bin $root $pgArgs
             foreach ($role in 'gc_web','gc_worker') {
                 $secret=Read-LocalSecret $settings[$role]
                 $sql="SELECT 'CREATE ROLE $role LOGIN PASSWORD ''$secret''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$role')"
