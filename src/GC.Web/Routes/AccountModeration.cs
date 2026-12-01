@@ -46,12 +46,13 @@ public static class AccountModeration
             update.Parameters.AddWithValue(status);
             update.Parameters.AddWithValue(change.ExpectedStatus);
             if (await update.ExecuteNonQueryAsync(ct) != 1) return Results.Conflict();
-            if (change.Action is "reset-name" or "remove")
+            if (change.Action is "reset-name" or "remove" or "restore")
             {
                 await using var reset = new NpgsqlCommand("""
-                    UPDATE gc.account_preferences SET display_name=gc.member_name(user_id) WHERE user_id=$1
+                    UPDATE gc.account_preferences SET name_moderated=$2 WHERE user_id=$1
                     """, connection, tx);
                 reset.Parameters.AddWithValue(id);
+                reset.Parameters.AddWithValue(change.Action != "restore");
                 await reset.ExecuteNonQueryAsync(ct);
             }
             await using var audit = new NpgsqlCommand("""

@@ -4,14 +4,15 @@ namespace GC.Infrastructure;
 
 public static class DiscordMemberRoles
 {
-    public sealed record Membership(bool Member, string[] RoleIds, DateTime? ChangedAt);
+    public sealed record Membership(bool Member, string[] RoleIds, DateTime? ChangedAt, string DisplayName);
 
     public static async Task<Membership?> Read(NpgsqlDataSource db, string guild, string subject,
         DateTime since, CancellationToken token)
     {
         await using var query = db.CreateCommand("""
-            SELECT r.member,r.role_ids,r.changed_at FROM gc.external_identities e
+            SELECT r.member,r.role_ids,r.changed_at,p.display_name FROM gc.external_identities e
             JOIN gc.discord_member_roles r ON r.user_id=e.user_id AND r.subject=e.subject
+            JOIN gc.account_preferences p ON p.user_id=e.user_id
             WHERE e.provider='discord' AND e.subject=$1 AND r.guild_id=$2 AND r.observed_at >= $3
             """);
         query.Parameters.AddWithValue(subject);
@@ -19,13 +20,14 @@ public static class DiscordMemberRoles
         query.Parameters.AddWithValue(since);
         await using var reader = await query.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token) ? new(reader.GetBoolean(0), reader.GetFieldValue<string[]>(1),
-            reader.IsDBNull(2) ? null : reader.GetDateTime(2)) : null;
+            reader.IsDBNull(2) ? null : reader.GetDateTime(2), reader.GetString(3)) : null;
     }
 
     public static async Task Save(NpgsqlDataSource db, string guild, string subject, bool member,
-        IEnumerable<string> roles, DateTime observed, CancellationToken token)
+        IEnumerable<string> roles, DateTime observed, CancellationToken token, string? nickname, string? accountName)
     {
         await using var query = db.CreateCommand("""
+            WITH observed_member AS (
             INSERT INTO gc.discord_member_roles AS r (guild_id,user_id,subject,member,role_ids,observed_at)
             SELECT $1,user_id,subject,$3,$4,$5 FROM gc.external_identities WHERE provider='discord' AND subject=$2
             ON CONFLICT (guild_id,user_id) DO UPDATE SET subject=excluded.subject,member=excluded.member,
@@ -34,12 +36,19 @@ public static class DiscordMemberRoles
                     WHEN (r.member,r.role_ids) IS DISTINCT FROM (excluded.member,excluded.role_ids)
                     THEN excluded.observed_at ELSE r.changed_at END
             WHERE excluded.observed_at >= r.observed_at
+            RETURNING user_id)
+            UPDATE gc.account_preferences p SET discord_nickname=$6,
+                discord_account_name=coalesce($7,p.discord_account_name)
+            FROM observed_member m WHERE p.user_id=m.user_id AND
+                (p.discord_nickname IS DISTINCT FROM $6 OR ($7 IS NOT NULL AND p.discord_account_name IS DISTINCT FROM $7))
             """);
         query.Parameters.AddWithValue(guild);
         query.Parameters.AddWithValue(subject);
         query.Parameters.AddWithValue(member);
         query.Parameters.AddWithValue(roles.Where(id => id != guild).Distinct().Order(StringComparer.Ordinal).ToArray());
         query.Parameters.AddWithValue(observed);
+        query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)nickname ?? DBNull.Value);
+        query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)accountName ?? DBNull.Value);
         await query.ExecuteNonQueryAsync(token);
     }
 }

@@ -156,15 +156,18 @@ public static class Identity
                 response.EnsureSuccessStatusCode();
                 using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(context.HttpContext.RequestAborted));
                 var subject = json.RootElement.GetProperty("id").GetString()!;
-                var name = json.RootElement.GetProperty("username").GetString()!;
+                var name = (json.RootElement.TryGetProperty("global_name", out var global) ? global.GetString() : null)
+                    ?? json.RootElement.GetProperty("username").GetString()!;
                 var database = context.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
                 var avatar = json.RootElement.TryGetProperty("avatar", out var avatarValue) ? avatarValue.GetString() : null;
                 var id = await Accounts.SignInDiscord(database, subject, name, context.HttpContext.RequestAborted, avatar);
+                var roles = context.HttpContext.RequestServices.GetRequiredService<AccountRoles>();
+                var membership = await roles.Read(database, subject, context.HttpContext.RequestAborted);
                 var version = await AccountModeration.SessionVersion(context.HttpContext, id);
                 if (version is null) throw new AccountModeration.RestrictedAccountException();
                 context.Identity!.AddClaim(new Claim("gc_session_version", version.Value.ToString()));
                 context.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
-                context.Identity.AddClaim(new Claim(ClaimTypes.Name, name));
+                context.Identity.AddClaim(new Claim(ClaimTypes.Name, membership.DisplayName ?? name));
             };
             options.Events.OnRemoteFailure = context =>
             {

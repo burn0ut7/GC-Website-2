@@ -38,7 +38,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             Interlocked.Increment(ref catalogVersion);
             return Task.CompletedTask;
         }
-        async Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles)
+        async Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles, string? nickname, string? accountName)
         {
             if (guild != guildId) return;
             try
@@ -46,7 +46,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 deadline.CancelAfter(TimeSpan.FromSeconds(2));
                 await DiscordMemberRoles.Save(db, guild.ToString(), user.ToString(), member,
-                    roles.Select(id => id.ToString()), DateTime.UtcNow, deadline.Token);
+                    roles.Select(id => id.ToString()), DateTime.UtcNow, deadline.Token, nickname, accountName);
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
@@ -61,11 +61,10 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         client.RoleCreated += Catalog;
         client.RoleUpdated += (_, role) => Catalog(role);
         client.RoleDeleted += Catalog;
-        client.UserJoined += u => Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds);
-        client.UserLeft += (g,u) => Save(g.Id, u.Id, false, []);
-        client.GuildMemberUpdated += (before,u) =>
-            before.HasValue && ((IGuildUser)before.Value).RoleIds.ToHashSet().SetEquals(((IGuildUser)u).RoleIds)
-                ? Task.CompletedTask : Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds);
+        client.UserJoined += u => Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds, u.Nickname, u.GlobalName ?? u.Username);
+        client.UserLeft += (g,u) => Save(g.Id, u.Id, false, [], null, null);
+        client.GuildMemberUpdated += (_,u) => Save(u.Guild.Id, u.Id, true,
+            ((IGuildUser)u).RoleIds, u.Nickname, u.GlobalName ?? u.Username);
         while (!stoppingToken.IsCancellationRequested)
         {
             try

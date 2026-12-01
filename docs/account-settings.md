@@ -1,10 +1,10 @@
 # Account settings
 
 The local website account page separates profile/preferences from connected accounts.
-Preferences are saved per GC account in PostgreSQL: display name, time zone, clock
+Preferences are saved per GC account in PostgreSQL: time zone, clock
 format, initial video volume and reduced motion. The landing page reads these
 settings after sign-in. Device accessibility preferences always take precedence.
-A display name changes only the website presentation, not Discord or game identity.
+Discord supplies the website display name. The community-server nickname takes priority, followed by the global display name and username. Sign-in, guild member events and membership reconciliation keep the name current. Website preference writes cannot change it.
 
 Discord remains the only sign-in method and cannot be disconnected. Arma Reforger,
 Steam and Patreon are explicitly unavailable; no ownership or integration is implied.

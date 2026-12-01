@@ -7,11 +7,10 @@ public sealed record AccountPreferences(string DisplayName = "", string TimeZone
 {
     public AccountPreferences Validated()
     {
-        if (DisplayName is null || DisplayName.Length > 256 || DisplayName.Any(char.IsControl)
-            || TimeZone is not ("local" or "UTC" or "Europe/Berlin")
+        if (TimeZone is not ("local" or "UTC" or "Europe/Berlin")
             || ClockFormat is not ("auto" or "12h" or "24h") || VideoVolume is < 0 or > 100)
             throw new ArgumentException("Invalid account preferences.");
-        return this with { DisplayName = DisplayName.Normalize().Trim(' ') };
+        return this;
     }
 
     public static async Task<AccountPreferences> Read(NpgsqlDataSource database, Guid user, CancellationToken token)
@@ -28,15 +27,13 @@ public sealed record AccountPreferences(string DisplayName = "", string TimeZone
     {
         value = value.Validated();
         await using var command = database.CreateCommand("""
-            INSERT INTO gc.account_preferences(user_id,display_name,time_zone,clock_format,video_volume,reduce_motion)
-            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id) DO UPDATE SET
-                display_name=excluded.display_name,time_zone=excluded.time_zone,clock_format=excluded.clock_format,
-                video_volume=excluded.video_volume,reduce_motion=excluded.reduce_motion
+            UPDATE gc.account_preferences SET time_zone=$2,clock_format=$3,video_volume=$4,reduce_motion=$5
+            WHERE user_id=$1 RETURNING display_name
             """);
-        command.Parameters.AddWithValue(user); command.Parameters.AddWithValue(value.DisplayName);
+        command.Parameters.AddWithValue(user);
         command.Parameters.AddWithValue(value.TimeZone); command.Parameters.AddWithValue(value.ClockFormat);
         command.Parameters.AddWithValue(value.VideoVolume); command.Parameters.AddWithValue(value.ReduceMotion);
-        await command.ExecuteNonQueryAsync(token);
-        return value;
+        var name = await command.ExecuteScalarAsync(token) as string ?? throw new InvalidOperationException("Missing account preferences.");
+        return value with { DisplayName = name };
     }
 }

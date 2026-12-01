@@ -11,7 +11,7 @@ namespace GC.Web;
 public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactory clients, DiscordRoleGateway gateway)
 {
     public sealed record Role(string Id, string Name, int Color, string[] Access);
-    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null, string? Detail = null);
+    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null, string? Detail = null, string? DisplayName = null);
     private static Snapshot Unavailable(string detail) => new("unavailable", [], Detail: detail);
 
     private readonly SemaphoreSlim[] memberGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
@@ -41,15 +41,18 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
                 if (member is not null && member.RootElement.GetProperty("user").GetProperty("id").GetString() != subject)
                     throw new InvalidDataException("Unexpected member identity.");
                 var ids = member?.RootElement.GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray() ?? [];
-                await DiscordMemberRoles.Save(db, guild, subject, member is not null, ids, observed, token);
+                var user = member?.RootElement.GetProperty("user");
+                var nickname = member is not null && member.RootElement.TryGetProperty("nick", out var nick) ? nick.GetString() : null;
+                var globalName = user is {} u && u.TryGetProperty("global_name", out var global) ? global.GetString() : null;
+                await DiscordMemberRoles.Save(db, guild, subject, member is not null, ids, observed, token, nickname, globalName ?? user?.GetProperty("username").GetString());
                 membership = await DiscordMemberRoles.Read(db, guild, subject, DateTime.UnixEpoch, token);
             }
             if (membership is null) return Unavailable("Your linked Discord membership could not be saved. Try again.");
-            if (!membership.Member) return new("not_member", [], membership.ChangedAt);
-            if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt);
+            if (!membership.Member) return new("not_member", [], membership.ChangedAt, DisplayName: membership.DisplayName);
+            if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt, DisplayName: membership.DisplayName);
             var assigned = membership.RoleIds.ToHashSet();
             var roles = await Catalog(guild, credential, token);
-            return new("ok", roles.Where(r => assigned.Contains(r.Id)).ToArray(), membership.ChangedAt);
+            return new("ok", roles.Where(r => assigned.Contains(r.Id)).ToArray(), membership.ChangedAt, DisplayName: membership.DisplayName);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)

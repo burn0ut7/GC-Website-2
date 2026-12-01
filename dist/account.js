@@ -2,13 +2,13 @@ const $=selector=>document.querySelector(selector);
 
 const status=$('#status');
 
-const defaults={displayName:'',timeZone:'local',clockFormat:'auto',videoVolume:25,reduceMotion:false};
+const defaults={timeZone:'local',clockFormat:'auto',videoVolume:25,reduceMotion:false};
 
 let saved=null,me=null,busy=false,saveUnconfirmed=false;
 
-function values(){return {displayName:$('#displayName').value,timeZone:$('#timeZone').value,clockFormat:$('#clockFormat').value,videoVolume:saved?.videoVolume??25,reduceMotion:saved?.reduceMotion??false};}
+function values(){return {timeZone:$('#timeZone').value,clockFormat:$('#clockFormat').value,videoVolume:saved?.videoVolume??25,reduceMotion:saved?.reduceMotion??false};}
 
-function fill(value){$('#displayName').setCustomValidity('');for(const key of ['displayName','timeZone','clockFormat'])$('#'+key).value=value[key];}
+function fill(value){for(const key of ['timeZone','clockFormat'])$('#'+key).value=value[key];}
 
 function dirty(){return saved!==null&&(saveUnconfirmed||Object.entries(values()).some(([key,value])=>value!==saved[key]));}
 
@@ -72,14 +72,6 @@ async function savePreferences(){
    const submitted=values();
    const response=await fetch('/api/account/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},body:JSON.stringify(submitted)});
    if(!response.ok){
-    const code=(await response.json().catch(()=>({}))).error;
-    if(code==='name_taken'||code==='invalid_name'){
-     if(values().displayName!==submitted.displayName)continue;
-     const message=code==='name_taken'?'That display name is taken.':'Enter a valid display name (1–40 characters).';
-     $('#displayName').setCustomValidity(message);
-     $('#displayName').reportValidity();
-     return;
-    }
     throw Error(response.status===401?'Your session expired. Reload to sign in.':'Couldn’t save your preferences.');
    }
    const result=await response.json();
@@ -91,11 +83,10 @@ async function savePreferences(){
  finally{busy=false;updateForm();}
 }
 
-$('#displayName').addEventListener('input',()=>{$('#displayName').setCustomValidity('');});
 $('#preferencesForm').addEventListener('change',savePreferences);
 $('#preferencesForm').addEventListener('submit',event=>{event.preventDefault();savePreferences();});
 $('#resetSettings').addEventListener('click',()=>{
- fill({...defaults,displayName:saved.displayName});savePreferences();
+ fill(defaults);savePreferences();
  if(donationPrivacy.anonymous||donationPrivacy.showAmount){$('#visibilityName').checked=true;saveDonationPrivacy();}
 });
 $('#retrySettings').addEventListener('click',savePreferences);
@@ -198,6 +189,7 @@ async function loadRoles(){
   if(!response.ok)throw Error('Could not load your roles. Try again.');
   const data=await response.json();
   if(data.status==='unavailable')throw Error(data.detail||'Discord roles are temporarily unavailable.');
+  if(data.displayName && saved){saved.displayName=data.displayName;showName();}
   const signature=JSON.stringify(data);
   if(signature===renderedRoles)return;
   renderedRoles=signature;
