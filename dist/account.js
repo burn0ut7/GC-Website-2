@@ -18,6 +18,15 @@ function updateForm(){$('#resetSettings').disabled=busy||saved===null||donationP
 
 function showName(){const name=saved?.displayName||me.name;$('#accountName').textContent=name;$('#initials').textContent=Array.from(name).slice(0,2).join('').toUpperCase();}
 
+function showAvatar(url){
+ const image=$('#discordAvatar'),initials=$('#initials');
+ image.hidden=true;initials.hidden=false;
+ if(!url){image.removeAttribute('src');return;}
+ image.onload=()=>{image.hidden=false;initials.hidden=true;};
+ image.onerror=()=>{image.hidden=true;initials.hidden=false;};
+ image.src=url;
+}
+
 const loadedSections=new Set();
 function showSection(){
  const section=['connections','roles'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';
@@ -47,7 +56,7 @@ async function loadAccount(){
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();$('#authState').hidden=true;$('#profile').hidden=false;showSection();
+  me=await response.json();saved=me.settings;fill(saved);$('#preferenceFields').disabled=false;$('#discordId').textContent=me.discordId;$('#accountId').textContent=me.id;showName();showAvatar(me.avatarUrl);$('#authState').hidden=true;$('#profile').hidden=false;showSection();
 
  }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 

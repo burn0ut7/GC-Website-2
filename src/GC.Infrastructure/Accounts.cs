@@ -4,12 +4,14 @@ namespace GC.Infrastructure;
 
 public static class Accounts
 {
-    public static async Task<(string Subject, string Name)?> DiscordIdentity(NpgsqlDataSource database, Guid user, CancellationToken token)
+    public readonly record struct LinkedDiscordUser(string Subject, string Name, string? AvatarHash);
+
+    public static async Task<LinkedDiscordUser?> DiscordIdentity(NpgsqlDataSource database, Guid user, CancellationToken token)
     {
-        await using var query = database.CreateCommand("SELECT subject,display_name FROM gc.external_identities WHERE provider='discord' AND user_id=$1");
+        await using var query = database.CreateCommand("SELECT subject,display_name,avatar_hash FROM gc.external_identities WHERE provider='discord' AND user_id=$1");
         query.Parameters.AddWithValue(user);
         await using var reader = await query.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? (reader.GetString(0), reader.GetString(1)) : null;
+        return await reader.ReadAsync(token) ? new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)) : null;
     }
 
     public static async Task<Guid> SignInDiscord(NpgsqlDataSource database, string subject, string name, CancellationToken token, string? avatarHash = null)

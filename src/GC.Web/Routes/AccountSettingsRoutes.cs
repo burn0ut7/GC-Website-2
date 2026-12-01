@@ -26,9 +26,14 @@ public static class AccountSettingsRoutes
         routes.MapGet("/profile", async (HttpContext context) =>
         {
             var id=User(context);
-            var (discordId,name)=((string,string))context.Items[typeof(AccountSettingsRoutes)]!;
+            var (discordId,name,avatarHash)=(Accounts.LinkedDiscordUser)context.Items[typeof(AccountSettingsRoutes)]!;
+            var avatarUrl = avatarHash is not null
+                ? $"https://cdn.discordapp.com/avatars/{discordId}/{avatarHash}.png?size=128"
+                : ulong.TryParse(discordId, out var snowflake)
+                    ? $"https://cdn.discordapp.com/embed/avatars/{(snowflake >> 22) % 6}.png"
+                    : null;
             var settings=await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,context.RequestAborted);
-            return Results.Ok(new {id,discordId,name,settings});
+            return Results.Ok(new {id,discordId,name,avatarUrl,settings});
         });
         routes.MapGet("", async Task<IResult> (HttpContext context) => Results.Ok(
             await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), context.RequestAborted)));
