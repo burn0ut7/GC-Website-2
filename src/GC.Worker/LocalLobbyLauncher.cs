@@ -58,6 +58,8 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
         var directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GC Website","mission-launch",job.RequestId.ToString("N"));
         string FileInRun(string name)=>Path.Combine(directory,name);
         var scenario=job.Manifest.GetProperty("scenario").GetString()!;
+        using var activity = new LobbyStartupActivity(directory, scenario);
+        var nextActivityRead = DateTime.MinValue;
         string hash="";
         Process? launcher=null;
         try
@@ -97,9 +99,36 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
 
             async Task WaitFor(string file)
             {
-                while(!File.Exists(FileInRun(file)))
+                while(true)
                 {
-                    if(launcher?.HasExited==true)throw new InvalidDataException($"Start-GCMission.bat exited before confirming startup (exit code {launcher.ExitCode}). Check the console and verify the host has the current GC Lobby launcher.");
+                    bool received = File.Exists(FileInRun(file));
+                    bool exited = launcher?.HasExited == true;
+                    if (received || exited || DateTime.UtcNow >= nextActivityRead)
+                    {
+                        nextActivityRead = DateTime.UtcNow.AddSeconds(2);
+                        if (activity.Read() is { } snapshot)
+                        {
+                            try
+                            {
+                                await using var update = db.CreateCommand("""
+                                    UPDATE gc.mission_launch_requests
+                                    SET outcome = coalesce(outcome,'{}'::jsonb) || jsonb_build_object('progress',
+                                        coalesce(outcome->'progress','{}'::jsonb) || jsonb_build_object('activity',$4::jsonb))
+                                    WHERE server_id=$1 AND request_id=$2 AND claim_id=$3 AND status='running'
+                                    """);
+                                update.Parameters.AddWithValue(Server);
+                                update.Parameters.AddWithValue(job.RequestId);
+                                update.Parameters.AddWithValue(job.ClaimId);
+                                update.Parameters.AddWithValue(snapshot);
+                                await update.ExecuteNonQueryAsync(ct);
+                                activity.Published(snapshot);
+                            }
+                            catch (NpgsqlException ex) { log.LogDebug(ex, "Could not report GC Lobby startup activity"); }
+                        }
+                    }
+                    if (activity.Failure is { } reason) throw new InvalidDataException(reason);
+                    if (received) return;
+                    if(exited)throw new InvalidDataException($"Start-GCMission.bat exited before confirming startup (exit code {launcher!.ExitCode}). Check the console and verify the host has the current GC Lobby launcher.");
                     if(DateTime.UtcNow-started>Deadline)throw new InvalidDataException("Start-GCMission.bat timed out waiting for mission startup.");
                     await Task.Delay(500,ct);
                 }

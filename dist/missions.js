@@ -180,11 +180,18 @@ async function monitor() {
     const entries=[[report.queuedAt,'Website queued the mission.'],
       [report.claimedAt,'Game host received the mission and began launch preparation.'],
       [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],
-      [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.'],
-      [report.finishedAt,report.status==='completed'?'Server confirmed mission startup (PID '+report.processId+').':
-        (report.detail || 'Launch failed. Check launcher.log on the game host.')]];
+      [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.']];
     const log=$('launchLog');
-    log.replaceChildren(...entries.filter(([time])=>time).map(([time,message])=>node('li',new Date(time).toLocaleTimeString()+' — '+message)));
+    const lines=entries.filter(([time])=>time).map(([time,message])=>new Date(time).toLocaleTimeString()+' — '+message);
+    lines.push(...(report.activity || []));
+    if(report.finishedAt) lines.push(new Date(report.finishedAt).toLocaleTimeString()+' — '+(report.status==='completed'
+      ? 'Server confirmed mission startup (PID '+report.processId+').'
+      : report.detail || 'Launch failed. Check launcher.log on the game host.'));
+    lines.forEach((line,i)=>{
+      if(!log.children[i]) log.append(node('li',line));
+      else if(log.children[i].textContent!==line) log.children[i].textContent=line;
+    });
+    while(log.children.length>lines.length) log.lastElementChild.remove();
     log.hidden=!log.childElementCount;
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
       $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
