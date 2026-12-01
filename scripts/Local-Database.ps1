@@ -73,6 +73,33 @@ function Invoke-PgTool($name, [string[]]$arguments) {
 function Read-LocalSecret($secure) {
     return [Net.NetworkCredential]::new('', $secure).Password
 }
+function Test-PostgresRuntime($bin, $root) {
+    $exe = Join-Path $bin 'postgres.exe'
+    if ([IO.Path]::GetFullPath($bin) -eq [IO.Path]::GetFullPath((Join-Path $root 'tools/pgsql/bin'))) {
+        # Fingerprint the executable files from the SHA256-pinned EDB archive in Install-PortablePostgres.
+        $entries = @(Get-ChildItem -LiteralPath $bin -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object {
+            $_.Name.ToLowerInvariant() + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash
+        })
+        [Array]::Sort($entries,[StringComparer]::Ordinal)
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($entries -join "`n")))).Replace('-','') }
+        finally { $sha.Dispose() }
+        if ($hash -eq '6AC737CC5A961F73946AB5807F3C397681B95FF2C19976EB0BB22FC44DD429FB') {
+            Write-Host 'PostgreSQL bin executables and DLLs match the pinned 17.12 Windows package.'
+        } else { Write-Warning "Installed PostgreSQL bin executables or DLLs differ from the pinned 17.12 package (SHA256 $hash)." }
+    }
+    for ($i = 1; $i -le 8; $i++) {
+        $process = Start-Process $exe -ArgumentList '-V' -WindowStyle Hidden -PassThru
+        try {
+            if (!$process.WaitForExit(5000)) {
+                $process.Kill()
+                throw 'postgres.exe -V timed out before opening a database.'
+            }
+            if ($process.ExitCode) { throw ('postgres.exe -V exited with 0x{0:X8} before opening a database.' -f $process.ExitCode) }
+        } finally { $process.Dispose() }
+    }
+    Write-Host 'PostgreSQL completed eight standalone version checks.'
+}
 function Test-IsolatedPostgres($bin, $root) {
     # Use a fresh cluster with the installed binaries, independently of the site's data and configuration.
     $probe = Join-Path $root ('postgres-test-' + [guid]::NewGuid().ToString('N'))
@@ -82,12 +109,15 @@ function Test-IsolatedPostgres($bin, $root) {
     $removeProbe = $true
     $ctl = Join-Path $bin 'pg_ctl.exe'
     $probeLog = Join-Path $root 'postgres-isolation-test.log'
+    $dumpFolder = $null
     New-Item -ItemType Directory -Path $probe -ErrorAction Stop | Out-Null
     try {
         $env:PGPASSWORD = [guid]::NewGuid().ToString('N')
         [IO.File]::WriteAllText($passwordFile, $env:PGPASSWORD)
         & (Join-Path $bin 'initdb.exe') -D $cluster -U postgres -A scram-sha-256 -E UTF8 --locale=C "--pwfile=$passwordFile" *> $null
         if ($LASTEXITCODE) { throw 'Could not initialize the isolated test cluster.' }
+        $dumpFolder = Join-Path $cluster 'crashdumps'
+        New-Item -ItemType Directory -Path $dumpFolder -ErrorAction Stop | Out-Null
         $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
         $socket.Start()
         try { $port = $socket.LocalEndpoint.Port } finally { $socket.Stop() }
@@ -121,6 +151,19 @@ function Test-IsolatedPostgres($bin, $root) {
                 $LASTEXITCODE -eq 3
             }
         }
+        if ($dumpFolder) {
+            $dump = Get-ChildItem -LiteralPath $dumpFolder -Filter '*.dmp' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($dump) {
+                $savedDump = Join-Path $root 'postgres-isolation-latest.dmp'
+                try {
+                    Copy-Item -LiteralPath $dump.FullName -Destination $savedDump -Force -ErrorAction Stop
+                    Write-Host "Captured isolated PostgreSQL crash dump for local debugging at $savedDump."
+                } catch {
+                    $removeProbe = $false
+                    Write-Warning "Could not copy the isolated PostgreSQL dump from $dumpFolder."
+                }
+            }
+        }
         if ($removeProbe -and ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($probe)) -eq [IO.Path]::GetFullPath($root).TrimEnd('\','/'))) {
             Remove-Item -LiteralPath $probe -Recurse -Force
         } else { Write-Warning "Retained the isolated test directory at $probe." }
@@ -129,7 +172,7 @@ function Test-IsolatedPostgres($bin, $root) {
 function Write-PostgresCrashDiagnostic($bin, $root) {
     $logFile = Join-Path $root 'postgres.log'
     $lastCrash = Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue |
-        Select-String -Pattern 'process \(PID \d+\) was terminated by exception 0x[0-9A-Fa-f]+' | Select-Object -Last 1
+        Select-String -Pattern 'process(?: \(PID \d+\))? was terminated by exception 0x[0-9A-Fa-f]+' | Select-Object -Last 1
     if ($lastCrash) {
         Write-Host "Latest PostgreSQL crash in the log: $($lastCrash.Line)"
         $exe = Join-Path $bin 'postgres.exe'
@@ -137,6 +180,7 @@ function Write-PostgresCrashDiagnostic($bin, $root) {
             Where-Object { $_.Message -and $_.Message.IndexOf($exe, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
             Select-Object -First 1
         if ($event) { Write-Host $event.Message }
+        try { Test-PostgresRuntime $bin $root } catch { Write-Warning "PostgreSQL runtime check: $($_.Exception.Message)" }
         try { Test-IsolatedPostgres $bin $root } catch { Write-Warning "Isolation result: $($_.Exception.Message)" }
     }
 }

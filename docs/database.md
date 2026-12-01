@@ -63,6 +63,8 @@ For a recoverable site snapshot, pause website and worker writes, dump the datab
 
 On Windows, `Launch.cmd` checks the managed PostgreSQL connection before stopping the existing website processes. A successful authenticated `SELECT 1` lets startup proceed immediately, even if the log contains earlier crashes. If the check fails and the log records a native process crash, the launcher shows the latest crash and matching Windows application event. It tests the installed database binaries with a temporary cluster on another loopback port. When that test passes and a managed backup exists, it rehearses restoring the newest backup into the temporary cluster. The test prints its result and keeps its server log in `data/postgres-isolation-test.log`. Production continues using its configured database.
 
+On a native crash, startup also checks the managed installation's bin executables and DLLs against the pinned Windows package and runs eight standalone version probes. A version probe that crashes isolates a failure before PostgreSQL opens a cluster. If PostgreSQL produces a minidump during the temporary cluster test, startup keeps the latest one at `data/postgres-isolation-latest.dmp`. Keep dumps private because they can contain process memory.
+
 1. Use an isolated PostgreSQL instance. Provision the website role names and choose a new empty database. For a fresh managed installation, run Launch.cmd once to create its logins, stop the web and worker, and restore into a separately named empty database on that cluster. Keep the original database available until you verify recovery.
 2. With PGHOST, PGPORT and PGUSER set to the restore administrator, run the following commands. Stop if either fails.
 
