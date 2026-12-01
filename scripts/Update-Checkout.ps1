@@ -15,7 +15,7 @@ try {
     $start.RedirectStandardOutput = $true
     $probe = [Diagnostics.Process]::Start($start)
     try {
-        if (!$probe.WaitForExit(1800)) {
+        if (!$probe.WaitForExit(15000)) {
             & taskkill.exe /PID $probe.Id /T /F *> $null
             Write-Host 'Update check timed out. Starting the installed version.'
             return
@@ -25,8 +25,10 @@ try {
     } finally { $probe.Dispose() }
     if ($latest -eq $current) { return }
     if ($latest -notmatch '^[0-9a-f]{40}$') { throw 'Invalid remote version.' }
-    if (git status --porcelain) { throw 'Checkout has local changes.' }
+    $changes = @(git status --porcelain)
     if ($LASTEXITCODE) { throw 'Cannot inspect checkout.' }
+    if ($changes | Where-Object { $_ -cne ' M appsettings.json' }) { throw 'Checkout has local changes.' }
+    # Fast-forwarding preserves local settings and refuses an overlapping upstream edit.
     Write-Host 'Downloading website update...'
     git fetch --no-tags origin refs/heads/main
     if ($LASTEXITCODE) { throw 'Download failed.' }
