@@ -80,14 +80,16 @@ try {
         return
     }
     if ($site.DatabaseTask) {
-        $before = (Get-ScheduledTaskInfo -TaskName $site.DatabaseTask).LastRunTime
-        Start-ScheduledTask -TaskName $site.DatabaseTask
+        $databaseTask = Get-ScheduledTask -TaskName $site.DatabaseTask
+        $before = ($databaseTask | Get-ScheduledTaskInfo).LastRunTime
+        $alreadyRunning = $databaseTask.State -eq 'Running'
+        if (!$alreadyRunning) { $databaseTask | Start-ScheduledTask }
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             Start-Sleep -Milliseconds 250
             $task = Get-ScheduledTask -TaskName $site.DatabaseTask
             $info = Get-ScheduledTaskInfo -TaskName $site.DatabaseTask
-            if ($info.LastRunTime -ne $before -and $task.State -eq 'Ready') {
+            if (($alreadyRunning -or $info.LastRunTime -ne $before) -and $task.State -eq 'Ready') {
                 if ($info.LastTaskResult -ne 0) { throw 'Managed PostgreSQL recovery failed before switching the website.' }
                 break
             }

@@ -24,8 +24,9 @@ function Assert-ClusterOwner {
         throw 'Cannot verify the process, data directory and port for this website cluster.'
     }
 }
-$guard = [IO.File]::Open((Join-Path $DataRoot 'postgres-recovery.lock'),'OpenOrCreate','Write','None')
+$failureLog = Join-Path $DataRoot 'postgres-recovery-error.log'
 try {
+    $guard = [IO.File]::Open((Join-Path $DataRoot 'postgres-recovery.lock'),'OpenOrCreate','Write','None')
     $status = Get-ClusterStatus
     if ($status -eq 0) {
         Assert-ClusterOwner
@@ -68,4 +69,9 @@ try {
     } finally { $start.Dispose() }
     Assert-ClusterOwner
     if ((Get-ListenerStatus) -ne 0) { throw 'PostgreSQL started but is not accepting connections.' }
-} finally { $guard.Dispose() }
+} catch {
+    ('{0:u} {1}' -f (Get-Date), $_.Exception.Message) | Set-Content -LiteralPath $failureLog -ErrorAction SilentlyContinue
+    throw
+} finally {
+    if ($guard) { $guard.Dispose() }
+}

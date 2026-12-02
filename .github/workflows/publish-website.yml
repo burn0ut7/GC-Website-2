@@ -39,3 +39,32 @@ jobs:
         run: |
           Compress-Archive -Path "$env:RUNNER_TEMP/website/*" -DestinationPath "$env:RUNNER_TEMP/website.zip"
           gh release create "web-$env:GITHUB_SHA" "$env:RUNNER_TEMP/website.zip" --target $env:GITHUB_SHA --title "Website $($env:GITHUB_SHA.Substring(0,7))" --notes "IIS website package for $env:GITHUB_SHA."
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  deploy:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Deploy package and verify the live site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit will deploy after its package publishes."
+            exit 0
+          fi
+          request=$(jq -nc --arg sha "$GITHUB_SHA" '{ref:"main", inputs:{operation:"update", revision:$sha}}')
+          run=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/site-operations.yml/dispatches" \
+            --input - --jq '.workflow_run_id' <<< "$request")
+          [[ "$run" =~ ^[0-9]+$ ]]
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 8 --exit-status

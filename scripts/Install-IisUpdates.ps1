@@ -39,10 +39,15 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Destination $helper -Force
         $taskName = "GC Website Database - $SiteName"
         $owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        $identity = New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Limited
+        # Match the elevated launcher that provisioned this cluster. pg_ctl
+        # creates the restricted database process for Windows.
+        $identity = New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Highest
         $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Bin "{1}" -DataRoot "{2}" -Port {3}' -f $helper,$ManagedBin,$ManagedRoot,$ManagedPort
         $repair = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arguments
-        Register-ScheduledTask -TaskName $taskName -Action $repair -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $identity -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew) -Force | Out-Null
+        $boot = New-ScheduledTaskTrigger -AtStartup
+        $watch = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2)) -RepetitionInterval (New-TimeSpan -Minutes 2)
+        $databaseSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
+        Register-ScheduledTask -TaskName $taskName -Action $repair -Trigger @($boot, $watch) -Principal $identity -Settings $databaseSettings -Force | Out-Null
         $state.DatabaseTask = $taskName
     }
     $state | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')

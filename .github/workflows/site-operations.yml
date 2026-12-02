@@ -20,6 +20,9 @@ on:
       recording:
         description: Recording UUID for playback checks or session UUID for check-session
         type: string
+      revision:
+        description: Published revision for automatic update
+        type: string
 
 permissions:
   contents: read
@@ -38,6 +41,7 @@ jobs:
       OPERATION: ${{ inputs.operation }}
       SERVER: ${{ inputs.server }}
       RECORDING: ${{ inputs.recording }}
+      REVISION: ${{ inputs.revision }}
       ORIGIN: https://new.globalconflicts.net
     steps:
       - name: Request and verify operation
@@ -47,7 +51,12 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
-            update) gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
+            update)
+              if [[ -n "$REVISION" && "$REVISION" != "$GITHUB_SHA" ]]; then
+                echo "A newer main commit will deploy after its package publishes."
+                exit 0
+              fi
+              gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             diagnostics) ;;
