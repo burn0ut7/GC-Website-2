@@ -1,3 +1,5 @@
+import { actorIcon } from "./playback-icons.mjs";
+
 /** Recorded facts only. Interpolation is limited to adjacent, continuous samples. */
 export const position = (d) =>
   d.position ?? (d.transform?.length === 12 ? d.transform.slice(9, 12) : null);
@@ -15,6 +17,66 @@ export function heading(data) {
 export const label = (p) =>
   (p ?? "").split("/").pop().replace(/\.et$/i, "").replace(/_/g, " ") ||
   "Unknown";
+
+const aiRoles = new Map(Object.entries({
+  amg: "Assistant Machine Gunner",
+  assistantmachinegunner: "Assistant Machine Gunner",
+  ammo: "Ammo Bearer",
+  ammobearer: "Ammo Bearer",
+  antitank: "Anti-Tank",
+  lat: "Anti-Tank",
+  mat: "Anti-Tank",
+  hat: "Anti-Tank",
+  autorifleman: "Automatic Rifleman",
+  automaticrifleman: "Automatic Rifleman",
+  crew: "Crew",
+  driver: "Driver",
+  engineer: "Engineer",
+  grenadier: "Grenadier",
+  gl: "Grenadier",
+  helicoptercrew: "Helicopter Crew",
+  helicopterpilot: "Pilot",
+  leader: "Leader",
+  leadersquad: "Squad Leader",
+  leaderteam: "Team Leader",
+  machinegunner: "Machine Gunner",
+  mg: "Machine Gunner",
+  marksman: "Marksman",
+  medic: "Medic",
+  mortar: "Mortar Crew",
+  officer: "Officer",
+  pilot: "Pilot",
+  radiooperator: "Radio Operator",
+  radioscout: "Radio Scout",
+  rifleman: "Rifleman",
+  rto: "Radio Operator",
+  sapper: "Sapper",
+  scout: "Scout",
+  sharpshooter: "Sharpshooter",
+  sniper: "Sniper",
+  specialforces: "Special Forces",
+  spotter: "Spotter",
+  squadleader: "Squad Leader",
+  squadleaderalt: "Squad Leader",
+  sl: "Squad Leader",
+  teamleader: "Team Leader",
+  tl: "Team Leader",
+  unarmed: "Unarmed",
+  unnarmed: "Unarmed",
+}));
+
+function aiRole(data) {
+  const words = label(data.prefab).toLowerCase().split(/[^a-z0-9]+/);
+  for (let i = 0; i < words.length; i++) {
+    const role = aiRoles.get(words.slice(i, i + 3).join("")) ??
+      aiRoles.get(words.slice(i, i + 2).join("")) ?? aiRoles.get(words[i]);
+    if (role) return role;
+  }
+  const icon = actorIcon(data)?.name ?? data.iconName;
+  const category = /^EditableEntity_Character_(\w+)$/.exec(icon ?? "")?.[1];
+  return aiRoles.get(category?.toLowerCase().replace(/_/g, "")) ?? "AI";
+}
+
 export const factionKey = (data) => data.faction?.trim() || "Unknown";
 // Viewer defaults, not inferred alliances or engine faction colors.
 export function factionColor(key) {
@@ -80,9 +142,8 @@ export function buildModel(records, players = []) {
         states: [],
         positions: [],
         voice: { local: [], radio: [] },
-        name:
-          names.get(d.playerIdentity) ||
-          `${d.kind === "ai" ? "AI · " : ""}${label(d.prefab)}${d.kind === "ai" ? " · " + d.entity : ""}`,
+        name: d.kind === "ai" ? aiRole(d) : label(d.prefab)
+          .replace(/^Character\s+/i, "").replace(/^USSR\s+/i, ""),
         kind: d.kind,
       });
     const actor = actors.get(d.entity);
@@ -231,9 +292,7 @@ export function actorNameAt(model, actor, time) {
   const index = latest(actor.states, time);
   const identity = index >= 0 ? actor.states[index].data.playerIdentity : "";
   if (identity) return model.names.get(identity) || "Player";
-  return label(actor.spawn.data.prefab)
-    .replace(/^Character\s+/i, "")
-    .replace(/^USSR\s+/i, "");
+  return actor.name;
 }
 export function shotAt(shot, time, ttl = 3000) {
   const r = shot.shot,
