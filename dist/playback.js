@@ -25,6 +25,7 @@ import { actorIcon } from "./playback-icons.mjs";
 import { unitSymbolSize } from "./playback-unit-scale.mjs";
 import { drawVehicle } from "./playback-vehicles.mjs";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
+import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
   contourIntervalForScale,
@@ -1156,6 +1157,13 @@ function paintRecording() {
       const from = screen(ray.from),
         to = screen(ray.to),
         direction = ray.evidence.includes("direction");
+      if (shot.shot.type === "grenade") {
+        ctx.fillStyle = ray.confirmed ? "#ff624e" : "#ffdd74";
+        ctx.beginPath();
+        ctx.arc(...from, 4, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       ctx.fillStyle = "#ffdd74";
       ctx.beginPath();
       ctx.arc(...from, 3, 0, Math.PI * 2);
@@ -1176,6 +1184,8 @@ function paintRecording() {
         ctx.fill();
       }
     }
+  if (checked("explosions"))
+    drawExplosions(ctx, model.explosions, clock, screen, view.scale);
 }
 function sizeMap() {
   const rect = canvas.getBoundingClientRect(),
@@ -1520,6 +1530,7 @@ for (const id of [
   "vegetation",
   "labels",
   "shots",
+  "explosions",
   "facing",
   "showActorIcons",
   "worldScaleUnits",

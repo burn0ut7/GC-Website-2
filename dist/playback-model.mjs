@@ -56,6 +56,7 @@ export function buildModel(records, players = []) {
     actors = new Map(),
     mapStates = new Map(),
     shots = new Map(),
+    explosions = [],
     events = [],
     gaps = [];
   const names = new Map(players.map((p) => [p.identity, p.name]));
@@ -66,6 +67,7 @@ export function buildModel(records, players = []) {
       shots.set(row.data.projectileId, { shot: row, points: [] });
   for (const row of rows) {
     const d = row.data;
+    if (row.type === "detonation") explosions.push(row);
     if (row.type === "map-state") {
       if (!mapStates.has(d.faction)) mapStates.set(d.faction, []);
       mapStates.get(d.faction).push(row);
@@ -146,7 +148,8 @@ export function buildModel(records, players = []) {
     if (row.type === "gap") gaps.push(row);
   }
   events.sort((a, b) => a.timeMs - b.timeMs || a.sequence - b.sequence);
-  return { rows, actors, shots, events, gaps, players, names, mapStates };
+  explosions.sort((a, b) => a.timeMs - b.timeMs || a.sequence - b.sequence);
+  return { rows, actors, shots, explosions, events, gaps, players, names, mapStates };
 }
 export function actorAt(
   model,
@@ -236,6 +239,15 @@ export function shotAt(shot, time, ttl = 3000) {
   const r = shot.shot,
     d = r.data;
   if (r.timeMs > time) return null;
+  if (r.type === "grenade") {
+    const last = shot.points.findLast(
+      (p) => p.timeMs <= time && (p.type === "projectile-sample" || p.type === "impact" || p.type === "detonation"),
+    );
+    const contact = last && last.type !== "projectile-sample";
+    if (!last || time - last.timeMs > (contact ? ttl : 600)) return null;
+    return { from: last.data.position, to: last.data.position, confirmed: contact,
+      evidence: contact ? "Recorded grenade contact" : "Sampled grenade position", actor: d.entity };
+  }
   const impact = shot.points.findLast(
     (p) => p.timeMs <= time && ["impact", "detonation"].includes(p.type),
   );
