@@ -12,12 +12,13 @@ on:
           - restart
           - diagnostics
           - check-playback
+          - check-playback-voice
           - check-session
       server:
-        description: Server UUID for check-playback
+        description: Server UUID for playback or session checks
         type: string
       recording:
-        description: Recording UUID for check-playback or session UUID for check-session
+        description: Recording UUID for playback checks or session UUID for check-session
         type: string
 
 permissions:
@@ -50,7 +51,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             diagnostics) ;;
-            check-playback|check-session)
+            check-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
             *) exit 1 ;;
@@ -65,6 +66,11 @@ jobs:
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
           if [[ "$OPERATION" == check-session ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/session/$SERVER/$RECORDING" | jq .
+            exit 0
+          fi
+          if [[ "$OPERATION" == check-playback-voice ]]; then
+            curl -fsS --max-time 60 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING/voice" |
+              jq -e '. as $r | $r, (if $r.completeScan then true else error("Voice scan exceeded the archive read limit") end)'
             exit 0
           fi
           if [[ "$OPERATION" == check-playback ]]; then

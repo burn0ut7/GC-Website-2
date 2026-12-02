@@ -33,6 +33,7 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);
+        group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}/voice", CheckPlaybackVoice);
         group.MapGet("/diagnostics/session/{server:guid}/{mission:guid}", CheckSession);
         group.MapPost("/update", () => Signal(110));
         group.MapPost("/restart", () => Signal(111));
@@ -103,6 +104,17 @@ internal static class SiteOperations
         return Results.Ok(new { status = info.GetProperty("status"), closed = info.GetProperty("closed"),
             recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords,
             memberRole = await roles.CheckMemberRole(ct) });
+    }
+
+    private static async Task<IResult> CheckPlaybackVoice(Guid server, Guid recording, NpgsqlDataSource db,
+        IConfiguration configuration, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        var archive = configuration["Ingest:ArchivePath"];
+        if (string.IsNullOrWhiteSpace(archive) || !Path.IsPathFullyQualified(archive))
+            return Results.Problem("Recording archive is unconfigured.", statusCode: 503);
+        PrivatePath.EnsureOutsideWebRoot(archive, environment.WebRootPath);
+        var report = await RecordingVoiceActivity.Read(db, archive, server, recording, ct);
+        return report is null ? Results.NotFound() : Results.Ok(report);
     }
 
     private static IResult Signal(int eventId)
