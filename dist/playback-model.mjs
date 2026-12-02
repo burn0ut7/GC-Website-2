@@ -19,6 +19,9 @@ export const label = (p) =>
   "Unknown";
 
 const aiRoles = new Map(Object.entries({
+  aat: "Assistant Anti-Tank",
+  ar: "Automatic Rifleman",
+  at: "Anti-Tank",
   amg: "Assistant Machine Gunner",
   assistantmachinegunner: "Assistant Machine Gunner",
   ammo: "Ammo Bearer",
@@ -29,9 +32,20 @@ const aiRoles = new Map(Object.entries({
   hat: "Anti-Tank",
   autorifleman: "Automatic Rifleman",
   automaticrifleman: "Automatic Rifleman",
+  coy2ic: "Company 2IC",
+  coyco: "Company Commander",
   crew: "Crew",
+  crewcommander: "Crew Commander",
+  crewdriver: "Crew Driver",
+  crewgunner: "Crew Gunner",
+  cw: "Section Commander",
+  dpl: "Deputy Platoon Commander",
   driver: "Driver",
+  droneco: "Drone Team Leader",
+  dronedropper: "Drone Operator",
+  dronefpv: "Drone Operator",
   engineer: "Engineer",
+  fo: "Forward Observer",
   grenadier: "Grenadier",
   gl: "Grenadier",
   helicoptercrew: "Helicopter Crew",
@@ -42,20 +56,29 @@ const aiRoles = new Map(Object.entries({
   machinegunner: "Machine Gunner",
   mg: "Machine Gunner",
   marksman: "Marksman",
+  med: "Medic",
   medic: "Medic",
   mortar: "Mortar Crew",
+  mortarcrew: "Mortar Crew",
   officer: "Officer",
   pilot: "Pilot",
+  platoonleader: "Platoon Leader",
+  platoonsergeant: "Platoon Sergeant",
+  psg: "Platoon Sergeant",
   radiooperator: "Radio Operator",
   radioscout: "Radio Scout",
+  rf: "Rifleman",
   rifleman: "Rifleman",
+  riflemanlat: "Anti-Tank",
   rto: "Radio Operator",
   sapper: "Sapper",
   scout: "Scout",
   sharpshooter: "Sharpshooter",
+  seniorrifleman: "Senior Rifleman",
   sniper: "Sniper",
   specialforces: "Special Forces",
   spotter: "Spotter",
+  sr: "Senior Rifleman",
   squadleader: "Squad Leader",
   squadleaderalt: "Squad Leader",
   sl: "Squad Leader",
@@ -72,6 +95,7 @@ function aiRole(data) {
       aiRoles.get(words.slice(i, i + 2).join("")) ?? aiRoles.get(words[i]);
     if (role) return role;
   }
+  if (words[0] === "character" && words.slice(2).includes("pl")) return "Platoon Leader";
   const icon = actorIcon(data)?.name ?? data.iconName;
   const category = /^EditableEntity_Character_(\w+)$/.exec(icon ?? "")?.[1];
   return aiRoles.get(category?.toLowerCase().replace(/_/g, "")) ?? "AI";
