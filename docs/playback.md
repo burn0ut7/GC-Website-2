@@ -82,7 +82,7 @@ Final verification (2026-11-02): Release build passed with no warnings/errors; t
 
 ## Factions and shot-evidence follow-up
 
-Faction filters are populated from recorded spawn/appearance states. US defaults blue, USSR red, FIA green, CIV purple; unknown or custom keys use neutral gray. Color pickers customize this visit only. These are viewer colors, not an authoritative game color table or inferred BLUFOR/OPFOR alliances. Current actor affiliation follows seek time; shot evidence retains firing-time affiliation. Circles, triangles and rectangles distinguish players, AI and vehicles regardless of color. The current real capture contains US only.
+Faction filters are populated from recorded spawn and appearance states. US defaults to blue, USSR to red, FIA to green, and CIV to purple. Custom factions receive a consistent viewer color based on their recorded key. Actors without a recorded faction use neutral gray. The color pickers override these defaults in the viewer. Player names in the unit list and on the map use the faction color at the playhead. Shot evidence retains firing-time affiliation. Circles, triangles and rectangles distinguish players, AI and vehicles.
 
 Producer investigation: GC_StatsCharacterTracker.c registers OnProjectileShot and passes the projectile to GC_TelemetryRecorder.RecordShot. That method reads projectile.GetOrigin() and movement velocity, without a muzzle position argument. RecordDamage reads damage.hitPosition and attempts ProjectileId(damage.damageSource,false); this capture has unset zero positions and empty projectile references. No exact firing-to-impact evidence can be reconstructed from those fields.
 

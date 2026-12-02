@@ -728,6 +728,13 @@ function renderFactions(preserve = false) {
     $("factions").append(row);
   }
 }
+function renderActorFaction(badge, title, actor) {
+  const state = actorAt(model, actor, clock, false);
+  const color = state ? colorFor(state.faction) : "";
+  badge.textContent = state ? state.faction : "Not present";
+  badge.style.color = color;
+  title.style.color = state?.kind === "player" ? color : "";
+}
 function renderActors() {
   const search = $("search").value.toLowerCase();
   $("actors").replaceChildren();
@@ -755,10 +762,7 @@ function renderActors() {
     button.append(title);
     const badge = document.createElement("small");
     badge.className = "actor-faction";
-    badge.dataset.actor = actor.id;
-    const badgeState = actorAt(model, actor, clock, false);
-    badge.textContent = badgeState ? badgeState.faction : "Not present";
-    badge.style.color = badgeState ? colorFor(badgeState.faction) : "";
+    renderActorFaction(badge, title, actor);
     button.append(badge);
     button.setAttribute("aria-pressed", String(selected === actor.id));
     button.onclick = () => selectEntity(actor.id);
@@ -907,11 +911,8 @@ function update() {
       break;
     }
   }
-  for (const badge of $("actors").querySelectorAll(".actor-faction")) {
-    const actor = model.actors.get(badge.dataset.actor),
-      state = actorAt(model, actor, clock, false);
-    badge.textContent = state ? state.faction : "Not present";
-    badge.style.color = state ? colorFor(state.faction) : "";
+  for (const title of $("actors").querySelectorAll(".actor-name")) {
+    renderActorFaction(title.nextElementSibling, title, model.actors.get(title.dataset.actor));
   }
   $("timeline").value = clock;
   $("clock").textContent =
