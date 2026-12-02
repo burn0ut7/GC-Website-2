@@ -1112,6 +1112,11 @@ function paintRecording() {
         ctx.stroke();
       }
       ctx.restore();
+      if (sizing.simple && state.voice) {
+        // Overview dots are too small to contain a readable channel icon.
+        // Draw it to the left in screen pixels, clear of the pointer and name.
+        drawVoiceGlyph(ctx, [p[0] - radius - 13, p[1]], state.voice);
+      }
       if (selected === actor.id) {
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = "#fff";
