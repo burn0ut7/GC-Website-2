@@ -6,7 +6,7 @@ export class BakedTerrain {
     this.changed = changed;
     this.failed = failed;
     this.canvas = document.createElement("canvas");
-    this.canvas.className = "terrain-canvas";
+    this.canvas.className = "terrain-canvas baked-terrain-canvas";
     this.canvas.setAttribute("aria-hidden", "true");
     this.ctx = this.canvas.getContext("2d", { alpha: false });
     overlay.before(this.canvas);
@@ -87,16 +87,49 @@ export class BakedTerrain {
     return this.contour.image;
   }
 
-  paint(view, width, height, dpr) {
+  paint(view, width, height, dpr, zooming = false, exact = false) {
     if (!this.scene || width <= 0 || height <= 0) return;
+    const {mapImage, naturalImages, options} = this.scene;
+    const key = JSON.stringify([width, height, dpr, exact, options, Object.keys(naturalImages)]);
+    const camera = this.camera;
+    if (key === this.paintKey && this.mapImage === mapImage) {
+      const scale = view.scale / camera.scale;
+      const x = (camera.x - view.x) * view.scale + (width - camera.width * scale) / 2;
+      const y = (view.z - camera.z) * view.scale + (height - camera.height * scale) / 2;
+      // Overscan lets the browser move one canvas without rerasterizing terrain.
+      // A settled zoom repaints at its exact scale for sharp contours and buildings.
+      if ((scale === 1 || (zooming && scale <= 1.6)) && x <= 0 && y <= 0 &&
+          x + camera.width * scale >= width && y + camera.height * scale >= height) {
+        this.position(x, y, scale);
+        return;
+      }
+    }
+    const paintWidth = exact ? width : Math.ceil(width * 1.5);
+    const paintHeight = exact ? height : Math.ceil(height * 1.5);
+    const pixelRatio = exact ? dpr : Math.min(dpr, 4096 / Math.max(paintWidth, paintHeight),
+      Math.sqrt(8_000_000 / (paintWidth * paintHeight)));
+    this.rasterize(view, paintWidth, paintHeight, pixelRatio);
+    this.camera = {x: view.x, z: view.z, scale: view.scale, width: paintWidth, height: paintHeight};
+    const style = this.canvas.style;
+    style.width = `${paintWidth}px`;
+    style.height = `${paintHeight}px`;
+    this.position((width - paintWidth) / 2, (height - paintHeight) / 2, 1);
+    this.paintKey = key;
+    this.mapImage = mapImage;
+  }
+
+  position(x, y, scale) {
+    const transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+    if (this.canvas.style.transform !== transform) this.canvas.style.transform = transform;
+  }
+
+  rasterize(view, width, height, dpr) {
     const { mapConfig, mapImage, naturalImages, options } = this.scene;
-    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options, Object.keys(naturalImages)]);
-    if (key === this.paintKey && this.mapImage === mapImage) return;
     const { ctx, canvas } = this;
     const w = Math.round(width * dpr), h = Math.round(height * dpr);
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
     ctx.fillStyle = "#192017";
     ctx.fillRect(0, 0, width, height);
 
@@ -143,7 +176,5 @@ export class BakedTerrain {
         if (scale >= 0.25) raster(layer("powerLow"));
       }
     }
-    this.paintKey = key;
-    this.mapImage = mapImage;
   }
 }

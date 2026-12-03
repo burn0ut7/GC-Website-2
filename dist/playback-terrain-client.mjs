@@ -23,6 +23,7 @@ export class TerrainRenderer {
   update(scene, view, width, height, dpr, zooming) {
     if (this.legacy && this.scene?.mapConfig !== scene.mapConfig) this.useBakedTerrain();
     this.scene = scene;
+    this.zooming = zooming;
     if (this.legacy) {
       if (this.legacyData !== scene.terrainData) {
         this.legacyData = scene.terrainData;
@@ -43,11 +44,11 @@ export class TerrainRenderer {
     }
   }
 
-  paint(ctx, view, width, height) {
+  paint(ctx, view, width, height, exact = false) {
     if (this.legacy) {
       if (this.legacy.scene) this.legacy.paint(ctx, view, width, height);
     }
-    else this.baked.paint(view, width, height, ctx.getTransform().a);
+    else this.baked.paint(view, width, height, ctx.getTransform().a, this.zooming, exact);
   }
 
   exportStatus() {

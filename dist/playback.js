@@ -188,6 +188,7 @@ function message(text, error = false) {
   $("status").textContent = text;
 }
 function pause() {
+  if (playing && !exportJob) update();
   playing = false;
   transportControls.setPlaying(false);
 }
@@ -254,6 +255,7 @@ async function load(recording, selectedSummary) {
   abort = new AbortController();
   const signal = abort.signal;
   pause();
+  wheelZoom = null;
   controls(false);
   model = null;
   summary = null;
@@ -597,13 +599,18 @@ function renderMapFactions() {
   $("mapFaction").value = model.mapStates.has(selected) ? selected : "";
   $("mapFaction").disabled = !model.mapStates.size;
 }
+let mapCoverageState;
 function drawRecordedMap() {
   const state = mapStateAt(model, $("mapFaction").value, clock);
-  $("mapCoverage").textContent = !model.mapStates.size
-    ? "Map layers were not recorded."
-    : !state
-      ? "Map layers have not arrived at this time."
-      : `${state.markers.length} markers · ${state.shapes.length} shapes${state.markers.some((m) => !markerIcon(m) && !actorIcon(m) && !sovietMarker(m)) ? " · some symbols shown generically" : ""}${!state.markersAvailable ? " · shared markers unavailable" : ""}${!state.drawingsAvailable ? " · drawing integration unavailable" : ""}`;
+  const coverage = state ?? Boolean(model.mapStates.size);
+  if (coverage !== mapCoverageState) {
+    mapCoverageState = coverage;
+    $("mapCoverage").textContent = !model.mapStates.size
+      ? "Map layers were not recorded."
+      : !state
+        ? "Map layers have not arrived at this time."
+        : `${state.markers.length} markers · ${state.shapes.length} shapes${state.markers.some((m) => !markerIcon(m) && !actorIcon(m) && !sovietMarker(m)) ? " · some symbols shown generically" : ""}${!state.markersAvailable ? " · shared markers unavailable" : ""}${!state.drawingsAvailable ? " · drawing integration unavailable" : ""}`;
+  }
   if (!state) return;
   if (checked("mapShapes"))
     drawMapShapes(ctx, state.shapes, screen, view.scale, width, height);
@@ -805,20 +812,17 @@ function renderEvents() {
     ),
   );
   eventCursor = latest(model.events, clock);
-  const events = model.events.slice(0, eventCursor + 1).filter((r) => {
-    if (!["shot", "grenade", "damage", "death"].includes(r.type)) return false;
+  const events = [];
+  for (let i = eventCursor; i >= 0 && events.length <= eventLimit; i--) {
+    const r = model.events[i];
+    if (!["shot", "grenade", "damage", "death"].includes(r.type)) continue;
     const category = ["shot", "grenade"].includes(r.type) ? "shots" : "combat";
-    return (
-      categories.has(category) &&
-      (r.type === "gap" ||
-        eventActors(r, model).some((id) => {
-          const a = model.actors.get(id);
-          const state = a && eventActorAt(model, a, r);
-          return state && visible(state);
-        }))
-    );
-  });
-  events.reverse();
+    if (categories.has(category) && eventActors(r, model).some((id) => {
+      const actor = model.actors.get(id);
+      const state = actor && eventActorAt(model, actor, r);
+      return state && visible(state);
+    })) events.push(r);
+  }
   $("events").replaceChildren();
   for (const row of events.slice(0, eventLimit)) {
     const button = document.createElement("button");
@@ -903,10 +907,11 @@ function clearEntitySelection() {
   renderActors();
   update();
 }
-function seek(t) {
+function seek(t, refreshSidebar = true) {
   if (!summary) return;
   clock = Math.max(summary.fromMs, Math.min(loadedUntil, t));
-  update();
+  if (refreshSidebar) update();
+  else draw();
 }
 function update() {
   if (!model) return;
@@ -996,6 +1001,7 @@ function setFittedView(b, minimumScale = 0.01) {
 }
 let drawRequested = false;
 let zoomUntil = 0, zoomPending = false;
+let wheelZoom = null;
 function draw() { drawRequested = true; }
 const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
@@ -1026,8 +1032,8 @@ function paintTerrain() {
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
   try {
     terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,
-      performance.now() < zoomUntil);
-    terrainRenderer.paint(ctx, view, width, height);
+      !exportJob && performance.now() < zoomUntil);
+    terrainRenderer.paint(ctx, view, width, height, Boolean(exportJob));
   }
   catch(error) {terrainRenderer.fail(error);}
 }
@@ -1082,16 +1088,15 @@ function paintRecording() {
     drawMapLabels(ctx, mapLabels, view, width, height);
   if (!model) return;
   drawRecordedMap();
-  const worldScale = checked("worldScaleUnits");
+  const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const labelSize = checked("labels") ? unitLabelSize(view.scale, worldScale) : 0;
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
     const color = colorFor(state.faction);
     const p = screen(state.position);
-    const showIcon = checked("showActorIcons");
     let labelBounds = null;
-    const icon = checked("icons") ? actorIcon(state.data) : null;
+    const icon = actorIcon(state.data);
     const image = iconImage(icon);
     const baseRadius = state.kind === "vehicle" ? 19 : image || state.voice ? 14 : 7;
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale, baseRadius);
@@ -1225,6 +1230,7 @@ function sizeMap() {
 new ResizeObserver(() => { if (!exportJob) sizeMap(); }).observe(canvas);
 let pointer = null;
 canvas.onpointerdown = (e) => {
+  wheelZoom = null;
   pointer = {
     x: e.offsetX,
     y: e.offsetY,
@@ -1364,14 +1370,18 @@ canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY);
+    const delta = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? height : 1);
+    if (!delta) return;
+    const factor = Math.exp(-Math.max(-120, Math.min(120, delta)) * Math.log(1.15) / 100);
+    const scale = Math.max(minimumMapScale(), Math.min(30, (wheelZoom?.scale ?? view.scale) * factor));
+    wheelZoom = {scale, x: e.offsetX, y: e.offsetY};
   },
   { passive: false },
 );
-$("zoomIn").onclick = () => zoom(1.5);
-$("zoomOut").onclick = () => zoom(1 / 1.5);
-$("fit").onclick = () => fit();
-$("whole").onclick = () => fit(mapConfig?.bounds);
+$("zoomIn").onclick = () => { wheelZoom = null; zoom(1.5); };
+$("zoomOut").onclick = () => { wheelZoom = null; zoom(1 / 1.5); };
+$("fit").onclick = () => { wheelZoom = null; fit(); };
+$("whole").onclick = () => { wheelZoom = null; fit(mapConfig?.bounds); };
 let exportJob = null;
 const dialog = $("exportDialog");
 const download = $("downloadExport");
@@ -1387,6 +1397,7 @@ function exportEstimate() {
 }
 $("openExport").onclick = () => {
   if (!model || !summary) return;
+  wheelZoom = null;
   clearDownload();
   $("exportStatus").textContent = "";
   exportEstimate();
@@ -1480,9 +1491,13 @@ $("exportForm").onsubmit = async event => {
 };
 function togglePlayback() {
   if ($("play").disabled || !summary) return;
+  if (playing) {
+    pause();
+    return;
+  }
   if (clock >= summary.untilMs) seek(summary.fromMs);
-  playing = !playing;
-  transportControls.setPlaying(playing);
+  playing = true;
+  transportControls.setPlaying(true);
 }
 $("play").onclick = togglePlayback;
 document.addEventListener("keydown", (event) => {
@@ -1581,13 +1596,22 @@ $("showGrid").onchange = draw;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
-let previous = performance.now();
+let previous = performance.now(), sidebarAt = -Infinity;
 function tick(now) {
   transportControls.tick(now);
   const delta = Math.min(now - previous, 250);
   previous = now;
+  if (wheelZoom && !exportJob) {
+    const {scale, x, y} = wheelZoom;
+    const distance = Math.log(scale / view.scale);
+    const settled = Math.abs(distance) < 0.004;
+    if (distance) zoom(settled ? scale / view.scale : Math.exp(distance * (1 - Math.exp(-delta / 35))), x, y);
+    if (settled) wheelZoom = null;
+  }
   if (playing && summary) {
-    seek(clock + delta * Number($("speed").value));
+    const refreshSidebar = now - sidebarAt >= 100;
+    seek(clock + delta * Number($("speed").value), refreshSidebar);
+    if (refreshSidebar) sidebarAt = now;
     if (clock >= summary.untilMs) pause();
     else if (clock >= loadedUntil)
       message("Buffering · waiting for the next segment...");

@@ -150,7 +150,7 @@ export function buildModel(records, players = []) {
   // Index identities first; rendering still checks the recorded event times.
   for (const row of rows)
     if (row.type === "shot" || row.type === "grenade")
-      shots.set(row.data.projectileId, { shot: row, points: [] });
+      shots.set(row.data.projectileId, { shot: row, points: [], lastTime: row.timeMs });
   for (const row of rows) {
     const d = row.data;
     if (row.type === "detonation") explosions.push(row);
@@ -215,8 +215,11 @@ export function buildModel(records, players = []) {
       ) &&
       d.projectileId &&
       shots.has(d.projectileId)
-    )
-      shots.get(d.projectileId).points.push(row);
+    ) {
+      const shot = shots.get(d.projectileId);
+      shot.points.push(row);
+      shot.lastTime = Math.max(shot.lastTime, row.timeMs);
+    }
     if (
       [
         "shot",
@@ -321,7 +324,7 @@ export function actorNameAt(model, actor, time) {
 export function shotAt(shot, time, ttl = 3000) {
   const r = shot.shot,
     d = r.data;
-  if (r.timeMs > time) return null;
+  if (r.timeMs > time || time - shot.lastTime > ttl) return null;
   if (r.type === "grenade") {
     const last = shot.points.findLast(
       (p) => p.timeMs <= time && (p.type === "projectile-sample" || p.type === "impact" || p.type === "detonation"),

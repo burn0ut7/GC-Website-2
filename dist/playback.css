@@ -545,6 +545,7 @@ pre {
 
 /* Terrain composites independently from moving actors and interaction overlays. */
 .terrain-canvas { position:absolute; inset:0; pointer-events:none; }
+.baked-terrain-canvas { right:auto; bottom:auto; transform-origin:0 0; will-change:transform; }
 #map { position:relative; }
 
 /* Navigation overlays the map: hiding it exposes real map pixels, not a spacer.
