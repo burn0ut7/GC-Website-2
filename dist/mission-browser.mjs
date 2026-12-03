@@ -4,6 +4,23 @@ const sortFields={name:'displayName',type:'type',map:'map',author:'author',playe
   duration:'averageSeconds',last:'lastPlayedAt'};
 const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
+
+function matchesPlayerCount(mission,players,mode) {
+  if(!players)return true;
+  const max=maxPlayers(mission);
+  if(!(max>0))return false;
+  if(mode==='below')return max<=players;
+  if(mode==='above')return max>players;
+  return (mission.minPlayers ?? 1)<=players;
+}
+
+function comparePlayerCount(a,b,players,mode) {
+  const left=maxPlayers(a),right=maxPlayers(b);
+  if(mode==='below')return right-left;
+  if(mode==='above')return left-right;
+  return Math.abs(left-players)-Math.abs(right-players) || right-left;
+}
+
 export function createMissionBrowser({missions,modNames}) {
   const modIds=new Map(modNames.map((name,id)=>[normalize(name),id]));
   const rows=missions.map(mission=>({
@@ -12,16 +29,15 @@ export function createMissionBrowser({missions,modNames}) {
   }));
 
   function find(fields,order) {
-    const name=normalize(fields.name),players=Number(fields.players);
+    const name=normalize(fields.name),players=Number(fields.players),mode=fields.playerMode;
     const types=new Set(fields.type),maps=new Set(fields.map.map(normalize)),authors=new Set(fields.author.map(normalize));
     const tags=fields.label.map(normalize),mods=fields.mod.map(value=>modIds.get(normalize(value)));
     const matches=rows.filter(row=>{
-      const m=row.mission,max=maxPlayers(m);
+      const m=row.mission;
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
         (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
-        (!players || (max>0 && (fields.playerMode==='above' || players>=(m.minPlayers ?? 1)) &&
-          (fields.playerMode==='below' || players<=max)));
+        matchesPlayerCount(m,players,mode);
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
     if(sortField)matches.sort((a,b)=>{
@@ -31,6 +47,7 @@ export function createMissionBrowser({missions,modNames}) {
       const comparison=typeof x==='number'?x-y:collator.compare(x,y);
       return order.direction==='desc'?-comparison:comparison;
     });
+    else if(players)matches.sort((a,b)=>comparePlayerCount(a,b,players,mode));
     return matches;
   }
 

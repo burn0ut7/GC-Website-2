@@ -44,6 +44,11 @@ window.GCTables = (() => {
     search?.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(apply,180);},{signal:binding.signal});
     search?.form?.addEventListener('submit',e=>{e.preventDefault();apply();},{signal:binding.signal});
     update();
+    Object.defineProperty(query,'resetSort',{value:()=>{
+      query.sort='';
+      query.direction='asc';
+      update();
+    }});
     return query;
   }
   function local(table,{input,toolbar,label,prepare,keys,searchable=true}={}) {

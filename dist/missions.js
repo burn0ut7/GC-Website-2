@@ -1,4 +1,4 @@
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=4';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=5';
 import {searchableFilter} from './mission-filter.mjs?v=2';
 import {missionTypes} from './mission-types.mjs';
 let mapNames=[],addonGroups,mapName,missionFactions,missionFactionName,missionLabels;
@@ -79,9 +79,15 @@ function updateCatalog(resetPage=true) {
 }
 
 filters.addEventListener('input',event=>{
-  if(event.target.name && event.target.tagName!=='SELECT')updateCatalog();
+  if(!event.target.name || event.target.tagName==='SELECT')return;
+  if(event.target.name==='players')catalogOrder.resetSort();
+  updateCatalog();
 });
-filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')updateCatalog();});
+filters.addEventListener('change',event=>{
+  if(event.target.tagName!=='SELECT')return;
+  if(event.target.name==='playerMode')catalogOrder.resetSort();
+  updateCatalog();
+});
 filters.addEventListener('submit',event=>{event.preventDefault();updateCatalog();});
 filters.addEventListener('reset',()=>setTimeout(()=>{
   for(const sync of syncFilters.values())sync();
