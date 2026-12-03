@@ -1,6 +1,7 @@
 import english from './faction-names.en.json?v=faction-labels-1' with {type:'json'};
 
-export const missionTypes = {COOP:'CO-OP',TVT:'TVT',COTVT:'COTVT',TRNG:'Training',LOL:'LOL',TEST:'Testing',BROKEN:'Broken'};
+import {missionTypes} from './mission-types.mjs';
+export {missionTypes};
 
 export function mapName(metadata, maps) {
   const catalogMap = metadata?.map || metadata?.repositoryFacts?.terrain?.name;

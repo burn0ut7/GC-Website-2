@@ -1,6 +1,7 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-player-range-1">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-catalog-bootstrap-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+<link rel="modulepreload" href="/missions.js?v=mission-catalog-bootstrap-1">
 <script src="/table-controls.js"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -25,6 +26,7 @@
         <div class="mission-filter"><label for="filter-author">Author</label><select id="filter-author" name="author" disabled><option value="">All authors</option></select></div>
       </div>
     </form>
+    <p id="catalogStale" class="muted" role="status" hidden>Showing the last available catalog. Updates are temporarily unavailable.</p>
     <div class="catalog-feedback">
       <p id="catalogStatus" role="status">Loading missions…</p>
       <button id="retryCatalog" type="button" hidden>Retry</button>
@@ -74,4 +76,4 @@
   <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch history" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="confirmLoad">Launch mission</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><script type="module" src="/missions.js?v=mission-player-range-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-catalog-bootstrap-1"></script></body></html>

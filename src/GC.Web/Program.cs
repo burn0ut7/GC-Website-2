@@ -30,7 +30,9 @@ foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret
 }
 
 builder.Services.AddMemoryCache();
-builder.Services.AddOutputCache();
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+builder.Services.AddSingleton<CatalogBrowseCache>();
+builder.Services.AddHostedService(services => services.GetRequiredService<CatalogBrowseCache>());
 builder.Services.AddSingleton<MissionMods>();
 builder.Services.AddHttpClient("reforger-workshop", client =>
 {
@@ -149,7 +151,11 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseOutputCache();
+// Only these routes return the same public content to every visitor.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
+    (context.Request.Path.Equals("/missions", StringComparison.OrdinalIgnoreCase) ||
+     context.Request.Path.Equals("/api/catalog/browse", StringComparison.OrdinalIgnoreCase)),
+    branch => branch.UseResponseCompression());
 app.UseDefaultFiles();
 app.UseStaticFiles();
 Identity.Map(app);

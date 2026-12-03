@@ -1,8 +1,7 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=3';
 import {searchableFilter} from './mission-filter.mjs?v=2';
-import {addonGroups} from './mission-addons.mjs?v=3';
-import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
-let mapNames=[];
+import {missionTypes} from './mission-types.mjs';
+let mapNames=[],addonGroups,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -31,7 +30,7 @@ for(const [value,label] of Object.entries(missionTypes)) {
   option.value=value;
   filters.elements.type.append(option);
 }
-const syncFilters=[searchableFilter(filters.elements.type)];
+const syncFilters=new Map([['type',searchableFilter(filters.elements.type)]]);
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
@@ -68,14 +67,14 @@ function renderCatalogPage() {
   $('catalogStatus').textContent=matches.length?'':'No missions match your search or filters.';
 }
 
-function updateCatalog() {
+function updateCatalog(resetPage=true) {
   const data=new FormData(filters);
   const fields={name:data.get('name'),players:data.get('players'),includeSmaller:data.get('includeSmaller')==='on'};
   for(const name of ['type','map','author','label','mod'])fields[name]=data.getAll(name).filter(Boolean);
   $('clearFilters').disabled=!Array.from(data.values()).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
   matches=missionBrowser.find(fields,catalogOrder);
-  currentPage=1;
+  if(resetPage)currentPage=1;
   renderCatalogPage();
 }
 
@@ -85,7 +84,7 @@ filters.addEventListener('input',event=>{
 filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')updateCatalog();});
 filters.addEventListener('submit',event=>{event.preventDefault();updateCatalog();});
 filters.addEventListener('reset',()=>setTimeout(()=>{
-  for(const sync of syncFilters)sync();
+  for(const sync of syncFilters.values())sync();
   updateCatalog();
 },0));
 
@@ -106,32 +105,67 @@ for(const pager of pagers) {
 $('retryCatalog').onclick=loadCatalog;
 $('moreSessions').onclick=()=>plays(true);
 
-async function loadCatalog() {
-  $('retryCatalog').hidden=true;
-  $('catalogStatus').textContent='Loading missions…';
-  $('catalogTable').setAttribute('aria-busy','true');
-  try {
-    const data=await get('/api/catalog/browse','default');
-    missionBrowser=createMissionBrowser(data);
-    for(const [name,options] of Object.entries(missionBrowser.options)) {
-      const select=filters.elements.namedItem(name);
-      const values=new Map();
-      for(const option of options) {
-        const value=option?.trim();
-        if(value)values.set(value.toLowerCase(),value);
-      }
-      select.append(...[...values.values()].sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value,value)));
-      select.disabled=false;
-      syncFilters.push(searchableFilter(select));
+let catalogTag=null,checkingCatalog=false,lastCatalogCheck=0;
+
+function applyCatalog(data,tag) {
+  const first=!missionBrowser;
+  const nextBrowser=createMissionBrowser(data);
+  for(const [name,options] of Object.entries(nextBrowser.options)) {
+    const select=filters.elements.namedItem(name);
+    const prior=Array.from(select.options).slice(1);
+    const chosen=new Set(prior.filter(option=>option.selected).map(option=>option.value));
+    const values=new Map();
+    for(const option of options) {
+      const value=option?.trim();
+      if(value)values.set(value.toLowerCase(),value);
     }
-    updateCatalog();
-    void showCatalogIssues();
-  } catch {
-    $('catalogStatus').textContent='Could not load missions.';
-    $('retryCatalog').hidden=false;
-  } finally {
-    $('catalogTable').removeAttribute('aria-busy');
+    for(const value of chosen)values.set(value.toLowerCase(),value);
+    const sorted=[...values.values()].sort((a,b)=>a.localeCompare(b));
+    const sync=syncFilters.get(name);
+    if(sync && sorted.length===prior.length && sorted.every((value,index)=>value===prior[index].value))continue;
+    const choices=sorted.map(value=>new Option(value,value,false,chosen.has(value)));
+    select.replaceChildren(select.options[0],...choices);
+    select.disabled=false;
+    if(sync)sync();
+    else syncFilters.set(name,searchableFilter(select));
   }
+  missionBrowser=nextBrowser;
+  catalogTag=tag;
+  updateCatalog(first);
+}
+
+async function loadCatalog() {
+  if(checkingCatalog)return;
+  checkingCatalog=true;
+  lastCatalogCheck=Date.now();
+  const first=!missionBrowser;
+  if(first) {
+    $('retryCatalog').hidden=true;
+    $('catalogStatus').textContent='Loading missions…';
+    $('catalogTable').setAttribute('aria-busy','true');
+  }
+  try {
+    const headers=catalogTag?{'If-None-Match':catalogTag}:undefined;
+    const response=await fetch('/api/catalog/browse',{cache:'no-cache',headers});
+    if(!response.ok && response.status!==304)throw Error('Could not load missions.');
+    $('catalogStale').hidden=response.headers.get('X-Catalog-Stale')!=='true';
+    if(response.status===304)return;
+    const tag=response.headers.get('ETag');
+    if(tag && tag===catalogTag)return;
+    applyCatalog(await response.json(),tag);
+  } catch {
+    if(first) {
+      $('catalogStatus').textContent='Could not load missions.';
+      $('retryCatalog').hidden=false;
+    } else $('catalogStale').hidden=false;
+  } finally {
+    checkingCatalog=false;
+    if(first)$('catalogTable').removeAttribute('aria-busy');
+  }
+}
+
+function checkForCatalogUpdates() {
+  if(!document.hidden && Date.now()-lastCatalogCheck>=30000)void loadCatalog();
 }
 
 async function showCatalogIssues() {
@@ -156,15 +190,33 @@ async function showCatalogIssues() {
 
 async function start() {
   if(!missionId) {
-    await loadCatalog();
+    const bootstrap=$('catalogBootstrap');
+    if(bootstrap) {
+      try {
+        applyCatalog(JSON.parse(bootstrap.textContent),bootstrap.dataset.etag);
+        $('catalogStale').hidden=bootstrap.dataset.stale!=='true';
+        lastCatalogCheck=Date.now();
+      } catch {
+        // A missing or unusable inline snapshot can be recovered through the API.
+      }
+      bootstrap.remove();
+    }
+    if(!missionBrowser)await loadCatalog();
+    void showCatalogIssues();
+    setInterval(checkForCatalogUpdates,30000);
+    document.addEventListener('visibilitychange',checkForCatalogUpdates);
     return;
   }
   $('catalog').hidden=true;
   try {
-    const [mission,maps]=await Promise.all([
+    const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
-      get('/api/catalog/maps').catch(()=>[])
+      get('/api/catalog/maps').catch(()=>[]),
+      import('./mission-addons.mjs?v=3'),
+      import('./mission-presentation.mjs?v=faction-labels-1')
     ]);
+    ({addonGroups}=addons);
+    ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
     mapNames=maps;
     $('detail').hidden=false;
     await showMission(mission);

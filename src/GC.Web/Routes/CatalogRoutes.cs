@@ -1,3 +1,4 @@
+using System.Text;
 using GC.Infrastructure;
 using Npgsql;
 namespace GC.Web;
@@ -7,7 +8,31 @@ public static class CatalogRoutes
     public static void Map(WebApplication app)
     {
         app.MapGet("/aar", () => Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","aar.html"),"text/html"));
-        app.MapGet("/missions", () => Results.File(Path.Combine(app.Environment.WebRootPath,"missions.html"),"text/html"));
+        var missionPage = Path.Combine(app.Environment.WebRootPath, "missions.html");
+        var catalogTemplate = new Lazy<Task<(byte[] Before, byte[] After)?>>(async () =>
+        {
+            var html = await File.ReadAllTextAsync(missionPage);
+            const string placeholder = "<!--catalog-bootstrap-->";
+            var position = html.IndexOf(placeholder, StringComparison.Ordinal);
+            if (position < 0) return null;
+            return (Encoding.UTF8.GetBytes(html[..position] + "<script type=\"application/json\" id=\"catalogBootstrap\" data-etag='"),
+                Encoding.UTF8.GetBytes("</script>" + html[(position+placeholder.Length)..]));
+        });
+        app.MapGet("/missions", async (HttpContext context, CatalogBrowseCache cache) =>
+        {
+            if (context.Request.Query.ContainsKey("id") || cache.Current is not {} snapshot ||
+                await catalogTemplate.Value is not {} template)
+                return Results.File(missionPage, "text/html");
+            return Results.Stream(async stream =>
+            {
+                var ct = context.RequestAborted;
+                await stream.WriteAsync(template.Before, ct);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(snapshot.Tag +
+                    (snapshot.IsStale ? "' data-stale='true'>" : "'>")), ct);
+                await stream.WriteAsync(snapshot.Json, ct);
+                await stream.WriteAsync(template.After, ct);
+            }, "text/html; charset=utf-8");
+        });
         WebMissionLaunch.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
         var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);
@@ -25,13 +50,13 @@ public static class CatalogRoutes
             string? type, string? map, string? author, int? players, string? label, string? mod, bool? exact, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), search, tag, offset ?? 0, ct, sort, direction == "desc",
                 CatalogMaps(config, environment), new CatalogFilters(name, type, map, author, players, label, mod, exact == true))));
-        group.MapGet("/browse", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
+        group.MapGet("/browse", async (HttpContext context, CatalogBrowseCache cache, CancellationToken ct) =>
         {
-            var data = await MissionCatalog.Browse(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),
-                CatalogMaps(config, environment), ct);
-            context.Response.Headers.CacheControl = "public, max-age=60";
-            return Results.Ok(data);
-        }).CacheOutput(policy => policy.SetVaryByQuery(Array.Empty<string>()).Expire(TimeSpan.FromMinutes(1)));
+            if (await cache.WaitForInitialSnapshot(ct) is not {} snapshot) return Results.StatusCode(503);
+            context.Response.Headers.CacheControl = "public, max-age=10";
+            if (snapshot.IsStale) context.Response.Headers["X-Catalog-Stale"] = "true";
+            return Results.File(snapshot.Json, "application/json; charset=utf-8", entityTag: snapshot.Tag);
+        });
         group.MapGet("/filters", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.FilterOptions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), CatalogMaps(config, environment), ct)));
         group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>
@@ -42,7 +67,7 @@ public static class CatalogRoutes
         group.MapGet("/status",async(HttpContext context,CancellationToken ct)=>Results.Ok(await MissionCatalog.Status(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct)));
         group.MapGet("/{id:guid}",async(HttpContext context,Guid id,CancellationToken ct)=>await MissionCatalog.Detail(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,ct) is {} item?Results.Ok(item):Results.NotFound());
     }
-    private static SessionMapIdentity[] CatalogMaps(IConfiguration config, IWebHostEnvironment environment) =>
+    internal static SessionMapIdentity[] CatalogMaps(IConfiguration config, IWebHostEnvironment environment) =>
         MapPackages.FromConfiguration(config).AvailableMaps(environment.WebRootPath)
             .Select(map => new SessionMapIdentity((string)map!["name"]!, (string)map["worldSuffix"]!)).ToArray();
 

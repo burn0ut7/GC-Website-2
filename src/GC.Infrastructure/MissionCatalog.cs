@@ -162,6 +162,16 @@ public static class MissionCatalog
         )
         """;
 
+    // Walk only the small row keys between rebuilds. Imports change them at commit.
+    public static async Task<string> BrowseRevision(NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var query = db.CreateCommand("""
+            SELECT md5(coalesce(string_agg(concat_ws(':',m.id,m.source_hash,m.updated_at,m.available), ',' ORDER BY m.id),''))
+            FROM gc.catalog_missions m WHERE m.listed
+            """);
+        return (string)(await query.ExecuteScalarAsync(ct))!;
+    }
+
     public static async Task<object> Browse(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct)
     {
         await using var query = db.CreateCommand($"""
