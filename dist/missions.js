@@ -1,5 +1,5 @@
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=1';
-import {searchableFilter} from './mission-filter.mjs?v=1';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=2';
+import {searchableFilter} from './mission-filter.mjs?v=2';
 import {addonGroups} from './mission-addons.mjs?v=3';
 import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
 let mapNames=[];
@@ -69,8 +69,10 @@ function renderCatalogPage() {
 }
 
 function updateCatalog() {
-  const fields=Object.fromEntries(new FormData(filters));
-  $('clearFilters').disabled=!Object.values(fields).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
+  const data=new FormData(filters);
+  const fields={name:data.get('name'),players:data.get('players')};
+  for(const name of ['type','map','author','label','mod'])fields[name]=data.getAll(name).filter(Boolean);
+  $('clearFilters').disabled=!Array.from(data.values()).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
   matches=missionBrowser.find(fields,catalogOrder);
   currentPage=1;

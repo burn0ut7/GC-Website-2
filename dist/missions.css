@@ -83,7 +83,11 @@
 .mission-combo-popup {position:absolute;inset:calc(100% + 4px) 0 auto;z-index:3;max-height:260px;overflow:auto;border:1px solid #60634b;border-radius:5px;background:var(--panel);box-shadow:0 8px 20px #0006}
 .mission-combo-popup ul {margin:0;padding:4px;list-style:none}
 .mission-combo-popup li,.mission-combo-empty {padding:8px;overflow-wrap:anywhere;font-size:14px}
-.mission-combo-popup li {border-radius:3px;cursor:pointer}
+.mission-combo-popup li {display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:8px;border-radius:3px;cursor:pointer}
+.mission-combo-popup li::before {content:'';box-sizing:border-box;width:14px;height:14px;margin-top:3px;border:1px solid var(--muted);border-radius:3px}
+.mission-combo-popup li[aria-selected=true]::before {content:'✓';color:#202319;background:var(--accent);border-color:var(--accent);font-size:11px;line-height:12px;text-align:center}
+.mission-combo.has-selection input::placeholder {color:var(--ink);opacity:1}
+.mission-combo-selection {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .mission-combo-popup li[aria-selected=true] {font-weight:700;color:var(--accent)}
 .mission-combo-popup li.active,.mission-combo-popup li:hover {background:#414632;color:var(--ink)}
 .mission-combo-empty {display:block;color:var(--muted)}

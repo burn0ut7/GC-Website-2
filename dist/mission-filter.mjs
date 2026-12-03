@@ -1,6 +1,7 @@
 export function searchableFilter(select) {
   const label=select.labels[0].textContent;
   const id=select.id;
+  const all=select.options[0];
   const control=document.createElement('div');
   control.className='mission-combo';
   const field=document.createElement('div');
@@ -11,11 +12,11 @@ export function searchableFilter(select) {
   input.type='text';
   input.autocomplete='off';
   input.spellcheck=false;
-  input.placeholder=select.options[0].textContent;
   input.setAttribute('role','combobox');
   input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-expanded','false');
   input.setAttribute('aria-controls',id+'-options');
+  input.setAttribute('aria-describedby',id+'-selection');
 
   const toggle=document.createElement('button');
   toggle.type='button';
@@ -33,13 +34,18 @@ export function searchableFilter(select) {
   list.id=id+'-options';
   list.setAttribute('role','listbox');
   list.setAttribute('aria-label',label);
+  list.setAttribute('aria-multiselectable','true');
   const empty=document.createElement('span');
   empty.className='mission-combo-empty';
   empty.setAttribute('role','status');
   empty.textContent='No matching options.';
   popup.append(list,empty);
-  control.append(field,popup);
+  const selection=document.createElement('span');
+  selection.id=id+'-selection';
+  selection.className='mission-combo-selection';
+  control.append(field,popup,selection);
 
+  select.multiple=true;
   select.removeAttribute('id');
   select.hidden=true;
   select.before(control);
@@ -54,7 +60,8 @@ export function searchableFilter(select) {
   function close() {
     expanded(false);
     input.removeAttribute('aria-activedescendant');
-    input.value=select.value ? select.selectedOptions[0].textContent : '';
+    input.value='';
+    showSelection();
   }
 
   function show(term='') {
@@ -68,20 +75,37 @@ export function searchableFilter(select) {
       item.dataset.index=index;
       item.textContent=option.textContent;
       item.setAttribute('role','option');
-      item.setAttribute('aria-selected',String(option.value===select.value));
       return item;
     }));
+    showSelection();
     empty.hidden=matches.length>0;
     popup.scrollTop=0;
     expanded(true);
   }
 
+  function showSelection() {
+    const selected=Array.from(select.selectedOptions).filter(option=>option.value);
+    const names=selected.map(option=>option.textContent);
+    const summary=names.join(', ');
+    input.placeholder=names.length>1 ? names.length+' selected' : names[0] || all.textContent;
+    input.title=summary;
+    control.classList.toggle('has-selection',selected.length>0);
+    selection.textContent=summary ? 'Selected: '+summary : all.textContent;
+    matches.forEach((option,index)=>{
+      list.children[index].setAttribute('aria-selected',String(option===all ? !selected.length : option.selected));
+    });
+  }
+
   function choose(option) {
-    const previous=select.value;
-    select.value=option.value;
-    close();
+    if(option===all) {
+      for(const selected of Array.from(select.selectedOptions))selected.selected=false;
+    } else {
+      all.selected=false;
+      option.selected=!option.selected;
+    }
+    showSelection();
     input.select();
-    if(select.value!==previous)select.dispatchEvent(new Event('change',{bubbles:true}));
+    select.dispatchEvent(new Event('change',{bubbles:true}));
   }
 
   function move(direction) {
@@ -97,7 +121,7 @@ export function searchableFilter(select) {
 
   function openAll() {
     input.focus();
-    input.select();
+    input.value='';
     show();
   }
 

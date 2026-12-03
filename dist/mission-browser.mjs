@@ -11,13 +11,14 @@ export function createMissionBrowser({missions,modNames}) {
   }));
 
   function find(fields,order) {
-    const name=normalize(fields.name),map=normalize(fields.map),author=normalize(fields.author);
-    const tag=normalize(fields.label),mod=modIds.get(normalize(fields.mod)),players=Number(fields.players);
+    const name=normalize(fields.name),players=Number(fields.players);
+    const types=new Set(fields.type),maps=new Set(fields.map.map(normalize)),authors=new Set(fields.author.map(normalize));
+    const tags=fields.label.map(normalize),mods=fields.mod.map(value=>modIds.get(normalize(value)));
     const matches=rows.filter(row=>{
       const m=row.mission;
       return (!name || row.name.includes(name)) &&
-        (!fields.type || m.type===fields.type) && (!map || row.map===map) && (!author || row.author===author) &&
-        (!tag || row.tags.has(tag)) && (!fields.mod || m.mods.includes(mod)) &&
+        (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
+        (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
         (!players || (players<=(m.maxPlayers ?? 0) && players>=(m.minPlayers ?? 1)));
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
