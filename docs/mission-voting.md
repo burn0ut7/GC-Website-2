@@ -48,8 +48,8 @@ At the end of the ballot, the game server sends `POST /api/v1/catalog/voting/lau
 
 The website rechecks catalog eligibility, queues the request for the configured launch worker, and returns the request ID and status. The local Windows worker's ballot includes missions from the GC Missions repository it supports. Retrying the same request is idempotent. A vote cannot replace a queued or running launch. The game server reads the queue result from `GET /api/v1/catalog/voting/launch/{requestId}`. Separate hosts can use the existing [dedicated launch worker](admin-missions.md#dedicated-worker-handoff).
 
-## Linked Arma GM prototype
+## Linked Arma GM
 
-Set `GameAdmin__DiscordRoleId` to the exact Arma GM role ID in the site's configured Discord guild. In the dedicated server's private `GCLobby.json`, set `website.linkedAdmin` to `true`. The prototype is off by default. The site checks the server-observed Steam ID against the website's Steam and Discord links and verifies the configured role using the existing Discord role service.
+Set `GameAdmin__DiscordRoleId` to the exact Arma GM role ID in the site's configured Discord guild. GC Lobby checks linked-admin eligibility automatically when its website connection is configured. Remove any old `linkedAdmin` field from the profile. The site checks the server-observed Steam ID against its Steam and Discord links and verifies the configured role using the existing Discord role service.
 
 Eligible players receive Reforger's native session administrator role during GC Lobby. The server refreshes authorization periodically and clears its own grant on denial, expiry, or mode exit. A website connectivity failure allows up to 90 seconds from the last successful check for an existing grant. Native logout ends the automated grant for that connection. Validate Game Master and GC Lobby controls on a dedicated staging server before enabling the prototype on the live game server.
