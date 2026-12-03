@@ -1,7 +1,7 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-combo-focus-1">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-player-mode-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-<link rel="modulepreload" href="/missions.js?v=mission-catalog-bootstrap-1">
+<link rel="modulepreload" href="/missions.js?v=mission-player-mode-1">
 <script src="/table-controls.js"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -18,8 +18,14 @@
         <div class="mission-filter"><label for="filter-type">Type</label><select id="filter-type" name="type"><option value="">All types</option></select></div>
         <div class="mission-filter"><label for="filter-map">Map</label><select id="filter-map" name="map" disabled><option value="">All maps</option></select></div>
         <div class="mission-filter">
-          <label>Player count<input name="players" type="number" min="1" max="10000" step="1" placeholder="Any count" title="Find missions that fit this many players"></label>
-          <label class="player-count-smaller" title="Also show missions whose maximum is below this count"><input type="checkbox" name="includeSmaller"> Include smaller missions</label>
+          <label for="filter-players">Player count</label>
+          <div class="player-count-field">
+            <input id="filter-players" name="players" type="number" min="1" max="10000" step="1" placeholder="Any">
+            <select name="playerMode" aria-label="Player count mode" aria-describedby="player-mode-help">
+              <option value="">Fits</option><option value="below">Below</option><option value="above">Above</option>
+            </select>
+          </div>
+          <span id="player-mode-help" hidden>Fits shows missions that support this count. Below includes smaller missions, and Above includes larger missions.</span>
         </div>
         <div class="mission-filter"><label for="filter-label">Tags</label><select id="filter-label" name="label" disabled><option value="">All tags</option></select></div>
         <div class="mission-filter"><label for="filter-mod">Mods</label><select id="filter-mod" name="mod" disabled><option value="">All mods</option></select></div>
@@ -76,4 +82,4 @@
   <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch history" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="confirmLoad">Launch mission</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-catalog-bootstrap-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-player-mode-1"></script></body></html>

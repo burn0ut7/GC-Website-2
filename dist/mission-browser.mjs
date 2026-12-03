@@ -20,7 +20,8 @@ export function createMissionBrowser({missions,modNames}) {
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
         (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
-        (!players || (max>0 && players>=(m.minPlayers ?? 1) && (fields.includeSmaller || players<=max)));
+        (!players || (max>0 && (fields.playerMode==='above' || players>=(m.minPlayers ?? 1)) &&
+          (fields.playerMode==='below' || players<=max)));
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
     if(sortField)matches.sort((a,b)=>{
