@@ -65,23 +65,27 @@
 #launchLog {max-height:45dvh;overflow:auto;padding-inline-start:1.75rem;line-height:1.5;overscroll-behavior:contain}
 #launchLog li + li {margin-top:.4rem}
 
-#filters {display:grid;gap:16px;margin-bottom:20px}
+.mission-catalog-panel {min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#filters {display:grid;gap:12px;padding:14px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
 #filters label {display:grid;gap:6px;min-width:0;font-size:14px;color:var(--muted)}
 #filters :is(input,select,button) {box-sizing:border-box;min-height:44px;margin:0;padding:8px 12px;font-size:15px}
 #filters :is(input,select) {width:100%;min-width:0}
 #filters :is(input,select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.mission-search {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.mission-search {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}
 #filters [type=submit] {background:var(--accent);color:#202319;border-color:var(--accent);font-weight:600}
-#filters fieldset {min-width:0;margin:0;padding:8px 12px 12px;border:1px solid var(--line);border-radius:6px}
-#filters legend {padding-inline:6px;font-weight:600}
 .mission-filter-grid {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
-#filters [type=reset] {margin-top:8px;border-color:transparent;background:transparent;color:var(--accent)}
-#filters [type=reset]:disabled {color:var(--muted);cursor:default;opacity:.65}
+#filters [type=reset] {background:transparent;color:var(--accent)}
+#filters :is(button,select):disabled {color:var(--muted);cursor:default;opacity:.65}
+#catalogTable thead {background:var(--panel)}
+#catalogTable thead th {padding-block:12px}
+#catalogTable tbody tr:last-child td {border-bottom:0}
+.mission-library .mission-catalog-panel #more {margin:12px}
 #catalogTable {min-width:900px}
 #catalogTable th:first-child {width:37%}
 #catalogTable :is(td,th):nth-child(n+5) {white-space:nowrap;font-variant-numeric:tabular-nums}
 .catalog-mission a {font-weight:600}
 .mission-library .catalog-description {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:5px 0 0;white-space:normal;line-height:1.45;font-size:14px}
+#catalogStatus {margin:0;padding:10px 12px;border-bottom:1px solid var(--line);color:var(--muted)}
 #catalogStatus:empty {display:none}
 @media(max-width:1000px) {.mission-filter-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:540px) {.mission-filter-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -103,11 +103,11 @@ public static class MissionCatalog
                 AND ($4='' OR $4=ANY(m.tags))
                 AND ($5='' OR strpos(lower(title.display_name),lower($5))>0)
                 AND ($6='' OR meta.data->>'missionType'=upper($6))
-                AND ($7='' OR strpos(lower(terrain.name),lower($7))>0)
-                AND ($8='' OR strpos(lower(m.author),lower($8))>0)
+                AND ($7='' OR CASE WHEN $13 THEN lower(btrim(terrain.name))=lower($7) ELSE strpos(lower(terrain.name),lower($7))>0 END)
+                AND ($8='' OR CASE WHEN $13 THEN lower(btrim(m.author))=lower($8) ELSE strpos(lower(m.author),lower($8))>0 END)
                 AND ($9 IS NULL OR ($9<=m.max_players AND $9>=coalesce((meta.data->>'minPlayers')::int,1)))
-                AND ($10='' OR EXISTS (SELECT 1 FROM unnest(labels.names) label WHERE strpos(lower(label),lower($10))>0))
-                AND ($11='' OR EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE strpos(lower(mod),lower($11))>0))
+                AND ($10='' OR EXISTS (SELECT 1 FROM unnest(labels.names) label WHERE CASE WHEN $13 THEN lower(btrim(label))=lower($10) ELSE strpos(lower(label),lower($10))>0 END))
+                AND ($11='' OR EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE CASE WHEN $13 THEN lower(btrim(mod))=lower($11) ELSE strpos(lower(mod),lower($11))>0 END))
             ORDER BY {order} {direction} NULLS LAST,m.id LIMIT 51 OFFSET $12
             """);
         AddBrowseParameters(q,maps);
@@ -117,6 +117,7 @@ public static class MissionCatalog
         q.Parameters.AddWithValue(filters.Label?.Trim() ?? "");
         q.Parameters.AddWithValue(filters.Mod?.Trim() ?? "");
         q.Parameters.AddWithValue(offset);
+        q.Parameters.AddWithValue(filters.Exact);
         var rows = new List<object>();
         await using var r = await q.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) {

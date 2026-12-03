@@ -22,9 +22,9 @@ public static class CatalogRoutes
         Guard(group);
         group.MapGet("", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment,
             string? search, string? tag, int? offset, string? sort, string? direction, string? name,
-            string? type, string? map, string? author, int? players, string? label, string? mod, CancellationToken ct) =>
+            string? type, string? map, string? author, int? players, string? label, string? mod, bool? exact, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), search, tag, offset ?? 0, ct, sort, direction == "desc",
-                CatalogMaps(config, environment), new CatalogFilters(name, type, map, author, players, label, mod))));
+                CatalogMaps(config, environment), new CatalogFilters(name, type, map, author, players, label, mod, exact == true))));
         group.MapGet("/filters", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.FilterOptions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), CatalogMaps(config, environment), ct)));
         group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>

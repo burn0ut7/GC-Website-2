@@ -57,6 +57,7 @@ async function list(append=false) {
   }
   $('clearFilters').disabled=params.size===2 && !filters.elements.players.validity.badInput;
   if(!filters.checkValidity())return;
+  params.set('exact','true');
   const query=params.toString();
   append=append && next!=null && query===lastQuery;
   params.set('offset',append?next:0);
@@ -85,24 +86,31 @@ async function list(append=false) {
   }
 }
 
-filters.addEventListener('input',()=>{
+filters.addEventListener('input',event=>{
+  if(event.target.tagName==='SELECT')return;
   clearTimeout(filterTimer);
   filterTimer=setTimeout(list,180);
 });
+filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')void list();});
 filters.addEventListener('submit',event=>{event.preventDefault();void list();});
 filters.addEventListener('reset',()=>setTimeout(list,0));
 $('more').onclick=()=>list(true);
 $('moreSessions').onclick=()=>plays(true);
 
 async function loadFilterOptions() {
+  const dropdowns={maps:'map',authors:'author',tags:'label',mods:'mod'};
   try {
     const options=await get('/api/catalog/filters');
-    for(const [key,id] of Object.entries({maps:'catalogMaps',authors:'catalogAuthors',tags:'catalogTags',mods:'catalogMods'})) {
-      const values=[...new Map(options[key].map(value=>[value.toLowerCase(),value])).values()];
-      $(id).replaceChildren(...values.sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value)));
+    for(const [key,name] of Object.entries(dropdowns)) {
+      const select=filters.elements.namedItem(name);
+      const values=[...new Map(options[key].map(value=>[value.trim().toLowerCase(),value.trim()])).values()].filter(Boolean);
+      select.append(...values.sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value,value)));
+      select.disabled=false;
     }
   } catch {
-    // Text filters can still be entered when suggestions are unavailable.
+    for(const name of Object.values(dropdowns)) {
+      filters.elements.namedItem(name).options[0].textContent='Options unavailable';
+    }
   }
 }
 
