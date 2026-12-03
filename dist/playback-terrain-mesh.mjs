@@ -29,15 +29,18 @@ function stroke(out,p,color,width,closed){
   if(!closed&&count)disk(p.at(-2),p.at(-1));
 }
 // Contour strips use two shared screen-space offsets per segment instead of round fans.
-function contourStroke(out, points) {
+function contourStroke(out, points, previous, next) {
   const color = [.64, .52, .31], n = points.length / 2;
   const normal = (a,b) => {
-    const dx = points[b*2] - points[a*2], dz = points[b*2+1] - points[a*2+1];
+    const ax = a < 0 ? previous[0] : points[a*2], az = a < 0 ? previous[1] : points[a*2+1];
+    const bx = b === n ? next[0] : points[b*2], bz = b === n ? next[1] : points[b*2+1];
+    const dx = bx - ax, dz = bz - az;
     const length = Math.hypot(dx,dz);
     return length ? [-dz/length, dx/length] : null;
   };
   const offset = i => {
-    const before = i > 0 ? normal(i-1,i) : null, after = i < n-1 ? normal(i,i+1) : null;
+    const before = i > 0 || previous ? normal(i-1,i) : null;
+    const after = i < n-1 || next ? normal(i,i+1) : null;
     if (!before || !after) return (before ?? after ?? [0,0]).map(k=>k*.5);
     const miter = Math.max(.67, 1 + before[0]*after[0] + before[1]*after[1]);
     return [(before[0]+after[0])*.5/miter,(before[1]+after[1])*.5/miter];
@@ -56,10 +59,12 @@ function contourStroke(out, points) {
 function* meshFeatures(features, includeContours) {
   for (const f of features) {
     if (f.layer !== 'contours') { yield f; continue; }
-    if (!includeContours || !f.kind) continue;
+    if (!includeContours) continue;
     if (!Array.isArray(f.points) || f.points.length > 200000 || f.points.length % 2)
       throw new Error('Invalid contour coordinates');
-    for (let i=0; i+2<f.points.length; i+=256) yield {...f, points:f.points.slice(i,i+258)};
+    for (let i=0; i+2<f.points.length; i+=256) yield {...f, points:f.points.slice(i,i+258),
+      previous:i>0 ? f.points.slice(i-2,i) : null,
+      next:i+258<f.points.length ? f.points.slice(i+258,i+260) : null};
   }
 }
 
@@ -85,7 +90,7 @@ export function buildTerrainMesh(data, includeContours=false){
       f.layer==='walls'?.5-.1*(orderIndex+1)/(data.features.length+1):f.layer==='buildings'?-.8*(orderIndex+1)/(data.features.length+1):.99;
     if(f.layer!=='contours')orderIndex++;
     if(f.layer==='powerlines')stroke(out,p,[.082,.082,.082],[2.2,1.9,1.6][f.kind]??1.6,false);
-    else if(f.layer==='contours')contourStroke(out,p);
+    else if(f.layer==='contours')contourStroke(out,p,f.previous,f.next);
     else {
       const color=f.layer==='roads'?(roadColors[f.kind]??[1,1,1]):f.kind===0?[.456,.456,.456]:[.204,.204,.204];
       for(const i of earcut(p))out.add(p[i*2],p[i*2+1],0,0,color);
@@ -94,6 +99,8 @@ export function buildTerrainMesh(data, includeContours=false){
     featureCount++;
   }
   const order=['contours','powerlines','roads','walls','buildings'];
-  const batches=[...groups.values()].sort((a,b)=>order.indexOf(a.layer)-order.indexOf(b.layer)).map(g=>({...g,vertices:g.vertices.finish()}));
+  // Keep minor and index contours contiguous so each can draw in one call at overview.
+  const batches=[...groups.values()].sort((a,b)=>order.indexOf(a.layer)-order.indexOf(b.layer) ||
+    (a.layer==='contours' ? Number(a.kind%25===0)-Number(b.kind%25===0) : 0)).map(g=>({...g,vertices:g.vertices.finish()}));
   return {batches,featureCount,bytes:batches.reduce((n,b)=>n+b.vertices.byteLength,0)};
 }

@@ -1,7 +1,7 @@
 import {TerrainCompositor} from './playback-terrain-gpu.mjs';
 import {drawTerrainFrame} from './playback-terrain-frame.mjs';
 import {terrainIndex} from './playback-terrain-index.mjs';
-import {contourIntervalForScale, contourStyle, drawContourLabels} from './playback-topography.mjs';
+import {contourStyle, drawContourLabels} from './playback-topography.mjs';
 
 const geometryLayers = new Set(['roads','contours','powerlines','buildings','walls']);
 
@@ -56,7 +56,7 @@ export class ResidentTerrain {
     this.worker?.terminate();
     this.worker = null;
     this.source = this.extra = this.query = this.labels = null;
-    this.hasRoads = this.hasPower = this.hasContours = false;
+    this.hasRoads = this.hasContours = false;
     this.key = null;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
@@ -76,7 +76,7 @@ export class ResidentTerrain {
     this.source = source;
     this.extra = extra;
     this.query = this.labels = null;
-    this.hasRoads = this.hasPower = this.hasContours = false;
+    this.hasRoads = this.hasContours = false;
     this.key = null;
     const features = source?.features.filter(feature => geometryLayers.has(feature.layer)) ?? [];
     if (!features.length && !extra?.length) return;
@@ -95,7 +95,6 @@ export class ResidentTerrain {
         if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU terrain buffer upload failed');
         this.query = terrainIndex(data.ranges,512);
         this.hasRoads = data.ranges.some(range => range.layer === 'roads');
-        this.hasPower = data.ranges.some(range => range.layer === 'powerlines');
         this.hasContours = data.ranges.some(range => range.layer === 'contours');
         this.labels = data.labels;
         this.key = null;
@@ -121,27 +120,22 @@ export class ResidentTerrain {
     const textureRevision = render.textureRevision;
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
     const visible = this.query?.([view.x-dx,view.z-dz,view.x+dx,view.z+dz]) ?? [];
-    const power = this.hasPower && (this.hasRoads || !options.terrainRoads || !images.roads);
-    this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(view.scale,Boolean(options.terrainRelief && images.relief && images.ocean)) : null;
+    const textured = Boolean(options.terrainRelief && images.relief && images.ocean);
+    this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(1.6,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
       roads:this.hasRoads,
-      power,
-      contours:this.hasContours ? textured => {
-        const style = this.labelStyle;
-        if (!style.visible) return;
-        const interval = contourIntervalForScale(view.scale);
-        const fade = textured ? Math.max(0,Math.min(1,(view.scale-.45)/1.15)) : 1;
-        const lines = visible.filter(range => range.layer === 'contours' && range.kind % interval === 0);
-        const alpha = fade*fade*(3-2*fade);
-        this.draw(lines.filter(range => range.kind % (interval*5) !== 0),view,width,height,.8,alpha*(textured?.42:.65));
-        this.draw(lines.filter(range => range.kind % (interval*5) === 0),view,width,height,1.35,alpha*(textured?.74:.90));
+      powerLines:() => {
+        this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
         render.resume();
-      } : null,
+      },
+      contours:() => {
+        this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 !== 0),view,width,height,.8,textured ? .42 : .65);
+        this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 === 0),view,width,height,1.35,textured ? .74 : .90);
+        render.resume();
+      },
       structures:() => this.draw(visible.filter(range => {
         if (range.layer === 'roads') return options.terrainRoads;
-        if (range.layer === 'buildings') return options.terrainBuildings;
-        if (range.layer === 'walls') return options.terrainBuildings && view.scale >= .4;
-        return range.layer === 'powerlines' && power && options.terrainPower && view.scale >= ([.0625,.125,.25][range.kind] ?? 0);
+        return (range.layer === 'buildings' || range.layer === 'walls') && options.terrainBuildings;
       }),view,width,height,1,1),
     });
     if (render.textureRevision !== textureRevision && this.gl.getError() !== this.gl.NO_ERROR)
@@ -150,8 +144,7 @@ export class ResidentTerrain {
 
   paintLabels(ctx,view,width,height) {
     if (!this.labelStyle?.labels) return;
-    const interval = contourIntervalForScale(view.scale);
-    drawContourLabels(ctx,[],view,width,height,interval,this.labelStyle,this.labels[interval]);
+    drawContourLabels(ctx,[],view,width,height,5,this.labelStyle,this.labels);
   }
 
   draw(ranges,view,width,height,weight,opacity) {

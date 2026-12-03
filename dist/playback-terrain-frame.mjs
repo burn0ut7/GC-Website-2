@@ -39,10 +39,13 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
   if (options.terrainTrees) raster(images.trees, opacity);
   if (options.terrainBushes) raster(images.bushes, opacity);
   if (options.terrainRocks) raster(images.rocks, opacity);
-  if (options.terrainPower && !geometry?.power) {
-    if (scale >= 0.0625) raster(images.powerHigh);
-    if (scale >= 0.125) raster(images.powerMedium);
-    if (scale >= 0.25) raster(images.powerLow);
+  if (options.terrainPower) {
+    if (geometry?.powerLines) geometry.powerLines();
+    else {
+      if (scale >= 0.0625) raster(images.powerHigh);
+      if (scale >= 0.125) raster(images.powerMedium);
+      if (scale >= 0.25) raster(images.powerLow);
+    }
   }
   // Keep water, scenery, and utilities beneath the road surface.
   const dx = width / (2 * scale), dz = height / (2 * scale);

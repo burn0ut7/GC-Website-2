@@ -196,7 +196,9 @@ export class BakedTerrain {
     this.roadIndex = null;
     const {mapConfig, terrainData} = this.scene;
     const roads = terrainData?.features.filter(feature => feature.layer === "roads");
-    if (roads?.length && (!this.gpu || terrainData.features.some(feature => feature.layer === "contours"))) {
+    const hasNativeLayers = this.gpu && terrainData?.features.some(feature => feature.layer === "contours") &&
+      terrainData.features.some(feature => feature.layer === "powerlines");
+    if (roads?.length && (!this.gpu || hasNativeLayers)) {
       this.roadFeatures = roads;
       this.roadIndex = this.frameWorker || this.gpu ? null : terrainIndex(prepareTopography({version: 1, features: roads}));
       return this.roadIndex;
@@ -282,7 +284,8 @@ export class BakedTerrain {
   frameImages(view) {
     const {mapImage, naturalImages, options} = this.scene;
     const images = {...this.images, ...naturalImages, base: mapImage};
-    if (!this.gpu?.hasContours && options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
+    if (this.gpu) return Object.fromEntries(Object.entries(images).filter(([key]) => !/^(?:contours|power)/.test(key)));
+    if (options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
       const key = "contours" + contourIntervalForScale(view.scale);
       images[key] = this.contourImage(key);
     }

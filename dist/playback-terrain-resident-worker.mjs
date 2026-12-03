@@ -22,7 +22,7 @@ self.onmessage = ({data}) => {
     });
     const contours = data.features.filter(feature => feature.layer === 'contours');
     const ctx = new OffscreenCanvas(1,1).getContext('2d');
-    const labels = Object.fromEntries([5,10,20].map(interval => [interval,contourLabelLayout(ctx,contours,1.6,interval)]));
+    const labels = contourLabelLayout(ctx,contours,1.6,5);
     self.postMessage({buffer,ranges,labels},[buffer]);
   } catch (error) {
     self.postMessage({error:String(error)});

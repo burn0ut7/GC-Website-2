@@ -1026,7 +1026,10 @@ function paintTerrain() {
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
   options.sceneryOpacity = Number($("sceneryOpacity").value);
   const interval = contourIntervalForScale(view.scale);
-  const contourKey = !options.terrainContours ? "Contours hidden." : options.terrainRelief && view.scale <= .45
+  const resident = terrainRenderer.residentTerrain;
+  const contourKey = !options.terrainContours ? "Contours hidden." : resident
+    ? (resident.hasContours ? "Source contours · 25 m index lines." : "Vector contours appear when map geometry is available.")
+    : options.terrainRelief && view.scale <= .45
     ? "Contours appear as you zoom in. Elevations in metres."
     : `${interval} m intervals · index every ${interval * 5} m${options.terrainRelief ? " · fades with zoom" : ""}.`;
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
@@ -1343,7 +1346,8 @@ canvas.onpointerup = (e) => {
       clearEntitySelection();
       const p = world(e.offsetX, e.offsetY);
       const symbol = checked("terrainSymbols") ? findMapObject(mapSymbols,p[0],p[2],view.scale) : null;
-      inspectBuilding(symbol ?? (checked("terrainBuildings") ? findBuilding(topography, p[0], p[2], view.scale) : null));
+      const showWalls = Boolean(terrainRenderer.residentTerrain) || view.scale >= .4;
+      inspectBuilding(symbol ?? (checked("terrainBuildings") ? findBuilding(topography, p[0], p[2], view.scale, showWalls) : null));
     }
   }
   pointer = null;

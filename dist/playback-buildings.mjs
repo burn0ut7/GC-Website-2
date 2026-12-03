@@ -1,9 +1,9 @@
 import { mapSymbolVisible } from "./playback-symbol-visibility.mjs";
 // Only invoked on selection, never in the animation/render loop.
-export function findBuilding(features, x, z, scale = 1) {
+export function findBuilding(features, x, z, scale = 1, showWalls = scale >= .4) {
   const hits = (features ?? []).filter(f => {
     if (!['buildings', 'walls'].includes(f.layer) || !f.points) return false;
-    if (f.layer === 'walls' && scale < .4) return false;
+    if (f.layer === 'walls' && !showWalls) return false;
     const b = f.bounds;
     if (x < b[0] || z < b[1] || x > b[2] || z > b[3]) return false;
     let inside = false;
