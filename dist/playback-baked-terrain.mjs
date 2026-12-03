@@ -1,22 +1,68 @@
-import { contourIntervalForScale, drawTopography, prepareTopography } from "./playback-topography.mjs";
+import { contourIntervalForScale, prepareTopography } from "./playback-topography.mjs";
 import { terrainIndex } from "./playback-terrain-index.mjs";
+import { drawTerrainFrame } from "./playback-terrain-frame.mjs";
 
-const roadLayer = new Set(["roads"]);
-const structureLayers = new Set(["buildings", "walls"]);
+function frameSize(width, height, dpr, exact) {
+  if (exact) return {width, height, dpr};
+  // Reduce overscan on large displays before reducing detail inside the viewport.
+  const fit = Math.min(6144 / Math.max(width, height), Math.sqrt(12_000_000 / (width * height)));
+  const padding = Math.max(1.2, Math.min(1.5, fit / dpr));
+  return {width: Math.ceil(width * padding), height: Math.ceil(height * padding), dpr: Math.min(dpr, fit / padding)};
+}
 
 export class BakedTerrain {
   constructor(overlay, changed, failed) {
     this.changed = changed;
     this.failed = failed;
-    this.canvas = document.createElement("canvas");
-    this.canvas.className = "terrain-canvas baked-terrain-canvas";
-    this.canvas.setAttribute("aria-hidden", "true");
-    this.ctx = this.canvas.getContext("2d", { alpha: false });
+    this.canvas = this.surface();
+    this.epoch = this.assetRevision = 0;
+    this.uploads = new Map();
+    this.pendingUploads = new Set();
+    if (typeof OffscreenCanvas === "function" && typeof createImageBitmap === "function") {
+      try {
+        const worker = new Worker(new URL("./playback-terrain-frame-worker.mjs", import.meta.url), {type: "module"});
+        this.bitmapContext = this.canvas.getContext("bitmaprenderer");
+        if (this.bitmapContext) {
+          this.frameWorker = worker;
+          worker.onmessage = ({data}) => this.receiveFrame(data);
+          worker.onerror = () => this.useMainThread();
+          this.preview = document.createElement("img");
+          this.preview.className = "terrain-preview";
+          this.preview.alt = "";
+          this.preview.hidden = true;
+          overlay.before(this.preview);
+        } else worker.terminate();
+      } catch { this.useMainThread(); }
+    }
+    if (!this.frameWorker) this.ctx = this.canvas.getContext("2d", {alpha: false});
     overlay.before(this.canvas);
     this.images = {};
   }
 
-  clear() {
+  surface() {
+    const canvas = document.createElement("canvas");
+    canvas.className = "terrain-canvas baked-terrain-canvas";
+    canvas.setAttribute("aria-hidden", "true");
+    return canvas;
+  }
+
+  useMainThread() {
+    if (!this.frameWorker) return;
+    this.frameWorker.terminate();
+    this.frameWorker = null;
+    this.preview?.remove();
+    const canvas = this.surface();
+    this.canvas.replaceWith(canvas);
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d", {alpha: false});
+    this.paintKey = null;
+    this.framePending = false;
+    this.buildings = this.scene?.topography ? terrainIndex(this.scene.topography) : null;
+    this.roadIndex = this.roadFeatures ? terrainIndex(prepareTopography({version: 1, features: this.roadFeatures})) : undefined;
+    this.changed();
+  }
+
+  clear(keepFrame = false) {
     this.worker?.terminate();
     this.worker = null;
     for (const image of Object.values(this.images)) image.close();
@@ -26,16 +72,32 @@ export class BakedTerrain {
     this.roadLoad?.abort();
     this.roadLoad = null;
     this.roadIndex = undefined;
+    this.roadFeatures = null;
+    if (!keepFrame) {
+      this.epoch++;
+      this.uploads.clear();
+      this.pendingUploads.clear();
+      this.camera = null;
+      this.canvas.hidden = Boolean(this.frameWorker);
+      this.frameWorker?.postMessage({type: "reset"});
+    }
   }
 
   dispose() {
     this.clear();
+    this.frameWorker?.terminate();
+    this.frameWorker = null;
+    this.preview?.remove();
     this.canvas.remove();
   }
 
   update(scene) {
     if (this.scene?.mapConfig !== scene.mapConfig || this.scene?.terrainData !== scene.terrainData) {
-      this.clear();
+      this.clear(Boolean(this.frameWorker && this.scene?.mapConfig === scene.mapConfig));
+      if (scene.terrainData && this.frameWorker) {
+        const features = scene.terrainData.features.filter(f => f.layer === "roads" || f.layer === "buildings" || f.layer === "walls");
+        this.frameWorker.postMessage({type: "geometry", features});
+      }
       if (scene.mapConfig?.bounds && scene.terrainData && !scene.mapConfig.natural?.roads) {
         try {
           const worker = new Worker(new URL("./playback-bake-worker.mjs", import.meta.url), { type: "module" });
@@ -68,7 +130,7 @@ export class BakedTerrain {
       }
     }
     if (this.scene?.topography !== scene.topography) {
-      this.buildings = scene.topography ? terrainIndex(scene.topography) : null;
+      this.buildings = !this.frameWorker && scene.topography ? terrainIndex(scene.topography) : null;
       this.paintKey = null;
     }
     this.scene = scene;
@@ -99,7 +161,8 @@ export class BakedTerrain {
     const {mapConfig, terrainData} = this.scene;
     const roads = terrainData?.features.filter(feature => feature.layer === "roads");
     if (roads?.length) {
-      this.roadIndex = terrainIndex(prepareTopography({version: 1, features: roads}));
+      this.roadFeatures = roads;
+      this.roadIndex = this.frameWorker ? null : terrainIndex(prepareTopography({version: 1, features: roads}));
       return this.roadIndex;
     }
     // Supply roads for an already-installed Zarichne export if its terrain was split from the overview.
@@ -115,7 +178,10 @@ export class BakedTerrain {
       if (this.roadLoad !== request) return;
       if (!Array.isArray(data.bounds) || data.bounds.length !== 4 ||
           !mapConfig.bounds.every((value, i) => data.bounds[i] === value)) throw new Error("Road detail bounds mismatch");
-      this.roadIndex = terrainIndex(prepareTopography(data).filter(feature => feature.layer === "roads"));
+      this.roadFeatures = data.features.filter(feature => feature.layer === "roads");
+      if (this.frameWorker) this.frameWorker.postMessage({type: "roads", features: this.roadFeatures});
+      else this.roadIndex = terrainIndex(prepareTopography({...data, features: this.roadFeatures}));
+      this.assetRevision++;
       this.paintKey = null;
     }).catch(() => {}).finally(() => {
       if (this.roadLoad !== request) return;
@@ -131,6 +197,10 @@ export class BakedTerrain {
     const useRoadDetail = Boolean(mapConfig?.bounds && options.terrainRoads && view.scale >= 1.5);
     const roads = useRoadDetail ? this.detailRoads() : null;
     this.roadPending = useRoadDetail && Boolean(this.roadLoad);
+    if (this.frameWorker) {
+      this.paintAsync(view, width, height, dpr, zooming, exact);
+      return;
+    }
     const key = JSON.stringify([width, height, dpr, exact, options, Object.keys(naturalImages)]);
     const camera = this.camera;
     if (key === this.paintKey && this.mapImage === mapImage) {
@@ -145,10 +215,7 @@ export class BakedTerrain {
         return;
       }
     }
-    const paintWidth = exact ? width : Math.ceil(width * 1.5);
-    const paintHeight = exact ? height : Math.ceil(height * 1.5);
-    const pixelRatio = exact ? dpr : Math.min(dpr, 4096 / Math.max(paintWidth, paintHeight),
-      Math.sqrt(8_000_000 / (paintWidth * paintHeight)));
+    const {width: paintWidth, height: paintHeight, dpr: pixelRatio} = frameSize(width, height, dpr, exact);
     this.rasterize(view, paintWidth, paintHeight, pixelRatio, roads);
     this.camera = {x: view.x, z: view.z, scale: view.scale, width: paintWidth, height: paintHeight};
     const style = this.canvas.style;
@@ -164,59 +231,125 @@ export class BakedTerrain {
     if (this.canvas.style.transform !== transform) this.canvas.style.transform = transform;
   }
 
+  frameImages(view) {
+    const {mapImage, naturalImages, options} = this.scene;
+    const images = {...this.images, ...naturalImages, base: mapImage};
+    if (options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
+      const key = "contours" + contourIntervalForScale(view.scale);
+      images[key] = this.contourImage(key);
+    }
+    return images;
+  }
+
+  uploadImages(images) {
+    const worker = this.frameWorker, epoch = this.epoch;
+    for (const [key, source] of Object.entries(images)) {
+      if (!source || source.complete === false || !(source.naturalWidth ?? source.width) || this.uploads.get(key) === source) continue;
+      this.uploads.set(key, source);
+      this.pendingUploads.add(key);
+      createImageBitmap(source).then(image => {
+        if (this.frameWorker !== worker || epoch !== this.epoch || this.uploads.get(key) !== source) {
+          image.close();
+          return;
+        }
+        worker.postMessage({type: "image", key, image}, [image]);
+        this.pendingUploads.delete(key);
+        this.assetRevision++;
+        this.changed();
+      }).catch(() => {
+        if (this.frameWorker === worker && epoch === this.epoch && this.uploads.get(key) === source) this.useMainThread();
+      });
+    }
+  }
+
+  paintAsync(view, width, height, dpr, zooming, exact) {
+    const {mapConfig, options} = this.scene;
+    const images = this.frameImages(view);
+    this.uploadImages(images);
+    const bounds = mapConfig?.bounds;
+    const previous = this.presentation?.view;
+    this.presentation = {view: {...view}, width, height, exact};
+    this.updatePreview(bounds, images, options, this.presentation);
+    const style = JSON.stringify([width, height, dpr, exact, options]);
+    const key = `${style}/${this.assetRevision}`;
+    this.latestStyle = style;
+    this.latestKey = key;
+    const aligned = this.alignFrame(this.presentation, zooming, key);
+    this.framePending = exact && (!aligned || this.pendingUploads.size > 0);
+    if (aligned || this.inFlight || (exact && this.pendingUploads.size > 0)) return;
+
+    const size = frameSize(width, height, dpr, exact);
+    const center = {...view};
+    if (!exact && previous?.scale === view.scale) {
+      const ahead = (delta, gutter) => Math.max(-gutter, Math.min(gutter, 2 * delta));
+      center.x += ahead(view.x - previous.x, (size.width - width) / (4 * view.scale));
+      center.z += ahead(view.z - previous.z, (size.height - height) / (4 * view.scale));
+    }
+    const frame = {view: center, bounds, options, ...size};
+    this.inFlight = {frame, key, style, epoch: this.epoch};
+    this.frameWorker.postMessage({type: "frame", frame});
+  }
+
+  receiveFrame(data) {
+    if (data.error) {
+      this.useMainThread();
+      return;
+    }
+    const job = this.inFlight;
+    this.inFlight = null;
+    if (!this.frameWorker || !job || job.epoch !== this.epoch || job.style !== this.latestStyle) {
+      data.bitmap.close();
+    } else {
+      const {frame, key} = job;
+      const {canvas} = this;
+      if (canvas.width !== data.bitmap.width) canvas.width = data.bitmap.width;
+      if (canvas.height !== data.bitmap.height) canvas.height = data.bitmap.height;
+      this.bitmapContext.transferFromImageBitmap(data.bitmap);
+      canvas.style.width = `${frame.width}px`;
+      canvas.style.height = `${frame.height}px`;
+      canvas.hidden = false;
+      this.camera = frame;
+      this.paintKey = key;
+      this.alignFrame(this.presentation, false, this.latestKey);
+    }
+    // The next animation frame uses the current camera rather than queued input.
+    this.changed();
+  }
+
+  alignFrame({view, width, height, exact}, zooming, key) {
+    const camera = this.camera;
+    if (!camera) return false;
+    const scale = view.scale / camera.view.scale;
+    const w = camera.width * scale, h = camera.height * scale;
+    const x = (camera.view.x - view.x) * view.scale + (width - w) / 2;
+    const y = (view.z - camera.view.z) * view.scale + (height - h) / 2;
+    this.position(x, y, scale);
+    // Refill before reaching the overscan edge. Keep displaying available pixels during the refill.
+    const pad = exact ? 0 : 0.04 * Math.min(width, height);
+    return this.paintKey === key && (scale === 1 || (zooming && scale <= 1.6)) &&
+      x <= -pad && y <= -pad && x + w >= width + pad && y + h >= height + pad;
+  }
+
+  updatePreview(bounds, images, options, {view, width, height, exact}) {
+    const image = (options.terrainRelief && images.relief) || images.base;
+    const preview = this.preview;
+    preview.hidden = exact || !bounds || !image?.src;
+    if (preview.hidden) return;
+    if (preview.src !== image.src) preview.src = image.src;
+    const [left, bottom, right, top] = bounds;
+    const w = (right - left) * view.scale, h = (top - bottom) * view.scale;
+    const iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height;
+    const transform = `translate3d(${width / 2 + (left - view.x) * view.scale}px, ${height / 2 - (top - view.z) * view.scale}px, 0) scale(${w / iw}, ${h / ih})`;
+    if (preview.style.transform !== transform) preview.style.transform = transform;
+  }
+
   rasterize(view, width, height, dpr, roads) {
-    const { mapConfig, mapImage, naturalImages, options } = this.scene;
-    const { ctx, canvas } = this;
+    const {mapConfig, options} = this.scene;
+    const {ctx, canvas} = this;
     const w = Math.round(width * dpr), h = Math.round(height * dpr);
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-    ctx.fillStyle = "#192017";
-    ctx.fillRect(0, 0, width, height);
-
-    if (mapConfig?.bounds) {
-      const [left, bottom, right, top] = mapConfig.bounds;
-      const { x, z, scale } = view;
-      const sx = width / 2 + (left - x) * scale;
-      const sy = height / 2 - (top - z) * scale;
-      const sw = (right - left) * scale, sh = (top - bottom) * scale;
-      const raster = (image, opacity = 1) => {
-        if (!image || image.complete === false || !(image.naturalWidth ?? image.width) || opacity <= 0) return;
-        const x0 = Math.max(0, sx), y0 = Math.max(0, sy);
-        const x1 = Math.min(width, sx + sw), y1 = Math.min(height, sy + sh);
-        if (x1 <= x0 || y1 <= y0) return;
-        const iw = image.naturalWidth ?? image.width, ih = image.naturalHeight ?? image.height;
-        ctx.globalAlpha = opacity;
-        ctx.drawImage(image, (x0 - sx) / sw * iw, (y0 - sy) / sh * ih,
-          (x1 - x0) / sw * iw, (y1 - y0) / sh * ih, x0, y0, x1 - x0, y1 - y0);
-        ctx.globalAlpha = 1;
-      };
-      const layer = (name) => naturalImages[name] ?? this.images[name];
-      const relief = options.terrainRelief && naturalImages.ocean && naturalImages.relief;
-      raster(relief || mapImage, relief ? 1 : 0.7);
-      if (options.terrainContours) {
-        const t = Math.max(0, Math.min(1, (scale - 0.45) / 1.15));
-        const opacity = relief ? 0.68 * t * t * (3 - 2 * t) : 1;
-        if (opacity > 0) raster(this.contourImage("contours" + contourIntervalForScale(scale)), opacity);
-      }
-      raster((options.terrainWater && naturalImages.inlandWater) || naturalImages.ocean);
-      if (options.terrainWater && !naturalImages.inlandWater) raster(layer("waterGeometry"));
-      const dx = width / (2 * scale), dz = height / (2 * scale);
-      const bounds = [x - dx, z - dz, x + dx, z + dz];
-      if (roads) drawTopography(ctx, roads(bounds), view, width, height, roadLayer);
-      else if (options.terrainRoads) raster(layer("roads"));
-      if (options.terrainBuildings && this.buildings) {
-        drawTopography(ctx, this.buildings(bounds), view, width, height, structureLayers);
-      }
-      const opacity = options.sceneryOpacity / 100;
-      if (options.terrainTrees) raster(layer("trees"), opacity);
-      if (options.terrainBushes) raster(layer("bushes"), opacity);
-      if (options.terrainRocks) raster(layer("rocks"), opacity);
-      if (options.terrainPower) {
-        if (scale >= 0.0625) raster(layer("powerHigh"));
-        if (scale >= 0.125) raster(layer("powerMedium"));
-        if (scale >= 0.25) raster(layer("powerLow"));
-      }
-    }
+    drawTerrainFrame(ctx, mapConfig?.bounds, this.frameImages(view), options, view, width, height, roads, this.buildings);
   }
 }
