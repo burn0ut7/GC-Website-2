@@ -1,4 +1,4 @@
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=2';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=3';
 import {searchableFilter} from './mission-filter.mjs?v=2';
 import {addonGroups} from './mission-addons.mjs?v=3';
 import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
@@ -45,7 +45,7 @@ function catalogRow(m) {
   const labels=m.availability?[...m.tags,m.availability]:m.tags;
   if(labels.length)name.append(node('small',labels.join(' · ')));
   row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
-    playerRange(m,m.minPlayers),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
+    playerRange(m),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
   return row;
 }
 
@@ -70,7 +70,7 @@ function renderCatalogPage() {
 
 function updateCatalog() {
   const data=new FormData(filters);
-  const fields={name:data.get('name'),players:data.get('players')};
+  const fields={name:data.get('name'),players:data.get('players'),includeSmaller:data.get('includeSmaller')==='on'};
   for(const name of ['type','map','author','label','mod'])fields[name]=data.getAll(name).filter(Boolean);
   $('clearFilters').disabled=!Array.from(data.values()).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
@@ -173,7 +173,7 @@ async function start() {
   }
 }
 
-function playerRange(m,min=m.metadata?.minPlayers){const max=m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
+function playerRange(m){const min=m.minPlayers??m.metadata?.minPlayers,max=m.rangeMaxPlayers??m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
 
 let access = {};
 const api = '/api/mission-launch/' + encodeURIComponent(missionId);

@@ -12,9 +12,30 @@ public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
 public static class MissionCatalog
 {
-    private const string DisplayName = """
+    private const string MissionModePrefix = "^(CO[_ -]?TVT|CO[ -]?OP|TVT|TRNG|LOL|TEST|BROKEN)[[:space:]]*";
+    private static readonly string DisplayName = $"""
         coalesce(nullif(btrim(regexp_replace(m.name,
-            '^(COTVT|CO[ -]?OP|TVT|TRNG|LOL|TEST|BROKEN)[[:space:]]*(\(([0-9]+([[:space:]]*[-–—][[:space:]]*[0-9]+)?|∞)\)|[0-9]+)[[:space:]]+', '', 'i')), ''), m.name)
+            '{MissionModePrefix}(\(([0-9]+([[:space:]]*[-–—][[:space:]]*[0-9]+)?|∞)\)|[0-9]+)[[:space:]]+', '', 'i')), ''), m.name)
+        """;
+
+    // Older missions often put their intended group size in the title alone.
+    private static readonly string PlayerRangeFields = $$"""
+        CROSS JOIN LATERAL (
+            SELECT (m.metadata->'data'->>'minPlayers')::int configured_min,
+                regexp_match(m.name,'{{MissionModePrefix}}\(([0-9]{1,5})[[:space:]]*[-–—][[:space:]]*([0-9]{1,5})\)[[:space:]]+[^[:space:]]','i') title_range
+        ) capacity
+        CROSS JOIN LATERAL (
+            SELECT capacity.title_range[2]::int title_min,
+                least(capacity.title_range[3]::int,m.max_players) title_max
+        ) slots
+        CROSS JOIN LATERAL (
+            SELECT capacity.configured_min IS NULL AND capacity.title_range[3]::int <= 10000
+                AND slots.title_min BETWEEN 1 AND slots.title_max use_title
+        ) legacy
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN legacy.use_title THEN slots.title_min ELSE capacity.configured_min END min_players,
+                CASE WHEN legacy.use_title THEN slots.title_max ELSE m.max_players END max_players
+        ) player_range
         """;
 
     // Read the categorized metadata alongside legacy tags already stored by the importer.
@@ -148,12 +169,13 @@ public static class MissionCatalog
             SELECT m.id,title.display_name,
                 CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'…' ELSE m.description END,
                 m.author,meta.data->>'missionType',terrain.name,
-                (meta.data->>'minPlayers')::integer,m.max_players,labels.names,mods.names,
+                player_range.min_players,m.max_players,labels.names,mods.names,
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
                     WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
-                coalesce(plays.play_count,0),plays.last_play,plays.average_seconds
+                coalesce(plays.play_count,0),plays.last_play,plays.average_seconds,player_range.max_players
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             {BrowseFields}
+            {PlayerRangeFields}
             CROSS JOIN LATERAL (SELECT {DisplayName} AS display_name) title
             WHERE m.listed
             ORDER BY m.available DESC,lower(title.display_name),m.id
@@ -186,7 +208,8 @@ public static class MissionCatalog
                 minPlayers = row.IsDBNull(6) ? (int?)null : row.GetInt32(6), maxPlayers = row.IsDBNull(7) ? (int?)null : row.GetInt32(7),
                 tags = row.GetFieldValue<string[]>(8), mods, availability = row.IsDBNull(10) ? null : row.GetString(10),
                 playCount = row.GetInt64(11), lastPlayedAt = row.IsDBNull(12) ? (long?)null : row.GetInt64(12),
-                averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13)
+                averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13),
+                rangeMaxPlayers = row.IsDBNull(14) ? (int?)null : row.GetInt32(14)
             });
         }
         return new { missions, modNames };
@@ -220,16 +243,18 @@ public static class MissionCatalog
     public static async Task<object?> Detail(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var q=db.CreateCommand($"""
-            SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,
-                (metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at,{DisplayName}
-            FROM gc.catalog_missions m WHERE id=$1
+            SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,m.max_players,
+                (metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at,{DisplayName},
+                player_range.min_players,player_range.max_players
+            FROM gc.catalog_missions m {PlayerRangeFields} WHERE id=$1
             """);
         q.Parameters.AddWithValue(id); await using var r=await q.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),
             scenarioPath=r.GetString(3),name=r.GetString(4),author=r.GetString(5),description=r.GetString(6),tags=r.GetFieldValue<string[]>(7),
             maxPlayers=r.IsDBNull(8)?(int?)null:r.GetInt32(8),metadata=DisplayMetadata(r.GetString(9)),available=r.GetBoolean(10),
-            updatedAt=r.GetDateTime(11),displayName=r.GetString(12) };
+            updatedAt=r.GetDateTime(11),displayName=r.GetString(12),
+            minPlayers=r.IsDBNull(13)?(int?)null:r.GetInt32(13),rangeMaxPlayers=r.IsDBNull(14)?(int?)null:r.GetInt32(14) };
     }
 
     public static async Task<object> Status(NpgsqlDataSource db,CancellationToken ct)

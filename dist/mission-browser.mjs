@@ -2,6 +2,7 @@ const normalize=value=>(value ?? '').trim().toLowerCase();
 const collator=new Intl.Collator(undefined,{sensitivity:'base'});
 const sortFields={name:'displayName',type:'type',map:'map',author:'author',players:'maxPlayers',plays:'playCount',
   duration:'averageSeconds',last:'lastPlayedAt'};
+const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
 export function createMissionBrowser({missions,modNames}) {
   const modIds=new Map(modNames.map((name,id)=>[normalize(name),id]));
@@ -15,15 +16,15 @@ export function createMissionBrowser({missions,modNames}) {
     const types=new Set(fields.type),maps=new Set(fields.map.map(normalize)),authors=new Set(fields.author.map(normalize));
     const tags=fields.label.map(normalize),mods=fields.mod.map(value=>modIds.get(normalize(value)));
     const matches=rows.filter(row=>{
-      const m=row.mission;
+      const m=row.mission,max=maxPlayers(m);
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
         (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
-        (!players || (players<=(m.maxPlayers ?? 0) && players>=(m.minPlayers ?? 1)));
+        (!players || (max>0 && players>=(m.minPlayers ?? 1) && (fields.includeSmaller || players<=max)));
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
     if(sortField)matches.sort((a,b)=>{
-      const x=a[sortField],y=b[sortField];
+      const x=order.sort==='players'?maxPlayers(a):a[sortField],y=order.sort==='players'?maxPlayers(b):b[sortField];
       if(x==null)return y==null?0:1;
       if(y==null)return -1;
       const comparison=typeof x==='number'?x-y:collator.compare(x,y);
