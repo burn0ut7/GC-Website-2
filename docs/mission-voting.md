@@ -15,7 +15,9 @@ The dedicated game server reads its private `$profile:Lobby2Voting.json` file:
 }
 ```
 
-These values are illustrative placeholders. Use the website base URL; the game adds a trailing slash when needed. Restrict the profile file with filesystem permissions so only the service account can read it. Do not package it in the addon.
+These values are illustrative placeholders. The dedicated server connects to the production website over HTTPS, including when they share a host. IIS authenticates the Arma service using the bearer key. Restrict the profile file with filesystem permissions so only the service account can read it. Keep it outside the addon, repository, and release packages.
+
+For Workbench or dedicated staging with a local fixture, use `"allowLocalTest": true`, a URL of the form `http://127.0.0.1:<port>/`, and a disposable key. Local test mode accepts only that loopback address. Workbench and player-hosted sessions require local test mode for this integration.
 
 ## Catalog and session data
 
