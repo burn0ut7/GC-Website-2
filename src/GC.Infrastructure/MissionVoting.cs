@@ -8,12 +8,18 @@ namespace GC.Infrastructure;
 /// <summary>Bounded server-only projection of the existing catalogue; gameplay owns ballots.</summary>
 public static class MissionVoting
 {
+    internal const string Eligible = """
+        m.listed AND m.available AND m.scenario_guid ~ '^[0-9A-F]{16}$'
+        AND m.scenario_path LIKE '%.conf'
+        AND coalesce(m.metadata->'data'->>'missionType','') <> 'BROKEN'
+        """;
+
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static async Task<object> Candidates(NpgsqlDataSource db, int offset, CancellationToken ct)
     {
         if (offset < 0 || offset > 100000) throw new ArgumentException("Invalid page");
-        await using var query = db.CreateCommand("""
+        await using var query = db.CreateCommand($"""
             SELECT m.id, m.scenario_guid, m.scenario_path, m.name, m.description, m.tags,
                 coalesce(m.metadata->'data'->>'previewResource',''),
                 (SELECT count(*) FROM gc.catalog_sessions s WHERE s.catalog_id=m.id
@@ -22,9 +28,7 @@ public static class MissionVoting
                     AND s.metadata->>'status' IN ('running','completed')),
                 m.max_players, m.metadata->'data'->>'minPlayers'
             FROM gc.catalog_missions m
-            WHERE m.listed AND m.available AND m.scenario_guid ~ '^[0-9A-F]{16}$'
-                AND m.scenario_path LIKE '%.conf'
-                AND coalesce(m.metadata->'data'->>'missionType','') <> 'BROKEN'
+            WHERE {Eligible}
             ORDER BY m.id LIMIT 25 OFFSET $1
             """);
         query.Parameters.AddWithValue(offset);

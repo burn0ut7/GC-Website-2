@@ -91,6 +91,7 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
     options.AddConcurrencyLimiter("intake", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
+    options.AddConcurrencyLimiter("game-admin", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
 });
 
 builder.Services.AddHttpLogging(options =>

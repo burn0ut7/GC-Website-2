@@ -9,6 +9,8 @@ public static class MissionSelection
 {
     public sealed record Query(string Search, int Offset);
     public sealed record Launch(Guid RequestId, Guid MissionId, string RequesterIdentity);
+    public sealed record VoteWinner(Guid RequestId, Guid MissionId);
+    private const string VoteRequester = "server:postgame-vote";
 
     // Each string is an independently bounded reliable game RPC unit; never split a surrogate pair.
     public static object Envelope(object value)
@@ -70,7 +72,22 @@ public static class MissionSelection
     public static async Task<object> Queue(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
         => Envelope(new { status = await QueueStatus(db, server, request, ct), requestId = request.RequestId });
 
-    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false)
+    public static Task<string> QueueVoteWinner(NpgsqlDataSource db, Guid server, VoteWinner winner, CancellationToken ct, bool managedLauncher)
+        => QueueStatus(db, server, new(winner.RequestId, winner.MissionId, VoteRequester), ct, managedLauncher, fromVote: true);
+
+    public static async Task<string?> VoteStatus(NpgsqlDataSource db, Guid server, Guid requestId, CancellationToken ct)
+    {
+        await using var query = db.CreateCommand("""
+            SELECT status FROM gc.mission_launch_requests
+            WHERE server_id=$1 AND request_id=$2 AND requester_identity=$3
+            """);
+        query.Parameters.AddWithValue(server);
+        query.Parameters.AddWithValue(requestId);
+        query.Parameters.AddWithValue(VoteRequester);
+        return await query.ExecuteScalarAsync(ct) as string;
+    }
+
+    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -91,9 +108,23 @@ public static class MissionSelection
                 return previous.GetString(3);
             }
         }
+        if (fromVote)
+        {
+            await using var busy = new NpgsqlCommand("""
+                SELECT EXISTS(SELECT 1 FROM gc.mission_launch_requests WHERE server_id=$1 AND status IN ('queued','running'))
+                """, connection, transaction);
+            busy.Parameters.AddWithValue(server);
+            if ((bool)(await busy.ExecuteScalarAsync(ct))!)
+                throw new InvalidOperationException("A launch is already pending");
+        }
         string scenario, metadata, repository, sourceHash;
         string? resolvedWorld,terrainAddon;
-        await using (var mission = new NpgsqlCommand("SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash,metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId' FROM gc.catalog_missions WHERE id=$1 AND available FOR SHARE", connection, transaction))
+        var eligibility = fromVote ? MissionVoting.Eligible : "m.available";
+        await using (var mission = new NpgsqlCommand($"""
+            SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash,
+                metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId'
+            FROM gc.catalog_missions m WHERE id=$1 AND {eligibility} FOR SHARE
+            """, connection, transaction))
         {
             mission.Parameters.AddWithValue(request.MissionId);
             await using var reader = await mission.ExecuteReaderAsync(ct);

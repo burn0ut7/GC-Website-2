@@ -75,6 +75,18 @@ public static class SteamAccounts
     }
 
     public sealed record GameAccount(Guid UserId, string DiscordId, string SteamId, Guid ArmaIdentity);
+
+    public static async Task<string?> LinkedDiscordSubject(NpgsqlDataSource db, string steamId, CancellationToken token)
+    {
+        await using var query = db.CreateCommand("""
+            SELECT d.subject FROM gc.external_identities s
+            JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=s.user_id
+            WHERE s.provider='steam' AND s.subject=$1
+            """);
+        query.Parameters.AddWithValue(steamId);
+        return await query.ExecuteScalarAsync(token) as string;
+    }
+
     public static async Task<GameAccount?> Resolve(NpgsqlDataSource db, Guid identity, CancellationToken token)
     {
         await using var query=db.CreateCommand("""

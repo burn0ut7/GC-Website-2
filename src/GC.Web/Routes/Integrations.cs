@@ -70,6 +70,7 @@ public static class Integrations
             var account=await SteamAccounts.Resolve(database,identity,context.RequestAborted);
             return account is null?Results.NotFound(new {error="identity_not_linked"}):Results.Ok(account);
         }).RequireRateLimiting("intake");
+        GameAdminAccess.Map(app, AuthorizeServer);
         var missions=app.MapGroup("/api/v1/missions").RequireRateLimiting("intake");
         missions.AddEndpointFilter((context,next)=>AuthorizeServer(context.HttpContext) is {} denial
             ? ValueTask.FromResult<object?>(denial):next(context));
@@ -79,8 +80,34 @@ public static class Integrations
             ? ValueTask.FromResult<object?>(denial):next(context));
         CatalogRoutes.MapRead(catalog);
         CatalogRoutes.MapSessions(catalog,_=>server);
+        var launchServer=WebMissionLaunch.Server(app.Configuration);
+        var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
         catalog.MapGet("/voting", async (HttpContext context, int? offset, CancellationToken ct) =>
-            Results.Ok(await MissionVoting.Candidates(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), offset ?? 0, ct)));
+        {
+            if (offset is < 0 or > 100000) return Results.BadRequest();
+            return Results.Ok(await MissionVoting.Candidates(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), offset ?? 0, ct));
+        });
+        catalog.MapPost("/voting/launch", async (HttpContext context, MissionSelection.VoteWinner winner, CancellationToken ct) =>
+        {
+            if (launchServer == Guid.Empty || launchServer != server || launchServer == MissionLaunchQueue.LocalLobby)
+                return Results.StatusCode(503);
+            try
+            {
+                var status = await MissionSelection.QueueVoteWinner(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),
+                    launchServer, winner, ct, managedLauncher: !string.IsNullOrEmpty(workerKey));
+                return Results.Ok(new { version = 1, status, requestId = winner.RequestId });
+            }
+            catch (ArgumentException) { return Results.BadRequest(new { error = "invalid_vote_winner" }); }
+            catch (InvalidOperationException) { return Results.Conflict(new { error = "launch_conflict" }); }
+        });
+        catalog.MapGet("/voting/launch/{requestId:guid}", async (HttpContext context, Guid requestId, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (launchServer == Guid.Empty || launchServer != server || launchServer == MissionLaunchQueue.LocalLobby)
+                return Results.StatusCode(503);
+            var status = await MissionSelection.VoteStatus(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, requestId, ct);
+            return status is null ? Results.NotFound() : Results.Ok(new { version = 1, status, requestId });
+        });
         catalog.MapPost("/selection/query", async (HttpContext context, MissionSelection.Query query, CancellationToken ct) =>
             Results.Ok(await MissionSelection.Browse(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), query, ct)));
         catalog.MapGet("/selection/{id:guid}", async (HttpContext context, Guid id, CancellationToken ct) =>
@@ -91,8 +118,6 @@ public static class Integrations
             try { return Results.Ok(await MissionSelection.Queue(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, request, ct)); }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "request_conflict" }); }
         });
-        var launchServer=WebMissionLaunch.Server(app.Configuration);
-        var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
         var workerDigest=string.IsNullOrEmpty(workerKey) ? expected : SHA256.HashData(Encoding.UTF8.GetBytes(workerKey));
         var worker=app.MapGroup("/api/v1/catalog/launch-worker").RequireRateLimiting("intake");
         worker.AddEndpointFilter((context,next)=>{
