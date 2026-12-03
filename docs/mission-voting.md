@@ -2,9 +2,7 @@
 
 ## Production configuration
 
-Enable the existing ingest service with `Ingest:Enabled=true`. Set `Ingest:ApiKey` to a random key of at least 32 characters and `Ingest:ServerId` to the existing server UUID. Set `Ingest:ArchivePath` to a private absolute path outside the webroot. Keep the existing database configuration.
-
-Supply the API key through deployment configuration, such as `Ingest__ApiKey`. Do not commit the key or expose it to browsers.
+Set `GameControl__ApiKey` in the website's private deployment configuration to a random key of at least 32 characters. This key authorizes mission voting and linked-admin checks. On the same Windows host, voting uses the same local launch queue as the website's **Load mission** button. An external launch worker uses the existing `MissionLaunch` configuration. Sites with private ingest configured can keep using the ingest key for these routes when no separate game-control key is set.
 
 The dedicated game server reads its private `$profile:Lobby2Voting.json` file:
 
@@ -27,7 +25,7 @@ Voting choices come from listed available catalog headers (`.conf` files) with v
 
 At the end of the ballot, the game server sends `POST /api/v1/catalog/voting/launch` with `requestId` (the ballot UUID) and `missionId` (the winning catalog UUID). Equal positive tallies are resolved at random. A ballot with zero votes keeps the server in debrief.
 
-The website rechecks catalog eligibility, queues the request for the configured dedicated launch worker, and returns the request ID and status. Retrying the same request is idempotent. A vote cannot replace a queued or running launch. The game server reads the queue result from `GET /api/v1/catalog/voting/launch/{requestId}`. Run the existing [dedicated launch worker](admin-missions.md#dedicated-worker-handoff) on the game host.
+The website rechecks catalog eligibility, queues the request for the configured launch worker, and returns the request ID and status. The local Windows worker's ballot includes missions from the GC Missions repository it supports. Retrying the same request is idempotent. A vote cannot replace a queued or running launch. The game server reads the queue result from `GET /api/v1/catalog/voting/launch/{requestId}`. Separate hosts can use the existing [dedicated launch worker](admin-missions.md#dedicated-worker-handoff).
 
 ## Linked Arma GM prototype
 

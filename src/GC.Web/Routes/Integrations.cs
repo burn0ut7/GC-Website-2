@@ -22,10 +22,20 @@ public static class Integrations
             PrivatePath.EnsureOutsideWebRoot(archive, app.Environment.WebRootPath);
         }
         var expected = SHA256.HashData(Encoding.UTF8.GetBytes(key ?? ""));
+        var gameKey = app.Configuration["GameControl:ApiKey"];
+        if (!string.IsNullOrEmpty(gameKey) && (gameKey.Length < 32 || string.IsNullOrWhiteSpace(gameKey)))
+            throw new InvalidOperationException("Game control requires a private API key of at least 32 characters.");
+        var gameDigest = string.IsNullOrEmpty(gameKey) ? null : SHA256.HashData(Encoding.UTF8.GetBytes(gameKey));
         IResult? AuthorizeServer(HttpContext context)
         {
             if (!enabled) return Results.Json(new { error = "intake_not_configured" }, statusCode: 503);
             return AuthorizeKey(context, expected);
+        }
+        IResult? AuthorizeGameControl(HttpContext context)
+        {
+            if (gameDigest is not null) return AuthorizeKey(context, gameDigest);
+            if (enabled) return AuthorizeServer(context);
+            return Results.Json(new { error = "game_control_not_configured" }, statusCode: 503);
         }
         IResult? AuthorizeKey(HttpContext context, byte[] digest)
         {
@@ -70,7 +80,7 @@ public static class Integrations
             var account=await SteamAccounts.Resolve(database,identity,context.RequestAborted);
             return account is null?Results.NotFound(new {error="identity_not_linked"}):Results.Ok(account);
         }).RequireRateLimiting("intake");
-        GameAdminAccess.Map(app, AuthorizeServer);
+        GameAdminAccess.Map(app, AuthorizeGameControl);
         var missions=app.MapGroup("/api/v1/missions").RequireRateLimiting("intake");
         missions.AddEndpointFilter((context,next)=>AuthorizeServer(context.HttpContext) is {} denial
             ? ValueTask.FromResult<object?>(denial):next(context));
@@ -82,30 +92,35 @@ public static class Integrations
         CatalogRoutes.MapSessions(catalog,_=>server);
         var launchServer=WebMissionLaunch.Server(app.Configuration);
         var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
-        catalog.MapGet("/voting", async (HttpContext context, int? offset, CancellationToken ct) =>
+        var voteServer = launchServer == Guid.Empty && OperatingSystem.IsWindows() ? MissionLaunchQueue.LocalLobby : launchServer;
+        var localVote = voteServer == MissionLaunchQueue.LocalLobby;
+        var voting = app.MapGroup("/api/v1/catalog/voting").RequireRateLimiting("intake");
+        voting.AddEndpointFilter((context, next) => AuthorizeGameControl(context.HttpContext) is {} denial
+            ? ValueTask.FromResult<object?>(denial) : next(context));
+        voting.MapGet("", async (HttpContext context, int? offset, CancellationToken ct) =>
         {
+            if (voteServer == Guid.Empty) return Results.StatusCode(503);
             if (offset is < 0 or > 100000) return Results.BadRequest();
-            return Results.Ok(await MissionVoting.Candidates(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), offset ?? 0, ct));
+            return Results.Ok(await MissionVoting.Candidates(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),
+                offset ?? 0, ct, localVote));
         });
-        catalog.MapPost("/voting/launch", async (HttpContext context, MissionSelection.VoteWinner winner, CancellationToken ct) =>
+        voting.MapPost("/launch", async (HttpContext context, MissionSelection.VoteWinner winner, CancellationToken ct) =>
         {
-            if (launchServer == Guid.Empty || launchServer != server || launchServer == MissionLaunchQueue.LocalLobby)
-                return Results.StatusCode(503);
+            if (voteServer == Guid.Empty) return Results.StatusCode(503);
             try
             {
                 var status = await MissionSelection.QueueVoteWinner(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),
-                    launchServer, winner, ct, managedLauncher: !string.IsNullOrEmpty(workerKey));
+                    voteServer, winner, ct, managedLauncher: localVote || !string.IsNullOrEmpty(workerKey));
                 return Results.Ok(new { version = 1, status, requestId = winner.RequestId });
             }
             catch (ArgumentException) { return Results.BadRequest(new { error = "invalid_vote_winner" }); }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "launch_conflict" }); }
         });
-        catalog.MapGet("/voting/launch/{requestId:guid}", async (HttpContext context, Guid requestId, CancellationToken ct) =>
+        voting.MapGet("/launch/{requestId:guid}", async (HttpContext context, Guid requestId, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (launchServer == Guid.Empty || launchServer != server || launchServer == MissionLaunchQueue.LocalLobby)
-                return Results.StatusCode(503);
-            var status = await MissionSelection.VoteStatus(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), server, requestId, ct);
+            if (voteServer == Guid.Empty) return Results.StatusCode(503);
+            var status = await MissionSelection.VoteStatus(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), voteServer, requestId, ct);
             return status is null ? Results.NotFound() : Results.Ok(new { version = 1, status, requestId });
         });
         catalog.MapPost("/selection/query", async (HttpContext context, MissionSelection.Query query, CancellationToken ct) =>
