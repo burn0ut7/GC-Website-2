@@ -27,6 +27,8 @@ export function drawMapShapes(ctx, shapes, screen, scale, width, height) {
         ? Math.max(1.5, shape.width * scale)
         : shape.width;
       ctx.strokeStyle = mapColor(shape.lineColor);
+      ctx.lineCap = shape.source === "tilw" ? "round" : "butt";
+      ctx.lineJoin = shape.source === "tilw" ? "round" : "miter";
       ctx.stroke(path);
     }
   }

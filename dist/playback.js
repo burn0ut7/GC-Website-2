@@ -21,8 +21,9 @@ import {
 } from "./playback-model.mjs";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
+import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitSymbolSize } from "./playback-unit-scale.mjs";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs";
 import { drawVehicle } from "./playback-vehicles.mjs";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
 import { drawExplosions } from "./playback-explosions.mjs";
@@ -596,7 +597,7 @@ function drawRecordedMap() {
     ? "Map layers were not recorded."
     : !state
       ? "Map layers have not arrived at this time."
-      : `${state.markers.length} markers · ${state.shapes.length} shapes${state.markers.some((m) => !markerIcon(m) && !actorIcon(m)) ? " · some symbols shown generically" : ""}${!state.markersAvailable ? " · shared markers unavailable" : ""}${!state.drawingsAvailable ? " · drawing integration unavailable" : ""}`;
+      : `${state.markers.length} markers · ${state.shapes.length} shapes${state.markers.some((m) => !markerIcon(m) && !actorIcon(m) && !sovietMarker(m)) ? " · some symbols shown generically" : ""}${!state.markersAvailable ? " · shared markers unavailable" : ""}${!state.drawingsAvailable ? " · drawing integration unavailable" : ""}`;
   if (!state) return;
   if (checked("mapShapes"))
     drawMapShapes(ctx, state.shapes, screen, view.scale, width, height);
@@ -611,13 +612,16 @@ function drawRecordedMap() {
       ),
     );
     const icon = markerIcon(marker) ?? actorIcon(marker);
+    const soviet = sovietMarker(marker);
     const image = iconImage(icon);
     ctx.save();
     ctx.translate(...p);
     ctx.rotate((marker.rotation * Math.PI) / 180);
     ctx.strokeStyle = mapColor(marker.color);
     ctx.fillStyle = mapColor(marker.color);
-    if (image) {
+    if (soviet) {
+      drawSovietMarker(ctx, soviet, size);
+    } else if (image) {
       // Tint only the icon's alpha; never paint over the existing map canvas.
       const key = icon.url + ":" + marker.color;
       let glyph = mapGlyphs.get(key);
@@ -1057,6 +1061,8 @@ function paintRecording() {
     drawMapLabels(ctx, mapLabels, view, width, height);
   if (!model) return;
   drawRecordedMap();
+  const worldScale = checked("worldScaleUnits");
+  const labelSize = checked("labels") ? unitLabelSize(view.scale, worldScale) : 0;
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
@@ -1067,12 +1073,12 @@ function paintRecording() {
     const icon = checked("icons") ? actorIcon(state.data) : null;
     const image = iconImage(icon);
     const baseRadius = state.kind === "vehicle" ? 19 : image || state.voice ? 14 : 7;
-    const sizing = unitSymbolSize(state.kind, icon, view.scale, checked("worldScaleUnits"), baseRadius);
+    const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale, baseRadius);
     const radius = sizing.radius;
     if (showIcon) {
       if (state.kind !== "vehicle") {
         // Anchor every pointer to the speaking marker footprint, independent of its current glyph.
-        const facing = unitSymbolSize(state.kind, icon, view.scale, checked("worldScaleUnits"), 14);
+        const facing = unitSymbolSize(state.kind, icon, view.scale, worldScale, 14);
         drawFacing(p, state.heading, color, facing.factor);
       }
       ctx.save();
@@ -1083,7 +1089,7 @@ function paintRecording() {
       ctx.beginPath();
       if (state.kind === "vehicle") {
         drawVehicle(ctx, p, state.heading, color, icon);
-      } else if (sizing.simple || (checked("worldScaleUnits") && !image && !state.voice)) {
+      } else if (sizing.simple || (worldScale && !image && !state.voice)) {
         ctx.arc(...p, baseRadius, 0, Math.PI * 2);
         ctx.fill();
       } else if (state.voice) {
@@ -1113,11 +1119,6 @@ function paintRecording() {
         ctx.stroke();
       }
       ctx.restore();
-      if (sizing.simple && state.voice) {
-        // Overview dots are too small to contain a readable channel icon.
-        // Draw it to the left in screen pixels, clear of the pointer and name.
-        drawVoiceGlyph(ctx, [p[0] - radius - 13, p[1]], state.voice);
-      }
       if (selected === actor.id) {
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = "#fff";
@@ -1126,22 +1127,22 @@ function paintRecording() {
         ctx.stroke();
       }
     }
-    if (checked("labels")) {
+    if (labelSize) {
       ctx.save();
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      const labelX = p[0] + (showIcon ? radius + 5 : 0);
-      ctx.font = "12px system-ui";
-      ctx.lineWidth = 4;
+      const labelX = p[0] + (showIcon ? radius + labelSize * (5 / 12) : 0);
+      ctx.font = `${labelSize}px system-ui`;
+      ctx.lineWidth = labelSize / 3;
       ctx.strokeStyle = "#182016";
       ctx.strokeText(state.name, labelX, p[1]);
       ctx.fillStyle = color;
       ctx.fillText(state.name, labelX, p[1]);
       labelBounds = [
-        labelX - 2,
-        p[1] - 9,
-        labelX + ctx.measureText(state.name).width + 2,
-        p[1] + 9,
+        labelX - ctx.lineWidth / 2,
+        p[1] - labelSize * 0.75,
+        labelX + ctx.measureText(state.name).width + ctx.lineWidth / 2,
+        p[1] + labelSize * 0.75,
       ];
       ctx.restore();
     }

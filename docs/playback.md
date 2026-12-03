@@ -153,7 +153,9 @@ gaps, missing orientation, legacy vehicle matrices and untrusted icon resources.
 
 Lobby2 reuses `GC_MapShapeComponent.AppendFactionSnapshot` for canonical enabled/faction filtering, polygon vertices, line/fill colors and widths, and inverted AO fills. Admin-only boundary hints are excluded. Authored/runtime briefing markers use their existing phase/faction visibility. Native shared custom and military markers come from copied static and disabled collections; client-local private markers are unavailable to the server. Marker positions, labels, rotation, sizing, native configuration/flags and military identity/dimension/color are preserved. Unsupported artwork is visibly reported and rendered with a generic symbol; military composite artwork is not yet reproduced.
 
-MapDrawing support uses the existing optional server adapter. Packed point decoding, width, color, opacity and faction rules match installed `TILW_Drawing.c` and `TILW_DrawingHelper.c`. This adapter was source-checked, but the optional addon was not loaded for this live test. No client web calls were introduced.
+GC Lobby captures shared [TilW Map Drawing](https://reforger.armaplatform.com/workshop/656AC01634459D8D) lines and polygons from the server cache. The map is initialized during world startup to provide the native coordinate bounds on dedicated servers. Playback preserves positions, width, color, opacity, faction visibility, and erasures. Private local strokes are absent from the server cache.
+
+[Woody's USSR Tactical Graphics](https://reforger.armaplatform.com/workshop/6268CA95211B65E9) markers resolve from the recorded imageset and quad. Playback uses original map glyphs and keeps the recorded placement, rotation, color, and text.
 
 Bounds: at most 64 factions, 384 shapes, 512 markers and 64 KiB per snapshot; overflow stops capture explicitly. Map records are not activity-log entries. The viewer offers independent Map faction, AO & drawings and Map markers controls.
 
@@ -170,6 +172,8 @@ Voice does not add noise to the combat activity log. Start/refresh/stop records
 remain inspectable under Server data. These are client-reported capture signals,
 not audio or proof of reception. Old recordings have no voice indicators.
 The model reconstructs speech on seek and clears it on ownership changes/death.
+With World-scale units enabled, unit names scale with zoom and hide at overview
+levels. Speaking glyphs stay inside readable unit markers.
 
 ## Terrain rendering and performance (November 2026)
 

@@ -7,3 +7,9 @@ export function unitSymbolSize(kind, icon, scale, worldScale, legacyRadius) {
   const diameter=Math.max(3,metres*scale);
   return {radius:diameter/2,factor:diameter/(legacyRadius*2),simple:diameter<12};
 }
+
+export function unitLabelSize(scale, worldScale) {
+  if (!worldScale) return 12;
+  const pixels = scale * 3;
+  return pixels >= 8 ? Math.min(28, pixels) : 0;
+}
