@@ -4,6 +4,7 @@
     "worldSuffix": "worlds/examples/arland/Arland_Lobby.ent",
     "image": "/maps/arland.webp",
     "details": "/maps/arland-structures.json",
+    "roadDetail": "/maps/arland-close-roads.json",
     "bounds": [
       0,
       0,

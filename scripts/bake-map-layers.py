@@ -95,6 +95,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--slug", required=True)
     parser.add_argument("--structures", type=Path, help="Write a building and wall detail file")
+    parser.add_argument("--roads", type=Path, help="Write close-up road detail")
     args = parser.parse_args()
     data = json.loads(args.detail.read_text())
     print(json.dumps(build(data, args.output, args.slug), indent=2))
@@ -102,3 +103,6 @@ if __name__ == "__main__":
         structures = {**data, "features": [f for f in data["features"] if f["layer"] in ("buildings", "walls")]}
         structures.pop("counts", None)
         args.structures.write_text(json.dumps(structures, separators=(",", ":")))
+    if args.roads:
+        roads = dict(version=1, bounds=data["bounds"], features=[f for f in data["features"] if f["layer"] == "roads"])
+        args.roads.write_text(json.dumps(roads, separators=(",", ":")))

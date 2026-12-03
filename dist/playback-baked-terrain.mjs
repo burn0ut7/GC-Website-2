@@ -1,5 +1,8 @@
-import { contourIntervalForScale, drawTopography } from "./playback-topography.mjs";
+import { contourIntervalForScale, drawTopography, prepareTopography } from "./playback-topography.mjs";
 import { terrainIndex } from "./playback-terrain-index.mjs";
+
+const roadLayer = new Set(["roads"]);
+const structureLayers = new Set(["buildings", "walls"]);
 
 export class BakedTerrain {
   constructor(overlay, changed, failed) {
@@ -20,6 +23,9 @@ export class BakedTerrain {
     this.images = {};
     this.contour = null;
     this.paintKey = null;
+    this.roadLoad?.abort();
+    this.roadLoad = null;
+    this.roadIndex = undefined;
   }
 
   dispose() {
@@ -87,9 +93,44 @@ export class BakedTerrain {
     return this.contour.image;
   }
 
+  detailRoads() {
+    if (this.roadIndex !== undefined) return this.roadIndex;
+    this.roadIndex = null;
+    const {mapConfig, terrainData} = this.scene;
+    const roads = terrainData?.features.filter(feature => feature.layer === "roads");
+    if (roads?.length) {
+      this.roadIndex = terrainIndex(prepareTopography({version: 1, features: roads}));
+      return this.roadIndex;
+    }
+    // Supply roads for an already-installed Zarichne export if its terrain was split from the overview.
+    const url = mapConfig.roadDetail ?? (mapConfig.provenance?.sourceFingerprint ===
+      "30446a4fc6ad5bbe2feaf3936f8e4b1d9c7ab77f1716cb4533d3ffb8e8ee2aa9" ? "/maps/zarichne-close-roads.json" : null);
+    if (!url) return null;
+    const request = new AbortController();
+    this.roadLoad = request;
+    fetch(url, {signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)])}).then(response => {
+      if (!response.ok) throw new Error("Road detail unavailable");
+      return response.json();
+    }).then(data => {
+      if (this.roadLoad !== request) return;
+      if (!Array.isArray(data.bounds) || data.bounds.length !== 4 ||
+          !mapConfig.bounds.every((value, i) => data.bounds[i] === value)) throw new Error("Road detail bounds mismatch");
+      this.roadIndex = terrainIndex(prepareTopography(data).filter(feature => feature.layer === "roads"));
+      this.paintKey = null;
+    }).catch(() => {}).finally(() => {
+      if (this.roadLoad !== request) return;
+      this.roadLoad = null;
+      this.changed();
+    });
+    return null;
+  }
+
   paint(view, width, height, dpr, zooming = false, exact = false) {
     if (!this.scene || width <= 0 || height <= 0) return;
-    const {mapImage, naturalImages, options} = this.scene;
+    const {mapConfig, mapImage, naturalImages, options} = this.scene;
+    const useRoadDetail = Boolean(mapConfig?.bounds && options.terrainRoads && view.scale >= 1.5);
+    const roads = useRoadDetail ? this.detailRoads() : null;
+    this.roadPending = useRoadDetail && Boolean(this.roadLoad);
     const key = JSON.stringify([width, height, dpr, exact, options, Object.keys(naturalImages)]);
     const camera = this.camera;
     if (key === this.paintKey && this.mapImage === mapImage) {
@@ -108,7 +149,7 @@ export class BakedTerrain {
     const paintHeight = exact ? height : Math.ceil(height * 1.5);
     const pixelRatio = exact ? dpr : Math.min(dpr, 4096 / Math.max(paintWidth, paintHeight),
       Math.sqrt(8_000_000 / (paintWidth * paintHeight)));
-    this.rasterize(view, paintWidth, paintHeight, pixelRatio);
+    this.rasterize(view, paintWidth, paintHeight, pixelRatio, roads);
     this.camera = {x: view.x, z: view.z, scale: view.scale, width: paintWidth, height: paintHeight};
     const style = this.canvas.style;
     style.width = `${paintWidth}px`;
@@ -123,7 +164,7 @@ export class BakedTerrain {
     if (this.canvas.style.transform !== transform) this.canvas.style.transform = transform;
   }
 
-  rasterize(view, width, height, dpr) {
+  rasterize(view, width, height, dpr, roads) {
     const { mapConfig, mapImage, naturalImages, options } = this.scene;
     const { ctx, canvas } = this;
     const w = Math.round(width * dpr), h = Math.round(height * dpr);
@@ -160,11 +201,12 @@ export class BakedTerrain {
       }
       raster((options.terrainWater && naturalImages.inlandWater) || naturalImages.ocean);
       if (options.terrainWater && !naturalImages.inlandWater) raster(layer("waterGeometry"));
-      if (options.terrainRoads) raster(layer("roads"));
+      const dx = width / (2 * scale), dz = height / (2 * scale);
+      const bounds = [x - dx, z - dz, x + dx, z + dz];
+      if (roads) drawTopography(ctx, roads(bounds), view, width, height, roadLayer);
+      else if (options.terrainRoads) raster(layer("roads"));
       if (options.terrainBuildings && this.buildings) {
-        const dx = width / (2 * scale), dz = height / (2 * scale);
-        const visible = this.buildings([x - dx, z - dz, x + dx, z + dz]);
-        drawTopography(ctx, visible, view, width, height, new Set(["buildings", "walls"]));
+        drawTopography(ctx, this.buildings(bounds), view, width, height, structureLayers);
       }
       const opacity = options.sceneryOpacity / 100;
       if (options.terrainTrees) raster(layer("trees"), opacity);

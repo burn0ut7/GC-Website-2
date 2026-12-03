@@ -115,7 +115,7 @@ public sealed class MapPackages(string root)
                 }
                 return node;
             }
-            foreach (var field in new[] { "image", "details", "labels", "symbols", "buildings" })
+            foreach (var field in new[] { "image", "details", "labels", "symbols", "buildings", "roadDetail" })
                 if (map[field] is { } value && !value.GetValue<string>().StartsWith("@map/")) throw new InvalidDataException("Map assets must be package-local.");
             if (map["image"] is null) throw new InvalidDataException("Missing map image.");
             if (map["natural"] is JsonObject natural)

@@ -177,6 +177,6 @@ levels. Speaking glyphs stay inside readable unit markers.
 
 ## Terrain rendering and performance
 
-Playback composites baked terrain images beneath the actor and marker overlay. Roads, power lines, and the three contour intervals are generated during map export. Water, terrain shading, trees, bushes, and rocks use their existing raster layers. Visibility and opacity update the composite, and a stationary camera reuses the last background.
+Playback composites baked terrain images beneath the actor and marker overlay. Roads, power lines, and the three contour intervals are generated during map export. At close zoom, Playback draws indexed road polygons where exports have the source geometry. Water, terrain shading, trees, bushes, and rocks use their existing raster layers. The terrain composite is reused as the camera moves within its padded area.
 
 Buildings and walls retain their indexed footprints and model inspection. Older map exports with vector terrain bake their static layers once in a worker when the recording loads. The tile renderer remains available if this initialization fails.

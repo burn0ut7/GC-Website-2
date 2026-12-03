@@ -78,7 +78,7 @@ def build(args):
             path=f'maps/{slug}-detail-{len(parts)}.json';parts.append('/'+path)
             (root/'dist'/path).write_text(json.dumps(dict(version=1,bounds=data['bounds'],features=batch),separators=(',',':')))
         for feature in data['features']:
-            if feature['layer'] not in ('buildings','walls'): continue
+            if feature['layer'] not in ('buildings','walls','roads'): continue
             length=len(json.dumps(feature,separators=(',',':')).encode())
             if length>2_000_000: raise ValueError('Individual terrain path exceeds playback part limit')
             if batch and size+length>2_000_000: write_part();batch=[];size=0
