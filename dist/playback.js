@@ -416,6 +416,7 @@ async function loadMap(info, recording, signal) {
     );
     if (config) {
       mapConfig = config;
+      draw();
       const basic = config.quality === "raster" || !config.details;
       if (basic) mapNotice(world, false, true);
       if (config.symbols) {
@@ -956,6 +957,17 @@ function world(x, y) {
     view.z - (y - height / 2) / view.scale,
   ];
 }
+function minimumMapScale() {
+  if (!mapConfig?.bounds || width <= 0 || height <= 0) return 0.01;
+  const [left, bottom, right, top] = mapConfig.bounds;
+  const margin = Math.min(24, Math.min(width, height) * 0.05);
+  return Math.min(30, (width - 2 * margin) / (right - left), (height - 2 * margin) / (top - bottom));
+}
+function centerMapOverview(scale = minimumMapScale()) {
+  const [left, bottom, right, top] = mapConfig.bounds;
+  following = null;
+  view = { x: (left + right) / 2, z: (bottom + top) / 2, scale };
+}
 function fit(extent) {
   if (!model) return;
   clearEntitySelection();
@@ -963,9 +975,9 @@ function fit(extent) {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   if (!width || !height) return;
-  setFittedView(extent ?? bounds(model));
+  setFittedView(extent ?? bounds(model), minimumMapScale());
 }
-function setFittedView(b) {
+function setFittedView(b, minimumScale = 0.01) {
   view = {
     x: (b[0] + b[2]) / 2,
     z: (b[1] + b[3]) / 2,
@@ -974,7 +986,7 @@ function setFittedView(b) {
       (height - 170) / (b[3] - b[1]),
     ),
   };
-  view.scale = Math.max(0.01, Math.min(20, view.scale));
+  view.scale = Math.max(minimumScale, Math.min(20, view.scale));
   draw();
 }
 let drawRequested = false;
@@ -984,6 +996,8 @@ const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
 }, canvas);
 function drawNow() {
+  if (mapConfig?.bounds && view.scale < minimumMapScale())
+    centerMapOverview();
   const target = model?.actors.get(following);
   const tracked = target && actorAt(model, target, clock, checked("interpolate"));
   if (tracked?.position && visible(tracked)) {
@@ -1191,8 +1205,11 @@ function paintRecording() {
 function sizeMap() {
   const rect = canvas.getBoundingClientRect(),
     dpr = devicePixelRatio || 1;
+  const wasAtOverview = mapConfig?.bounds && !following && view.scale === minimumMapScale();
   width = rect.width;
   height = rect.height;
+  if (wasAtOverview && width > 0 && height > 0)
+    centerMapOverview();
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1322,8 +1339,15 @@ function zoom(factor, x = width / 2, y = height / 2) {
   // Reuse nearby terrain detail during wheel bursts; restore exact detail on settle.
   zoomUntil = performance.now() + 120;
   zoomPending = true;
+  const minimum = minimumMapScale();
+  const scale = Math.max(minimum, Math.min(30, view.scale * factor));
+  if (mapConfig?.bounds && factor < 1 && scale === minimum) {
+    centerMapOverview(scale);
+    draw();
+    return;
+  }
   const before = world(x, y);
-  view.scale = Math.max(0.01, Math.min(30, view.scale * factor));
+  view.scale = scale;
   const after = world(x, y);
   view.x += before[0] - after[0];
   view.z += before[2] - after[2];
