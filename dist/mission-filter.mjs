@@ -2,6 +2,7 @@ export function searchableFilter(select) {
   const label=select.labels[0].textContent;
   const id=select.id;
   const all=select.options[0];
+  const excluded=new Set();
   const control=document.createElement('div');
   control.className='mission-combo';
   const field=document.createElement('div');
@@ -16,7 +17,7 @@ export function searchableFilter(select) {
   input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-expanded','false');
   input.setAttribute('aria-controls',id+'-options');
-  input.setAttribute('aria-describedby',id+'-selection');
+  input.setAttribute('aria-describedby',id+'-selection '+id+'-hint');
 
   const toggle=document.createElement('button');
   toggle.type='button';
@@ -39,7 +40,11 @@ export function searchableFilter(select) {
   empty.className='mission-combo-empty';
   empty.setAttribute('role','status');
   empty.textContent='No matching options.';
-  popup.append(list,empty);
+  const hint=document.createElement('div');
+  hint.id=id+'-hint';
+  hint.className='mission-combo-hint';
+  hint.textContent='Click again to exclude, then click to clear.';
+  popup.append(hint,list,empty);
   const selection=document.createElement('span');
   selection.id=id+'-selection';
   selection.className='mission-combo-selection';
@@ -84,24 +89,39 @@ export function searchableFilter(select) {
   }
 
   function showSelection() {
-    const selected=Array.from(select.selectedOptions).filter(option=>option.value);
-    const names=selected.map(option=>option.textContent);
-    const summary=names.join(', ');
-    input.placeholder=names.length>1 ? names.length+' selected' : names[0] || all.textContent;
+    const names=Array.from(select.selectedOptions).filter(option=>option.value).map(option=>option.textContent);
+    const omitted=Array.from(select.options).filter(option=>excluded.has(option.value)).map(option=>option.textContent);
+    const count=names.length+omitted.length;
+    const summary=[names.length && 'Included: '+names.join(', '),omitted.length && 'Excluded: '+omitted.join(', ')]
+      .filter(Boolean).join('. ');
+    if(count===1 && omitted.length)input.placeholder='Not '+omitted[0];
+    else if(omitted.length)input.placeholder=count+(names.length?' active':' excluded');
+    else input.placeholder=names.length>1?names.length+' selected':names[0] || all.textContent;
     input.title=summary;
-    control.classList.toggle('has-selection',selected.length>0);
-    selection.textContent=summary ? 'Selected: '+summary : all.textContent;
+    control.classList.toggle('has-selection',count>0);
+    selection.textContent=summary || all.textContent;
     matches.forEach((option,index)=>{
-      list.children[index].setAttribute('aria-selected',String(option===all ? !selected.length : option.selected));
+      const item=list.children[index];
+      const isExcluded=excluded.has(option.value);
+      item.setAttribute('aria-selected',String(option===all ? !count : option.selected));
+      item.dataset.state=isExcluded?'excluded':'';
+      if(isExcluded)item.setAttribute('aria-label',option.textContent+', excluded');
+      else item.removeAttribute('aria-label');
     });
   }
 
   function choose(option) {
     if(option===all) {
       for(const selected of Array.from(select.selectedOptions))selected.selected=false;
+      excluded.clear();
     } else {
       all.selected=false;
-      option.selected=!option.selected;
+      if(option.selected) {
+        option.selected=false;
+        excluded.add(option.value);
+      } else if(!excluded.delete(option.value)) {
+        option.selected=true;
+      }
     }
     showSelection();
     input.select();
@@ -153,6 +173,13 @@ export function searchableFilter(select) {
   });
 
   close();
-  return close;
+  return {
+    close,
+    excludedValues:()=>Array.from(excluded),
+    reset() {
+      excluded.clear();
+      close();
+    }
+  };
 }
 

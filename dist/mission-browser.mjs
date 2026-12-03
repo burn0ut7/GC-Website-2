@@ -32,11 +32,18 @@ export function createMissionBrowser({missions,modNames}) {
     const name=normalize(fields.name),players=Number(fields.players),mode=fields.playerMode;
     const types=new Set(fields.type),maps=new Set(fields.map.map(normalize)),authors=new Set(fields.author.map(normalize));
     const tags=fields.label.map(normalize),mods=fields.mod.map(value=>modIds.get(normalize(value)));
+    const excluded=fields.excluded ?? {};
+    const excludedTypes=new Set(excluded.type),excludedMaps=new Set(excluded.map?.map(normalize)),
+      excludedAuthors=new Set(excluded.author?.map(normalize));
+    const excludedTags=excluded.label?.map(normalize) ?? [];
+    const excludedMods=excluded.mod?.map(value=>modIds.get(normalize(value))) ?? [];
     const matches=rows.filter(row=>{
       const m=row.mission;
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
         (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
+        !excludedTypes.has(m.type) && !excludedMaps.has(row.map) && !excludedAuthors.has(row.author) &&
+        !excludedTags.some(tag=>row.tags.has(tag)) && !excludedMods.some(mod=>m.mods.includes(mod)) &&
         matchesPlayerCount(m,players,mode);
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];

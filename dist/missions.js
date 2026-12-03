@@ -1,5 +1,5 @@
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=5';
-import {searchableFilter} from './mission-filter.mjs?v=2';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=6';
+import {searchableFilter} from './mission-filter.mjs?v=3';
 import {missionTypes} from './mission-types.mjs';
 let mapNames=[],addonGroups,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
@@ -29,7 +29,7 @@ for(const [value,label] of Object.entries(missionTypes)) {
   option.value=value;
   filters.elements.type.append(option);
 }
-const syncFilters=new Map([['type',searchableFilter(filters.elements.type)]]);
+const catalogFilters=new Map([['type',searchableFilter(filters.elements.type)]]);
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
@@ -68,9 +68,14 @@ function renderCatalogPage() {
 
 function updateCatalog(resetPage=true) {
   const data=new FormData(filters);
-  const fields={name:data.get('name'),players:data.get('players'),playerMode:data.get('playerMode')};
-  for(const name of ['type','map','author','label','mod'])fields[name]=data.getAll(name).filter(Boolean);
-  $('clearFilters').disabled=!Array.from(data.values()).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
+  const fields={name:data.get('name'),players:data.get('players'),playerMode:data.get('playerMode'),excluded:{}};
+  for(const name of ['type','map','author','label','mod']) {
+    fields[name]=data.getAll(name).filter(Boolean);
+    fields.excluded[name]=catalogFilters.get(name)?.excludedValues() ?? [];
+  }
+  const hasExclusions=Object.values(fields.excluded).some(values=>values.length);
+  $('clearFilters').disabled=!hasExclusions && !Array.from(data.values()).some(value=>value.trim()) &&
+    !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
   matches=missionBrowser.find(fields,catalogOrder);
   if(resetPage)currentPage=1;
@@ -89,7 +94,7 @@ filters.addEventListener('change',event=>{
 });
 filters.addEventListener('submit',event=>{event.preventDefault();updateCatalog();});
 filters.addEventListener('reset',()=>setTimeout(()=>{
-  for(const sync of syncFilters.values())sync();
+  for(const filter of catalogFilters.values())filter.reset();
   updateCatalog();
 },0));
 
@@ -125,14 +130,15 @@ function applyCatalog(data,tag) {
       if(value)values.set(value.toLowerCase(),value);
     }
     for(const value of chosen)values.set(value.toLowerCase(),value);
+    const filter=catalogFilters.get(name);
+    for(const value of filter?.excludedValues() ?? [])values.set(value.toLowerCase(),value);
     const sorted=[...values.values()].sort((a,b)=>a.localeCompare(b));
-    const sync=syncFilters.get(name);
-    if(sync && sorted.length===prior.length && sorted.every((value,index)=>value===prior[index].value))continue;
+    if(filter && sorted.length===prior.length && sorted.every((value,index)=>value===prior[index].value))continue;
     const choices=sorted.map(value=>new Option(value,value,false,chosen.has(value)));
     select.replaceChildren(select.options[0],...choices);
     select.disabled=false;
-    if(sync)sync();
-    else syncFilters.set(name,searchableFilter(select));
+    if(filter)filter.close();
+    else catalogFilters.set(name,searchableFilter(select));
   }
   missionBrowser=nextBrowser;
   catalogTag=tag;
