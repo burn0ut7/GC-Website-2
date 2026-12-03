@@ -5,10 +5,11 @@ import {BakedTerrain} from './playback-baked-terrain.mjs';
 import {prepareTopography} from './playback-topography.mjs';
 
 export class TerrainRenderer {
-  constructor(changed, failed, canvas) {
+  constructor(changed, failed, canvas, preferGpu = false) {
     this.changed = changed;
     this.failed = failed;
     this.canvas = canvas;
+    this.preferGpu = preferGpu;
     this.useBakedTerrain();
   }
 
@@ -17,7 +18,7 @@ export class TerrainRenderer {
     this.legacy = null;
     this.legacyData = null;
     this.legacyTopography = null;
-    this.baked = new BakedTerrain(this.canvas, this.changed, error => this.fail(error));
+    this.baked = new BakedTerrain(this.canvas, this.changed, error => this.fail(error), this.preferGpu);
   }
 
   update(scene, view, width, height, dpr, zooming) {
@@ -49,6 +50,10 @@ export class TerrainRenderer {
       if (this.legacy.scene) this.legacy.paint(ctx, view, width, height);
     }
     else this.baked.paint(view, width, height, ctx.getTransform().a, this.zooming, exact);
+  }
+
+  paintLabels(ctx, view, width, height) {
+    if (!this.legacy) this.baked.gpu?.paintLabels(ctx, view, width, height);
   }
 
   exportStatus() {

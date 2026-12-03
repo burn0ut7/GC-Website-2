@@ -28,13 +28,48 @@ function stroke(out,p,color,width,closed){
   }
   if(!closed&&count)disk(p.at(-2),p.at(-1));
 }
-export function buildTerrainMesh(data){
+// Contour strips use two shared screen-space offsets per segment instead of round fans.
+function contourStroke(out, points) {
+  const color = [.64, .52, .31], n = points.length / 2;
+  const normal = (a,b) => {
+    const dx = points[b*2] - points[a*2], dz = points[b*2+1] - points[a*2+1];
+    const length = Math.hypot(dx,dz);
+    return length ? [-dz/length, dx/length] : null;
+  };
+  const offset = i => {
+    const before = i > 0 ? normal(i-1,i) : null, after = i < n-1 ? normal(i,i+1) : null;
+    if (!before || !after) return (before ?? after ?? [0,0]).map(k=>k*.5);
+    const miter = Math.max(.67, 1 + before[0]*after[0] + before[1]*after[1]);
+    return [(before[0]+after[0])*.5/miter,(before[1]+after[1])*.5/miter];
+  };
+  let a = offset(0);
+  for(let i=1;i<n;i++) {
+    const b=offset(i),x=points[i*2-2],z=points[i*2-1],r=points[i*2],t=points[i*2+1];
+    if(x!==r || z!==t) {
+      out.add(x,z,a[0],a[1],color);out.add(x,z,-a[0],-a[1],color);out.add(r,t,b[0],b[1],color);
+      out.add(r,t,b[0],b[1],color);out.add(x,z,-a[0],-a[1],color);out.add(r,t,-b[0],-b[1],color);
+    }
+    a=b;
+  }
+}
+
+function* meshFeatures(features, includeContours) {
+  for (const f of features) {
+    if (f.layer !== 'contours') { yield f; continue; }
+    if (!includeContours || !f.kind) continue;
+    if (!Array.isArray(f.points) || f.points.length > 200000 || f.points.length % 2)
+      throw new Error('Invalid contour coordinates');
+    for (let i=0; i+2<f.points.length; i+=256) yield {...f, points:f.points.slice(i,i+258)};
+  }
+}
+
+export function buildTerrainMesh(data, includeContours=false){
   if(data?.version!==1||!Array.isArray(data.features)||data.features.length>200000)throw new Error('Unsupported terrain geometry');
   const groups=new Map(),roadKinds=new Map();let featureCount=0;
   for(const f of data.features)if(f.layer==='roads'&&!roadKinds.has(f.kind))roadKinds.set(f.kind,roadKinds.size);
   let orderIndex=0;
-  for(const f of data.features){
-    if(!['roads','walls','buildings','powerlines'].includes(f.layer))continue;
+  for(const f of meshFeatures(data.features,includeContours)){
+    if(!['roads','walls','buildings','powerlines','contours'].includes(f.layer))continue;
     const p=f.points;
     if(!Array.isArray(p)||p.length<4||p.length%2||p.length>200000||p.some(x=>!Number.isFinite(x)||Math.abs(x)>100000))throw new Error('Invalid terrain coordinates');
     const b=[Infinity,Infinity,-Infinity,-Infinity];
@@ -47,9 +82,10 @@ export function buildTerrainMesh(data){
     // depths allow each building outline to overlay its own fill. Roads retain
     // the canvas renderer's global first-seen-kind ordering.
     out.depth=f.layer==='roads'?.9-roadKinds.get(f.kind)/Math.max(1,roadKinds.size)*.3:
-      f.layer==='walls'?.5-.1*(orderIndex+1)/(data.features.length+1):f.layer==='buildings'?-.8*(orderIndex+1)/(data.features.length+1):-.9;
-    orderIndex++;
+      f.layer==='walls'?.5-.1*(orderIndex+1)/(data.features.length+1):f.layer==='buildings'?-.8*(orderIndex+1)/(data.features.length+1):.99;
+    if(f.layer!=='contours')orderIndex++;
     if(f.layer==='powerlines')stroke(out,p,[.082,.082,.082],[2.2,1.9,1.6][f.kind]??1.6,false);
+    else if(f.layer==='contours')contourStroke(out,p);
     else {
       const color=f.layer==='roads'?(roadColors[f.kind]??[1,1,1]):f.kind===0?[.456,.456,.456]:[.204,.204,.204];
       for(const i of earcut(p))out.add(p[i*2],p[i*2+1],0,0,color);
@@ -57,7 +93,7 @@ export function buildTerrainMesh(data){
     }
     featureCount++;
   }
-  const order=['roads','walls','buildings','powerlines'];
+  const order=['contours','powerlines','roads','walls','buildings'];
   const batches=[...groups.values()].sort((a,b)=>order.indexOf(a.layer)-order.indexOf(b.layer)).map(g=>({...g,vertices:g.vertices.finish()}));
   return {batches,featureCount,bytes:batches.reduce((n,b)=>n+b.vertices.byteLength,0)};
 }

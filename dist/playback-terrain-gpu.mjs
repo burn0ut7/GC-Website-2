@@ -1,12 +1,12 @@
 // Terrain-only compositor. Geometry is rasterized once in the worker; movement
 // changes quad coordinates. Actors, labels and interaction retain their 2D canvas.
 export class TerrainCompositor {
-  constructor(canvas, changed, transparent=false) {
+  constructor(canvas, changed, transparent=false, geometry=false) {
     this.canvas=canvas;
     this.transparent=transparent;
-    this.gl=canvas.getContext('webgl2',{alpha:transparent,antialias:false,depth:false,stencil:false,premultipliedAlpha:true});
+    this.gl=canvas.getContext('webgl2',{alpha:transparent,antialias:geometry,depth:geometry,stencil:false,premultipliedAlpha:true,failIfMajorPerformanceCaveat:geometry});
     if(!this.gl) throw new Error('WebGL 2 is required for terrain rendering.');
-    this.textures=new Map();this.globalAlpha=1;this.stack=[];
+    this.textures=new Map();this.textureRevision=0;this.globalAlpha=1;this.stack=[];
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;changed();});
     canvas.addEventListener('webglcontextrestored',()=>{this.textures.clear();this.initialize();this.lost=false;changed();});
     this.initialize();
@@ -33,6 +33,7 @@ export class TerrainCompositor {
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);this.program=program;
     this.uniforms=Object.fromEntries(['destination','source','viewport','opacity'].map(k=>[k,gl.getUniformLocation(program,k)]));
+    this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
     const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,0,1,1,0,1,1]),gl.STATIC_DRAW);
     const loc=gl.getAttribLocation(program,'position');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
@@ -45,10 +46,11 @@ export class TerrainCompositor {
     const w=Math.round(width*dpr),h=Math.round(height*dpr);
     if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
     this.dpr=dpr;this.globalAlpha=1;this.stack.length=0;
-    const gl=this.gl;gl.viewport(0,0,w,h);gl.uniform2f(this.uniforms.viewport,width,height);
+    const gl=this.gl;this.resume();gl.viewport(0,0,w,h);gl.uniform2f(this.uniforms.viewport,width,height);
     for(const [image,chunks] of this.textures) if(!images.has(image)) {for(const texture of chunks.values())gl.deleteTexture(texture);this.textures.delete(image);}
     return true;
   }
+  resume(){const gl=this.gl;gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.disable(gl.DEPTH_TEST);}
   getTransform(){return {a:this.dpr};}
   save(){this.stack.push(this.globalAlpha);}
   restore(){this.globalAlpha=this.stack.pop();}
@@ -86,6 +88,7 @@ export class TerrainCompositor {
         // Do not synchronously query the GPU per upload: it stalls the render
         // queue during tile arrival. Context loss is handled by the canvas events.
         chunks.set(key,texture);
+        this.textureRevision++;
       } else gl.bindTexture(gl.TEXTURE_2D,texture);
       gl.uniform4f(this.uniforms.source,(l-ul)/tw,(t-ut)/th,(r-l)/tw,(b-t)/th);
       gl.uniform4f(this.uniforms.destination,x+(l-sx)/sw*w,y+(t-sy)/sh*h,(r-l)/sw*w,(b-t)/sh*h);

@@ -3,7 +3,7 @@ import {contourIntervalForScale, drawTopography} from "./playback-topography.mjs
 const roadLayer = new Set(["roads"]);
 const structureLayers = new Set(["buildings", "walls"]);
 
-export function drawTerrainFrame(ctx, bounds, images, options, view, width, height, roads, buildings) {
+export function drawTerrainFrame(ctx, bounds, images, options, view, width, height, roads, buildings, geometry) {
   ctx.fillStyle = "#192017";
   ctx.fillRect(0, 0, width, height);
   if (!bounds) return;
@@ -30,25 +30,28 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
   if (options.terrainContours) {
     const t = Math.max(0, Math.min(1, (scale - 0.45) / 1.15));
     const opacity = relief ? 0.68 * t * t * (3 - 2 * t) : 1;
-    if (opacity > 0) raster(images["contours" + contourIntervalForScale(scale)], opacity);
+    if (geometry?.contours) geometry.contours(Boolean(relief));
+    else if (opacity > 0) raster(images["contours" + contourIntervalForScale(scale)], opacity);
   }
   raster((options.terrainWater && images.inlandWater) || images.ocean);
   if (options.terrainWater && !images.inlandWater) raster(images.waterGeometry);
+  const opacity = options.sceneryOpacity / 100;
+  if (options.terrainTrees) raster(images.trees, opacity);
+  if (options.terrainBushes) raster(images.bushes, opacity);
+  if (options.terrainRocks) raster(images.rocks, opacity);
+  if (options.terrainPower && !geometry?.power) {
+    if (scale >= 0.0625) raster(images.powerHigh);
+    if (scale >= 0.125) raster(images.powerMedium);
+    if (scale >= 0.25) raster(images.powerLow);
+  }
+  // Keep water, scenery, and utilities beneath the road surface.
   const dx = width / (2 * scale), dz = height / (2 * scale);
   const visible = [x - dx, z - dz, x + dx, z + dz];
-  if (options.terrainRoads) {
+  if (options.terrainRoads && !geometry?.roads) {
     if (scale >= 1.5 && roads) drawTopography(ctx, roads(visible), view, width, height, roadLayer);
     else raster(images.roads);
   }
   if (options.terrainBuildings && buildings)
     drawTopography(ctx, buildings(visible), view, width, height, structureLayers);
-  const opacity = options.sceneryOpacity / 100;
-  if (options.terrainTrees) raster(images.trees, opacity);
-  if (options.terrainBushes) raster(images.bushes, opacity);
-  if (options.terrainRocks) raster(images.rocks, opacity);
-  if (options.terrainPower) {
-    if (scale >= 0.0625) raster(images.powerHigh);
-    if (scale >= 0.125) raster(images.powerMedium);
-    if (scale >= 0.25) raster(images.powerLow);
-  }
+  geometry?.structures();
 }

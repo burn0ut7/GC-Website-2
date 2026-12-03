@@ -1005,7 +1005,7 @@ let wheelZoom = null;
 function draw() { drawRequested = true; }
 const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
-}, canvas);
+}, canvas, new URLSearchParams(location.search).get("terrain") === "gpu");
 function drawNow() {
   if (mapConfig?.bounds && view.scale < minimumMapScale())
     centerMapOverview();
@@ -1038,6 +1038,7 @@ function paintTerrain() {
   catch(error) {terrainRenderer.fail(error);}
 }
 function paintRecording() {
+  terrainRenderer.paintLabels(ctx, view, width, height);
   if (selectedBuilding?.points && checked("terrainBuildings")) {
     ctx.save();
     ctx.beginPath();
