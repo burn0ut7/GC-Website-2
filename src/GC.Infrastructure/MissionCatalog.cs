@@ -31,6 +31,12 @@ public static class MissionCatalog
             SELECT ARRAY(
                 SELECT DISTINCT coalesce(nullif(addon->>'title',''), fallback.name, nullif(addon->>'id',''), declared.name)
                 FROM (
+                    SELECT jsonb_object_agg(lower(value->>'guid'),value ORDER BY ordinal DESC) AS by_guid
+                    FROM jsonb_array_elements(coalesce(nullif(meta.data->'generated'->'loadedAddons','null'),'[]'))
+                        WITH ORDINALITY AS addons(value,ordinal)
+                    WHERE value->>'guid' IS NOT NULL
+                ) addon_labels
+                CROSS JOIN (
                     SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) AS name
                     UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'requiredAddonIds','null'),'[]'))
                     UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.facts->'packDependencies','null'),'[]'))
@@ -39,10 +45,9 @@ public static class MissionCatalog
                     UNION SELECT meta.facts->>'ownerId'
                     UNION SELECT meta.facts->'terrain'->>'addonId'
                 ) declared
-                LEFT JOIN LATERAL (
-                    SELECT addon FROM jsonb_array_elements(coalesce(nullif(meta.data->'generated'->'loadedAddons','null'),'[]')) addon
-                    WHERE lower(addon->>'guid')=lower(declared.name) LIMIT 1
-                ) label ON true
+                CROSS JOIN LATERAL (
+                    SELECT addon_labels.by_guid->lower(declared.name) AS addon
+                ) label
                 LEFT JOIN LATERAL (
                     SELECT CASE upper(declared.name)
                         WHEN '62D55563549DA97C' THEN 'Global Conflicts Missions Dev'
@@ -85,11 +90,7 @@ public static class MissionCatalog
         };
         var direction=descending?"DESC":"ASC";
         await using var q = db.CreateCommand($"""
-            WITH plays AS MATERIALIZED (
-                SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
-                FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND metadata->>'status' IN {PlayedStatuses}
-                GROUP BY catalog_id
-            )
+            {CatalogPlays}
             SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') || jsonb_build_object('repositoryFacts',m.metadata->'repositoryFacts'),m.updated_at,
                 coalesce(plays.play_count,0) AS play_count, plays.last_play,
                 coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid,m.description,plays.average_seconds,
@@ -130,6 +131,65 @@ public static class MissionCatalog
                 map=r.IsDBNull(16)?null:r.GetString(16),browseTags=r.GetFieldValue<string[]>(17) });
         }
         return new { missions=rows,nextOffset=(int?)null };
+    }
+
+    private static readonly string CatalogPlays = $"""
+        WITH plays AS MATERIALIZED (
+            SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
+            FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND metadata->>'status' IN {PlayedStatuses}
+            GROUP BY catalog_id
+        )
+        """;
+
+    public static async Task<object> Browse(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct)
+    {
+        await using var query = db.CreateCommand($"""
+            {CatalogPlays}
+            SELECT m.id,title.display_name,
+                CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'…' ELSE m.description END,
+                m.author,meta.data->>'missionType',terrain.name,
+                (meta.data->>'minPlayers')::integer,m.max_players,labels.names,mods.names,
+                CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
+                    WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
+                coalesce(plays.play_count,0),plays.last_play,plays.average_seconds
+            FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
+            {BrowseFields}
+            CROSS JOIN LATERAL (SELECT {DisplayName} AS display_name) title
+            WHERE m.listed
+            ORDER BY m.available DESC,lower(title.display_name),m.id
+            """);
+        AddBrowseParameters(query,maps);
+        var modNames = new List<string>();
+        var modIndices = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        var missions = new List<object>();
+        await using var row = await query.ExecuteReaderAsync(ct);
+        while (await row.ReadAsync(ct))
+        {
+            var mods = new List<int>();
+            foreach (var value in row.GetFieldValue<string[]>(9))
+            {
+                var name = value.Trim();
+                if (name.Length == 0) continue;
+                if (!modIndices.TryGetValue(name,out var index))
+                {
+                    index = modNames.Count;
+                    modIndices.Add(name,index);
+                    modNames.Add(name);
+                }
+                mods.Add(index);
+            }
+
+            missions.Add(new
+            {
+                id = row.GetGuid(0), displayName = row.GetString(1), description = row.GetString(2), author = row.GetString(3),
+                type = row.IsDBNull(4) ? null : row.GetString(4), map = row.IsDBNull(5) ? null : row.GetString(5),
+                minPlayers = row.IsDBNull(6) ? (int?)null : row.GetInt32(6), maxPlayers = row.IsDBNull(7) ? (int?)null : row.GetInt32(7),
+                tags = row.GetFieldValue<string[]>(8), mods, availability = row.IsDBNull(10) ? null : row.GetString(10),
+                playCount = row.GetInt64(11), lastPlayedAt = row.IsDBNull(12) ? (long?)null : row.GetInt64(12),
+                averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13)
+            });
+        }
+        return new { missions, modNames };
     }
 
     public static async Task<object> FilterOptions(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct)

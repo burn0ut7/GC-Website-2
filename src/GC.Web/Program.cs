@@ -30,6 +30,7 @@ foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret
 }
 
 builder.Services.AddMemoryCache();
+builder.Services.AddOutputCache();
 builder.Services.AddSingleton<MissionMods>();
 builder.Services.AddHttpClient("reforger-workshop", client =>
 {
@@ -148,6 +149,7 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseOutputCache();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 Identity.Map(app);

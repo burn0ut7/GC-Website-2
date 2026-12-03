@@ -1,3 +1,4 @@
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=1';
 import {searchableFilter} from './mission-filter.mjs?v=1';
 import {addonGroups} from './mission-addons.mjs?v=3';
 import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
@@ -10,9 +11,9 @@ const link=(text,url)=>{const a=node('a',text);a.href=url;return a;};
 
 const date=value=>value?new Date(value*1000).toLocaleString(): '—';
 
-async function get(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view session history.':r.status===403?'Session history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
+async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view session history.':r.status===403?'Session history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
 
-let next=null,sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
+let sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
 function summaryLabels(metadata,tags) {
   const mods=new Set((metadata?.mods || []).map(value=>value.toLowerCase()));
@@ -22,7 +23,7 @@ function summaryLabels(metadata,tags) {
 const filters=$('filters');
 const catalogOrder=GCTables.controls($('catalogTable'),{
   keys:['name','type','map','author','players','plays','duration','last'],
-  searchable:false,change:()=>list()
+  searchable:false,change:()=>updateCatalog()
 });
 $('catalogTable').tHead.rows[0].cells[6].title='Average duration of completed plays';
 for(const [value,label] of Object.entries(missionTypes)) {
@@ -41,82 +42,93 @@ function catalogRow(m) {
     preview.className='catalog-description';
     name.append(preview);
   }
-  const labels=[...m.browseTags];
-  if(!m.available && m.metadata?.kind!=='test')
-    labels.push(m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived');
+  const labels=m.availability?[...m.tags,m.availability]:m.tags;
   if(labels.length)name.append(node('small',labels.join(' · ')));
-  row.append(name,...[missionTypes[m.metadata?.missionType]||'—',m.map||'—',m.author||'—',
-    playerRange(m),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
+  row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
+    playerRange(m,m.minPlayers),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
   return row;
 }
 
-let listVersion=0, filterTimer, lastQuery;
-async function list(append=false) {
-  clearTimeout(filterTimer);
-  const params=new URLSearchParams({sort:catalogOrder.sort,direction:catalogOrder.direction});
-  for(const [key,value] of new FormData(filters)) {
-    if(value.trim())params.set(key,value.trim());
+const pagers=[$('catalogTop'),$('catalogBottom')];
+let missionBrowser, matches=[], currentPage=1;
+
+function renderCatalogPage() {
+  const result=missionPage(matches,currentPage,Number($('catalogPageSize').value));
+  currentPage=result.page;
+  $('missions').replaceChildren(...result.rows.map(catalogRow));
+  for(const pager of pagers) {
+    pager.hidden=!matches.length;
+    const label=pager.querySelector('.catalog-page-status');
+    const status=matches.length ? 'Page '+currentPage+' of '+result.pageCount+' · '+matches.length+
+      (matches.length===1?' mission':' missions') : '';
+    if(label.textContent!==status)label.textContent=status;
+    pager.querySelector('[data-page-step="-1"]').disabled=currentPage===1;
+    pager.querySelector('[data-page-step="1"]').disabled=currentPage===result.pageCount;
   }
-  $('clearFilters').disabled=params.size===2 && !filters.elements.players.validity.badInput;
-  if(!filters.checkValidity())return;
-  params.set('exact','true');
-  const query=params.toString();
-  append=append && next!=null && query===lastQuery;
-  params.set('offset',append?next:0);
-  const version=++listVersion,more=$('more'),body=$('missions'),status=$('catalogStatus');
-  more.disabled=true;
-  $('catalogTable').setAttribute('aria-busy','true');
-  status.textContent='Loading missions…';
-  try {
-    const data=await get('/api/catalog?'+params);
-    if(version!==listVersion)return;
-    if(!append)body.replaceChildren();
-    body.append(...data.missions.map(catalogRow));
-    lastQuery=query;
-    next=data.nextOffset;
-    more.hidden=next==null;
-    status.textContent=body.children.length?'':'No missions match your search or filters.';
-  } catch(e) {
-    if(version!==listVersion)return;
-    if(!append){body.replaceChildren();more.hidden=true;}
-    status.textContent=e.message;
-  } finally {
-    if(version===listVersion) {
-      more.disabled=false;
-      $('catalogTable').removeAttribute('aria-busy');
-    }
-  }
+  $('catalogStatus').textContent=matches.length?'':'No missions match your search or filters.';
+}
+
+function updateCatalog() {
+  const fields=Object.fromEntries(new FormData(filters));
+  $('clearFilters').disabled=!Object.values(fields).some(value=>value.trim()) && !filters.elements.players.validity.badInput;
+  if(!missionBrowser || !filters.checkValidity())return;
+  matches=missionBrowser.find(fields,catalogOrder);
+  currentPage=1;
+  renderCatalogPage();
 }
 
 filters.addEventListener('input',event=>{
-  if(!event.target.name || event.target.tagName==='SELECT')return;
-  clearTimeout(filterTimer);
-  filterTimer=setTimeout(list,180);
+  if(event.target.name && event.target.tagName!=='SELECT')updateCatalog();
 });
-filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')void list();});
-filters.addEventListener('submit',event=>{event.preventDefault();void list();});
+filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')updateCatalog();});
+filters.addEventListener('submit',event=>{event.preventDefault();updateCatalog();});
 filters.addEventListener('reset',()=>setTimeout(()=>{
   for(const sync of syncFilters)sync();
-  void list();
+  updateCatalog();
 },0));
-$('more').onclick=()=>list(true);
+
+$('catalogPageSize').addEventListener('change',()=>{
+  currentPage=1;
+  renderCatalogPage();
+});
+for(const pager of pagers) {
+  for(const button of pager.querySelectorAll('[data-page-step]')) {
+    button.addEventListener('click',()=>{
+      currentPage+=Number(button.dataset.pageStep);
+      renderCatalogPage();
+      if(pager===$('catalogBottom'))$('catalogTop').focus();
+    });
+  }
+}
+
+$('retryCatalog').onclick=loadCatalog;
 $('moreSessions').onclick=()=>plays(true);
 
-async function loadFilterOptions() {
-  const dropdowns={maps:'map',authors:'author',tags:'label',mods:'mod'};
+async function loadCatalog() {
+  $('retryCatalog').hidden=true;
+  $('catalogStatus').textContent='Loading missions…';
+  $('catalogTable').setAttribute('aria-busy','true');
   try {
-    const options=await get('/api/catalog/filters');
-    for(const [key,name] of Object.entries(dropdowns)) {
+    const data=await get('/api/catalog/browse','default');
+    missionBrowser=createMissionBrowser(data);
+    for(const [name,options] of Object.entries(missionBrowser.options)) {
       const select=filters.elements.namedItem(name);
-      const values=[...new Map(options[key].map(value=>[value.trim().toLowerCase(),value.trim()])).values()].filter(Boolean);
-      select.append(...values.sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value,value)));
+      const values=new Map();
+      for(const option of options) {
+        const value=option?.trim();
+        if(value)values.set(value.toLowerCase(),value);
+      }
+      select.append(...[...values.values()].sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value,value)));
       select.disabled=false;
       syncFilters.push(searchableFilter(select));
     }
+    updateCatalog();
+    void showCatalogIssues();
   } catch {
-    for(const name of Object.values(dropdowns)) {
-      filters.elements.namedItem(name).options[0].textContent='Options unavailable';
-    }
+    $('catalogStatus').textContent='Could not load missions.';
+    $('retryCatalog').hidden=false;
+  } finally {
+    $('catalogTable').removeAttribute('aria-busy');
   }
 }
 
@@ -142,7 +154,7 @@ async function showCatalogIssues() {
 
 async function start() {
   if(!missionId) {
-    await Promise.all([list(),loadFilterOptions(),showCatalogIssues()]);
+    await loadCatalog();
     return;
   }
   $('catalog').hidden=true;
@@ -159,7 +171,7 @@ async function start() {
   }
 }
 
-function playerRange(m){const min=m.metadata?.minPlayers,max=m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
+function playerRange(m,min=m.metadata?.minPlayers){const max=m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
 
 let access = {};
 const api = '/api/mission-launch/' + encodeURIComponent(missionId);
