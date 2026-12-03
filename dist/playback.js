@@ -475,7 +475,7 @@ async function loadMap(info, recording, signal) {
       };
       image.src = config.image;
       if (config.natural) {
-        const entries = Object.entries(config.natural);
+        const entries = Object.entries(config.natural).filter(([layer]) => !/^contours(?:5|10|20)$/.test(layer));
         let loaded = 0,
           failed = 0;
         $("naturalCoverage").textContent = "Loading scenery…";
@@ -485,7 +485,7 @@ async function loadMap(info, recording, signal) {
             $("naturalCoverage").textContent = failed
               ? `${loaded}/${entries.length} scenery layers loaded; ${failed} unavailable.`
               : loaded === entries.length
-                ? "Static vegetation & rocks · shaded terrain"
+                ? "Static map layers loaded"
                 : `Loading scenery… ${loaded}/${entries.length}`;
           };
           layerImage.onload = () => {
@@ -517,17 +517,22 @@ async function loadMap(info, recording, signal) {
             for (let i = 0; i < data.parts.length; i += 3) {
               const parts = await Promise.all(data.parts.slice(i, i + 3).map(url => get(url, signal)));
               for (const part of parts) features.push(...part.features);
+              if (features.length > 200000) throw new Error("Too many terrain features");
               if (signal.aborted) return;
               $("terrainCoverage").textContent = `Loading terrain detail… ${Math.min(i + 3, data.parts.length)}/${data.parts.length}`;
             }
             data = { version: 1, bounds: config.bounds, features, source: data.source };
           }
           if (signal.aborted) return;
-          topography = prepareTopography(data);
+          if (data.version !== 1 || !Array.isArray(data.features) || data.features.length > 200000)
+            throw new Error("Unsupported map detail");
+          topography = prepareTopography({ ...data,
+            features: data.features.filter(f => f.layer === "buildings" || f.layer === "walls"),
+          });
           terrainData = data;
 
           $("terrainCoverage").textContent =
-            "Buildings, walls, roads, inland water · adaptive contours";
+            "Interactive buildings & walls · static terrain layers";
           draw();
         } catch {
           if (!signal.aborted)
@@ -1019,9 +1024,11 @@ function paintTerrain() {
     ? "Contours appear as you zoom in. Elevations in metres."
     : `${interval} m intervals · index every ${interval * 5} m${options.terrainRelief ? " · fades with zoom" : ""}.`;
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
-  terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,
-    performance.now() < zoomUntil);
-  try {terrainRenderer.paint(ctx, view, width, height);}
+  try {
+    terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,
+      performance.now() < zoomUntil);
+    terrainRenderer.paint(ctx, view, width, height);
+  }
   catch(error) {terrainRenderer.fail(error);}
 }
 function paintRecording() {
@@ -1428,12 +1435,10 @@ $("exportForm").onsubmit = async event => {
         while (true) {
           signal.throwIfAborted();
           paintTerrain();
-          if (terrainRenderer.fallback) break;
-          if (!terrainRenderer.worker && mapConfig)
+          const status = terrainRenderer.exportStatus();
+          if (status === "unavailable")
             throw new Error("Map terrain is unavailable. Reload playback and try again.");
-          if (!terrainRenderer.worker || (terrainRenderer.ready &&
-              [...terrainRenderer.visible].every(key => terrainRenderer.tiles.has(key)) &&
-              (!terrainData || terrainRenderer.vectors?.ready))) break;
+          if (status === "ready") break;
           if (performance.now() >= deadline) throw new Error("Map terrain is still loading. Try exporting again.");
           await new Promise(resolve => setTimeout(resolve, 40));
         }

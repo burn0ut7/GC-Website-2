@@ -73,10 +73,12 @@ def build(args):
             raise ValueError('Capture native ocean calibration before finishing a workshop map')
         module('water','build-arland-water.py').build(detail,heights,root/'water-depth.tsv',maps/f'{slug}-water.webp',extent,slug,ocean_level)
         data=json.loads(detail.read_text());parts=[];batch=[];size=0
+        baked=module('bake','bake-map-layers.py').build(data,maps,slug)
         def write_part():
             path=f'maps/{slug}-detail-{len(parts)}.json';parts.append('/'+path)
             (root/'dist'/path).write_text(json.dumps(dict(version=1,bounds=data['bounds'],features=batch),separators=(',',':')))
         for feature in data['features']:
+            if feature['layer'] not in ('buildings','walls'): continue
             length=len(json.dumps(feature,separators=(',',':')).encode())
             if length>2_000_000: raise ValueError('Individual terrain path exceeds playback part limit')
             if batch and size+length>2_000_000: write_part();batch=[];size=0
@@ -85,7 +87,7 @@ def build(args):
         (maps/f'{slug}-detail-index.json').write_text(json.dumps(dict(version=1,parts=parts,source=data['source'])))
         config=dict(name=recipe['name'],worldSuffix=recipe['worldSuffix'],bounds=recipe['bounds'],image=f'/maps/{slug}.webp',details=f'/maps/{slug}-detail-index.json',
             labels=f'/maps/{slug}-labels.json',symbols=f'/maps/{slug}-symbols.json',buildings=f'/maps/{slug}-buildings.json',
-            natural={k:f'/maps/{slug}-{v}.webp' for k,v in dict(inlandWater='water',ocean='ocean',relief='relief',trees='trees',bushes='bushes',rocks='rocks').items()},
+            natural={**{k:f'/maps/{slug}-{v}.webp' for k,v in dict(inlandWater='water',ocean='ocean',relief='relief',trees='trees',bushes='bushes',rocks='rocks').items()},**baked},
             source='Workbench terrain, water and descriptors; installed native map geometry and ground colors',
             provenance=dict(world=meta['world'],oceanBaseHeight=ocean_level,topographySha256=recipe['topographySha256'],heightSha256=hashlib.sha256(heights.read_bytes()).hexdigest(),sourceFingerprint=manifest['fingerprint'],groundCellMetres=4,layerPixels=4096,waterProbeSpacingMetres=extent/4096))
         if recipe.get('worldAliases'):

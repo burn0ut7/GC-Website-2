@@ -1,8 +1,70 @@
 import {drawStaticMap} from './playback-terrain.mjs';
 import {TerrainCompositor} from './playback-terrain-gpu.mjs';
 import {TerrainVectors} from './playback-terrain-vectors.mjs';
-// World-anchored tiles: bounded cache, one worker job, visible work before prefetch.
+import {BakedTerrain} from './playback-baked-terrain.mjs';
+import {prepareTopography} from './playback-topography.mjs';
+
 export class TerrainRenderer {
+  constructor(changed, failed, canvas) {
+    this.changed = changed;
+    this.failed = failed;
+    this.canvas = canvas;
+    this.useBakedTerrain();
+  }
+
+  useBakedTerrain() {
+    this.legacy?.dispose();
+    this.legacy = null;
+    this.legacyData = null;
+    this.legacyTopography = null;
+    this.baked = new BakedTerrain(this.canvas, this.changed, error => this.fail(error));
+  }
+
+  update(scene, view, width, height, dpr, zooming) {
+    if (this.legacy && this.scene?.mapConfig !== scene.mapConfig) this.useBakedTerrain();
+    this.scene = scene;
+    if (this.legacy) {
+      if (this.legacyData !== scene.terrainData) {
+        this.legacyData = scene.terrainData;
+        this.legacyTopography = scene.terrainData ? prepareTopography(scene.terrainData) : null;
+      }
+      this.legacy.update({ ...scene, topography: this.legacyTopography }, view, width, height, dpr, zooming);
+    } else this.baked.update(scene);
+  }
+
+  fail(error) {
+    if (this.legacy) {
+      this.legacy.fail(error);
+    } else {
+      this.baked.dispose();
+      this.legacy = new LegacyTerrainRenderer(this.changed, this.failed, this.canvas);
+      this.failed(error);
+      this.changed();
+    }
+  }
+
+  paint(ctx, view, width, height) {
+    if (this.legacy) {
+      if (this.legacy.scene) this.legacy.paint(ctx, view, width, height);
+    }
+    else this.baked.paint(view, width, height, ctx.getTransform().a);
+  }
+
+  exportStatus() {
+    const legacy = this.legacy;
+    if (!legacy) {
+      const loadingContours = this.scene?.options.terrainContours && this.baked.contour?.pending;
+      return this.baked.worker || loadingContours ? "loading" : "ready";
+    }
+    if (legacy.fallback) return "ready";
+    if (!legacy.worker) return this.scene?.mapConfig ? "unavailable" : "ready";
+    return legacy.ready && [...legacy.visible].every(key => legacy.tiles.has(key)) &&
+      (!this.scene?.terrainData || legacy.vectors?.ready) ? "ready" : "loading";
+  }
+}
+
+// World-anchored tiles: bounded cache, one worker job, visible work before prefetch.
+class LegacyTerrainRenderer {
   constructor(changed, failed, canvas) {
     this.changed = changed;
     this.failed = failed;
@@ -34,6 +96,13 @@ export class TerrainRenderer {
       this.worker.onmessage = ({data}) => this.receive(data);
       this.worker.onerror = e => this.fail(e.message);
     } catch (error) { this.fail(error); }
+  }
+  dispose() {
+    this.worker?.terminate();
+    this.vectors?.worker?.terminate();
+    this.clearTiles();
+    closeFrame(this.overview);
+    for (const layer of this.overlay.parentElement.querySelectorAll(".terrain-canvas")) layer.remove();
   }
   fail(error) {
     this.worker?.terminate();

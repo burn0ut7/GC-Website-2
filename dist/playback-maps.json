@@ -3,7 +3,7 @@
     "name": "Arland",
     "worldSuffix": "worlds/examples/arland/Arland_Lobby.ent",
     "image": "/maps/arland.webp",
-    "details": "/maps/arland-detail.json",
+    "details": "/maps/arland-structures.json",
     "bounds": [
       0,
       0,
@@ -17,7 +17,13 @@
       "relief": "/maps/arland-relief.webp",
       "trees": "/maps/arland-trees.webp",
       "bushes": "/maps/arland-bushes.webp",
-      "rocks": "/maps/arland-rocks.webp"
+      "rocks": "/maps/arland-rocks.webp",
+      "roads": "/maps/arland-roads.webp",
+      "contours20": "/maps/arland-contours20.webp",
+      "contours10": "/maps/arland-contours10.webp",
+      "contours5": "/maps/arland-contours5.webp",
+      "powerMedium": "/maps/arland-powermedium.webp",
+      "powerLow": "/maps/arland-powerlow.webp"
     },
     "labels": "/maps/arland-labels.json",
     "symbols": "/maps/arland-symbols.json",

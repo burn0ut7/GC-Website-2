@@ -175,10 +175,8 @@ The model reconstructs speech on seek and clears it on ownership changes/death.
 With World-scale units enabled, unit names scale with zoom and hide at overview
 levels. Speaking glyphs stay inside readable unit markers.
 
-## Terrain rendering and performance (November 2026)
+## Terrain rendering and performance
 
-Terrain is composited with WebGL 2 beneath the existing 2D actor, label and interaction overlay. An indexed worker rasterizes world-anchored 512-pixel tiles with 32-pixel filtering gutters. Resolution levels round up to the display's pixel density; moving or zooming no longer suspends detail generation until the gesture ends. Tiles remain cached across pans, visible work precedes adjacent-area prefetch, and only one worker job is dispatched per display update. Global contour-label layouts keep collision decisions consistent across tile boundaries.
+Playback composites baked terrain images beneath the actor and marker overlay. Roads, power lines, and the three contour intervals are generated during map export. Water, terrain shading, trees, bushes, and rocks use their existing raster layers. Visibility and opacity update the composite, and a stationary camera reuses the last background.
 
-The retained bitmap budget is 256 MiB, increased to fit the current visible working set on unusually large/HiDPI displays. Visible tiles are never evicted for prefetch. This is not a total browser-memory cap: GPU textures, source rasters and map geometry also occupy memory. Eviction releases both bitmap resources and, at the next draw, their GPU textures. Oversized source rasters are uploaded in native-resolution chunks with one-pixel sampling gutters; no source downsampling is introduced. Scenery visibility and opacity remain independent controls without rerasterizing terrain. GPU context restoration reuploads retained data. A graphics failure reports the unavailable state without stopping the playback animation loop.
-
-Unvisited areas and newly requested zoom levels still need rendering; cached coverage remains visible while that work completes. Source raster detail itself is finite. These limitations are distinct from reducing resolution during dragging. Keep map-package presence, full-detail coverage, worst-frame timing and memory alongside average frame rate in future optimization checks. Package-side precomputed tiles are a possible next step only if profiling shows first-visit generation is a material bottleneck.
+Buildings and walls retain their indexed footprints and model inspection. Older map exports with vector terrain bake their static layers once in a worker when the recording loads. The tile renderer remains available if this initialization fails.

@@ -1,0 +1,149 @@
+import { contourIntervalForScale, drawTopography } from "./playback-topography.mjs";
+import { terrainIndex } from "./playback-terrain-index.mjs";
+
+export class BakedTerrain {
+  constructor(overlay, changed, failed) {
+    this.changed = changed;
+    this.failed = failed;
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "terrain-canvas";
+    this.canvas.setAttribute("aria-hidden", "true");
+    this.ctx = this.canvas.getContext("2d", { alpha: false });
+    overlay.before(this.canvas);
+    this.images = {};
+  }
+
+  clear() {
+    this.worker?.terminate();
+    this.worker = null;
+    for (const image of Object.values(this.images)) image.close();
+    this.images = {};
+    this.contour = null;
+    this.paintKey = null;
+  }
+
+  dispose() {
+    this.clear();
+    this.canvas.remove();
+  }
+
+  update(scene) {
+    if (this.scene?.mapConfig !== scene.mapConfig || this.scene?.terrainData !== scene.terrainData) {
+      this.clear();
+      if (scene.mapConfig?.bounds && scene.terrainData && !scene.mapConfig.natural?.roads) {
+        try {
+          const worker = new Worker(new URL("./playback-bake-worker.mjs", import.meta.url), { type: "module" });
+          this.worker = worker;
+          worker.onmessage = ({ data }) => {
+            if (this.worker !== worker) {
+              data.image?.close();
+              return;
+            }
+            if (data.error) {
+              this.failed(data.error);
+              return;
+            }
+            if (data.image) this.images[data.key] = data.image;
+            else {
+              this.worker = null;
+              worker.terminate();
+            }
+            this.paintKey = null;
+            this.changed();
+          };
+          worker.onerror = (event) => {
+            if (this.worker === worker) this.failed(event.message);
+          };
+          worker.postMessage({ bounds: scene.mapConfig.bounds, terrain: scene.terrainData,
+            water: !scene.mapConfig.natural?.inlandWater });
+        } catch (error) {
+          this.failed(error);
+        }
+      }
+    }
+    if (this.scene?.topography !== scene.topography) {
+      this.buildings = scene.topography ? terrainIndex(scene.topography) : null;
+      this.paintKey = null;
+    }
+    this.scene = scene;
+  }
+
+  contourImage(key) {
+    const image = this.scene.naturalImages[key] ?? this.images[key];
+    const url = this.scene.mapConfig?.natural?.[key];
+    if (image || !url) return image;
+    if (this.contour?.url !== url) {
+      const contour = { url, image: new Image(), pending: true };
+      this.contour = contour;
+      const settled = () => {
+        if (this.contour !== contour) return;
+        contour.pending = false;
+        this.paintKey = null;
+        this.changed();
+      };
+      contour.image.onload = contour.image.onerror = settled;
+      contour.image.src = url;
+    }
+    return this.contour.image;
+  }
+
+  paint(view, width, height, dpr) {
+    if (!this.scene || width <= 0 || height <= 0) return;
+    const { mapConfig, mapImage, naturalImages, options } = this.scene;
+    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options, Object.keys(naturalImages)]);
+    if (key === this.paintKey && this.mapImage === mapImage) return;
+    const { ctx, canvas } = this;
+    const w = Math.round(width * dpr), h = Math.round(height * dpr);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#192017";
+    ctx.fillRect(0, 0, width, height);
+
+    if (mapConfig?.bounds) {
+      const [left, bottom, right, top] = mapConfig.bounds;
+      const { x, z, scale } = view;
+      const sx = width / 2 + (left - x) * scale;
+      const sy = height / 2 - (top - z) * scale;
+      const sw = (right - left) * scale, sh = (top - bottom) * scale;
+      const raster = (image, opacity = 1) => {
+        if (!image || image.complete === false || !(image.naturalWidth ?? image.width) || opacity <= 0) return;
+        const x0 = Math.max(0, sx), y0 = Math.max(0, sy);
+        const x1 = Math.min(width, sx + sw), y1 = Math.min(height, sy + sh);
+        if (x1 <= x0 || y1 <= y0) return;
+        const iw = image.naturalWidth ?? image.width, ih = image.naturalHeight ?? image.height;
+        ctx.globalAlpha = opacity;
+        ctx.drawImage(image, (x0 - sx) / sw * iw, (y0 - sy) / sh * ih,
+          (x1 - x0) / sw * iw, (y1 - y0) / sh * ih, x0, y0, x1 - x0, y1 - y0);
+        ctx.globalAlpha = 1;
+      };
+      const layer = (name) => naturalImages[name] ?? this.images[name];
+      const relief = options.terrainRelief && naturalImages.ocean && naturalImages.relief;
+      raster(relief || mapImage, relief ? 1 : 0.7);
+      if (options.terrainContours) {
+        const t = Math.max(0, Math.min(1, (scale - 0.45) / 1.15));
+        const opacity = relief ? 0.68 * t * t * (3 - 2 * t) : 1;
+        if (opacity > 0) raster(this.contourImage("contours" + contourIntervalForScale(scale)), opacity);
+      }
+      raster((options.terrainWater && naturalImages.inlandWater) || naturalImages.ocean);
+      if (options.terrainWater && !naturalImages.inlandWater) raster(layer("waterGeometry"));
+      if (options.terrainRoads) raster(layer("roads"));
+      if (options.terrainBuildings && this.buildings) {
+        const dx = width / (2 * scale), dz = height / (2 * scale);
+        const visible = this.buildings([x - dx, z - dz, x + dx, z + dz]);
+        drawTopography(ctx, visible, view, width, height, new Set(["buildings", "walls"]));
+      }
+      const opacity = options.sceneryOpacity / 100;
+      if (options.terrainTrees) raster(layer("trees"), opacity);
+      if (options.terrainBushes) raster(layer("bushes"), opacity);
+      if (options.terrainRocks) raster(layer("rocks"), opacity);
+      if (options.terrainPower) {
+        if (scale >= 0.0625) raster(layer("powerHigh"));
+        if (scale >= 0.125) raster(layer("powerMedium"));
+        if (scale >= 0.25) raster(layer("powerLow"));
+      }
+    }
+    this.paintKey = key;
+    this.mapImage = mapImage;
+  }
+}
