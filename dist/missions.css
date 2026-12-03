@@ -65,8 +65,8 @@
 #launchLog {max-height:45dvh;overflow:auto;padding-inline-start:1.75rem;line-height:1.5;overscroll-behavior:contain}
 #launchLog li + li {margin-top:.4rem}
 
-.mission-catalog-panel {min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-#filters {display:grid;gap:12px;padding:14px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.mission-catalog-panel {min-width:0;border:1px solid var(--line);border-radius:8px}
+#filters {display:grid;gap:12px;padding:14px 12px;background:var(--panel);border-bottom:1px solid var(--line);border-radius:7px 7px 0 0}
 #filters label {display:grid;gap:6px;min-width:0;font-size:14px;color:var(--muted)}
 #filters :is(input,select,button) {box-sizing:border-box;min-height:44px;margin:0;padding:8px 12px;font-size:15px}
 #filters :is(input,select) {width:100%;min-width:0}
@@ -74,6 +74,19 @@
 .mission-search {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}
 #filters [type=submit] {background:var(--accent);color:#202319;border-color:var(--accent);font-weight:600}
 .mission-filter-grid {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.mission-filter {display:grid;gap:6px;min-width:0}
+.mission-combo {position:relative;min-width:0}
+.mission-combo-field {display:grid;grid-template-columns:minmax(0,1fr) 36px}
+#filters .mission-combo-field input {border-radius:4px 0 0 4px;border-right:0}
+#filters .mission-combo-toggle {display:grid;place-items:center;border-radius:0 4px 4px 0;border-left:0;padding:0}
+.mission-combo-toggle::before {content:'';width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.mission-combo-popup {position:absolute;inset:calc(100% + 4px) 0 auto;z-index:3;max-height:260px;overflow:auto;border:1px solid #60634b;border-radius:5px;background:var(--panel);box-shadow:0 8px 20px #0006}
+.mission-combo-popup ul {margin:0;padding:4px;list-style:none}
+.mission-combo-popup li,.mission-combo-empty {padding:8px;overflow-wrap:anywhere;font-size:14px}
+.mission-combo-popup li {border-radius:3px;cursor:pointer}
+.mission-combo-popup li[aria-selected=true] {font-weight:700;color:var(--accent)}
+.mission-combo-popup li.active,.mission-combo-popup li:hover {background:#414632;color:var(--ink)}
+.mission-combo-empty {display:block;color:var(--muted)}
 #filters [type=reset] {background:transparent;color:var(--accent)}
 #filters :is(button,select):disabled {color:var(--muted);cursor:default;opacity:.65}
 #catalogTable thead {background:var(--panel)}

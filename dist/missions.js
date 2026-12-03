@@ -1,3 +1,4 @@
+import {searchableFilter} from './mission-filter.mjs?v=1';
 import {addonGroups} from './mission-addons.mjs?v=3';
 import {missionTypes, mapName, missionFactions, missionFactionName, missionLabels} from './mission-presentation.mjs?v=faction-labels-1';
 let mapNames=[];
@@ -29,6 +30,7 @@ for(const [value,label] of Object.entries(missionTypes)) {
   option.value=value;
   filters.elements.type.append(option);
 }
+const syncFilters=[searchableFilter(filters.elements.type)];
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
@@ -87,13 +89,16 @@ async function list(append=false) {
 }
 
 filters.addEventListener('input',event=>{
-  if(event.target.tagName==='SELECT')return;
+  if(!event.target.name || event.target.tagName==='SELECT')return;
   clearTimeout(filterTimer);
   filterTimer=setTimeout(list,180);
 });
 filters.addEventListener('change',event=>{if(event.target.tagName==='SELECT')void list();});
 filters.addEventListener('submit',event=>{event.preventDefault();void list();});
-filters.addEventListener('reset',()=>setTimeout(list,0));
+filters.addEventListener('reset',()=>setTimeout(()=>{
+  for(const sync of syncFilters)sync();
+  void list();
+},0));
 $('more').onclick=()=>list(true);
 $('moreSessions').onclick=()=>plays(true);
 
@@ -106,6 +111,7 @@ async function loadFilterOptions() {
       const values=[...new Map(options[key].map(value=>[value.trim().toLowerCase(),value.trim()])).values()].filter(Boolean);
       select.append(...values.sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value,value)));
       select.disabled=false;
+      syncFilters.push(searchableFilter(select));
     }
   } catch {
     for(const name of Object.values(dropdowns)) {
