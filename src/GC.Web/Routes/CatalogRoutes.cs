@@ -20,8 +20,13 @@ public static class CatalogRoutes
     public static void MapRead(RouteGroupBuilder group)
     {
         Guard(group);
-        group.MapGet("",async(HttpContext context,string? search,string? tag,int? offset,string? sort,string? direction,CancellationToken ct)=>Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search,tag,offset??0,ct,sort,direction=="desc",
-            sort=="map" || !string.IsNullOrEmpty(search) ? MapPackages.FromConfiguration(context.RequestServices.GetRequiredService<IConfiguration>()).AvailableMaps(context.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath).Select(m=>new SessionMapIdentity((string)m!["name"]!, (string)m["worldSuffix"]!)).ToArray() : null)));
+        group.MapGet("", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment,
+            string? search, string? tag, int? offset, string? sort, string? direction, string? name,
+            string? type, string? map, string? author, int? players, string? label, string? mod, CancellationToken ct) =>
+            Results.Ok(await MissionCatalog.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), search, tag, offset ?? 0, ct, sort, direction == "desc",
+                CatalogMaps(config, environment), new CatalogFilters(name, type, map, author, players, label, mod))));
+        group.MapGet("/filters", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
+            Results.Ok(await MissionCatalog.FilterOptions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), CatalogMaps(config, environment), ct)));
         group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>
             mods.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct));
         MapPlays(group, false);
@@ -30,6 +35,10 @@ public static class CatalogRoutes
         group.MapGet("/status",async(HttpContext context,CancellationToken ct)=>Results.Ok(await MissionCatalog.Status(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct)));
         group.MapGet("/{id:guid}",async(HttpContext context,Guid id,CancellationToken ct)=>await MissionCatalog.Detail(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),id,ct) is {} item?Results.Ok(item):Results.NotFound());
     }
+    private static SessionMapIdentity[] CatalogMaps(IConfiguration config, IWebHostEnvironment environment) =>
+        MapPackages.FromConfiguration(config).AvailableMaps(environment.WebRootPath)
+            .Select(map => new SessionMapIdentity((string)map!["name"]!, (string)map["worldSuffix"]!)).ToArray();
+
     private static void MapPlays(RouteGroupBuilder group, bool includeLinks) =>
         group.MapGet("/{id:guid}/plays", async (HttpContext context, Guid id, int? offset, string? status, long? since,string? search,string? sort,string? direction, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.PublicPlays(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id,

@@ -18,21 +18,132 @@ function summaryLabels(metadata,tags) {
   return missionLabels(metadata,tags).filter(value=>!mods.has(value.toLowerCase()));
 }
 
-let listVersion=0;
-async function list(append=false){const version=++listVersion;$('more').disabled=true;$('status').textContent='Loading…';try{const q=new URLSearchParams({search:$('search').value,tag:$('tag').value,sort:catalogOrder.sort,direction:catalogOrder.direction,offset:append?next:0});const data=await get('/api/catalog?'+q);if(version!==listVersion)return;if(!append)$('missions').replaceChildren();for(const m of data.missions){const row=node('tr'),name=node('td');name.append(link(m.name,'/missions?id='+m.id),node('small',[...summaryLabels(m.metadata,m.tags),...(!m.available&&m.metadata?.kind!=='test'?[m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived']:[])].join(' · ')));row.append(name,...[missionTypes[m.metadata?.missionType]||'—',mapName(m.metadata,mapNames)||'—',m.author||'—',playerRange(m),m.playCount,date(m.lastPlayedAt)].map(v=>node('td',v)));$('missions').append(row);}next=data.nextOffset;$('more').hidden=next==null;$('status').textContent=$('missions').children.length?'':'No missions found.';}catch(e){if(version===listVersion)$('status').textContent=e.message;}finally{if(version===listVersion)$('more').disabled=false;}}
+const filters=$('filters');
+const catalogOrder=GCTables.controls($('catalogTable'),{
+  keys:['name','type','map','author','players','plays','duration','last'],
+  searchable:false,change:()=>list()
+});
+$('catalogTable').tHead.rows[0].cells[6].title='Average duration of completed plays';
+for(const [value,label] of Object.entries(missionTypes)) {
+  const option=node('option',label);
+  option.value=value;
+  filters.elements.type.append(option);
+}
 
-async function start(){try{mapNames=await get('/api/catalog/maps').catch(()=>[]);if(missionId){
+function catalogRow(m) {
+  const row=node('tr'),name=node('td');
+  name.className='catalog-mission';
+  name.append(link(m.displayName,'/missions?id='+m.id));
+  if(m.description.trim()) {
+    const preview=node('p',m.description);
+    preview.className='catalog-description';
+    name.append(preview);
+  }
+  const labels=[...m.browseTags];
+  if(!m.available && m.metadata?.kind!=='test')
+    labels.push(m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived');
+  if(labels.length)name.append(node('small',labels.join(' · ')));
+  row.append(name,...[missionTypes[m.metadata?.missionType]||'—',m.map||'—',m.author||'—',
+    playerRange(m),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
+  return row;
+}
+
+let listVersion=0, filterTimer, lastQuery;
+async function list(append=false) {
+  clearTimeout(filterTimer);
+  const params=new URLSearchParams({sort:catalogOrder.sort,direction:catalogOrder.direction});
+  for(const [key,value] of new FormData(filters)) {
+    if(value.trim())params.set(key,value.trim());
+  }
+  $('clearFilters').disabled=params.size===2 && !filters.elements.players.validity.badInput;
+  if(!filters.checkValidity())return;
+  const query=params.toString();
+  append=append && next!=null && query===lastQuery;
+  params.set('offset',append?next:0);
+  const version=++listVersion,more=$('more'),body=$('missions'),status=$('catalogStatus');
+  more.disabled=true;
+  $('catalogTable').setAttribute('aria-busy','true');
+  status.textContent='Loading missions…';
+  try {
+    const data=await get('/api/catalog?'+params);
+    if(version!==listVersion)return;
+    if(!append)body.replaceChildren();
+    body.append(...data.missions.map(catalogRow));
+    lastQuery=query;
+    next=data.nextOffset;
+    more.hidden=next==null;
+    status.textContent=body.children.length?'':'No missions match your search or filters.';
+  } catch(e) {
+    if(version!==listVersion)return;
+    if(!append){body.replaceChildren();more.hidden=true;}
+    status.textContent=e.message;
+  } finally {
+    if(version===listVersion) {
+      more.disabled=false;
+      $('catalogTable').removeAttribute('aria-busy');
+    }
+  }
+}
+
+filters.addEventListener('input',()=>{
+  clearTimeout(filterTimer);
+  filterTimer=setTimeout(list,180);
+});
+filters.addEventListener('submit',event=>{event.preventDefault();void list();});
+filters.addEventListener('reset',()=>setTimeout(list,0));
+$('more').onclick=()=>list(true);
+$('moreSessions').onclick=()=>plays(true);
+
+async function loadFilterOptions() {
+  try {
+    const options=await get('/api/catalog/filters');
+    for(const [key,id] of Object.entries({maps:'catalogMaps',authors:'catalogAuthors',tags:'catalogTags',mods:'catalogMods'})) {
+      const values=[...new Map(options[key].map(value=>[value.toLowerCase(),value])).values()];
+      $(id).replaceChildren(...values.sort((a,b)=>a.localeCompare(b)).map(value=>new Option(value)));
+    }
+  } catch {
+    // Text filters can still be entered when suggestions are unavailable.
+  }
+}
+
+async function showCatalogIssues() {
+  try {
+    const data=await get('/api/catalog/status');
+    const issues=data.sources.flatMap(source=>source.issues || []);
+    if(data.sources.some(source=>source.error))
+      $('catalogIssues').append(node('p','Showing the last successful import because a source update failed.'));
+    if(!issues.length)return;
+    const details=node('details');
+    details.append(node('summary',issues.length+' source file'+(issues.length===1?' needs':'s need')+' attention'));
+    for(const issue of issues) {
+      const reason=issue.reason==='missing_scenario_identity'?'Missing .conf.meta: listed, launch unavailable'
+        :issue.retained?'Last valid version retained':'Missing or invalid mission header';
+      details.append(node('p',issue.path+' · '+reason));
+    }
+    $('catalogIssues').append(details);
+  } catch {
+    // The catalog can still be browsed if import status is unavailable.
+  }
+}
+
+async function start() {
+  if(!missionId) {
+    await Promise.all([list(),loadFilterOptions(),showCatalogIssues()]);
+    return;
+  }
   $('catalog').hidden=true;
-  $('recordsNav').hidden=true;
-  const m=await get('/api/catalog/'+encodeURIComponent(missionId));
-  $('detail').hidden=false;
-  await showMission(m);
-}else{await list();const data=await get('/api/catalog/status').catch(()=>null);if(!data){freshness.textContent='Update status unavailable.';return;}for(const tag of data.tags){const o=node('option',missionFactionName(tag, {}, tag.startsWith('#') ? 'Unknown faction' : tag));o.value=tag;$('tag').append(o);}const issues=data.sources.flatMap(s=>(s.issues||[]).map(i=>({...i,repository:s.repository})));if(issues.length){const details=node('details');details.append(node('summary',issues.length+' source file'+(issues.length===1?' needs':'s need')+' attention'));for(const issue of issues)details.append(node('p',issue.path+' · '+(issue.reason==='missing_scenario_identity'?'Missing .conf.meta: listed, launch unavailable':issue.retained?'Last valid version retained':'Missing or invalid mission header')));$('freshness').after(details);}const dates=data.sources.map(s=>s.succeededAt).filter(Boolean).sort();$('freshness').textContent=data.sources.some(s=>s.error)?'Update unavailable · showing the last successful import':data.sources.length>0&&data.sources.every(s=>s.branch==='local')?'Test mission library':dates.length?'Automatically updated · checked '+new Date(dates[0]).toLocaleString():'Waiting for the first automatic import';}}catch(e){$('status').textContent=e.message;}}
-
-const catalogOrder=GCTables.controls($('missions').closest('table'),{keys:['name','type','map','author','players','plays','last'],input:$('search'),change:()=>list()});
-$('tag').onchange=()=>list();
-$('more').onclick=()=>list(true);$('moreSessions').onclick=()=>plays(true);
-
+  try {
+    const [mission,maps]=await Promise.all([
+      get('/api/catalog/'+encodeURIComponent(missionId)),
+      get('/api/catalog/maps').catch(()=>[])
+    ]);
+    mapNames=maps;
+    $('detail').hidden=false;
+    await showMission(mission);
+  } catch(e) {
+    $('status').textContent=e.message;
+  }
+}
 
 function playerRange(m){const min=m.metadata?.minPlayers,max=m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
 
@@ -90,12 +201,8 @@ async function showMods(m) {
 
 async function showMission(m) {
   const meta = m.metadata || {};
-  // Some authors put the mode and slot range in the title. Keep both facts once.
-  const prefix=/^([A-Z]+)\s*\((\d+)\s*[-–]\s*(\d+)\)\s+(.+)$/.exec(m.name);
-  const hasRange=prefix && prefix[1]===meta.missionType && Number(prefix[3])===m.maxPlayers
-    && (!meta.minPlayers || Number(prefix[2])===meta.minPlayers);
-  const title=hasRange?prefix[4]:m.name;
-  const capacity=hasRange?prefix[2]+'–'+prefix[3]:playerRange(m);
+  const title=m.displayName;
+  const capacity=playerRange(m);
   document.title = title + ' — Global Conflicts';
   $('missionName').textContent = title;
   $('missionMeta').textContent = [mapName(meta,mapNames), m.author && 'By '+m.author,

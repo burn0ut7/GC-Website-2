@@ -12,37 +12,111 @@ public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
 public static class MissionCatalog
 {
+    private const string DisplayName = """
+        coalesce(nullif(btrim(regexp_replace(m.name,
+            '^(COTVT|CO[ -]?OP|TVT|TRNG|LOL|TEST|BROKEN)[[:space:]]*(\(([0-9]+([[:space:]]*[-–—][[:space:]]*[0-9]+)?|∞)\)|[0-9]+)[[:space:]]+', '', 'i')), ''), m.name)
+        """;
+
+    // Read the categorized metadata alongside legacy tags already stored by the importer.
+    private const string BrowseFields = """
+        CROSS JOIN LATERAL (SELECT m.metadata->'data' AS data, m.metadata->'repositoryFacts' AS facts) meta
+        CROSS JOIN LATERAL (
+            SELECT coalesce(nullif(meta.data->>'map',''),nullif(meta.facts->'terrain'->>'name',''),
+                CASE WHEN count(DISTINCT item->>'Name')=1 THEN min(item->>'Name') END) name
+            FROM jsonb_array_elements($1::jsonb) item
+            WHERE right(lower(replace(meta.data->>'world',chr(92),'/')),length(item->>'WorldSuffix'))=
+                lower(replace(item->>'WorldSuffix',chr(92),'/'))
+        ) terrain
+        CROSS JOIN LATERAL (
+            SELECT ARRAY(
+                SELECT DISTINCT coalesce(nullif(addon->>'title',''), fallback.name, nullif(addon->>'id',''), declared.name)
+                FROM (
+                    SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) AS name
+                    UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'requiredAddonIds','null'),'[]'))
+                    UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.facts->'packDependencies','null'),'[]'))
+                    UNION SELECT jsonb_array_elements_text(coalesce(
+                        CASE WHEN meta.data->>'addonCoverage'='editorCapture' THEN nullif(meta.data->'capturedAddonIds','null') END,'[]'))
+                    UNION SELECT meta.facts->>'ownerId'
+                    UNION SELECT meta.facts->'terrain'->>'addonId'
+                ) declared
+                LEFT JOIN LATERAL (
+                    SELECT addon FROM jsonb_array_elements(coalesce(nullif(meta.data->'generated'->'loadedAddons','null'),'[]')) addon
+                    WHERE lower(addon->>'guid')=lower(declared.name) LIMIT 1
+                ) label ON true
+                LEFT JOIN LATERAL (
+                    SELECT CASE upper(declared.name)
+                        WHEN '62D55563549DA97C' THEN 'Global Conflicts Missions Dev'
+                        ELSE CASE WHEN lower(declared.name)=lower(meta.facts->'terrain'->>'addonId') THEN terrain.name END
+                    END AS name
+                ) fallback ON true
+                WHERE declared.name <> '' AND upper(declared.name) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
+            ) AS names
+        ) mods
+        CROSS JOIN LATERAL (
+            SELECT ARRAY(
+                SELECT DISTINCT label FROM unnest(m.tags || ARRAY(
+                    SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'generated'->'factions','null'),'[]'))
+                    UNION SELECT jsonb_object_keys(coalesce(nullif(meta.data->'factionNames','null'),'{}'))
+                )) raw
+                CROSS JOIN LATERAL (
+                    SELECT coalesce(
+                        CASE WHEN meta.data->'factionNames'->>raw NOT LIKE '#%' THEN meta.data->'factionNames'->>raw END,
+                        $2::jsonb->>(meta.data->'factionNames'->>raw),$2::jsonb->>raw,raw) AS label
+                ) translated
+                WHERE left(label,1)<>'#' AND lower(label) NOT IN ('','unknown faction','coop','co-op','tvt','cotvt','trng','training','lol','test','testing','broken')
+                    AND raw !~* '^[a-f0-9]{16}$'
+                    AND lower(raw) <> lower(coalesce(terrain.name,''))
+                    AND NOT EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE lower(mod)=lower(raw))
+                ORDER BY label
+            ) AS names
+        ) labels
+        """;
+
     public static async Task<object> List(NpgsqlDataSource db, string? search, string? tag, int offset, CancellationToken ct,
-        string? sort=null, bool descending=false, SessionMapIdentity[]? maps=null)
+        string? sort, bool descending, SessionMapIdentity[] maps, CatalogFilters filters)
     {
-        if (offset < 0 || offset > 100000 || search?.Length > 200 || tag?.Length > 80) throw new ArgumentException("Invalid filter");
+        if (offset is < 0 or > 100000 || tag?.Length > 80 || filters.Players is < 1 or > 10000 ||
+            new[] {search,filters.Name,filters.Type,filters.Map,filters.Author,filters.Label,filters.Mod}.Any(term=>term?.Length>200))
+            throw new ArgumentException("Invalid filter");
         var order = sort switch {
-            null or "" => "m.available DESC,m.name", "name" => "lower(m.name)", "type" => "m.metadata->'data'->>'missionType'",
+            null or "" => "m.available DESC,lower(display_name)", "name" => "lower(display_name)", "type" => "meta.data->>'missionType'",
             "map" => "terrain.name", "author" => "lower(m.author)", "players" => "m.max_players",
-            "plays" => "play_count", "last" => "last_play", _ => throw new ArgumentException("Invalid column")
+            "plays" => "play_count", "duration" => "plays.average_seconds", "last" => "last_play", _ => throw new ArgumentException("Invalid column")
         };
         var direction=descending?"DESC":"ASC";
         await using var q = db.CreateCommand($"""
             WITH plays AS MATERIALIZED (
-                SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play
-                FROM gc.catalog_sessions WHERE metadata->>'status' IN {PlayedStatuses}
+                SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
+                FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND metadata->>'status' IN {PlayedStatuses}
                 GROUP BY catalog_id
             )
             SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') || jsonb_build_object('repositoryFacts',m.metadata->'repositoryFacts'),m.updated_at,
                 coalesce(plays.play_count,0) AS play_count, plays.last_play,
-                coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid
+                coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid,m.description,plays.average_seconds,
+                title.display_name,terrain.name,labels.names
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
-            LEFT JOIN LATERAL (
-                SELECT coalesce(nullif(m.metadata->'data'->>'map',''),m.metadata->'repositoryFacts'->'terrain'->>'name',CASE WHEN count(DISTINCT item->>'Name')=1 THEN min(item->>'Name') END) name
-                FROM jsonb_array_elements($4::jsonb) item
-                WHERE right(lower(replace(m.metadata->'data'->>'world',chr(92),'/')),length(item->>'WorldSuffix'))=lower(replace(item->>'WorldSuffix',chr(92),'/'))
-            ) terrain ON true
-            WHERE m.listed AND ($1='' OR strpos(lower(concat_ws(' ',m.name,m.author,terrain.name,m.metadata->'data'->>'missionType',CASE m.metadata->'data'->>'missionType' WHEN 'TRNG' THEN 'Training' WHEN 'TEST' THEN 'Testing' WHEN 'COOP' THEN 'CO-OP' END,array_to_string(m.tags,' '),m.max_players)),lower($1))>0)
-                AND ($2='' OR $2=ANY(m.tags))
-            ORDER BY {order} {direction} NULLS LAST,m.id LIMIT 51 OFFSET $3
+            {BrowseFields}
+            CROSS JOIN LATERAL (SELECT {DisplayName} AS display_name) title
+            WHERE m.listed AND ($3='' OR strpos(lower(concat_ws(' ',m.name,m.author,terrain.name,meta.data->>'missionType',
+                    CASE meta.data->>'missionType' WHEN 'TRNG' THEN 'Training' WHEN 'TEST' THEN 'Testing' WHEN 'COOP' THEN 'CO-OP' END,
+                    array_to_string(m.tags,' '),m.max_players)),lower($3))>0)
+                AND ($4='' OR $4=ANY(m.tags))
+                AND ($5='' OR strpos(lower(title.display_name),lower($5))>0)
+                AND ($6='' OR meta.data->>'missionType'=upper($6))
+                AND ($7='' OR strpos(lower(terrain.name),lower($7))>0)
+                AND ($8='' OR strpos(lower(m.author),lower($8))>0)
+                AND ($9 IS NULL OR ($9<=m.max_players AND $9>=coalesce((meta.data->>'minPlayers')::int,1)))
+                AND ($10='' OR EXISTS (SELECT 1 FROM unnest(labels.names) label WHERE strpos(lower(label),lower($10))>0))
+                AND ($11='' OR EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE strpos(lower(mod),lower($11))>0))
+            ORDER BY {order} {direction} NULLS LAST,m.id LIMIT 51 OFFSET $12
             """);
-        q.Parameters.AddWithValue(search ?? ""); q.Parameters.AddWithValue(tag ?? ""); q.Parameters.AddWithValue(offset);
-        q.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(maps??[]));
+        AddBrowseParameters(q,maps);
+        foreach (var term in new[] {search,tag,filters.Name,filters.Type,filters.Map,filters.Author})
+            q.Parameters.AddWithValue(term?.Trim() ?? "");
+        q.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)filters.Players ?? DBNull.Value);
+        q.Parameters.AddWithValue(filters.Label?.Trim() ?? "");
+        q.Parameters.AddWithValue(filters.Mod?.Trim() ?? "");
+        q.Parameters.AddWithValue(offset);
         var rows = new List<object>();
         await using var r = await q.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) {
@@ -50,19 +124,51 @@ public static class MissionCatalog
             rows.Add(new { id=r.GetGuid(0),name=r.GetString(1),author=r.GetString(2),tags=r.GetFieldValue<string[]>(3),
                 maxPlayers=r.IsDBNull(4)?(int?)null:r.GetInt32(4),available=r.GetBoolean(5),metadata=DisplayMetadata(r.GetString(6)),
                 updatedAt=r.GetDateTime(7),playCount=r.GetInt64(8),lastPlayedAt=r.IsDBNull(9)?(long?)null:r.GetInt64(9),
-                scenarioId=r.GetString(10)==""?null:"{"+r.GetString(10)+"}"+r.GetString(11),worldGuid=r.GetString(12) });
+                scenarioId=r.GetString(10)==""?null:"{"+r.GetString(10)+"}"+r.GetString(11),worldGuid=r.GetString(12),
+                description=r.GetString(13),averageSeconds=r.IsDBNull(14)?(double?)null:r.GetDouble(14),displayName=r.GetString(15),
+                map=r.IsDBNull(16)?null:r.GetString(16),browseTags=r.GetFieldValue<string[]>(17) });
         }
         return new { missions=rows,nextOffset=(int?)null };
     }
 
+    public static async Task<object> FilterOptions(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct)
+    {
+        await using var query=db.CreateCommand($"""
+            WITH catalog AS MATERIALIZED (
+                SELECT terrain.name AS map,m.author,labels.names AS tags,mods.names AS mods
+                FROM gc.catalog_missions m {BrowseFields} WHERE m.listed
+            )
+            SELECT ARRAY(SELECT DISTINCT map FROM catalog WHERE map<>'' ORDER BY map),
+                ARRAY(SELECT DISTINCT author FROM catalog WHERE author<>'' ORDER BY author),
+                ARRAY(SELECT DISTINCT unnest(tags) AS tag FROM catalog ORDER BY tag),
+                ARRAY(SELECT DISTINCT unnest(mods) AS mod FROM catalog ORDER BY mod)
+            """);
+        AddBrowseParameters(query,maps);
+        await using var reader=await query.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return new {maps=reader.GetFieldValue<string[]>(0),authors=reader.GetFieldValue<string[]>(1),
+            tags=reader.GetFieldValue<string[]>(2),mods=reader.GetFieldValue<string[]>(3)};
+    }
+
+    private static void AddBrowseParameters(NpgsqlCommand query, SessionMapIdentity[] maps)
+    {
+        query.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(maps));
+        query.Parameters.AddWithValue(NpgsqlDbType.Jsonb,EnglishFactionNames);
+    }
+
     public static async Task<object?> Detail(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
-        await using var q=db.CreateCommand("SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,(metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at FROM gc.catalog_missions WHERE id=$1");
+        await using var q=db.CreateCommand($"""
+            SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,max_players,
+                (metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at,{DisplayName}
+            FROM gc.catalog_missions m WHERE id=$1
+            """);
         q.Parameters.AddWithValue(id); await using var r=await q.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),
             scenarioPath=r.GetString(3),name=r.GetString(4),author=r.GetString(5),description=r.GetString(6),tags=r.GetFieldValue<string[]>(7),
-            maxPlayers=r.IsDBNull(8)?(int?)null:r.GetInt32(8),metadata=DisplayMetadata(r.GetString(9)),available=r.GetBoolean(10),updatedAt=r.GetDateTime(11) };
+            maxPlayers=r.IsDBNull(8)?(int?)null:r.GetInt32(8),metadata=DisplayMetadata(r.GetString(9)),available=r.GetBoolean(10),
+            updatedAt=r.GetDateTime(11),displayName=r.GetString(12) };
     }
 
     public static async Task<object> Status(NpgsqlDataSource db,CancellationToken ct)
@@ -111,12 +217,13 @@ public static class MissionCatalog
     }
 
     private const string PlayedStatuses = "('running','completed','interrupted','crashed')";
+    private const string AverageCompletedSeconds = "avg((metadata->>'observedSeconds')::double precision) FILTER (WHERE metadata->>'status'='completed')";
 
     public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var query = db.CreateCommand($"""
             WITH plays AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND metadata->>'status' IN {PlayedStatuses})
-            SELECT count(*), avg((metadata->>'observedSeconds')::double precision) FILTER (WHERE metadata->>'status'='completed'),
+            SELECT count(*), {AverageCompletedSeconds},
                 (SELECT count(DISTINCT p.identity) FROM plays JOIN gc.mission_players p USING(server_id,mission_id))
             FROM plays
             """);
