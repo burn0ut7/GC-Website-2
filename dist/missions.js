@@ -21,10 +21,9 @@ function summaryLabels(metadata,tags) {
 
 const filters=$('filters');
 const catalogOrder=GCTables.controls($('catalogTable'),{
-  keys:['name','type','map','author','players','plays','duration','last'],
+  keys:['name','type','map','author','players','duration','last','plays'],
   searchable:false,change:()=>updateCatalog()
 });
-$('catalogTable').tHead.rows[0].cells[6].title='Average duration of completed plays';
 for(const [value,label] of Object.entries(missionTypes)) {
   const option=node('option',label);
   option.value=value;
@@ -44,7 +43,7 @@ function catalogRow(m) {
   const labels=m.availability?[...m.tags,m.availability]:m.tags;
   if(labels.length)name.append(node('small',labels.join(' · ')));
   row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
-    playerRange(m),m.playCount,duration(m.averageSeconds),date(m.lastPlayedAt)].map(v=>node('td',v)));
+    playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)));
   return row;
 }
 
