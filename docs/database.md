@@ -4,6 +4,8 @@
 
 PostgreSQL stores player accounts, linked identities, mission history and statistics. The website's `ConnectionStrings:Gc` setting selects the database. Its physical files live on the PostgreSQL host. Copying a website release to IIS transfers application files only.
 
+The website release includes the PostgreSQL migrations in `GC.Web.dll`, runtime grants, and PowerShell backup and restore tools. In production, PostgreSQL can run on a separate host or as a hosted service with its own startup, failover, and backup policies. The website and capture worker use separate runtime logins to the same database. The database, archive, uploaded maps, and authentication keys live in persistent storage outside the release.
+
 With `Launch.cmd`, player records live in **`GC-Website-2\data\postgres-data`**. The same `data` folder holds maps, capture archives, authentication keys and backups. For IIS, use the same layout under a stable installation parent, for example `C:\GC\Web2\data\postgres-data` beside `C:\GC\Web2\web` and `C:\GC\Web2\worker`. Choose that database directory when provisioning the PostgreSQL service. IIS release switches then reuse the same storage.
 
 For an existing installation, connect to the website's configured database as a PostgreSQL administrator and run:
@@ -42,6 +44,15 @@ Launch.cmd respects an existing website connection. The managed launcher creates
     psql -X -h HOST -U gc_owner -d gc_website2 -v ON_ERROR_STOP=1 -f scripts\Grant-Runtime-Access.sql
 
 Check each exit code before starting the services. This command creates a missing database and applies pending migrations. Use --migrate alone for a pre-created database on a restricted provider. Remove the owner credential from the deployment shell. Configure the web and worker connections independently using gc_web and gc_worker. Give the capture worker and website access to the same private archive. Set Storage__BackupDirectory if you want Administration to display your chosen backup destination. Keep that setting in sync with your backup job.
+
+## Move production to a separate PostgreSQL service
+
+Use the tools in the published website package from a Windows administration machine that can reach the source and destination. Take a fresh logical backup if the source is healthy. If using an earlier backup, record its cutoff and reconcile delivery receipts and archived payloads before resuming ingestion.
+
+1. Rehearse from a backup. Set `PGHOST`, `PGPORT`, and `PGUSER` for the destination and use `PGSSLMODE=verify-full` and the provider CA for a remote service. Set `PGPASSFILE` or use the password prompt. Use a database owner with permission to create a database from `template0`.
+2. From the extracted website package run `.\scripts\Restore-Database.ps1 -Backup D:\GCBackups\website-TIMESTAMP.dump -TargetDatabase gc_website2_restore`. The script creates a fresh database and loads the backup in a single transaction. It stops if the database name already exists. For providers that require a pre-created database, follow the isolated restore procedure below.
+3. Run `dotnet .\GC.Web.dll --migrate` with the destination owner's private `ConnectionStrings__Gc`. Provision the two runtime logins and run `scripts\Grant-Runtime-Access.sql` against the destination as owner. Verify the restored account and recording history and both runtime logins before cutover.
+4. Pause website and worker writes for the final backup and restore. Keep the game capture spool and persistent storage paths. Update both runtime connections, clear the launcher's local database selection, and enroll the IIS updater without a managed database task. Disable the old local watchdog after the switch succeeds. Verify `/api/ready`, the worker heartbeat and backlog, and a known signed-in playback. Preserve the source database and archives until delivery receipts and history are reconciled.
 
 ## Managed database backup
 
