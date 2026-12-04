@@ -8,6 +8,8 @@ namespace GC.Infrastructure;
 public sealed record CatalogMission(string ScenarioGuid, string WorldGuid, string ScenarioPath,
     string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash, RepositoryMissionFacts? RepositoryFacts=null);
 
+public sealed record MissionModpackSize(long? Bytes, bool Complete);
+
 public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
 public static class MissionCatalog
@@ -172,7 +174,8 @@ public static class MissionCatalog
         return (string)(await query.ExecuteScalarAsync(ct))!;
     }
 
-    public static async Task<object> Browse(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct)
+    public static async Task<object> Browse(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct,
+        IReadOnlyDictionary<Guid, MissionModpackSize>? packSizes = null)
     {
         await using var query = db.CreateCommand($"""
             {CatalogPlays}
@@ -216,6 +219,7 @@ public static class MissionCatalog
                 id = row.GetGuid(0), displayName = row.GetString(1), description = row.GetString(2), author = row.GetString(3),
                 type = row.IsDBNull(4) ? null : row.GetString(4), map = row.IsDBNull(5) ? null : row.GetString(5),
                 minPlayers = row.IsDBNull(6) ? (int?)null : row.GetInt32(6), maxPlayers = row.IsDBNull(7) ? (int?)null : row.GetInt32(7),
+                modpackSize = packSizes?.GetValueOrDefault(row.GetGuid(0)),
                 tags = row.GetFieldValue<string[]>(8), mods, availability = row.IsDBNull(10) ? null : row.GetString(10),
                 playCount = row.GetInt64(11), lastPlayedAt = row.IsDBNull(12) ? (long?)null : row.GetInt64(12),
                 averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13),

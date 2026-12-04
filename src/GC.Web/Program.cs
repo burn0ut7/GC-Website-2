@@ -34,6 +34,7 @@ builder.Services.AddResponseCompression(options => options.EnableForHttps = true
 builder.Services.AddSingleton<CatalogBrowseCache>();
 builder.Services.AddHostedService(services => services.GetRequiredService<CatalogBrowseCache>());
 builder.Services.AddSingleton<MissionMods>();
+builder.Services.AddHostedService(services => services.GetRequiredService<MissionMods>());
 builder.Services.AddHttpClient("reforger-workshop", client =>
 {
     client.BaseAddress = new Uri("https://reforger.armaplatform.com/workshop/");

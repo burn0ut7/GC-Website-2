@@ -2,20 +2,58 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
+using NpgsqlTypes;
+using GC.Infrastructure;
 
 namespace GC.Web;
 
-internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache)
+internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache, IServiceProvider services, ILogger<MissionMods> logger) : BackgroundService
 {
     internal sealed record Mod(string Id, string Name, long? Bytes = null);
-    private sealed record Pack(Mod[] Mods, bool Complete, PackSize Size);
-    private sealed record PackSize(long? Bytes, bool Complete);
+    private sealed record Pack(Mod[] Mods, bool Complete, MissionModpackSize Size);
+    private sealed record Snapshot(Dictionary<Guid,Pack> Packs, Dictionary<Guid,MissionModpackSize> Sizes);
+    private volatile Snapshot snapshot = new([], []);
+    internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (services.GetService<NpgsqlDataSource>() is not {} db) return;
+        string? revision = null;
+        var refreshAt = DateTimeOffset.MinValue;
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                var nextRevision = await MissionCatalog.BrowseRevision(db, stoppingToken);
+                if (nextRevision == revision && DateTimeOffset.UtcNow < refreshAt) continue;
+                var packs = await Packs(db, null, stoppingToken);
+                var retry = packs.Values.Any(pack => !pack.Complete);
+                if (nextRevision == revision)
+                {
+                    // Keep a previously verified pack available during a Workshop outage.
+                    foreach (var (id, previous) in snapshot.Packs)
+                        if (previous.Size.Complete && packs.TryGetValue(id, out var next) && !next.Size.Complete)
+                            packs[id] = previous;
+                }
+                snapshot = new(packs, packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
+                revision = nextRevision;
+                refreshAt = DateTimeOffset.UtcNow.AddMinutes(retry ? 5 : 60);
+            }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(error, "Failed to refresh mission modpacks");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
     private sealed record Release(Mod[] Mods, bool Complete);
     private readonly SemaphoreSlim downloads = new(4);
     private static readonly HashSet<string> Vanilla = ["5614BBCCBB55ED1C","58D0FB3206B6F859","6566A2D70498DA6B"];
 
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
+        if (snapshot.Packs.TryGetValue(mission, out var cached)) return Results.Ok(cached);
         var packs = await Packs(db, [mission], ct);
         return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
     }
@@ -23,11 +61,16 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
     {
         if (missions.Length is 0 or > 200) return Results.BadRequest();
-        var packs = await Packs(db, missions, ct);
-        return Results.Ok(packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
+        var cached = snapshot.Sizes;
+        var ids = missions.Distinct().ToArray();
+        var result = ids.Where(cached.ContainsKey).ToDictionary(id => id, id => cached[id]);
+        var missing = ids.Except(result.Keys).ToArray();
+        if (missing.Length > 0)
+            foreach (var (id, pack) in await Packs(db, missing, ct)) result[id] = pack.Size;
+        return Results.Ok(result);
     }
 
-    private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
+    private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct)
     {
         var inputs = new Dictionary<Guid, (HashSet<string> Roots, Dictionary<string,string> Labels)>();
         await using (var query = db.CreateCommand("""
@@ -37,10 +80,10 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                         THEN metadata->'data'->'capturedAddonIds' END,
                    metadata->'repositoryFacts'->'packDependencies',
                    metadata->'data'->'generated'->'loadedAddons', id
-            FROM gc.catalog_missions WHERE id=ANY($1)
+            FROM gc.catalog_missions WHERE CASE WHEN $1::uuid[] IS NULL THEN listed ELSE id=ANY($1) END
             """))
         {
-            query.Parameters.AddWithValue(missions);
+            query.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Uuid, (object?)missions ?? DBNull.Value);
             await using var row = await query.ExecuteReaderAsync(ct);
             while (await row.ReadAsync(ct))
             {
@@ -125,7 +168,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             {
                 result = new([new(id,id)], false);
             }
-            return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 10 : 1));
+            return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 60 : 5));
         }
         finally { downloads.Release(); }
     }

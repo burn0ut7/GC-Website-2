@@ -1,4 +1,4 @@
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=6';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=4';
 import {missionTypes} from './mission-types.mjs';
 let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -21,7 +21,7 @@ function summaryLabels(metadata,tags) {
 
 const filters=$('filters');
 const catalogOrder=GCTables.controls($('catalogTable'),{
-  keys:['name','type','map','author','players','duration','last','plays'],
+  keys:['name','type','map','author','players','duration','last','plays','modpack'],
   searchable:false,change:()=>updateCatalog()
 });
 for(const [value,label] of Object.entries(missionTypes)) {
@@ -42,8 +42,8 @@ function catalogRow(m) {
   }
   const labels=m.availability?[...m.tags,m.availability]:m.tags;
   if(labels.length)name.append(node('small',labels.join(' · ')));
-  const size=node('td','…');
-  size.dataset.modpack=m.id;
+  const size=node('td');
+  displayPackSize(size,m.modpackSize);
   row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
     playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
   return row;
@@ -52,8 +52,6 @@ function catalogRow(m) {
 const pagers=[$('catalogTop'),$('catalogBottom')];
 let missionBrowser, matches=[], currentPage=1;
 
-const sizeCache=new Map();
-let sizeRequest;
 function displayPackSize(element,size) {
   if(size?.bytes == null) {
     element.textContent='—';
@@ -67,36 +65,10 @@ function displayPackSize(element,size) {
   element.title=size.complete?'Workshop download size including dependencies':'Known download size. Some Workshop dependencies could not be verified.';
 }
 
-async function loadPageSizes() {
-  sizeRequest?.abort();
-  const request=sizeRequest=new AbortController();
-  const missing=[];
-  for(const cell of $('missions').querySelectorAll('[data-modpack]')) {
-    const cached=sizeCache.get(cell.dataset.modpack);
-    if(cached && cached.until>Date.now())displayPackSize(cell,cached.size);
-    else missing.push(cell);
-  }
-  if(!missing.length)return;
-  try {
-    const response=await fetch('/api/catalog/modpack-sizes',{method:'POST',signal:request.signal,
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(missing.map(cell=>cell.dataset.modpack))});
-    if(!response.ok)throw Error();
-    const sizes=await response.json();
-    for(const cell of missing) {
-      const id=cell.dataset.modpack,size=sizes[id];
-      sizeCache.set(id,{size,until:Date.now()+(size?.complete?600000:60000)});
-      displayPackSize(cell,size);
-    }
-  } catch {
-    if(!request.signal.aborted)for(const cell of missing)displayPackSize(cell,null);
-  }
-}
-
 function renderCatalogPage() {
   const result=missionPage(matches,currentPage,Number($('catalogPageSize').value));
   currentPage=result.page;
   $('missions').replaceChildren(...result.rows.map(catalogRow));
-  void loadPageSizes();
   for(const pager of pagers) {
     pager.hidden=!matches.length;
     const label=pager.querySelector('.catalog-page-status');

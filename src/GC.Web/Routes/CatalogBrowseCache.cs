@@ -7,7 +7,7 @@ using Npgsql;
 namespace GC.Web;
 
 internal sealed class CatalogBrowseCache(IServiceProvider services, IConfiguration configuration,
-    IWebHostEnvironment environment, ILogger<CatalogBrowseCache> logger) : BackgroundService
+    IWebHostEnvironment environment, MissionMods mods, ILogger<CatalogBrowseCache> logger) : BackgroundService
 {
     internal sealed record Snapshot(byte[] Json, EntityTagHeaderValue Tag, DateTimeOffset BuiltAt)
     {
@@ -35,6 +35,7 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
             return;
         }
 
+        var lastSizes = mods.CatalogSizes;
         string? lastRevision = null;
         var rebuiltAt = DateTimeOffset.MinValue;
         using var timer = new PeriodicTimer(PollInterval);
@@ -43,14 +44,16 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
             try
             {
                 var revision = await MissionCatalog.BrowseRevision(db, stoppingToken);
-                if (revision != lastRevision || DateTimeOffset.UtcNow - rebuiltAt >= PlayStatsInterval)
+                var sizes = mods.CatalogSizes;
+                if (sizes != lastSizes || revision != lastRevision || DateTimeOffset.UtcNow - rebuiltAt >= PlayStatsInterval)
                 {
-                    var data = await MissionCatalog.Browse(db, CatalogRoutes.CatalogMaps(configuration, environment), stoppingToken);
+                    var data = await MissionCatalog.Browse(db, CatalogRoutes.CatalogMaps(configuration, environment), stoppingToken, sizes);
                     var bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
                     var tag = new EntityTagHeaderValue("\"" + Convert.ToHexString(SHA256.HashData(bytes)) + "\"", isWeak: true);
                     rebuiltAt = DateTimeOffset.UtcNow;
                     Volatile.Write(ref current, new Snapshot(bytes, tag, rebuiltAt));
                     lastRevision = revision;
+                    lastSizes = sizes;
                 }
             }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested)
