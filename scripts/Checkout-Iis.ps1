@@ -161,11 +161,16 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
     } catch { return $false }
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $managed, $sha) {
+function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePackage) {
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
     $next = New-CheckoutSlot $target $checkout
-    & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
-    if ($LASTEXITCODE -or !(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
+    if ($releasePackage) {
+        Expand-Archive -LiteralPath $releasePackage -DestinationPath $next
+    } else {
+        & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
+        if ($LASTEXITCODE) { throw 'IIS publish failed.' }
+    }
+    if (!(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $next 'GC.Web.dll')).ProductVersion
     if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
     $identity = $target.Identity

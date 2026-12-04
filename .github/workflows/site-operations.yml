@@ -36,7 +36,7 @@ jobs:
   request:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       OPERATION: ${{ inputs.operation }}
       SERVER: ${{ inputs.server }}
@@ -90,7 +90,7 @@ jobs:
           reported=false
           request_time=$(date -u '+%Y-%m-%d %H:%M:%S')
           curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
-          for i in {1..60}; do
+          for i in {1..110}; do
             if [[ "$OPERATION" == refresh-missions ]]; then
               status=$(curl -fsS --max-time 5 "$ORIGIN/api/catalog/status?check=$GITHUB_RUN_ID-$i" || true)
               if jq -e --argjson requested "$requested" '
@@ -108,6 +108,21 @@ jobs:
                 if report; then reported=true; fi
               fi
               if [[ "$check" == true ]] && curl -fsS --max-time 5 "$ORIGIN/api/ready" | jq -e '.status=="ready"' >/dev/null; then
+                if [[ "$OPERATION" == update ]]; then
+                  summary=$(report)
+                  if ! jq -e '.fullCheckoutUpdates' <<< "$summary" >/dev/null; then
+                    jq '{database,workerLastSeen,memberRole,roleStorageReady}' <<< "$summary"
+                    echo "::error::Run Launch.cmd once on the managed host to enroll full checkout updates."
+                    exit 1
+                  fi
+                  if ! jq -e --arg since "$request_time" --arg rev "${GITHUB_SHA:0:8}" '
+                    ([.events[] | select(.id==112 and .timeUtc >= $since and (.description | endswith($rev)))] | first) as $launch |
+                    $launch != null and .database=="ready" and .memberRole=="verified" and .roleStorageReady and
+                    ((.workerLastSeen // "" | sub("T";" ") | .[:19]) > $launch.timeUtc)' <<< "$summary" >/dev/null; then
+                    sleep 8
+                    continue
+                  fi
+                fi
                 echo "Website operation verified."; exit 0
               fi
               if [[ "$OPERATION" == update ]]; then

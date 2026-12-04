@@ -70,13 +70,14 @@ internal static class Diagnostics
             """, "text/html; charset=utf-8");
     }
 
-    internal static async Task<IResult> OperationReport(HttpContext http, IConfiguration config, PatreonCampaignTotals totals)
+    internal static async Task<IResult> OperationReport(HttpContext http, IConfiguration config, PatreonCampaignTotals totals, AccountRoles roles)
     {
         http.Response.Headers.CacheControl = "no-store";
         var ct = http.RequestAborted;
         var db = http.RequestServices.GetService<NpgsqlDataSource>();
         var database = "not_configured";
         DateTime? workerLastSeen = null;
+        var roleStorageReady = false;
         if (db is not null)
         {
             try
@@ -84,6 +85,16 @@ internal static class Diagnostics
                 database = await Database.IsReady(db, ct) ? "ready" : "schema_mismatch";
                 await using var beat = db.CreateCommand("SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='scheduler'");
                 workerLastSeen = await beat.ExecuteScalarAsync(ct) as DateTime?;
+                await using var grants = db.CreateCommand("""
+                    SELECT has_table_privilege('gc.external_identities','SELECT')
+                       AND has_table_privilege('gc.account_preferences','SELECT')
+                       AND has_column_privilege('gc.account_preferences','discord_nickname','UPDATE')
+                       AND has_column_privilege('gc.account_preferences','discord_account_name','UPDATE')
+                       AND has_table_privilege('gc.discord_member_roles','SELECT')
+                       AND has_table_privilege('gc.discord_member_roles','INSERT')
+                       AND has_table_privilege('gc.discord_member_roles','UPDATE')
+                    """);
+                roleStorageReady = await grants.ExecuteScalarAsync(ct) is true;
             }
             catch (PostgresException e) { database = "postgres_" + e.SqlState; }
             catch (Exception e) when (e is NpgsqlException or TimeoutException)
@@ -105,6 +116,8 @@ internal static class Diagnostics
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             database, workerLastSeen, eventLog,
+            fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
+            memberRole = await roles.CheckMemberRole(ct), roleStorageReady,
             events = events.Select(e => new { e.TimeUtc, e.Id, description = e.Description.Split(" by GC account ")[0] }),
             patreon = new { campaignId = PatreonClient.ValidId(campaignId) ? campaignId : null, lookup = campaign.Lookup,
                 campaign.CheckedAt, campaign.EarningsCents, campaign.PaidMembers }
@@ -133,7 +146,7 @@ internal static class Diagnostics
     {
         var rows = new List<Activity>();
         var query = new EventLogQuery("Application", PathType.LogName,
-            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 111]]") { ReverseDirection = true };
+            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 112]]") { ReverseDirection = true };
         using var reader = new EventLogReader(query);
         while (rows.Count < 30)
         {
@@ -162,6 +175,7 @@ internal static class Diagnostics
             101 => "Update failed",
             110 => "Website update requested",
             111 => "Website restart requested",
+            112 => "Full checkout launch completed" + revision,
             102 => "Updater started",
             103 => "Switching website release" + revision,
             104 => "Release passed readiness" + revision,

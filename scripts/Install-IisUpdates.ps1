@@ -49,6 +49,14 @@ try {
         $databaseSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
         Register-ScheduledTask -TaskName $taskName -Action $repair -Trigger @($boot, $watch) -Principal $identity -Settings $databaseSettings -Force | Out-Null
         $state.DatabaseTask = $taskName
+        $state.Storage = (Resolve-Path -LiteralPath $ManagedRoot).Path
+        $state.PostgresBin = $ManagedBin
+        $state.Archive = $env:Ingest__ArchivePath
+        if ($Checkout) {
+            foreach ($scriptName in 'Update-ManagedCheckout.ps1','Start-ManagedWorker.ps1') {
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot $scriptName) -Destination $dir -Force
+            }
+        }
     }
     $state | ConvertTo-Json | Set-Content (Join-Path $dir 'site.json')
     if (![Diagnostics.EventLog]::SourceExists($source)) { New-EventLog -LogName Application -Source $source }
@@ -84,7 +92,27 @@ try {
     $script = Join-Path $dir 'Update-IisWebsite.ps1'
     $action = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -OperatorRefresh"
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-    Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+    if ($ManagedRoot -and $Checkout) {
+        $workerName = "GC Website Worker - $SiteName"
+        $updater = Get-ScheduledTask -TaskName $source -ErrorAction SilentlyContinue
+        $worker = Get-ScheduledTask -TaskName $workerName -ErrorAction SilentlyContinue
+        $deployAction = New-ScheduledTaskAction -Execute $action.Execute -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\Update-ManagedCheckout.ps1"' -f $dir)
+        $workerAction = New-ScheduledTaskAction -Execute $action.Execute -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\Start-ManagedWorker.ps1"' -f $dir)
+        if ($updater.Actions.Arguments -ne $deployAction.Arguments -or $worker.Actions.Arguments -ne $workerAction.Arguments -or
+            $updater.Principal.UserId -ne $owner -or $worker.Principal.UserId -ne $owner) {
+            # Task Scheduler needs a logon that can decrypt this user's managed PostgreSQL credentials.
+            $credential = Get-Credential -UserName $owner -Message 'Enroll unattended website updates and the worker under the Windows database owner account.'
+            if (!$credential -or $credential.UserName -ne $owner) { throw 'Enrollment requires the account that provisioned the managed database.' }
+            $login = @{User=$owner; Password=$credential.GetNetworkCredential().Password}
+            $workerSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+            Register-ScheduledTask -TaskName $workerName -Action $workerAction -Settings $workerSettings -Trigger (New-ScheduledTaskTrigger -AtStartup) @login -RunLevel Limited -Force | Out-Null
+            Register-ScheduledTask -TaskName $source -Action $deployAction -Trigger $trigger -Settings $settings @login -RunLevel Highest -Force | Out-Null
+        }
+        Set-PoolVariable 'GC_FULL_CHECKOUT_UPDATES' '1'
+    } else {
+        Set-PoolVariable 'GC_FULL_CHECKOUT_UPDATES' '0'
+        Register-ScheduledTask -TaskName $source -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+    }
     $restartSubscription = $subscription.Replace('EventID=110','EventID=111')
     $restartTrigger = New-CimInstance -ClientOnly -CimClass $eventClass -Property @{ Enabled = $true; Subscription = $restartSubscription }
     $restartAction = New-ScheduledTaskAction -Execute $action.Execute -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -RestartOnly"

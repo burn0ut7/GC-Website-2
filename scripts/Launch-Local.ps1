@@ -1,5 +1,5 @@
 # Older enrolled tasks pass their existing checkout lock during the transition to manual updates.
-param([IO.FileStream]$ReleaseLock, [string]$ExpectedSha)
+param([IO.FileStream]$ReleaseLock, [string]$ExpectedSha, [string]$ReleasePackage)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
@@ -50,6 +50,9 @@ try {
         }
     }
     $managed = !$env:ConnectionStrings__Gc -and !$config.LocalPostgresRoot -and ($config.Storage.Managed -or !$config.ConnectionStrings.Gc)
+    if ($ReleasePackage -and (!$iisTarget -or !$managed -or !(Test-Path -LiteralPath (Join-Path (Get-WebsiteDataRoot) 'setup.xml')))) {
+        throw 'Managed deployment no longer matches the enrolled checkout and database.'
+    }
     $workerConfig = Join-Path $root 'appsettings.Worker.Local.json'
     if ($managed) {
         if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
@@ -58,23 +61,18 @@ try {
         $setupBuild = Join-Path $root 'artifacts/database-setup'
         & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild
         if ($LASTEXITCODE -ne 0) { throw 'Database setup build failed.' }
-        # Enroll existing IIS installations even when the following database startup fails.
-        $updateOptions = @{}
-        if ($iisTarget -and (Test-Path -LiteralPath (Join-Path $storage 'setup.xml'))) {
+        if (!$ReleasePackage -and (Test-Path -LiteralPath (Join-Path $storage 'setup.xml')) -and
+            $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
             $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port}
-            if ($iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
-                & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
-                $updatesInstalled = $true
-            }
+            & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
+            $updatesInstalled = $true
         }
         $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll')
     }
-    if ($iisTarget) {
-        $legacyWorker = Get-ScheduledTask -TaskName "GC Website Worker - $($iisTarget.Name)" -ErrorAction SilentlyContinue
-        if ($legacyWorker -and $legacyWorker.Actions.Arguments -like '*Start-ManagedWorker.ps1*') {
-            if ($legacyWorker.State -eq 'Running') { $legacyWorker | Stop-ScheduledTask }
-            $legacyWorker | Unregister-ScheduledTask -Confirm:$false
-        }
+    if ($managed -and $iisTarget) {
+        $workerName = "GC Website Worker - $($iisTarget.Name)"
+        $existingWorker = Get-ScheduledTask -TaskName $workerName -ErrorAction SilentlyContinue
+        if ($existingWorker.State -eq 'Running') { Stop-ScheduledTask -TaskName $workerName }
     }
     # Only this checkout's website processes; never stop all dotnet processes.
     $processes = @(Get-CimInstance Win32_Process | Where-Object {
@@ -113,16 +111,19 @@ try {
         New-Item -ItemType Directory -Force -Path $logs | Out-Null
         $workerDll = Join-Path $root 'src\GC.Worker\bin\Release\net10.0\GC.Worker.dll'
         if ($managed) { $env:ConnectionStrings__Gc=$connections.Worker }
-        $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
+        if (!$workerName) {
+            $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
+        }
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
-        Publish-CheckoutIisSite $iisTarget $root $managed (git rev-parse HEAD)
-        if (!$updatesInstalled) {
+        Publish-CheckoutIisSite $iisTarget $root $managed (git rev-parse HEAD) $ReleasePackage
+        if (!$ReleasePackage -and !$updatesInstalled) {
             $updateOptions = @{}
             if ($managed) { $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port} }
             & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
         }
+        if ($workerName) { Start-ScheduledTask -TaskName $workerName }
         if ($worker -and $worker.HasExited) { throw "The website worker exited. See .local\worker-error.log." }
         Write-Host 'Website updates are available from Diagnostics > Refresh from GitHub.'
         exit 0
@@ -133,6 +134,9 @@ try {
     finally { if ($worker -and -not $worker.HasExited) { Stop-Process -Id $worker.Id } }
     exit $LASTEXITCODE
 } catch {
+    if ($existingWorker -and (Get-ScheduledTask -TaskName $workerName).State -ne 'Running') {
+        Start-ScheduledTask -TaskName $workerName -ErrorAction SilentlyContinue
+    }
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
 } finally { if ($iisLock) { $iisLock.Dispose() } }

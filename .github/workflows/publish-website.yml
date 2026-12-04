@@ -42,7 +42,7 @@ jobs:
     needs: publish
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       actions: write
       checks: read
@@ -64,4 +64,9 @@ jobs:
             "repos/$GITHUB_REPOSITORY/actions/workflows/site-operations.yml/dispatches" \
             --input - --jq '.workflow_run_id' <<< "$request")
           [[ "$run" =~ ^[0-9]+$ ]]
+          # A newly dispatched run can briefly return 404 from the reads API.
+          for i in {1..12}; do
+            if gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
           gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 8 --exit-status
