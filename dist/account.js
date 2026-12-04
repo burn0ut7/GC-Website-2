@@ -40,7 +40,7 @@ function showSection(){
  if(section==='roles')return;
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
- if(section==='connections'){loadSteam();loadPatreon();}
+ if(section==='connections')loadPatreon();
 }
 
 async function loadAccount(){
@@ -66,7 +66,7 @@ async function loadAccount(){
   showName();showAvatar(me.avatarUrl);restoreRoles();updateForm();
   $('#authState').hidden=true;
   $('#profile').hidden=false;
-  showSection();loadRoles();
+  showSection();loadRoles();loadSteam();
 
  }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 

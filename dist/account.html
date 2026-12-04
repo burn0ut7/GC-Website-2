@@ -23,7 +23,7 @@
 
 <div class="account-person"><span class="account-avatar" aria-hidden="true"><span id="initials">GC</span><img id="discordAvatar" alt="" referrerpolicy="no-referrer" width="44" height="44" hidden></span><div><strong id="accountName"></strong><span id="accountRole"></span></div></div>
 
-<nav class="account-navigation" aria-label="Account settings"><a href="#preferences" data-section="preferences" aria-current="page">Profile &amp; preferences</a><a href="#connections" data-section="connections">Connected accounts</a><a href="#roles" data-section="roles">Roles &amp; access</a><button type="button" id="signOut">Sign out</button></nav>
+<nav class="account-navigation" aria-label="Account settings"><a href="#preferences" data-section="preferences" aria-current="page">Profile &amp; preferences</a><a href="#connections" data-section="connections">Connected accounts</a><a href="#roles" data-section="roles">Roles &amp; access</a><a id="playerStatsLink" hidden>Stats</a><button type="button" id="signOut">Sign out</button></nav>
 
 
 <p id="sessionMessage" class="feedback" role="status"></p>
@@ -73,7 +73,6 @@
 <article class="connection-row"><span class="provider-mark provider-steam" aria-hidden="true"><img src="/steam.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Steam <span id="steamState" class="connection-state"></span></h3></div><button id="linkSteam" class="connection-button connection-button-primary" disabled hidden>Link Steam</button><button id="unlinkSteam" class="connection-button" aria-label="Disconnect Steam" hidden>Disconnect</button></article>
 
 
-<a id="playerStatsLink" hidden>View my player stats →</a>
 <p id="steamMessage" class="feedback" role="status"></p><button id="retrySteam" class="secondary-button" hidden>Retry connection status</button>
 
 <article class="connection-row"><span class="provider-mark provider-patreon" aria-hidden="true"><img src="/patreon.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Patreon <span id="patreonState" class="connection-state"></span></h3><span id="patreonSupport" class="field-help"></span></div><button id="linkPatreon" class="connection-button connection-button-primary" disabled hidden>Link Patreon</button><button id="unlinkPatreon" class="connection-button" aria-label="Disconnect Patreon" hidden>Disconnect</button></article>
@@ -87,5 +86,5 @@
 
 </div></div>
 
-</main><script src="/account.js?v=role-access-2"></script></body></html>
+</main><script src="/account.js?v=sidebar-stats-1"></script></body></html>
 
