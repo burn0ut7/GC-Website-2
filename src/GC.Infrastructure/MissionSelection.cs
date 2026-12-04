@@ -122,7 +122,8 @@ public static class MissionSelection
         var eligibility = fromVote ? MissionVoting.Eligible : "m.available";
         await using (var mission = new NpgsqlCommand($"""
             SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash,
-                metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId'
+                metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId',
+                {MissionCatalog.VerifiedRuntimeSql}
             FROM gc.catalog_missions m WHERE id=$1 AND {eligibility} FOR SHARE
             """, connection, transaction))
         {
@@ -134,6 +135,8 @@ public static class MissionSelection
                 throw new ArgumentException("Mission has no valid scenario");
             scenario = "{" + guid + "}" + path; metadata = reader.GetString(2);
             repository = reader.GetString(3); sourceHash = reader.GetString(4);
+            if (repository.Equals(MissionVoting.LocalRepository, StringComparison.OrdinalIgnoreCase) && !reader.GetBoolean(7))
+                throw new ArgumentException("The runtime addon list has not been verified for this mission.");
             resolvedWorld=reader.IsDBNull(5)?null:reader.GetString(5);
             terrainAddon=reader.IsDBNull(6)?null:reader.GetString(6);
         }
@@ -147,9 +150,6 @@ public static class MissionSelection
             metadata=fields.ToJsonString();
         }
         using var parsed = JsonDocument.Parse(metadata);
-        if (repository.Equals(MissionVoting.LocalRepository, StringComparison.OrdinalIgnoreCase) &&
-            (!parsed.RootElement.TryGetProperty("addonCoverage", out var runtimeCoverage) || runtimeCoverage.GetString() != "runtime"))
-            throw new ArgumentException("The runtime addon list has not been verified for this mission.");
         if (parsed.RootElement.TryGetProperty("missionType", out var type) && type.GetString() == "BROKEN")
             throw new ArgumentException("Mission is marked broken");
         var addons = parsed.RootElement.TryGetProperty("requiredAddonIds", out var declared)

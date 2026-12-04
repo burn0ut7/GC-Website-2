@@ -66,13 +66,13 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     {
         var inputs = new Dictionary<Guid, (HashSet<string> Roots, Dictionary<string,string> Labels)>();
         var packs = new Dictionary<Guid,Pack>();
-        await using (var query = db.CreateCommand("""
+        await using (var query = db.CreateCommand($"""
             SELECT metadata->'data'->'requiredAddonIds', metadata->'repositoryFacts'->>'ownerId',
                    metadata->'repositoryFacts'->'terrain'->>'addonId', repository,
-                   metadata->'data'->>'addonCoverage',
+                   {MissionCatalog.VerifiedRuntimeSql},
                    metadata->'repositoryFacts'->'packDependencies',
                    metadata->'data'->'generated'->'loadedAddons', id
-            FROM gc.catalog_missions WHERE CASE WHEN $1::uuid[] IS NULL THEN listed ELSE id=ANY($1) END
+            FROM gc.catalog_missions m WHERE CASE WHEN $1::uuid[] IS NULL THEN listed ELSE id=ANY($1) END
             """))
         {
             query.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Uuid, (object?)missions ?? DBNull.Value);
@@ -80,7 +80,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             while (await row.ReadAsync(ct))
             {
                 var gcMission = row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase);
-                if (gcMission && (row.IsDBNull(4) || row.GetString(4) != "runtime"))
+                if (gcMission && !row.GetBoolean(4))
                 {
                     packs.Add(row.GetGuid(7), new([], false, new(null, false), false));
                     continue;

@@ -9,11 +9,11 @@ namespace GC.Infrastructure;
 public static class MissionVoting
 {
     internal const string LocalRepository = "Global-Conflicts-ArmA/gc-reforger-missions";
-    internal const string Eligible = """
+    internal static readonly string Eligible = $"""
         m.listed AND m.available AND m.scenario_guid ~ '^[0-9A-F]{16}$'
         AND m.scenario_path LIKE '%.conf'
         AND coalesce(m.metadata->'data'->>'missionType','') <> 'BROKEN'
-        AND (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR m.metadata->'data'->>'addonCoverage'='runtime')
+        AND (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR {MissionCatalog.VerifiedRuntimeSql})
         """;
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

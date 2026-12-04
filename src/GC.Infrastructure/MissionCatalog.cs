@@ -14,6 +14,17 @@ public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
 public static class MissionCatalog
 {
+    // Parser 17 compact records without a capture marker carried the verified
+    // native roots. Keep those usable until the bulk catalog refresh finishes.
+    public const string VerifiedRuntimeSql = """
+        coalesce(m.metadata->'data'->>'addonCoverage' = 'runtime' OR (
+            m.metadata->'data'->>'addonCoverage' IS NULL
+            AND m.metadata->'data'->>'parserVersion' = '17'
+            AND m.metadata->'data'->'generated'->>'schemaVersion' = '3'
+            AND (m.metadata->'data'->'requiredAddonIds') ? '62D55563549DA97C'
+        ), false)
+        """;
+
     private const string MissionModePrefix = "^(CO[_ -]?TVT|CO[ -]?OP|TVT|TRNG|LOL|TEST|BROKEN)[[:space:]]*";
     private static readonly string DisplayName = $"""
         coalesce(nullif(btrim(regexp_replace(m.name,
@@ -41,7 +52,7 @@ public static class MissionCatalog
         """;
 
     // Read the categorized metadata alongside legacy tags already stored by the importer.
-    private const string BrowseFields = """
+    private static readonly string BrowseFields = $$"""
         CROSS JOIN LATERAL (SELECT m.metadata->'data' AS data, m.metadata->'repositoryFacts' AS facts) meta
         CROSS JOIN LATERAL (
             SELECT coalesce(nullif(meta.data->>'map',''),nullif(meta.facts->'terrain'->>'name',''),
@@ -76,7 +87,7 @@ public static class MissionCatalog
                     END AS name
                 ) fallback ON true
                 WHERE (lower(m.repository) <> 'global-conflicts-arma/gc-reforger-missions'
-                    OR meta.data->>'addonCoverage'='runtime')
+                    OR {{VerifiedRuntimeSql}})
                     AND declared.name <> '' AND upper(declared.name) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
             ) AS names
         ) mods
@@ -262,7 +273,11 @@ public static class MissionCatalog
     {
         await using var q=db.CreateCommand($"""
             SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,m.max_players,
-                (metadata->'data') || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts'),available,updated_at,{DisplayName},
+                ((metadata->'data') - 'capturedAddonIds')
+                || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts')
+                || CASE WHEN lower(repository)='global-conflicts-arma/gc-reforger-missions' THEN
+                    jsonb_build_object('addonCoverage',CASE WHEN {VerifiedRuntimeSql} THEN 'runtime' ELSE 'unverified' END)
+                    ELSE jsonb_build_object() END,available,updated_at,{DisplayName},
                 player_range.min_players,player_range.max_players
             FROM gc.catalog_missions m {PlayerRangeFields} WHERE id=$1
             """);
