@@ -92,8 +92,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     internal Task<string[]> SessionReadIds(CancellationToken token)
     {
         var memberId=configuration["Discord:MemberRoleId"];
-        return ResolveRoleIds([configuration["Discord:DeveloperRoleId"],memberId],
-            string.IsNullOrEmpty(memberId) ? ["Member"] : [],false,token);
+        var ids = new List<string?> { memberId };
+        var names = new List<string>();
+        if (string.IsNullOrWhiteSpace(memberId)) names.Add("Member");
+        AddSessionStaffRoles(ids,names);
+        return ResolveRoleIds(ids,names.ToArray(),false,token);
     }
 
     internal Task<string[]> MapManagementIds(bool fresh, CancellationToken token)
@@ -104,6 +107,25 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         if (string.IsNullOrWhiteSpace(admin)) names.Add("Admin");
         if (string.IsNullOrWhiteSpace(developer)) names.Add("Developer");
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token);
+    }
+
+    internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)
+    {
+        var ids = new List<string?>();
+        var names = new List<string>();
+        AddSessionStaffRoles(ids,names);
+        return ResolveRoleIds(ids,names.ToArray(),fresh,token);
+    }
+
+    private void AddSessionStaffRoles(List<string?> ids, List<string> names)
+    {
+        names.Add("Arma GM");
+        var admin = configuration["Discord:AdminRoleId"];
+        var developer = configuration["Discord:DeveloperRoleId"];
+        if (string.IsNullOrWhiteSpace(admin)) names.Add("Admin");
+        if (string.IsNullOrWhiteSpace(developer)) names.Add("Developer");
+        ids.Add(admin);
+        ids.Add(developer);
     }
 
     internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)

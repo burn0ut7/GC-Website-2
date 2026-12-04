@@ -1,3 +1,4 @@
+import {eventSummary, elapsed} from './session-events.mjs';
 import {factionName} from './faction-name.mjs';
 import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 
@@ -35,12 +36,15 @@ function stats(parent,counters){
 }
 function assignments(details){return [...new Set((details?.assignments||[]).map(a=>[a.faction,a.groupName,a.role?slotLabel({prefab:a.role}):null].filter(Boolean).join(' / ')).filter(Boolean))].join(' · ');}
 function breakdown(counters,details){
-  const d=el('details');d.append(el('summary','Stats & roles'));stats(d,counters);
+  const d=el('details');d.append(el('summary','Stats & roles'));playerStats(d,counters,details);
+  return d;
+}
+function playerStats(d,counters,details){
+  stats(d,counters);
   const a=assignments(details);if(a)d.append(el('p',a));
   if(details?.roles?.length){const body=table(d,['Role','Time','Selections']);
     for(const role of details.roles)row(body,[slotLabel(role),duration(role.seconds),number(role.selections)]).cells[1].dataset.sort=role.seconds;
     GCTables.local(body.closest("table"),{label:"roles"});}
-  return d;
 }
 async function paginate(parent,load,render,empty){
   const table=parent.querySelector('table'),more=el('button','Show more');
@@ -95,9 +99,17 @@ async function showSessions(){
   const form=el('form'),input=el('input'),apply=el('button','Search');input.type='search';input.maxLength=200;input.placeholder='Search mission, map or outcome';input.setAttribute('aria-label',input.placeholder);input.value=params.get('search')||'';
   form.append(input,apply);controls.append(tabs,form);record.append(controls);
   const notice=el('p');notice.className='muted';notice.hidden=true;record.append(notice);
-  const body=table(record,['',...fields.map(([,label])=>label)]);
+  const manage=await canDeleteSessions();
+  let editing=false;
+  const body=table(record,['',...fields.map(([,label])=>label),...(manage?['Manage']:[])]);
+  const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
+  if(manage){
+    const toggle=el('button','Manage sessions');toggle.setAttribute('aria-pressed','false');controls.append(toggle);manageHead.hidden=true;
+    toggle.onclick=()=>{editing=!editing;toggle.setAttribute('aria-pressed',String(editing));manageHead.hidden=!editing;
+      for(const tr of body.rows)tr.lastElementChild.hidden=!editing;};
+  }
   body.parentElement.querySelector('th').setAttribute('aria-label','Playback');
-  GCTables.controls(body.closest('table'),{keys:[null,...fields.map(([key])=>key)],input,state:{sort,direction},
+  GCTables.controls(body.closest('table'),{keys:[null,...fields.map(([key])=>key),null],input,state:{sort,direction},
     change:q=>{sort=q.sort;direction=q.direction;search=q.search;reload();}});
   const empty=el('p'),more=el('button','Show more');empty.hidden=true;more.hidden=true;record.append(empty,more);
   function draw(s){
@@ -107,7 +119,8 @@ async function showSessions(){
     else if(ids.length>1)play=link('▶',sessionUrl({...s,sessionId:s.missionId})+'#playback');
     else {play=el('button','▶');play.disabled=true;}
     play.className='session-play';play.title=ids.length?'Play '+name:'No replay telemetry has been indexed for this session.';play.setAttribute('aria-label',play.title);
-    row(body,[play,link(date(s.startedAt),sessionUrl({...s,sessionId:s.missionId})),s.catalogId?link(name,missionUrl(s.catalogId)):name,s.map||'—',m.outcome||'—',duration(m.observedSeconds)]);
+    const tr=row(body,[play,link(date(s.startedAt),sessionUrl({...s,sessionId:s.missionId})),s.catalogId?link(name,missionUrl(s.catalogId)):name,s.map||'—',m.outcome||'—',duration(m.observedSeconds)]);
+    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,reload));}
   }
   async function load(reset=false){
     const request=++version;
@@ -228,33 +241,129 @@ async function playerRecords(panel,identity){
   }
   await refresh();
 }
+function canDeleteSessions(){
+  return fetch('/api/session-management/access',{cache:'no-store'}).then(r=>r.status===204).catch(()=>false);
+}
+function deleteControl(server,id,name,startedAt,done){
+  const button=el('button','Delete session');button.className='delete-session';
+  button.onclick=async()=>{
+    if(!confirm('Delete '+name+' ('+date(startedAt)+')? This removes its timeline, player statistics and playback from the website. The private source archive is retained.'))return;
+    button.disabled=true;
+    try{
+      const csrf=await get('/api/auth/csrf');
+      const r=await fetch('/api/session-management/'+enc(server)+'/'+enc(id),{method:'DELETE',headers:{'X-CSRF-TOKEN':csrf.token}});
+      if(!r.ok)throw Error(r.status===403?'You no longer have permission to delete sessions.':'Could not delete the session ('+r.status+').');
+      done();
+    }catch(error){$('status').textContent=error.message;}finally{button.disabled=false;}
+  };
+  return button;
+}
+function sessionInspector(){
+  const dialog=el('dialog'),header=el('header'),title=el('h2'),close=el('button','Close'),content=el('div');
+  title.id='session-dialog-title';dialog.setAttribute('aria-labelledby',title.id);
+  close.onclick=()=>dialog.close();header.append(title,close);dialog.append(header,content);record.append(dialog);
+  return (label,render)=>{title.textContent=label;content.replaceChildren();render(content);dialog.showModal();dialog.scrollTop=0;};
+}
 async function showSession(server,id){
   const path='/api/session-data/missions/'+enc(server)+'/'+enc(id);
+  const access=canDeleteSessions();
   const s=await get(api+'/sessions/'+enc(server)+'/'+enc(id)),summary=s.summary||{},meta=s.metadata||summary.streams?.history?.metadata||{};
-  const knownProfiles=new Set(s.profileIdentities||[]);
-  const person=(identity,name)=>knownProfiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
+  const profiles=new Set(s.profileIdentities||[]);
+  const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
   const name=s.missionName||meta.missionName||'Recorded session';
-  heading(name+' · Session',[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,meta.status,meta.outcome].filter(Boolean).join(' · '));
-  if(s.catalogId)record.append(link('View mission: '+name,missionUrl(s.catalogId)));
-  if(meta.description)record.append(el('p',meta.description));
-  cards(record,[['Recorded players',number(s.recordedPlayers)],['Player kills',number(s.totals.kills)],['Deaths',number(s.totals.deaths)],['Session duration',duration(meta.observedSeconds)]]);
-  if(meta.winningFactions?.length)record.append(el('p','Winning factions: '+meta.winningFactions.map(key=>factionName(meta.factions?.find(f=>f.key===key)?.name,key)).join(', ')));
-  if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders: ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(' · ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName || meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});record.append(leaders);}
-  const players=section('Players'),body=table(players,['Player','Team / squad / role','Player kills','Deaths','Play time','Performance']);
-  await paginate(players,async after=>{const p=await get(path+'/players'+(after?'?after='+enc(after):''));return {items:p.players,next:p.nextAfter};},
-    p=>row(body,[link(p.name||p.identity,playerUrl(p.identity)),assignments(p.details)||'—',number(p.counters.kills),number(p.counters.deaths),duration(p.counters.playSeconds),breakdown(p.counters,p.details)]),'No player stats recorded.');
-  stats(section('Session totals'),s.totals);
-  if(meta.phases?.length){const phases=section('Mission phases'),rows=table(phases,['Phase','Elapsed','Local time']);
-    for(const phase of meta.phases){const tr=row(rows,[phase.phase,duration(phase.sessionSeconds),date(phase.at)]);tr.cells[1].dataset.sort=phase.sessionSeconds;tr.cells[2].dataset.sort=phase.at;}
-    GCTables.local(rows.closest('table'),{label:'phases'});}
-  if(summary.eventCount){
-    const events=section('Session timeline'),rows=table(events,['Elapsed','Event','Player','Target']);
-
-    await paginate(events,async cursor=>{const p=await get(path+'/events?afterSequence='+(cursor??0));return {items:p.events,next:p.nextAfterSequence};},
-      e=>{row(rows,[duration(e.sessionSeconds),e.type,person(e.actor,e.actorName),person(e.target,e.targetName)]).cells[0].dataset.sort=e.sessionSeconds;},'No events recorded.');
+  heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,meta.outcome||meta.status].filter(Boolean).join(' · '));
+  record.classList.add('session-detail');
+  const back=document.querySelector('.page-back');back.href='/sessions';back.textContent='← Sessions';
+  const actions=el('div');actions.id='playback';record.append(actions);
+  const recordings=summary.recordingIds||[];
+  const replayUrl=id=>'/playback?'+new URLSearchParams({server,recording:id});
+  if(recordings.length){
+    const play=link('▶  Play recording',replayUrl(recordings[0]));play.className='primary-play';actions.append(play);
+    if(recordings.length>1){
+      const select=el('select');select.setAttribute('aria-label','Choose recording');
+      recordings.forEach((id,i)=>select.add(new Option('Recording '+(i+1),id)));
+      select.onchange=()=>{play.href=replayUrl(select.value);};actions.prepend(select);
+    }
+  }else actions.append(el('span','Playback unavailable'));
+  if(s.catalogId)actions.append(link('View mission',missionUrl(s.catalogId)));
+  void access.then(allowed=>{if(allowed)actions.append(deleteControl(server,id,name,s.startedAt,()=>location.assign('/sessions')));});
+  cards(record,[['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);
+  const inspect=sessionInspector();
+  const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
+  const panels=[];
+  function panel(label,render){
+    const button=el('button',label),view=section(label);view.hidden=true;
+    button.setAttribute('aria-pressed','false');tabs.append(button);panels.push([button,view]);
+    let started=false;
+    button.onclick=async()=>{
+      for(const [tab,pane] of panels){pane.hidden=tab!==button;tab.setAttribute('aria-pressed',String(tab===button));}
+      if(started)return;
+      started=true;
+      try{await render(view);}catch(error){
+        const retry=el('button','Retry');view.replaceChildren(el('h2',label),el('p',error.message),retry);
+        retry.onclick=()=>{view.replaceChildren(el('h2',label));started=false;button.click();};
+      }
+    };
+    return button;
   }
-  if(summary.recordingIds?.length){const replays=section('Playback');replays.id='playback';for(const [i,r] of summary.recordingIds.entries())replays.append(link('Recording '+(i+1),'/playback?'+new URLSearchParams({server,recording:r})),document.createTextNode(' '));}
-  else section('Playback').append(el('p','No replay telemetry has been indexed for this session. A recording link appears here once the server data is processed.'));
-  const coverage=section('Recording coverage');for(const [key,v] of Object.entries(summary.streams||{}))coverage.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
+  function timeline(adminOnly){
+    return async view=>{
+      if(!(adminOnly?summary.eventTypes?.admin:summary.eventCount)){
+        view.append(el('p',adminOnly?'No admin actions recorded.':'No events recorded.'));return;
+      }
+      const rows=table(view,['Elapsed','Event','Participants']);
+      await paginate(view,async cursor=>{
+        const query=new URLSearchParams({afterSequence:String(cursor??0)});
+        if(adminOnly)query.set('type','admin');
+        const page=await get(path+'/events?'+query);
+        return {items:page.events,next:page.nextAfterSequence};
+      },event=>{
+        const {label,context,observed}=eventSummary(event);
+        const cell=el('div'),open=el('button',label);open.className='session-inspect';open.setAttribute('aria-haspopup','dialog');
+        open.onclick=()=>inspect(label,p=>{
+          const fields=el('dl');fields.className='event-fields';p.append(fields);
+          for(const [key,value] of Object.entries(event)){
+            if(value==null||value===''||(value===-1&&['distanceMetres','damageType'].includes(key)))continue;
+            const label=key.replace(/([a-z])([A-Z])/g,'$1 $2');
+            fields.append(el('dt',label),el('dd',typeof value==='object'?JSON.stringify(value):String(value)));
+          }
+        });
+        cell.append(open);if(context)cell.append(el('small',context));
+        const people=el('div');
+        for(const [key,role] of [['actor',observed?'Recorded player':'Actor'],['target','Target']]){
+          const identity=event[key],participant=event[key+'Name']||event[key+'Kind'];
+          if(identity||participant){const line=el('div');line.append(role+' · ',person(identity,participant));people.append(line);}
+        }
+        row(rows,[elapsed(event.sessionSeconds),cell,people]).cells[0].dataset.sort=event.sessionSeconds;
+      },'No events recorded.');
+    };
+  }
+  const first=panel('Timeline',timeline(false));
+  panel('Admin actions',timeline(true));
+  panel('Players',async view=>{
+    const body=table(view,['Player','Play time']);
+    await paginate(view,async after=>{
+      const page=await get(path+'/players'+(after?'?after='+enc(after):''));
+      return {items:page.players,next:page.nextAfter};
+    },player=>{
+      const name=player.name||player.identity,button=el('button',name);button.className='session-inspect';
+      button.setAttribute('aria-haspopup','dialog');
+      button.onclick=()=>inspect(name,p=>{p.append(link('View player profile',playerUrl(player.identity)));playerStats(p,player.counters,player.details);});
+      row(body,[button,duration(player.counters?.playSeconds)]).cells[1].dataset.sort=player.counters?.playSeconds??'';
+    },'No players recorded.');
+  });
+  panel('Session details',view=>{
+    if(meta.description)view.append(el('p',meta.description));
+    if(meta.status&&meta.outcome)view.append(el('p','Status · '+meta.status));
+    if(meta.winningFactions?.length)view.append(el('p','Winning factions · '+meta.winningFactions.map(key=>factionName(meta.factions?.find(f=>f.key===key)?.name,key)).join(', ')));
+    if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});view.append(leaders);}
+    view.append(el('h3','Session totals'));stats(view,s.totals);
+    if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);
+      for(const phase of meta.phases)row(rows,[phase.phase,elapsed(phase.sessionSeconds),date(phase.at)]);
+    }
+    view.append(el('h3','Recording coverage'));
+    for(const [key,v] of Object.entries(summary.streams||{}))view.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
+  });
+  await first.onclick();
 }
 (async()=>{try{const path=location.pathname.replace(/\/$/,'');if(path==='/sessions'){await showSessions();return;}else if(path.startsWith('/sessions/')){const [, ,server,id]=path.split('/');await showSession(server,id);}else if(params.has('identity'))await showPlayer(params.get('identity'));else await showPlayers();$('status').textContent='';}catch(e){$('status').textContent=e.message;}})();

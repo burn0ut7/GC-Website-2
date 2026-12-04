@@ -19,8 +19,8 @@ public static class MissionProjection
             if(batch.Stream!=work.Stream||batch.Id!=work.Recording||batch.Revision!=work.Revision||
                 (batch.Stream=="history"&&batch.Root.GetProperty("serverId").GetGuid()!=work.Server))
             {await work.Finish("rejected","envelope_mismatch",token);return true;}
-            await using(var gate=Command(work,"SELECT pg_advisory_xact_lock(hashtextextended($1,0))",$"mission:{work.Server}:{work.Recording}"))
-                await gate.ExecuteNonQueryAsync(token);
+            if(await SessionDeletion.LockAndCheck(work.Connection,work.Transaction,work.Server,batch.Id,token))
+            {await work.Finish("rejected","session_deleted",token);return true;}
             await work.Transaction.SaveAsync("projection",token);
             try
             {

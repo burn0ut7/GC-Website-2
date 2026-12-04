@@ -124,6 +124,7 @@ public static class Identity
                 .AddRequirements(new AdministratorRequirement("Discord:OperatorRoleId", exact: true)));
             options.AddPolicy(SessionReadRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionReadRequirement()));
             options.AddPolicy(MapManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MapManagementRequirement()));
+            options.AddPolicy(SessionDeletionRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionDeletionRequirement()));
             options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new MissionLaunchRequirement()));
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();

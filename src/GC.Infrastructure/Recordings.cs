@@ -36,6 +36,9 @@ public static class Recordings
                 allPresent = closed && reader.GetInt32(1) == 0 && (long)reader.GetInt32(2) + 1 == count;
             }
         }
+        // Archived receipts survive session removal. A projected receipt with no remaining
+        // batches represents a removed recording, even after a later delivery is rejected.
+        if (count == 0 && receipts.ContainsKey("projected")) return null;
         JsonElement? metadata = null;
         await using (var query = new NpgsqlCommand("SELECT header FROM gc.telemetry_batches WHERE server_id=$1 AND recording_id=$2 ORDER BY revision LIMIT 1", connection, transaction))
         {

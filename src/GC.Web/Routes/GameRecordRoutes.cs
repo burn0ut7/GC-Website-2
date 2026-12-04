@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
 using GC.Infrastructure;
 using Npgsql;
 
@@ -11,6 +12,16 @@ public static class GameRecordRoutes
         foreach(var page in new[]{"/sessions","/sessions/{server:guid}/{session:guid}"})
             app.MapGet(page,()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","game-record.html"),"text/html"))
                 .WithMetadata(new Identity.ProtectedPage(SessionReadRequirement.Message)).RequireAuthorization(SessionReadRequirement.Policy);
+
+        var management = app.MapGroup("/api/session-management").RequireAuthorization(SessionDeletionRequirement.Policy);
+        management.MapGet("/access", (HttpContext h) => { h.Response.Headers.CacheControl="no-store"; return Results.NoContent(); });
+        management.MapDelete("/{server:guid}/{session:guid}", async (HttpContext h, Guid server, Guid session, IAntiforgery csrf, NpgsqlDataSource db) =>
+        {
+            try { await csrf.ValidateRequestAsync(h); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(new { error="Reload the page and try again." }); }
+            var user = Guid.Parse(h.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            return await SessionDeletion.Remove(db,server,session,user,h.RequestAborted) ? Results.NoContent() : Results.NotFound();
+        });
 
         MapSessions(app,member.MapGroup("/game"));
         var routes=admin.MapGroup("/game");

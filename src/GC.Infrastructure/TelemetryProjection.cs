@@ -24,6 +24,8 @@ public static class TelemetryProjection
             var root = document.RootElement;
             if (root.GetProperty("recordingId").GetGuid() != recording || root.GetProperty("revision").GetInt32() != revision)
             { await Finish("rejected", "envelope_mismatch"); return true; }
+            if(await SessionDeletion.LockAndCheck(connection,transaction,server,root.GetProperty("missionId").GetGuid(),token))
+            {await Finish("rejected","session_deleted");return true;}
             var records = root.GetProperty("records");
             await using (var gate = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
             {

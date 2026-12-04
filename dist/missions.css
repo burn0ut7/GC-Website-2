@@ -124,3 +124,25 @@
 .catalog-page-actions button:disabled {opacity:.55;cursor:default}
 @media(max-width:1000px) {.mission-filter-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:540px) {.mission-filter-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.session-detail #playback {display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-block:20px}
+.session-detail .primary-play {display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:#d4bb77;color:#202319;border-radius:5px;font-weight:700;text-decoration:none}
+.session-detail .mission-stats {display:flex;gap:32px;border-block:1px solid #414632;padding:16px 0;margin:20px 0}
+.session-detail .mission-stats>div {padding:0;border:0;background:none}
+.session-detail .mission-stats span {margin-top:2px}
+.session-detail .session-tabs {margin:24px 0}
+.session-detail section>h2 {margin:24px 0 12px}
+.session-detail button.session-inspect {padding:4px 0;background:none;border:0;color:#d4bb77;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.session-detail td small {max-width:65ch;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.session-detail dialog {box-sizing:border-box;width:min(42rem,94vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #60634b;border-radius:8px;background:#232b20;color:#f0ead5}
+.session-detail dialog::backdrop {background:rgba(0,0,0,.7)}
+.session-detail dialog header {display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.session-detail dialog h2 {margin:0;overflow-wrap:anywhere}
+.event-fields {display:grid;grid-template-columns:minmax(7em,1fr) 3fr;gap:10px}
+.event-fields dt {color:#b8b69e;text-transform:capitalize}
+.event-fields dd {margin:0;overflow-wrap:anywhere}
+@media(max-width:550px){.session-detail td,.session-detail th{padding:12px 6px}.session-detail .session-tabs button{padding:10px}.event-fields{grid-template-columns:1fr;gap:4px}.event-fields dd{margin-bottom:8px}}
+.session-detail section>h2:first-child {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+.session-detail .delete-session {margin-inline-start:auto}
+.mission-library .delete-session {color:#f1b9a9;border-color:#86574b}
+.session-detail #playback>span {color:#b8b69e}

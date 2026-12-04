@@ -25,6 +25,9 @@ public static class Missions
         // One repeatable snapshot so latest headers, counts and completeness describe the same revision set.
         await using var connection=await database.OpenConnectionAsync(token);
         await using var transaction=await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,token);
+        await using var deleted=new NpgsqlCommand("SELECT 1 FROM gc.deleted_sessions WHERE server_id=$1 AND mission_id=$2",connection,transaction);
+        deleted.Parameters.AddWithValue(server);deleted.Parameters.AddWithValue(mission);
+        if(await deleted.ExecuteScalarAsync(token) is not null)return null;
         var streams=new Dictionary<string,object>();
         foreach(var stream in new[]{"stats","session","history"})
         {

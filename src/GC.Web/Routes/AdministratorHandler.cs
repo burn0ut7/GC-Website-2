@@ -15,7 +15,7 @@ public class AdministratorRequirement(string? roleSetting = null, string? altern
 public sealed class SessionReadRequirement : AdministratorRequirement
 {
     public const string Policy = "session-read";
-    public const string Message = "Viewing sessions and replays requires the Member role in the Global Conflicts Discord. The website could not verify access for this account.";
+    public const string Message = "The website could not verify a Member, Admin, Developer or Arma GM role in the Global Conflicts Discord.";
 }
 
 public sealed class MapManagementRequirement : AdministratorRequirement
@@ -23,6 +23,8 @@ public sealed class MapManagementRequirement : AdministratorRequirement
     public const string Policy = "manage-maps";
     public const string Message = "Adding map packages requires the Admin or Developer role in the Global Conflicts Discord.";
 }
+
+public sealed class SessionDeletionRequirement : AdministratorRequirement { public const string Policy = "delete-sessions"; }
 
 public sealed class MissionLaunchRequirement : AdministratorRequirement { }
 
@@ -50,6 +52,13 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         {
             var refresh = context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
             var ids = await services.GetRequiredService<AccountRoles>().MapManagementIds(refresh, cancellation);
+            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
+            return;
+        }
+        if (requirement is SessionDeletionRequirement)
+        {
+            var refresh = context.Resource is HttpContext request && HttpMethods.IsDelete(request.Request.Method);
+            var ids = await services.GetRequiredService<AccountRoles>().SessionDeletionIds(refresh, cancellation);
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;
         }
