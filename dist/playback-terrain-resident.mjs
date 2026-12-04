@@ -129,11 +129,11 @@ export class ResidentTerrain {
         this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
         render.resume();
       } : null,
-      contours:() => {
+      contours:this.hasContours ? () => {
         this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 !== 0),view,width,height,.8,textured ? .42 : .65);
         this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 === 0),view,width,height,1.35,textured ? .74 : .90);
         render.resume();
-      },
+      } : null,
       structures:() => this.draw(visible.filter(range => {
         if (range.layer === 'roads') return options.terrainRoads;
         return (range.layer === 'buildings' || range.layer === 'walls') && options.terrainBuildings;

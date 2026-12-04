@@ -26,7 +26,7 @@ export class BakedTerrain {
         this.gpu = new ResidentTerrain(this.canvas, changed, error => this.leaveGpu(error));
         this.canvas.className = "terrain-canvas";
       } catch (error) {
-        console.warn("GPU Playback prototype unavailable", error);
+        console.warn("Playback WebGL renderer unavailable", error);
         this.canvas = this.surface();
       }
     }
@@ -57,7 +57,7 @@ export class BakedTerrain {
 
   leaveGpu(error) {
     if (!this.gpu) return;
-    console.warn("GPU Playback prototype switched to the worker renderer", error);
+    console.warn("Playback WebGL renderer switched to the worker renderer", error);
     this.gpu.dispose();
     this.gpu = null;
     const old = this.canvas;
@@ -284,10 +284,11 @@ export class BakedTerrain {
   frameImages(view) {
     const {mapImage, naturalImages, options} = this.scene;
     const images = {...this.images, ...naturalImages, base: mapImage};
-    if (this.gpu) return Object.fromEntries(Object.entries(images).filter(([key]) => !key.startsWith("contours") && !(this.gpu.hasPowerLines && key.startsWith("power"))));
+    if (this.gpu?.hasContours) return images;
     if (options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
       const key = "contours" + contourIntervalForScale(view.scale);
-      images[key] = this.contourImage(key);
+      const contour = this.contourImage(key);
+      if (contour && contour.complete !== false) images[key] = contour;
     }
     return images;
   }

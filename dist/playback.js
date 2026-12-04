@@ -1054,7 +1054,7 @@ let wheelZoom = null;
 function draw() { drawRequested = true; }
 const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
-}, canvas, new URLSearchParams(location.search).get("terrain") === "gpu");
+}, canvas, new URLSearchParams(location.search).get("terrain") !== "worker");
 function drawNow() {
   if (mapConfig?.bounds && view.scale < minimumMapScale())
     centerMapOverview();
@@ -1077,8 +1077,8 @@ function paintTerrain() {
   options.sceneryOpacity = Number($("sceneryOpacity").value);
   const interval = contourIntervalForScale(view.scale);
   const resident = terrainRenderer.residentTerrain;
-  const contourKey = !options.terrainContours ? "Contours hidden." : resident
-    ? (resident.hasContours ? "Source contours · 25 m index lines." : "Vector contours appear when map geometry is available.")
+  const contourKey = !options.terrainContours ? "Contours hidden." : resident?.hasContours
+    ? "Source contours · 25 m index lines."
     : options.terrainRelief && view.scale <= .45
     ? "Contours appear as you zoom in. Elevations in metres."
     : `${interval} m intervals · index every ${interval * 5} m${options.terrainRelief ? " · fades with zoom" : ""}.`;
