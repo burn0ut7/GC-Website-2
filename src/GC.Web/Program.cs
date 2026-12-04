@@ -14,7 +14,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 // Optional private local configuration. Environment/command-line settings still win.
 var privateSettings = Environment.GetEnvironmentVariable("GC_WEB_CONFIG_PATH");
-PrivateWebSettings.Load(builder.Configuration, privateSettings);
+PrivateWebSettings.Load(builder.Configuration, builder.Environment.EnvironmentName, privateSettings);
 builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
 if ((!ulong.TryParse(builder.Configuration["Discord:GuildId"], out var guildId) || guildId == 0) &&
     ulong.TryParse(builder.Configuration["Deployment:DiscordGuildId"], out var deploymentGuild) && deploymentGuild != 0)

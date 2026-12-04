@@ -7,6 +7,7 @@ artifacts/
 *.env
 *.user
 appsettings.Local.json
+appsettings.json
 .local/
 /data/*
 !/data/mission-catalog/

@@ -31,7 +31,7 @@ if ($changes.Count) {
     $local = if ([IO.File]::Exists($sourcePrivate)) { Read-Settings ([IO.File]::ReadAllText($sourcePrivate)) } else { [pscustomobject]@{} }
     foreach ($name in @(($base.PSObject.Properties.Name + $edited.PSObject.Properties.Name) | Sort-Object -Unique)) {
         if ((Comparable $base.$name) -ceq (Comparable $edited.$name)) { continue }
-        if ($name -notin 'Patreon','Discord','Steam' -or $edited.$name -isnot [pscustomobject]) {
+        if ($name -notin 'Patreon','Discord','Steam','GameControl' -or $edited.$name -isnot [pscustomobject]) {
             throw "Unexpected edit to $name. Local files were preserved."
         }
         if (!$local.$name) { $local | Add-Member -Force NoteProperty $name ([pscustomobject]@{}) }

@@ -9,9 +9,13 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;bin/**;obj/**;.local/**;src/**;data/**;docs/**;scripts/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(GCDeploymentDiscordGuildId)' != ''">
+      <_Parameter1>DeploymentDiscordGuildId</_Parameter1>
+      <_Parameter2>$(GCDeploymentDiscordGuildId)</_Parameter2>
+    </AssemblyAttribute>
     <Compile Include="src/GC.Web/**/*.cs" />
     <Content Include="data/mission-catalog/**/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Update="appsettings.Worker.Local.json;map-export.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings*.json;map-export.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.Local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <Content Remove="NuGet.Config" />
     <ProjectReference Include="src/GC.Infrastructure/GC.Infrastructure.csproj" />
