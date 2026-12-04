@@ -35,7 +35,7 @@ try {
     if ($latest -eq $current) { return $current }
     # Fast-forwarding preserves local settings and refuses an overlapping upstream edit.
     Write-Host 'Downloading website update...'
-    git fetch --no-tags origin refs/heads/main | Out-Host
+    git fetch --no-auto-gc --no-tags origin refs/heads/main | Out-Host
     if ($LASTEXITCODE) { throw 'Download failed.' }
     & (Join-Path $PSScriptRoot 'Repair-IisCheckout.ps1')
     if ($Production) {
