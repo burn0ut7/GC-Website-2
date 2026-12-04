@@ -4,6 +4,7 @@ export class TerrainCompositor {
   constructor(canvas, changed, transparent=false, geometry=false) {
     this.canvas=canvas;
     this.transparent=transparent;
+    this.resident=geometry;
     this.gl=canvas.getContext('webgl2',{alpha:transparent,antialias:geometry,depth:geometry,stencil:false,premultipliedAlpha:true,failIfMajorPerformanceCaveat:geometry});
     if(!this.gl) throw new Error('WebGL 2 is required for terrain rendering.');
     this.textures=new Map();this.textureRevision=0;this.globalAlpha=1;this.stack=[];
@@ -80,11 +81,13 @@ export class TerrainCompositor {
           source.getContext('2d').drawImage(image,ul,ut,tw,th,0,0,tw,th);
         }
         texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        const mipmaps=this.resident && !split;
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+        if(mipmaps)gl.generateMipmap(gl.TEXTURE_2D);
         // Do not synchronously query the GPU per upload: it stalls the render
         // queue during tile arrival. Context loss is handled by the canvas events.
         chunks.set(key,texture);

@@ -440,6 +440,7 @@ async function loadMap(info, recording, signal) {
           .then((data) => {
             if (signal.aborted) return;
             mapSymbols = prepareMapSymbols(data);
+            for (const style of new Set(mapSymbols.map(symbol => symbol.style))) iconImage(style);
             $("symbolCoverage").textContent =
               `${mapSymbols.length} game map symbols`;
             draw();

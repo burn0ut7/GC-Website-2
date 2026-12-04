@@ -30,7 +30,10 @@ export class BakedTerrain {
         this.canvas = this.surface();
       }
     }
-    if (!this.gpu) this.startFrameRenderer();
+    if (!this.gpu) {
+      if (preferGpu) this.ctx = this.canvas.getContext("2d", {alpha: false});
+      else this.startFrameRenderer();
+    }
     overlay.before(this.canvas);
   }
 
@@ -57,13 +60,13 @@ export class BakedTerrain {
 
   leaveGpu(error) {
     if (!this.gpu) return;
-    console.warn("Playback WebGL renderer switched to the worker renderer", error);
+    console.warn("Playback switched to the Canvas 2D terrain renderer", error);
     this.gpu.dispose();
     this.gpu = null;
     const old = this.canvas;
     this.canvas = this.surface();
     old.replaceWith(this.canvas);
-    this.startFrameRenderer();
+    this.ctx = this.canvas.getContext("2d", {alpha: false});
     const scene = this.scene;
     this.scene = null;
     if (scene) this.update(scene);
@@ -225,33 +228,16 @@ export class BakedTerrain {
       return;
     }
     const useRoadDetail = Boolean(mapConfig?.bounds && options.terrainRoads && view.scale >= 1.5);
-    const roads = useRoadDetail ? this.detailRoads() : null;
+    // Prepare road footprints before zooming into them.
+    const roads = mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details) ? this.detailRoads() : null;
     this.roadPending = useRoadDetail && Boolean(this.roadLoad);
     if (this.frameWorker) {
       this.paintAsync(view, width, height, dpr, zooming, exact);
       return;
     }
-    const key = JSON.stringify([width, height, dpr, exact, options, Object.keys(naturalImages)]);
-    const camera = this.camera;
-    if (key === this.paintKey && this.mapImage === mapImage) {
-      const scale = view.scale / camera.scale;
-      const x = (camera.x - view.x) * view.scale + (width - camera.width * scale) / 2;
-      const y = (view.z - camera.z) * view.scale + (height - camera.height * scale) / 2;
-      // Overscan lets the browser move one canvas without rerasterizing terrain.
-      // A settled zoom repaints at its exact scale for sharp contours and buildings.
-      if ((scale === 1 || (zooming && scale <= 1.6)) && x <= 0 && y <= 0 &&
-          x + camera.width * scale >= width && y + camera.height * scale >= height) {
-        this.position(x, y, scale);
-        return;
-      }
-    }
-    const {width: paintWidth, height: paintHeight, dpr: pixelRatio} = frameSize(width, height, dpr, exact);
-    this.rasterize(view, paintWidth, paintHeight, pixelRatio, roads);
-    this.camera = {x: view.x, z: view.z, scale: view.scale, width: paintWidth, height: paintHeight};
-    const style = this.canvas.style;
-    style.width = `${paintWidth}px`;
-    style.height = `${paintHeight}px`;
-    this.position((width - paintWidth) / 2, (height - paintHeight) / 2, 1);
+    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options, Object.keys(naturalImages)]);
+    if (key === this.paintKey && this.mapImage === mapImage) return;
+    this.rasterize(view, width, height, dpr, roads);
     this.paintKey = key;
     this.mapImage = mapImage;
   }
