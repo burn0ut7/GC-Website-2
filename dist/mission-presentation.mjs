@@ -36,14 +36,15 @@ export function slotLabel(slot) {
 }
 
 export function missionLabels(metadata = {}, tags = []) {
-  const factions = new Set(missionFactions(metadata));
-  const displayName = value => missionTypes[value] ?? missionFactionName(value, metadata,
-    factions.has(value) || value.startsWith('#') ? 'Unknown faction' : value);
-  const factionLabels = [...factions, ...Object.keys(metadata.factionNames || {})].map(displayName);
-  const mods = new Set((metadata.mods || []).map(value => value.toLowerCase()));
+  const factionKeys = [...missionFactions(metadata), ...Object.keys(metadata.factionNames || {})];
+  const excluded = new Set([
+    ...factionKeys, ...factionKeys.map(key => missionFactionName(key, metadata)),
+    ...Object.values(metadata.factionNames || {}), metadata.missionType, missionTypes[metadata.missionType],
+    ...(metadata.mods || [])
+  ].filter(Boolean).map(value => value.trim().toLowerCase()));
   const extras = [...tags, ...(metadata.objectives || []), ...(metadata.assetTypes || []), ...(metadata.tags || [])]
-    .filter(value => value && !mods.has(value.toLowerCase())).map(displayName).sort();
-  return orderedMissionTags(metadata.missionType, metadata.era, factionLabels, metadata.startTime, extras);
+    .filter(value => value && !excluded.has(value.trim().toLowerCase())).sort();
+  return orderedMissionTags(null, metadata.era, [], metadata.startTime, extras);
 }
 
 export const leadershipStatLabels = {commanderMissions:'CO', leaderMissions:'Leadership'};

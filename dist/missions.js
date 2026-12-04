@@ -231,7 +231,7 @@ async function start() {
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
       import('./mission-addons.mjs?v=verified-runtime-1'),
-      import('./mission-presentation.mjs?v=tag-order-1')
+      import('./mission-presentation.mjs?v=detail-header-1')
     ]);
     ({addonGroups,isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
@@ -307,7 +307,8 @@ async function showMission(m) {
   const capacity=playerRange(m);
   document.title = title + ' — Global Conflicts';
   $('missionName').textContent = title;
-  $('missionMeta').textContent = [mapName(meta,mapNames), m.author && 'By '+m.author,
+  const typeAndMap=[missionTypes[meta.missionType] || meta.missionType,mapName(meta,mapNames)].filter(Boolean).join(' - ');
+  $('missionMeta').textContent = [typeAndMap, m.author && 'By '+m.author,
     capacity !== '—' && capacity+' players', !m.available && (m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived')].filter(Boolean).join(' · ');
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
