@@ -49,7 +49,7 @@
     </nav>
     <div class="table-scroll"><table id="catalogTable"><thead><tr>
       <th scope="col">Mission</th><th scope="col">Type</th><th scope="col">Map</th><th scope="col">Author</th>
-      <th scope="col">Players</th><th scope="col" title="Average duration of completed plays">Avg. play time</th><th scope="col">Last played</th><th scope="col">Played</th>
+      <th scope="col">Players</th><th scope="col" title="Average duration of completed plays">Avg. play time</th><th scope="col">Last played</th><th scope="col">Played</th><th scope="col">Modpack</th>
     </tr></thead><tbody id="missions"></tbody></table></div>
     <nav id="catalogBottom" class="catalog-pagination" aria-label="Mission pages below the table" hidden>
       <span class="catalog-page-status"></span>
@@ -69,7 +69,7 @@
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>
   <div id="missionFacts"></div>
-  <section id="missionAddons"><h2>Mission mods</h2><ul id="requiredMods"></ul><p id="modsStatus" role="status">Loading mods…</p></section>
+  <section id="missionAddons"><h2>Mission mods <span id="modpackSize" class="muted"></span></h2><ul id="requiredMods"></ul><p id="modsStatus" role="status">Loading mods…</p></section>
   <section class="plays" aria-labelledby="playsHeading">
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
       <div class="play-filters"><input type="search" maxlength="200" id="playSearch" aria-label="Search plays" placeholder="Search plays">

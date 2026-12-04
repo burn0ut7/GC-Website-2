@@ -59,6 +59,8 @@ public static class CatalogRoutes
         });
         group.MapGet("/filters", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.FilterOptions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), CatalogMaps(config, environment), ct)));
+        group.MapPost("/modpack-sizes", (HttpContext context, MissionMods mods, Guid[] missions, CancellationToken ct) =>
+            mods.Sizes(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), missions, ct));
         group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>
             mods.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct));
         MapPlays(group, false);

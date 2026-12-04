@@ -7,51 +7,108 @@ namespace GC.Web;
 
 internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache)
 {
-    internal sealed record Mod(string Id, string Name);
+    internal sealed record Mod(string Id, string Name, long? Bytes = null);
+    private sealed record Pack(Mod[] Mods, bool Complete, PackSize Size);
+    private sealed record PackSize(long? Bytes, bool Complete);
     private sealed record Release(Mod[] Mods, bool Complete);
     private readonly SemaphoreSlim downloads = new(4);
     private static readonly HashSet<string> Vanilla = ["5614BBCCBB55ED1C","58D0FB3206B6F859","6566A2D70498DA6B"];
 
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
-        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var packs = await Packs(db, [mission], ct);
+        return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
+    }
+
+    public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
+    {
+        if (missions.Length is 0 or > 200) return Results.BadRequest();
+        var packs = await Packs(db, missions, ct);
+        return Results.Ok(packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
+    }
+
+    private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
+    {
+        var inputs = new Dictionary<Guid, (HashSet<string> Roots, Dictionary<string,string> Labels)>();
         await using (var query = db.CreateCommand("""
             SELECT metadata->'data'->'requiredAddonIds', metadata->'repositoryFacts'->>'ownerId',
                    metadata->'repositoryFacts'->'terrain'->>'addonId', repository,
                    CASE WHEN metadata->'data'->>'addonCoverage'='editorCapture'
                         THEN metadata->'data'->'capturedAddonIds' END,
                    metadata->'repositoryFacts'->'packDependencies',
-                   metadata->'data'->'generated'->'loadedAddons'
-            FROM gc.catalog_missions WHERE id=$1
+                   metadata->'data'->'generated'->'loadedAddons', id
+            FROM gc.catalog_missions WHERE id=ANY($1)
             """))
         {
-            query.Parameters.AddWithValue(mission);
+            query.Parameters.AddWithValue(missions);
             await using var row = await query.ExecuteReaderAsync(ct);
-            if (!await row.ReadAsync(ct)) return Results.NotFound();
-            if (!row.IsDBNull(0)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(0)) ?? []);
-            if (!row.IsDBNull(1)) roots.Add(row.GetString(1));
-            else if (row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase))
-                roots.Add("62D55563549DA97C");
-            if (!row.IsDBNull(2)) roots.Add(row.GetString(2));
-            if (!row.IsDBNull(4)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(4)) ?? []);
-            if (!row.IsDBNull(5)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(5)) ?? []);
-            if (!row.IsDBNull(6))
+            while (await row.ReadAsync(ct))
             {
-                using var addons = JsonDocument.Parse(row.GetString(6));
-                foreach (var addon in addons.RootElement.EnumerateArray())
-                    if (addon.TryGetProperty("guid", out var guid) && guid.GetString() is string id &&
-                        addon.TryGetProperty("title", out var title) && title.GetString() is { Length: > 0 } name)
-                        labels[id] = name;
+                var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                if (!row.IsDBNull(0)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(0)) ?? []);
+                if (!row.IsDBNull(1)) roots.Add(row.GetString(1));
+                else if (row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase))
+                    roots.Add("62D55563549DA97C");
+                if (!row.IsDBNull(2)) roots.Add(row.GetString(2));
+                if (!row.IsDBNull(4)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(4)) ?? []);
+                if (!row.IsDBNull(5)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(5)) ?? []);
+                if (!row.IsDBNull(6))
+                {
+                    using var addons = JsonDocument.Parse(row.GetString(6));
+                    foreach (var addon in addons.RootElement.EnumerateArray())
+                        if (addon.TryGetProperty("guid", out var guid) && guid.GetString() is string id &&
+                            addon.TryGetProperty("title", out var title) && title.GetString() is { Length: > 0 } name)
+                            labels[id] = name;
+                }
+                inputs.Add(row.GetGuid(7), (roots, labels));
             }
         }
-        var releases = await Task.WhenAll(roots.Where(ValidId).Select(id => id.ToUpperInvariant())
-            .Where(id => !Vanilla.Contains(id)).Select(id => Resolve(id, ct)));
-        var mods = releases.SelectMany(r => r.Mods).Where(m => !Vanilla.Contains(m.Id))
-            .GroupBy(m => m.Id).Select(g => g.FirstOrDefault(m => m.Name != m.Id) ?? g.First())
-            .Select(m => m.Name == m.Id && labels.TryGetValue(m.Id, out var label) ? new Mod(m.Id,label) : m)
-            .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
-        return Results.Ok(new { mods, complete = releases.All(r => r.Complete) });
+        var releases = new Dictionary<string, Release>();
+        var pending = inputs.Values.SelectMany(input => input.Roots).Where(ValidId)
+            .Select(id => id.ToUpperInvariant()).ToHashSet();
+        pending.ExceptWith(Vanilla);
+        while (pending.Count > 0)
+        {
+            var ids = pending.ToArray();
+            var found = await Task.WhenAll(ids.Select(id => Resolve(id, ct)));
+            pending.Clear();
+            for (var i = 0; i < ids.Length; i++)
+            {
+                releases.Add(ids[i], found[i]);
+                foreach (var mod in found[i].Mods.Skip(1)) pending.Add(mod.Id);
+            }
+            pending.ExceptWith(releases.Keys);
+            pending.ExceptWith(Vanilla);
+        }
+
+        var packs = new Dictionary<Guid,Pack>();
+        foreach (var (mission, input) in inputs)
+        {
+            var mods = new Dictionary<string,Mod>();
+            var visited = new HashSet<string>();
+            var queue = new Queue<string>(input.Roots.Select(id => id.ToUpperInvariant()));
+            var complete = true;
+            while (queue.TryDequeue(out var id))
+            {
+                if (!visited.Add(id) || Vanilla.Contains(id)) continue;
+                if (!releases.TryGetValue(id, out var release)) { complete = false; continue; }
+                complete &= release.Complete;
+                var mod = release.Mods[0];
+                if (mod.Name != id || !mods.ContainsKey(id))
+                    mods[id] = mod.Name == id && input.Labels.TryGetValue(id, out var name) ? mod with { Name = name } : mod;
+                foreach (var dep in release.Mods.Skip(1))
+                {
+                    if (Vanilla.Contains(dep.Id)) continue;
+                    mods.TryAdd(dep.Id, dep);
+                    queue.Enqueue(dep.Id);
+                }
+            }
+            var sizeComplete = complete && input.Roots.Count > 0 && mods.Values.All(mod => mod.Bytes.HasValue);
+            long? bytes = sizeComplete || mods.Values.Any(mod => mod.Bytes.HasValue) ? mods.Values.Sum(mod => mod.Bytes) : null;
+            packs.Add(mission, new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete)));
+        }
+        return packs;
     }
 
     private async Task<Release> Resolve(string id, CancellationToken ct)
@@ -89,7 +146,8 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             return props.Clone();
         }
         var asset = (await Page("?check=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds())).GetProperty("asset");
-        var result = new List<Mod> { new(id, asset.GetProperty("name").GetString()!) };
+        var result = new List<Mod> { new(id, asset.GetProperty("name").GetString()!,
+            asset.TryGetProperty("currentVersionSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) && bytes >= 0 ? bytes : null) };
         var deps = asset.GetProperty("dependencies");
         var current = asset.GetProperty("currentVersionNumber").GetString();
         var release = asset.GetProperty("versions").EnumerateArray().Single(v => v.GetProperty("published").GetBoolean() && v.GetProperty("version").GetString() == current);

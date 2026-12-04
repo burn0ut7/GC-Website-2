@@ -42,18 +42,61 @@ function catalogRow(m) {
   }
   const labels=m.availability?[...m.tags,m.availability]:m.tags;
   if(labels.length)name.append(node('small',labels.join(' · ')));
+  const size=node('td','…');
+  size.dataset.modpack=m.id;
   row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
-    playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)));
+    playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
   return row;
 }
 
 const pagers=[$('catalogTop'),$('catalogBottom')];
 let missionBrowser, matches=[], currentPage=1;
 
+const sizeCache=new Map();
+let sizeRequest;
+function displayPackSize(element,size) {
+  if(size?.bytes == null) {
+    element.textContent='—';
+    element.title='Modpack size unavailable';
+    return;
+  }
+  const gb=size.bytes/1e9;
+  const amount=size.complete ? gb : Math.floor(gb*100)/100;
+  const label=amount>0 && amount<0.01 ? '<0.01' : amount.toLocaleString(undefined,{maximumFractionDigits:2});
+  element.textContent=(size.complete?'':'≥ ')+label+' GB';
+  element.title=size.complete?'Workshop download size including dependencies':'Known download size. Some Workshop dependencies could not be verified.';
+}
+
+async function loadPageSizes() {
+  sizeRequest?.abort();
+  const request=sizeRequest=new AbortController();
+  const missing=[];
+  for(const cell of $('missions').querySelectorAll('[data-modpack]')) {
+    const cached=sizeCache.get(cell.dataset.modpack);
+    if(cached && cached.until>Date.now())displayPackSize(cell,cached.size);
+    else missing.push(cell);
+  }
+  if(!missing.length)return;
+  try {
+    const response=await fetch('/api/catalog/modpack-sizes',{method:'POST',signal:request.signal,
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(missing.map(cell=>cell.dataset.modpack))});
+    if(!response.ok)throw Error();
+    const sizes=await response.json();
+    for(const cell of missing) {
+      const id=cell.dataset.modpack,size=sizes[id];
+      sizeCache.set(id,{size,until:Date.now()+(size?.complete?600000:60000)});
+      displayPackSize(cell,size);
+    }
+  } catch {
+    if(!request.signal.aborted)for(const cell of missing)displayPackSize(cell,null);
+  }
+}
+
 function renderCatalogPage() {
   const result=missionPage(matches,currentPage,Number($('catalogPageSize').value));
   currentPage=result.page;
   $('missions').replaceChildren(...result.rows.map(catalogRow));
+  void loadPageSizes();
   for(const pager of pagers) {
     pager.hidden=!matches.length;
     const label=pager.querySelector('.catalog-page-status');
@@ -286,8 +329,9 @@ async function showMods(m) {
   render([], 'Checking Workshop dependencies…');
   try {
     const data=await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
+    displayPackSize($('modpackSize'),data.size);
     render(data.mods, data.complete ? '' : 'Some Workshop dependencies could not be verified.');
-  } catch { render([], 'Workshop dependencies are unavailable.'); }
+  } catch { displayPackSize($('modpackSize'),null); render([], 'Workshop dependencies are unavailable.'); }
 }
 
 async function showMission(m) {
