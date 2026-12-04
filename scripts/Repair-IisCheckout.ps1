@@ -14,7 +14,7 @@ if ($LASTEXITCODE -or @($changes | Where-Object { $_ -cne ' M appsettings.json' 
 $legacy = git ls-tree --name-only HEAD -- appsettings.json
 if ($LASTEXITCODE) { throw 'Cannot inspect the checkout.' }
 if (!$legacy) {
-    git merge --ff-only --no-overwrite-ignore $target | Out-Host
+    git -c maintenance.auto=false merge --ff-only --no-overwrite-ignore $target | Out-Host
     if ($LASTEXITCODE) { throw 'Could not fast-forward this checkout.' }
     return
 }
