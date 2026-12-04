@@ -56,7 +56,7 @@ export class ResidentTerrain {
     this.worker?.terminate();
     this.worker = null;
     this.source = this.extra = this.query = this.labels = null;
-    this.hasRoads = this.hasContours = false;
+    this.hasRoads = this.hasContours = this.hasPowerLines = false;
     this.key = null;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
@@ -76,7 +76,7 @@ export class ResidentTerrain {
     this.source = source;
     this.extra = extra;
     this.query = this.labels = null;
-    this.hasRoads = this.hasContours = false;
+    this.hasRoads = this.hasContours = this.hasPowerLines = false;
     this.key = null;
     const features = source?.features.filter(feature => geometryLayers.has(feature.layer)) ?? [];
     if (!features.length && !extra?.length) return;
@@ -96,6 +96,7 @@ export class ResidentTerrain {
         this.query = terrainIndex(data.ranges,512);
         this.hasRoads = data.ranges.some(range => range.layer === 'roads');
         this.hasContours = data.ranges.some(range => range.layer === 'contours');
+        this.hasPowerLines = data.ranges.some(range => range.layer === 'powerlines');
         this.labels = data.labels;
         this.key = null;
         this.worker = null;
@@ -124,10 +125,10 @@ export class ResidentTerrain {
     this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(1.6,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
       roads:this.hasRoads,
-      powerLines:() => {
+      powerLines:this.hasPowerLines ? () => {
         this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
         render.resume();
-      },
+      } : null,
       contours:() => {
         this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 !== 0),view,width,height,.8,textured ? .42 : .65);
         this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 === 0),view,width,height,1.35,textured ? .74 : .90);

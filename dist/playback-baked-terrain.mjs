@@ -284,7 +284,7 @@ export class BakedTerrain {
   frameImages(view) {
     const {mapImage, naturalImages, options} = this.scene;
     const images = {...this.images, ...naturalImages, base: mapImage};
-    if (this.gpu) return Object.fromEntries(Object.entries(images).filter(([key]) => !/^(?:contours|power)/.test(key)));
+    if (this.gpu) return Object.fromEntries(Object.entries(images).filter(([key]) => !key.startsWith("contours") && !(this.gpu.hasPowerLines && key.startsWith("power"))));
     if (options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
       const key = "contours" + contourIntervalForScale(view.scale);
       images[key] = this.contourImage(key);

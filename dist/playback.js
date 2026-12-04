@@ -29,6 +29,7 @@ import { drawVoiceGlyph } from "./playback-voice.mjs";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
+  drawTopography,
   contourIntervalForScale,
   prepareMapSymbols,
   drawMapSymbols,
@@ -46,6 +47,7 @@ let mapLabels = [];
 let naturalImages = {};
 let topography = null;
 let terrainData = null;
+let powerLines = [];
 let recordings = [],
   nextOffset = null,
   model = null,
@@ -287,6 +289,7 @@ async function load(recording, selectedSummary) {
   $("naturalCoverage").textContent = "No scenery layers loaded.";
   topography = null;
   terrainData = null;
+  powerLines = [];
   closeBuilding();
 
   $("terrainCoverage").textContent = "Select a recording.";
@@ -550,6 +553,24 @@ async function loadMap(info, recording, signal) {
       } else
         $("terrainCoverage").textContent =
           "No detailed terrain for this world.";
+      if (signal.aborted) return;
+      const nativeLines = terrainData?.features.filter(feature => feature.layer === "powerlines");
+      if (nativeLines?.length) {
+        powerLines = prepareTopography({version: 1, features: nativeLines});
+      } else {
+        pending.push(get("/maps/power-lines.json", signal).then(maps => {
+          if (signal.aborted) return;
+          const provenance = config.provenance ?? {};
+          const sources = [config.image, provenance.sha256, provenance.originalSha256,
+            provenance.topographySha256, provenance.sourceFingerprint];
+          const match = maps.find(map => map.sources.some(source => sources.includes(source)) &&
+            map.bounds.every((value, i) => value === config.bounds?.[i]));
+          if (match) {
+            powerLines = prepareTopography({version: 1, features: match.features});
+            draw();
+          }
+        }).catch(() => {}));
+      }
       await Promise.all(pending);
     } else {
       mapNotice(world);
@@ -1030,6 +1051,7 @@ function paintTerrain() {
   const dpr = canvas.width / width;
   const options = Object.fromEntries(["terrainRelief", "terrainWater", "terrainTrees", "terrainBushes",
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
+  if (powerLines.length) options.terrainPower = false;
   options.sceneryOpacity = Number($("sceneryOpacity").value);
   const interval = contourIntervalForScale(view.scale);
   const resident = terrainRenderer.residentTerrain;
@@ -1046,7 +1068,10 @@ function paintTerrain() {
   }
   catch(error) {terrainRenderer.fail(error);}
 }
+const powerLineLayer = new Set(["powerlines"]);
 function paintRecording() {
+  if (checked("terrainPower") && powerLines.length)
+    drawTopography(ctx, powerLines, view, width, height, powerLineLayer);
   terrainRenderer.paintLabels(ctx, view, width, height);
   if (selectedBuilding?.points && checked("terrainBuildings")) {
     ctx.save();

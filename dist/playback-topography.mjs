@@ -183,8 +183,6 @@ export function drawTopography(
       roadBatches.get(f.kind).addPath(f.path);
     } else if (f.layer === "powerlines") {
       // MapPropsDefault.conf: very high / high / low voltage, solid dark lines.
-      // Match native type visibility ordering using our continuous zoom scale.
-      if (view.scale < [0.0625, 0.125, 0.25][f.kind]) continue;
       ctx.strokeStyle = "rgb(8.2% 8.2% 8.2%)";
       ctx.lineWidth = ([2.2, 1.9, 1.6][f.kind] ?? 1.6) / view.scale;
       ctx.lineJoin = "round";
