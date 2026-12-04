@@ -95,6 +95,10 @@ public static class MissionCatalog
                     AND raw !~* '^[a-f0-9]{16}$'
                     AND lower(raw) <> lower(coalesce(terrain.name,''))
                     AND NOT EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE lower(mod)=lower(raw))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) declared_mod
+                        WHERE lower(trim(declared_mod))=lower(trim(raw))
+                    )
                 ORDER BY label
             ) AS names
         ) labels
