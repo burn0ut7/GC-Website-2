@@ -32,7 +32,9 @@ try {
     if ($revision -ne $sha) { throw 'Main changed during deployment.' }
     Write-EventLog -LogName Application -Source $source -EventId 103 -EntryType Information -Message $sha
     $log = Join-Path $site.Checkout '.local\managed-release.log'
-    & (Join-Path $site.Checkout 'scripts\Launch-Local.ps1') -ReleaseLock $lock -ExpectedSha $sha -ReleasePackage $zip *> $log
+    . (Join-Path $PSScriptRoot 'DatabaseTaskState.ps1')
+    $dbSettings = Read-DatabaseTaskState (Join-Path $PSScriptRoot 'update-state')
+    & (Join-Path $site.Checkout 'scripts\Launch-Local.ps1') -DatabaseSettings $dbSettings -ReleaseLock $lock -ExpectedSha $sha -ReleasePackage $zip *> $log
     if ($LASTEXITCODE) { throw 'Full checkout launch failed. See .local\managed-release.log.' }
     Write-EventLog -LogName Application -Source $source -EventId 112 -EntryType Information -Message $sha
 } catch {

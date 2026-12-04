@@ -53,7 +53,12 @@ try {
         $state.PostgresBin = $ManagedBin
         $state.Archive = $env:Ingest__ArchivePath
         if ($Checkout) {
-            foreach ($scriptName in 'Update-ManagedCheckout.ps1','Start-ManagedWorker.ps1') {
+            $taskHelper = Join-Path $PSScriptRoot 'DatabaseTaskState.ps1'
+            . $taskHelper
+            $dbSettings = Import-Clixml (Join-Path $ManagedRoot 'setup.xml')
+            Write-DatabaseTaskState (Join-Path $dir 'update-state') $dbSettings
+            Write-DatabaseTaskState (Join-Path $dir 'worker-state') $dbSettings -Worker
+            foreach ($scriptName in 'DatabaseTaskState.ps1','Update-ManagedCheckout.ps1','Start-ManagedWorker.ps1') {
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot $scriptName) -Destination $dir -Force
             }
         }
@@ -99,14 +104,12 @@ try {
         $deployAction = New-ScheduledTaskAction -Execute $action.Execute -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\Update-ManagedCheckout.ps1"' -f $dir)
         $workerAction = New-ScheduledTaskAction -Execute $action.Execute -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\Start-ManagedWorker.ps1"' -f $dir)
         if ($updater.Actions.Arguments -ne $deployAction.Arguments -or $worker.Actions.Arguments -ne $workerAction.Arguments -or
-            $updater.Principal.UserId -ne $owner -or $worker.Principal.UserId -ne $owner) {
-            # Task Scheduler needs a logon that can decrypt this user's managed PostgreSQL credentials.
-            $credential = Get-Credential -UserName $owner -Message 'Enroll unattended website updates and the worker under the Windows database owner account.'
-            if (!$credential -or $credential.UserName -ne $owner) { throw 'Enrollment requires the account that provisioned the managed database.' }
-            $login = @{User=$owner; Password=$credential.GetNetworkCredential().Password}
+            $updater.Principal.UserId -ne $owner -or $worker.Principal.UserId -ne $owner -or
+            $updater.Principal.LogonType -ne 'S4U' -or $worker.Principal.LogonType -ne 'S4U') {
+            $workerIdentity = New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Limited
             $workerSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-            Register-ScheduledTask -TaskName $workerName -Action $workerAction -Settings $workerSettings -Trigger (New-ScheduledTaskTrigger -AtStartup) @login -RunLevel Limited -Force | Out-Null
-            Register-ScheduledTask -TaskName $source -Action $deployAction -Trigger $trigger -Settings $settings @login -RunLevel Highest -Force | Out-Null
+            Register-ScheduledTask -TaskName $workerName -Action $workerAction -Settings $workerSettings -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $workerIdentity -Force | Out-Null
+            Register-ScheduledTask -TaskName $source -Action $deployAction -Trigger $trigger -Settings $settings -Principal $identity -Force | Out-Null
         }
         Set-PoolVariable 'GC_FULL_CHECKOUT_UPDATES' '1'
     } else {

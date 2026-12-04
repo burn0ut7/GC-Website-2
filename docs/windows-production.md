@@ -94,7 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $repair
 if ($LASTEXITCODE -eq 0) { .\Launch.cmd }
 ```
 
-On the managed game host, run **Launch.cmd once as the Windows account that provisioned PostgreSQL** to enroll full updates. Enter that account’s password in the local Windows credential prompt. Task Scheduler stores the credentials for the updater and worker so both can run while the account is signed out. If the password changes, update both tasks in Task Scheduler.
+On the managed game host, run **Launch.cmd once as the Windows account that provisioned PostgreSQL** to enroll full updates. Use an already elevated command prompt. The updater and worker use passwordless S4U scheduled tasks and can run while the account is signed out. Enrollment writes machine-encrypted database settings under the protected updater installation directory. The limited worker task receives only its own database login.
 
 On each push to main, the updater verifies the GitHub package digest, fast-forwards the checkout and runs the same launcher used by Launch.cmd. The launcher applies database migrations and runtime grants, rebuilds the worker, installs the matching IIS package with the host settings, and starts the worker in its own scheduled task. GitHub verifies the live revision, database readiness, Discord Member role lookup and a worker heartbeat after the launcher finishes. See `.local/managed-release.log` for launcher output. **Explore > Diagnostics > Refresh from GitHub** requests the same update. The separate managed PostgreSQL recovery task checks the cluster at startup and every two minutes.
 
