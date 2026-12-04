@@ -10,7 +10,7 @@ namespace GC.Web;
 internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache, IServiceProvider services, ILogger<MissionMods> logger) : BackgroundService
 {
     internal sealed record Mod(string Id, string Name, long? Bytes = null);
-    private sealed record Pack(Mod[] Mods, bool Complete, MissionModpackSize Size);
+    private sealed record Pack(Mod[] Mods, bool Complete, MissionModpackSize Size, bool Verified = true);
     private sealed record Snapshot(Dictionary<Guid,Pack> Packs, Dictionary<Guid,MissionModpackSize> Sizes);
     private volatile Snapshot snapshot = new([], []);
     internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
@@ -28,17 +28,10 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                 var nextRevision = await MissionCatalog.BrowseRevision(db, stoppingToken);
                 if (nextRevision == revision && DateTimeOffset.UtcNow < refreshAt) continue;
                 var packs = await Packs(db, null, stoppingToken);
-                var retry = packs.Values.Any(pack => !pack.Complete);
-                if (nextRevision == revision)
-                {
-                    // Keep a previously verified pack available during a Workshop outage.
-                    foreach (var (id, previous) in snapshot.Packs)
-                        if (previous.Size.Complete && packs.TryGetValue(id, out var next) && !next.Size.Complete)
-                            packs[id] = previous;
-                }
+                var retry = packs.Values.Any(pack => pack.Verified && !pack.Complete);
                 snapshot = new(packs, packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
                 revision = nextRevision;
-                refreshAt = DateTimeOffset.UtcNow.AddMinutes(retry ? 5 : 60);
+                refreshAt = DateTimeOffset.UtcNow.AddMinutes(retry ? 5 : 10);
             }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested)
             {
@@ -53,7 +46,6 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
 
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
-        if (snapshot.Packs.TryGetValue(mission, out var cached)) return Results.Ok(cached);
         var packs = await Packs(db, [mission], ct);
         return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
     }
@@ -73,11 +65,11 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct)
     {
         var inputs = new Dictionary<Guid, (HashSet<string> Roots, Dictionary<string,string> Labels)>();
+        var packs = new Dictionary<Guid,Pack>();
         await using (var query = db.CreateCommand("""
             SELECT metadata->'data'->'requiredAddonIds', metadata->'repositoryFacts'->>'ownerId',
                    metadata->'repositoryFacts'->'terrain'->>'addonId', repository,
-                   CASE WHEN metadata->'data'->>'addonCoverage'='editorCapture'
-                        THEN metadata->'data'->'capturedAddonIds' END,
+                   metadata->'data'->>'addonCoverage',
                    metadata->'repositoryFacts'->'packDependencies',
                    metadata->'data'->'generated'->'loadedAddons', id
             FROM gc.catalog_missions WHERE CASE WHEN $1::uuid[] IS NULL THEN listed ELSE id=ANY($1) END
@@ -87,14 +79,19 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             await using var row = await query.ExecuteReaderAsync(ct);
             while (await row.ReadAsync(ct))
             {
+                var gcMission = row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase);
+                if (gcMission && (row.IsDBNull(4) || row.GetString(4) != "runtime"))
+                {
+                    packs.Add(row.GetGuid(7), new([], false, new(null, false), false));
+                    continue;
+                }
                 var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 if (!row.IsDBNull(0)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(0)) ?? []);
                 if (!row.IsDBNull(1)) roots.Add(row.GetString(1));
-                else if (row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase))
+                else if (gcMission)
                     roots.Add("62D55563549DA97C");
                 if (!row.IsDBNull(2)) roots.Add(row.GetString(2));
-                if (!row.IsDBNull(4)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(4)) ?? []);
                 if (!row.IsDBNull(5)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(5)) ?? []);
                 if (!row.IsDBNull(6))
                 {
@@ -125,7 +122,6 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             pending.ExceptWith(Vanilla);
         }
 
-        var packs = new Dictionary<Guid,Pack>();
         foreach (var (mission, input) in inputs)
         {
             var mods = new Dictionary<string,Mod>();
@@ -168,7 +164,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             {
                 result = new([new(id,id)], false);
             }
-            return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 60 : 5));
+            return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 10 : 5));
         }
         finally { downloads.Release(); }
     }

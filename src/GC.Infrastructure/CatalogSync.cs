@@ -17,7 +17,7 @@ public sealed class CatalogSync(HttpClient http)
         repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(path, "Missions/0_LobbyHeader_Base.conf", StringComparison.OrdinalIgnoreCase);
 
-    private const int ParserVersion=17;
+    private const int ParserVersion=18;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -207,27 +207,24 @@ public sealed class CatalogSync(HttpClient http)
             if(source.Object("m_GC_GeneratedMetadata")?.Text("m_iSchemaVersion")!="3")throw new InvalidDataException("Missing or unsupported external catalogue summary");
         }
         if(MissionMetadata.GeneratedFromHeader(source) is { } generated)MissionMetadata.ApplyGenerated(metadata,generated.ToJsonString(),world,header);
-        if(header.Text("m_bExternalCatalog")=="1")
+        var runtime=header.Array("m_aRuntimeAddonIds");
+        if(runtime.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
+            throw new InvalidDataException("Invalid runtime mission addon list");
+        if(runtime.Length>0 || header.Text("m_bExternalCatalog")=="1")
         {
-            var roots=header.Array("m_aRuntimeAddonIds");
-            var captured=roots.Length==0;
-            if(captured)
-            {
-                roots=header.Array("m_aCapturedAddonIds");
-                metadata["addonCoverage"]="editorCapture";
-            }
-            if(roots.Length==0 || roots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
-                throw new InvalidDataException("Invalid compact mission addon list");
-            var ids=roots.Concat(declared).Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray();
-            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(captured ? declared : ids);
-            if(captured)metadata["capturedAddonIds"]=JsonSerializer.SerializeToNode(roots);
-            var labels=metadata["generated"]!["loadedAddons"]!.AsArray().ToDictionary(
+            metadata["addonCoverage"]=runtime.Length>0?"runtime":"unverified";
+            var ids=runtime.Length>0
+                ? runtime.Concat(declared).Concat(header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0])).Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray()
+                : Array.Empty<string>();
+            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
+            var labels=metadata["generated"]?["loadedAddons"]?.AsArray().ToDictionary(
                 row=>row!["guid"]!.GetValue<string>(), row=>row!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
-            metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels.TryGetValue(id,out var title)&&!string.IsNullOrWhiteSpace(title)?title:id).Distinct().Order());
+            metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels is not null &&
+                labels.TryGetValue(id,out var title) && !string.IsNullOrWhiteSpace(title) ? title:id).Distinct().Order());
         }
         var extraRoots=header.Array("m_aRuntimeAddonIds").Concat(header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0])).ToArray();
         if(extraRoots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z"))) throw new InvalidDataException("Invalid mission addon identity");
-        if(extraRoots.Length>0)
+        if(extraRoots.Length>0 && runtime.Length==0 && header.Text("m_bExternalCatalog")!="1")
             metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(metadata["requiredAddonIds"]!.Deserialize<string[]>()!
                 .Concat(extraRoots).Select(id=>id.ToUpperInvariant()).Distinct().Order());
         var tags=MissionMetadata.SearchTags(metadata);

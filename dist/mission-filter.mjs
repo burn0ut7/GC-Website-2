@@ -1,8 +1,8 @@
-export function searchableFilter(select) {
+export function searchableFilter(select, initialExclusions=[]) {
   const label=select.labels[0].textContent;
   const id=select.id;
   const all=select.options[0];
-  const excluded=new Set();
+  const excluded=new Set(initialExclusions);
   const control=document.createElement('div');
   control.className='mission-combo';
   const field=document.createElement('div');
@@ -90,7 +90,7 @@ export function searchableFilter(select) {
     const count=names.length+omitted.length;
     const summary=[names.length && 'Included: '+names.join(', '),omitted.length && 'Excluded: '+omitted.join(', ')]
       .filter(Boolean).join('. ');
-    if(count===1 && omitted.length)input.placeholder='Not '+omitted[0];
+    if(count===1 && omitted.length)input.placeholder='− '+omitted[0];
     else if(omitted.length)input.placeholder=count+(names.length?' active':' excluded');
     else input.placeholder=names.length>1?names.length+' selected':names[0] || all.textContent;
     input.title=summary;

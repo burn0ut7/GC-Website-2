@@ -13,6 +13,7 @@ public static class MissionVoting
         m.listed AND m.available AND m.scenario_guid ~ '^[0-9A-F]{16}$'
         AND m.scenario_path LIKE '%.conf'
         AND coalesce(m.metadata->'data'->>'missionType','') <> 'BROKEN'
+        AND (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR m.metadata->'data'->>'addonCoverage'='runtime')
         """;
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

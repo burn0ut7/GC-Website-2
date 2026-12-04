@@ -63,8 +63,6 @@ public static class MissionCatalog
                     SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) AS name
                     UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'requiredAddonIds','null'),'[]'))
                     UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.facts->'packDependencies','null'),'[]'))
-                    UNION SELECT jsonb_array_elements_text(coalesce(
-                        CASE WHEN meta.data->>'addonCoverage'='editorCapture' THEN nullif(meta.data->'capturedAddonIds','null') END,'[]'))
                     UNION SELECT meta.facts->>'ownerId'
                     UNION SELECT meta.facts->'terrain'->>'addonId'
                 ) declared
@@ -77,7 +75,9 @@ public static class MissionCatalog
                         ELSE CASE WHEN lower(declared.name)=lower(meta.facts->'terrain'->>'addonId') THEN terrain.name END
                     END AS name
                 ) fallback ON true
-                WHERE declared.name <> '' AND upper(declared.name) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
+                WHERE (lower(m.repository) <> 'global-conflicts-arma/gc-reforger-missions'
+                    OR meta.data->>'addonCoverage'='runtime')
+                    AND declared.name <> '' AND upper(declared.name) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
             ) AS names
         ) mods
         CROSS JOIN LATERAL (

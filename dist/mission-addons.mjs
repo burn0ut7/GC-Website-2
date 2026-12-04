@@ -70,14 +70,12 @@ export function addonGroups(metadata) {
     const referenced = metadata.generated?.schemaVersion !== 3 && (row.referencedByPlacedPrefab || row.referencedByResource);
     add(referenced ? required : captured, row.guid);
   }
-  const reported = metadata.addonCoverage === 'editorCapture' ? required : captured;
-  for (const id of metadata.capturedAddonIds || []) add(reported, id);
   for (const id of metadata.requiredAddonIds || []) add(required, id);
   add(required, metadata.repositoryFacts?.ownerId);
   for (const id of metadata.repositoryFacts?.packDependencies || []) add(required, id);
   add(required, terrain?.addonId);
   const knownNames = new Set([...captured.values(), ...required.values()].map(a => a.name.toLowerCase()));
-  for (const mod of metadata.mods || []) {
+  for (const mod of metadata.addonCoverage === 'editorCapture' ? [] : metadata.mods || []) {
     if (!knownNames.has(mod.toLowerCase()) && !captured.has(mod.toUpperCase())) add(required, mod);
   }
   for (const key of required.keys()) captured.delete(key);
