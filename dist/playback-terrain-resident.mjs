@@ -1,7 +1,7 @@
 import {TerrainCompositor} from './playback-terrain-gpu.mjs';
 import {drawTerrainFrame} from './playback-terrain-frame.mjs';
 import {terrainIndex} from './playback-terrain-index.mjs';
-import {contourStyle, drawContourLabels} from './playback-topography.mjs';
+import {contourIntervalForScale, contourStyle, drawContourLabels} from './playback-topography.mjs';
 
 const geometryLayers = new Set(['roads','contours','powerlines','buildings','walls']);
 
@@ -53,9 +53,10 @@ export class ResidentTerrain {
   }
 
   reset() {
+    this.overviewImage = null;
     this.worker?.terminate();
     this.worker = null;
-    this.source = this.extra = this.query = this.labels = null;
+    this.source = this.extra = this.query = this.contourQuery = this.labels = null;
     this.hasRoads = this.hasContours = this.hasPowerLines = false;
     this.key = null;
     const gl = this.gl;
@@ -75,7 +76,7 @@ export class ResidentTerrain {
     this.worker = null;
     this.source = source;
     this.extra = extra;
-    this.query = this.labels = null;
+    this.query = this.contourQuery = this.labels = null;
     this.hasRoads = this.hasContours = this.hasPowerLines = false;
     this.key = null;
     const features = source?.features.filter(feature => geometryLayers.has(feature.layer)) ?? [];
@@ -94,6 +95,7 @@ export class ResidentTerrain {
         gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(data.buffer),gl.STATIC_DRAW);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU terrain buffer upload failed');
         this.query = terrainIndex(data.ranges,512);
+        this.contourQuery = terrainIndex(data.ranges.filter(range => range.layer === "contours"), 512);
         this.hasRoads = data.ranges.some(range => range.layer === 'roads');
         this.hasContours = data.ranges.some(range => range.layer === 'contours');
         this.hasPowerLines = data.ranges.some(range => range.layer === 'powerlines');
@@ -117,23 +119,19 @@ export class ResidentTerrain {
     this.key = key;
     this.sources = sources;
     const render = this.compositor;
-    if (!render.begin(width,height,dpr,new Set(sources))) return;
+    if (!render.begin(width,height,dpr,new Set([...sources,this.overviewImage]))) return;
     const textureRevision = render.textureRevision;
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
     const visible = this.query?.([view.x-dx,view.z-dz,view.x+dx,view.z+dz]) ?? [];
     const textured = Boolean(options.terrainRelief && images.relief && images.ocean);
-    this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(1.6,textured) : null;
+    this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(view.scale,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
       roads:this.hasRoads,
       powerLines:this.hasPowerLines ? () => {
         this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
         render.resume();
       } : null,
-      contours:this.hasContours ? () => {
-        this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 !== 0),view,width,height,.8,textured ? .42 : .65);
-        this.draw(visible.filter(range => range.layer === 'contours' && range.kind % 25 === 0),view,width,height,1.35,textured ? .74 : .90);
-        render.resume();
-      } : null,
+      contours:this.hasContours ? () => this.drawContours(visible, view, width, height, textured) : null,
       structures:() => this.draw(visible.filter(range => {
         if (range.layer === 'roads') return options.terrainRoads;
         return (range.layer === 'buildings' || range.layer === 'walls') && options.terrainBuildings;
@@ -141,6 +139,15 @@ export class ResidentTerrain {
     });
     if (render.textureRevision !== textureRevision && this.gl.getError() !== this.gl.NO_ERROR)
       throw new Error('GPU terrain texture upload failed');
+  }
+
+  drawContours(visible, view, width, height, textured) {
+    const interval = contourIntervalForScale(view.scale);
+    const contours = visible.filter(r => r.layer === 'contours' && r.kind !== 0 && r.kind % interval === 0);
+    const index = interval * 5;
+    this.draw(contours.filter(r => r.kind % index !== 0), view, width, height, 1.2, textured ? .78 : .82);
+    this.draw(contours.filter(r => r.kind % index === 0), view, width, height, 1.8, .96);
+    this.compositor.resume();
   }
 
   paintLabels(ctx,view,width,height) {

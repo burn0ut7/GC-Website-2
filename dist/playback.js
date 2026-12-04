@@ -45,6 +45,7 @@ const transportControls = playbackControls(document.querySelector('.transport'),
 let mapSymbols = [];
 let mapLabels = [];
 let naturalImages = {};
+let mapAssetsReady = false;
 let topography = null;
 let terrainData = null;
 let powerLines = [];
@@ -290,6 +291,7 @@ async function load(recording, selectedSummary) {
   mapLabels = [];
   $("labelCoverage").textContent = "No place labels for this world.";
   naturalImages = {};
+  mapAssetsReady = false;
   $("naturalCoverage").textContent = "No scenery layers loaded.";
   topography = null;
   terrainData = null;
@@ -577,6 +579,7 @@ async function loadMap(info, recording, signal) {
         }).catch(() => {}));
       }
       await Promise.all(pending);
+      if (!signal.aborted) { mapAssetsReady = true; draw(); }
     } else {
       mapNotice(world);
       $("mapName").textContent = "";
@@ -1074,16 +1077,14 @@ function paintTerrain() {
   const dpr = canvas.width / width;
   const options = Object.fromEntries(["terrainRelief", "terrainWater", "terrainTrees", "terrainBushes",
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
-  if (powerLines.length) options.terrainPower = false;
+  if (powerLines.length && !terrainRenderer.residentTerrain?.hasPowerLines) options.terrainPower = false;
   options.sceneryOpacity = Number($("sceneryOpacity").value);
   const interval = contourIntervalForScale(view.scale);
-  const resident = terrainRenderer.residentTerrain;
-  const contourKey = !options.terrainContours ? "Contours hidden." : resident?.hasContours
-    ? "Source contours · 25 m index lines."
+  const contourKey = !options.terrainContours ? "Contours hidden."
     : `${interval} m intervals · index every ${interval * 5} m.`;
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
   try {
-    terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,
+    terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options, assetsReady: mapAssetsReady}, view, width, height, dpr,
       !exportJob && performance.now() < zoomUntil);
     terrainRenderer.paint(ctx, view, width, height, Boolean(exportJob));
   }
@@ -1091,7 +1092,7 @@ function paintTerrain() {
 }
 const powerLineLayer = new Set(["powerlines"]);
 function paintRecording() {
-  if (checked("terrainPower") && powerLines.length)
+  if (checked("terrainPower") && powerLines.length && !terrainRenderer.residentTerrain?.hasPowerLines)
     drawTopography(ctx, powerLines, view, width, height, powerLineLayer);
   terrainRenderer.paintLabels(ctx, view, width, height);
   if (selectedBuilding?.points && checked("terrainBuildings")) {

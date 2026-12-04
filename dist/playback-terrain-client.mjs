@@ -53,7 +53,7 @@ export class TerrainRenderer {
   }
 
   paintLabels(ctx, view, width, height) {
-    if (!this.legacy) this.baked.gpu?.paintLabels(ctx, view, width, height);
+    if (!this.legacy) this.baked.paintLabels(ctx, view, width, height);
   }
 
   get residentTerrain() { return this.legacy ? null : this.baked.gpu; }

@@ -25,14 +25,8 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
       (x1 - x0) / sw * iw, (y1 - y0) / sh * ih, x0, y0, x1 - x0, y1 - y0);
     ctx.globalAlpha = 1;
   };
-  const relief = options.terrainRelief && images.ocean && images.relief;
-  raster(relief || images.base, relief ? 1 : 0.7);
-  raster((options.terrainWater && images.inlandWater) || images.ocean);
-  if (options.terrainWater && !images.inlandWater) raster(images.waterGeometry);
-  const opacity = options.sceneryOpacity / 100;
-  if (options.terrainTrees) raster(images.trees, opacity);
-  if (options.terrainBushes) raster(images.bushes, opacity);
-  if (options.terrainRocks) raster(images.rocks, opacity);
+  if (images.groundComposite) raster(images.groundComposite);
+  else drawGroundLayers(raster, images, options);
   if (options.terrainContours) {
     if (geometry?.contours) geometry.contours();
     else {
@@ -57,5 +51,16 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
   }
   if (options.terrainBuildings && buildings)
     drawTopography(ctx, buildings(visible), view, width, height, structureLayers);
-  geometry?.structures();
+  geometry?.structures?.();
+}
+
+export function drawGroundLayers(raster, images, options) {
+  const relief = options.terrainRelief && images.ocean && images.relief;
+  raster(relief || images.base, relief ? 1 : 0.7);
+  raster((options.terrainWater && images.inlandWater) || images.ocean);
+  if (options.terrainWater && !images.inlandWater) raster(images.waterGeometry);
+  const opacity = options.sceneryOpacity / 100;
+  if (options.terrainTrees) raster(images.trees, opacity);
+  if (options.terrainBushes) raster(images.bushes, opacity);
+  if (options.terrainRocks) raster(images.rocks, opacity);
 }

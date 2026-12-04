@@ -1,7 +1,30 @@
-import { prepareTopography } from "./playback-topography.mjs";
+import { contourLabelLayout, drawContourLabels, contourIntervalForScale, contourStyle, drawTopography, prepareTopography } from "./playback-topography.mjs";
 import { terrainIndex } from "./playback-terrain-index.mjs";
-import { drawTerrainFrame } from "./playback-terrain-frame.mjs";
+import { drawGroundLayers, drawTerrainFrame } from "./playback-terrain-frame.mjs";
 import { ResidentTerrain } from "./playback-terrain-resident.mjs";
+
+const contourLayers = new Set(["contours"]);
+const overviewPixels = 3072;
+
+// Simplify a short contour section only within a known world-space tolerance.
+function appendContour(points, first, last, toleranceSquared, result) {
+  const x = points[first], z = points[first + 1];
+  const dx = points[last] - x, dz = points[last + 1] - z;
+  const lengthSquared = dx * dx + dz * dz;
+  let split = first, worst = toleranceSquared;
+  for (let i = first + 2; i < last; i += 2) {
+    const px = points[i] - x, pz = points[i + 1] - z;
+    const t = lengthSquared ? Math.max(0, Math.min(1, (px * dx + pz * dz) / lengthSquared)) : 0;
+    const error = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
+    if (error > worst) { worst = error; split = i; }
+  }
+  if (split === first) {
+    result.push(points[last], points[last + 1]);
+    return;
+  }
+  appendContour(points, first, split, toleranceSquared, result);
+  appendContour(points, split, last, toleranceSquared, result);
+}
 
 function frameSize(width, height, dpr, exact) {
   if (exact) return {width, height, dpr};
@@ -92,11 +115,14 @@ export class BakedTerrain {
     this.paintKey = null;
     this.framePending = false;
     this.buildings = this.scene?.topography ? terrainIndex(this.scene.topography) : null;
+    if (this.scene?.terrainData) this.prepareContours(this.scene.terrainData.features, this.scene.mapConfig.bounds);
     this.roadIndex = this.roadFeatures ? terrainIndex(prepareTopography({version: 1, features: this.roadFeatures})) : undefined;
     this.changed();
   }
 
   clear(keepFrame = false) {
+    this.overview = this.ground = this.contours = this.overviewContours = this.contourLabels = null;
+    if (this.gpu) this.gpu.overviewImage = null;
     this.worker?.terminate();
     this.worker = null;
     for (const image of Object.values(this.images)) image.close();
@@ -134,6 +160,7 @@ export class BakedTerrain {
         const features = scene.terrainData.features.filter(f => f.layer === "roads" || f.layer === "buildings" || f.layer === "walls");
         this.frameWorker.postMessage({type: "geometry", features});
       }
+      if (this.ctx && scene.terrainData) this.prepareContours(scene.terrainData.features, scene.mapConfig?.bounds);
       const residentGeometry = this.gpu && scene.mapConfig?.natural?.inlandWater &&
         scene.terrainData?.features.some(feature => feature.layer === "roads");
       if (scene.mapConfig?.bounds && scene.terrainData && !scene.mapConfig.natural?.roads && !residentGeometry) {
@@ -160,7 +187,10 @@ export class BakedTerrain {
           worker.onerror = (event) => {
             if (this.worker === worker) this.failed(event.message);
           };
-          worker.postMessage({ bounds: scene.mapConfig.bounds, terrain: scene.terrainData,
+          // Only the explicit worker comparison needs baked lines when source paths exist.
+          const features = scene.terrainData.features.filter(f => f.layer !== "buildings" && f.layer !== "walls" &&
+            (f.layer !== "contours" || this.frameWorker));
+          worker.postMessage({ bounds: scene.mapConfig.bounds, terrain: {version: 1, features},
             water: !scene.mapConfig.natural?.inlandWater });
         } catch (error) {
           this.failed(error);
@@ -174,22 +204,64 @@ export class BakedTerrain {
     this.scene = scene;
   }
 
+  prepareContours(features, bounds) {
+    if (!bounds) return;
+    const span = Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]);
+    const toleranceSquared = (.3 * span / overviewPixels) ** 2;
+    const detail = [], overview = [];
+    for (const {layer, kind, points} of features) {
+      if (layer !== "contours" || !kind) continue;
+      const simplified = points.slice(0, 2);
+      for (let start = 0; start < points.length - 2; start += 256) {
+        const end = Math.min(start + 256, points.length - 2);
+        detail.push({layer, kind, points: points.slice(start, end + 2)});
+        appendContour(points, start, end, toleranceSquared, simplified);
+      }
+      overview.push({layer, kind, points: simplified});
+    }
+    if (detail.length) {
+      this.contourLabels = contourLabelLayout(this.ctx, features, 1.6, 5);
+      this.contours = terrainIndex(prepareTopography({version: 1, features: detail}));
+      this.overviewContours = terrainIndex(prepareTopography({version: 1, features: overview}));
+    }
+  }
+
+  drawContours(ctx, view, width, height, query = this.contours) {
+    const dx = (width / 2 + 2) / view.scale, dz = (height / 2 + 2) / view.scale;
+    const bounds = [view.x - dx, view.z - dz, view.x + dx, view.z + dz];
+    const textured = Boolean(this.scene.options.terrainRelief && this.scene.naturalImages.relief);
+    if (this.gpu) {
+      this.gpu.drawContours(this.gpu.contourQuery(bounds), view, width, height, textured);
+    } else {
+      drawTopography(ctx, query(bounds), view, width, height, contourLayers, null,
+        contourIntervalForScale(view.scale), contourStyle(view.scale, textured));
+    }
+  }
+
+  paintLabels(ctx, view, width, height) {
+    if (this.gpu) this.gpu.paintLabels(ctx, view, width, height);
+    else if (this.contourLabels && this.scene?.options.terrainContours && contourIntervalForScale(view.scale) === 5) {
+      const textured = Boolean(this.scene.options.terrainRelief && this.scene.naturalImages.relief);
+      drawContourLabels(ctx, [], view, width, height, 5, contourStyle(view.scale, textured), this.contourLabels);
+    }
+  }
+
   detailRoads() {
     if (this.roadIndex !== undefined) return this.roadIndex;
     this.roadIndex = null;
     const {mapConfig, terrainData} = this.scene;
     const roads = terrainData?.features.filter(feature => feature.layer === "roads");
-    const hasNativeLayers = this.gpu && terrainData?.features.some(feature => feature.layer === "contours") &&
-      terrainData.features.some(feature => feature.layer === "powerlines");
-    if (roads?.length && (!this.gpu || hasNativeLayers)) {
+    const hasContours = terrainData?.features.some(feature => feature.layer === "contours");
+    const needsSupplement = !hasContours || (this.gpu && !terrainData.features.some(feature => feature.layer === "powerlines"));
+    if (roads?.length) {
       this.roadFeatures = roads;
       this.roadIndex = this.frameWorker || this.gpu ? null : terrainIndex(prepareTopography({version: 1, features: roads}));
-      return this.roadIndex;
+      if (!needsSupplement || this.frameWorker) return this.roadIndex;
     }
     // Supply roads for an already-installed Zarichne export if its terrain was split from the overview.
     const url = mapConfig.roadDetail ?? (mapConfig.provenance?.sourceFingerprint ===
       "30446a4fc6ad5bbe2feaf3936f8e4b1d9c7ab77f1716cb4533d3ffb8e8ee2aa9" ? "/maps/zarichne-close-roads.json" : null);
-    if (!url) return null;
+    if (!url) return this.roadIndex;
     const request = new AbortController();
     this.roadLoad = request;
     fetch(url, {signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)])}).then(response => {
@@ -201,10 +273,13 @@ export class BakedTerrain {
           !mapConfig.bounds.every((value, i) => data.bounds[i] === value)) throw new Error("Road detail bounds mismatch");
       if (data.version !== 1 || !Array.isArray(data.features) || data.features.length > 200000)
         throw new Error("Invalid terrain geometry");
-      this.roadFeatures = data.features.filter(feature => feature.layer === "roads");
+      this.roadFeatures ??= data.features.filter(feature => feature.layer === "roads");
       if (this.gpu) this.extraGeometry = data.features.filter(feature => ["roads", "contours", "powerlines"].includes(feature.layer));
       else if (this.frameWorker) this.frameWorker.postMessage({type: "roads", features: this.roadFeatures});
-      else this.roadIndex = terrainIndex(prepareTopography({...data, features: this.roadFeatures}));
+      else {
+        this.roadIndex = terrainIndex(prepareTopography({...data, features: this.roadFeatures}));
+        if (!this.contours) this.prepareContours(data.features, mapConfig.bounds);
+      }
       this.assetRevision++;
       this.paintKey = null;
     }).catch(() => {}).finally(() => {
@@ -212,7 +287,7 @@ export class BakedTerrain {
       this.roadLoad = null;
       this.changed();
     });
-    return null;
+    return this.roadIndex;
   }
 
   paint(view, width, height, dpr, zooming = false, exact = false) {
@@ -222,7 +297,8 @@ export class BakedTerrain {
       try {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
         if (!this.roadLoad) this.gpu.setGeometry(this.scene.terrainData ?? null, this.extraGeometry);
-        this.gpu.paint(mapConfig?.bounds, this.frameImages(), options, view, width, height, dpr, exact);
+        if (!this.paintOverview(view, width, height, dpr, exact, null))
+          this.gpu.paint(mapConfig?.bounds, this.frameImages(), options, view, width, height, dpr, exact);
         this.framePending = exact && Boolean(this.gpu.worker || this.roadLoad);
       } catch (error) { this.leaveGpu(error); this.framePending = exact; }
       return;
@@ -235,11 +311,112 @@ export class BakedTerrain {
       this.paintAsync(view, width, height, dpr, zooming, exact);
       return;
     }
-    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options, Object.keys(naturalImages)]);
+    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, exact, this.scene.assetsReady, options, Object.keys(naturalImages)]);
     if (key === this.paintKey && this.mapImage === mapImage) return;
-    this.rasterize(view, width, height, dpr, roads);
+    if (!this.paintOverview(view, width, height, dpr, exact, roads))
+      this.rasterize(view, width, height, dpr, roads);
     this.paintKey = key;
     this.mapImage = mapImage;
+  }
+
+  // Cache a map-aligned overview only while each of its texels covers at most
+  // one display pixel. Close views draw the original geometry on their first frame.
+  paintOverview(view, width, height, dpr, exact, roads) {
+    const {mapConfig, mapImage, options, assetsReady} = this.scene;
+    const bounds = mapConfig?.bounds;
+    if (this.gpu?.compositor.lost) throw new Error("GPU terrain context lost");
+    if (!bounds) return false;
+    const [left, bottom, right, top] = bounds;
+    const density = overviewPixels / Math.max(right - left, top - bottom);
+    if (!assetsReady || exact || !mapImage || this.worker || this.roadLoad ||
+        this.gpu?.worker || view.scale * dpr > density) {
+      if (this.overview) this.overview.cameraKey = null;
+      return false;
+    }
+    const images = this.frameImages();
+    const geometry = this.gpu?.query ?? this.buildings;
+    const liveContours = Boolean(this.gpu ? this.gpu.hasContours : this.contours);
+    const overviewOptions = {...options, terrainContours: false};
+    const settings = JSON.stringify(overviewOptions);
+    let cache = this.overview;
+    if (!cache || cache.settings !== settings || cache.geometry !== geometry ||
+        cache.revision !== this.assetRevision) {
+      const image = document.createElement("canvas");
+      image.width = Math.max(1, Math.round((right - left) * density));
+      image.height = Math.max(1, Math.round((top - bottom) * density));
+      const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: density};
+      const ctx = image.getContext("2d", {alpha: false});
+      if (this.gpu) {
+        this.gpu.paint(bounds, images, overviewOptions, center, image.width, image.height, 1, true);
+        ctx.drawImage(this.canvas, 0, 0);
+        this.gpu.overviewImage = image;
+      } else {
+        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, image.width, image.height, roads, this.buildings);
+      }
+      cache = this.overview = {image, settings, geometry, revision: this.assetRevision};
+    }
+    const cameraKey = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options.terrainContours]);
+    if (cache.cameraKey === cameraKey) return true;
+    const image = cache.image;
+    const render = this.gpu?.compositor ?? this.ctx;
+    if (this.gpu) {
+      render.begin(width, height, dpr, new Set([...Object.values(images), image]));
+      // The next detail frame must redraw even if it returns to the last close camera.
+      this.gpu.key = null;
+    } else {
+      if (this.canvas.width !== Math.round(width * dpr)) this.canvas.width = Math.round(width * dpr);
+      if (this.canvas.height !== Math.round(height * dpr)) this.canvas.height = Math.round(height * dpr);
+      render.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0);
+    }
+    render.fillStyle = "#192017";
+    render.fillRect(0, 0, width, height);
+    const x = width / 2 + (left - view.x) * view.scale, y = height / 2 - (top - view.z) * view.scale;
+    const w = (right - left) * view.scale, h = (top - bottom) * view.scale;
+    const uploads = render.textureRevision;
+    render.drawImage(image, 0, 0, image.width, image.height, x, y, w, h);
+    if (options.terrainContours) {
+      if (liveContours) this.paintOverviewContours(render, cache, bounds, density, view, width, height, dpr);
+      else {
+        const contour = images["contours" + contourIntervalForScale(view.scale)] ?? images.contours10 ?? images.contours20 ?? images.contours5;
+        if (contour) render.drawImage(contour, 0, 0, contour.naturalWidth ?? contour.width,
+          contour.naturalHeight ?? contour.height, x, y, w, h);
+      }
+    }
+    if (this.gpu && render.textureRevision !== uploads && render.gl.getError() !== render.gl.NO_ERROR)
+      throw new Error("GPU overview texture upload failed");
+    cache.cameraKey = cameraKey;
+    if (this.gpu) this.gpu.labelStyle = options.terrainContours && this.gpu.hasContours && contourIntervalForScale(view.scale) === 5
+      ? contourStyle(view.scale, Boolean(options.terrainRelief && images.relief)) : null;
+    return true;
+  }
+
+  paintOverviewContours(render, cache, bounds, density, view, width, height, dpr) {
+    const [left, bottom, right, top] = bounds;
+    const contourDensity = 2 * view.scale * dpr;
+    // During a fixed-scale pan, reuse the same linework at twice the screen
+    // density. While zooming, stroke the paths for the current camera instead.
+    if (!this.gpu && cache.lastDensity === contourDensity && contourDensity <= density * 4 / 3) {
+      if (!cache.lines || cache.lineScale !== view.scale || cache.lineDensity !== contourDensity) {
+        const lines = document.createElement("canvas");
+        lines.width = Math.ceil((right - left) * contourDensity);
+        lines.height = Math.ceil((top - bottom) * contourDensity);
+        const lineCtx = lines.getContext("2d");
+        const ratio = contourDensity / view.scale;
+        lineCtx.scale(ratio, ratio);
+        this.drawContours(lineCtx, {x: (left + right) / 2, z: (bottom + top) / 2, scale: view.scale},
+          lines.width / ratio, lines.height / ratio, this.overviewContours);
+        cache.lines = lines;
+        cache.lineScale = view.scale;
+        cache.lineDensity = contourDensity;
+      }
+      const lines = cache.lines;
+      const w = lines.width * view.scale / contourDensity, h = lines.height * view.scale / contourDensity;
+      render.drawImage(lines, width / 2 + ((left + right) / 2 - view.x) * view.scale - w / 2,
+        height / 2 - ((bottom + top) / 2 - view.z) * view.scale - h / 2, w, h);
+    } else {
+      this.drawContours(render, view, width, height, this.overviewContours);
+    }
+    cache.lastDensity = contourDensity;
   }
 
   position(x, y, scale) {
@@ -353,6 +530,34 @@ export class BakedTerrain {
     if (preview.style.transform !== transform) preview.style.transform = transform;
   }
 
+  groundComposite(images, options) {
+    if (!this.scene.assetsReady || this.worker) return null;
+    const key = JSON.stringify([options.terrainRelief, options.terrainWater, options.terrainTrees,
+      options.terrainBushes, options.terrainRocks, options.sceneryOpacity, this.assetRevision]);
+    if (this.ground?.key === key) return this.ground.image;
+    const layers = [];
+    drawGroundLayers((image, alpha = 1) => {
+      if (image && alpha > 0) layers.push({image, alpha});
+    }, images, options);
+    const width = Math.max(0, ...layers.map(({image}) => image.naturalWidth ?? image.width));
+    const height = Math.max(0, ...layers.map(({image}) => image.naturalHeight ?? image.height));
+    let image = null;
+    if (layers.length > 1 && width > 0 && height > 0 && width * height <= 4096 ** 2) {
+      image = document.createElement("canvas");
+      image.width = width;
+      image.height = height;
+      const ctx = image.getContext("2d", {alpha: false});
+      ctx.fillStyle = "#192017";
+      ctx.fillRect(0, 0, width, height);
+      for (const layer of layers) {
+        ctx.globalAlpha = layer.alpha;
+        ctx.drawImage(layer.image, 0, 0, width, height);
+      }
+    }
+    this.ground = {key, image};
+    return image;
+  }
+
   rasterize(view, width, height, dpr, roads) {
     const {mapConfig, options} = this.scene;
     const {ctx, canvas} = this;
@@ -360,6 +565,9 @@ export class BakedTerrain {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-    drawTerrainFrame(ctx, mapConfig?.bounds, this.frameImages(), options, view, width, height, roads, this.buildings);
+    const images = this.frameImages();
+    images.groundComposite = this.groundComposite(images, options);
+    drawTerrainFrame(ctx, mapConfig?.bounds, images, options, view, width, height, roads, this.buildings,
+      this.contours ? {contours: () => this.drawContours(ctx, view, width, height)} : null);
   }
 }
