@@ -2,7 +2,7 @@
 
 Apply database migrations through the existing `--migrate` workflow, then reapply `scripts/Grant-Runtime-Access.sql` before using the new routes. Migration 012 adds `gc.mission_launch_requests`; migration 014 adds worker claims and outcomes. The runtime web role needs select/insert/update on that queue and column-scoped update permission on catalogue availability for PostgreSQL's shared row lock. The process worker is a separate GC Tools product, not bundled into the website.
 
-The `/api/v1/catalog/selection` routes use the existing Ingest machine credential and its configured server identity. Website roles do not authorize them. Credentials remain private configuration, never browser scripts or game clients.
+The `/api/v1/catalog/selection` routes use the same private `GameControl:ApiKey` as voting. If no game-control key is set, an enabled Ingest configuration can supply the legacy key. The game server checks native admin login before forwarding requests. Selection launches use the same launch target as voting.
 
 - `POST /query`: `{ "search": "", "offset": 0 }`. Searches names, tags and minimum/maximum player counts; returns 25 rows and `nextOffset` (-1 at the end). Includes unavailable and unlisted catalogue entries for admin inspection.
 - `GET /{missionId}`: full description, tags, thumbnail resource and declared add-on IDs.

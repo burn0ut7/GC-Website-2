@@ -69,8 +69,8 @@ public static class MissionSelection
         });
     }
 
-    public static async Task<object> Queue(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct)
-        => Envelope(new { status = await QueueStatus(db, server, request, ct), requestId = request.RequestId });
+    public static async Task<object> Queue(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher)
+        => Envelope(new { status = await QueueStatus(db, server, request, ct, managedLauncher), requestId = request.RequestId });
 
     public static Task<string> QueueVoteWinner(NpgsqlDataSource db, Guid server, VoteWinner winner, CancellationToken ct, bool managedLauncher)
         => QueueStatus(db, server, new(winner.RequestId, winner.MissionId, VoteRequester), ct, managedLauncher, fromVote: true);
