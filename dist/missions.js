@@ -307,8 +307,8 @@ async function showMission(m) {
   const capacity=playerRange(m);
   document.title = title + ' — Global Conflicts';
   $('missionName').textContent = title;
-  const typeAndMap=[missionTypes[meta.missionType] || meta.missionType,mapName(meta,mapNames)].filter(Boolean).join(' - ');
-  $('missionMeta').textContent = [typeAndMap, m.author && 'By '+m.author,
+  $('missionAuthor').textContent = m.author ? 'by '+m.author : '';
+  $('missionMeta').textContent = [missionTypes[meta.missionType] || meta.missionType, mapName(meta,mapNames),
     capacity !== '—' && capacity+' players', !m.available && (m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived')].filter(Boolean).join(' · ');
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
