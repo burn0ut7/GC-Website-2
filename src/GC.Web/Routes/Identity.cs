@@ -57,7 +57,7 @@ public static class Identity
     internal static IResult Notice(string title, string message, int status, bool retry = false) =>
         IdentityPage(title, status, $"""
         <main class="site-page site-notice"><h1>{HtmlEncoder.Default.Encode(title)}</h1><p>{HtmlEncoder.Default.Encode(message)}</p>
-        {(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}<a href="/">Back to Global Conflicts</a></main>
+        {(retry ? "<p><a href='/auth/discord'>Try Discord sign-in again</a></p>" : "")}</main>
         """);
 
     private static IResult IdentityPage(string title, int status, string content) =>

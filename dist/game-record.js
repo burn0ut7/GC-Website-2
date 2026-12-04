@@ -273,7 +273,6 @@ async function showSession(server,id){
   const name=s.missionName||meta.missionName||'Recorded session';
   heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,meta.outcome||meta.status].filter(Boolean).join(' · '));
   record.classList.add('session-detail');
-  const back=document.querySelector('.page-back');back.href='/sessions';back.textContent='← Sessions';
   const actions=el('div');actions.id='playback';record.append(actions);
   const recordings=summary.recordingIds||[];
   const replayUrl=id=>'/playback?'+new URLSearchParams({server,recording:id});

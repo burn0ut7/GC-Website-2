@@ -37,13 +37,6 @@
 }
 .site-page.account-panel section + section,
 .site-page .supporters, .site-page .costs {margin-top: var(--section-gap);}
-.site-page .page-back {
-  display: inline-block;
-  margin: 0 0 16px;
-  color: var(--accent);
-  font-size: 14px;
-}
-.site-page .page-back:hover { text-decoration: underline; }
 .site-page .mission-heading {align-items: flex-start;}
 .site-page .mission-heading h1 {margin-bottom: 8px;}
 .site-page .mission-heading {margin-bottom: 16px;}
