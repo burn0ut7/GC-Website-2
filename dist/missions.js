@@ -1,5 +1,5 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=6';
-import {searchableFilter} from './mission-filter.mjs?v=3';
+import {searchableFilter} from './mission-filter.mjs?v=4';
 import {missionTypes} from './mission-types.mjs';
 let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);

@@ -17,7 +17,7 @@ export function searchableFilter(select) {
   input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-expanded','false');
   input.setAttribute('aria-controls',id+'-options');
-  input.setAttribute('aria-describedby',id+'-selection '+id+'-hint');
+  input.setAttribute('aria-describedby',id+'-selection');
 
   const toggle=document.createElement('button');
   toggle.type='button';
@@ -40,11 +40,7 @@ export function searchableFilter(select) {
   empty.className='mission-combo-empty';
   empty.setAttribute('role','status');
   empty.textContent='No matching options.';
-  const hint=document.createElement('div');
-  hint.id=id+'-hint';
-  hint.className='mission-combo-hint';
-  hint.textContent='Click again to exclude, then click to clear.';
-  popup.append(hint,list,empty);
+  popup.append(list,empty);
   const selection=document.createElement('span');
   selection.id=id+'-selection';
   selection.className='mission-combo-selection';
