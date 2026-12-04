@@ -276,8 +276,30 @@ export function prepareMapLabels(data) {
     );
 }
 
+// Resolve collisions for the whole map so panning cannot change which names fit.
+const placeLayouts = new WeakMap();
+function placeLabelLayout(ctx, labels, scale) {
+  const cached = placeLayouts.get(labels);
+  if (cached?.scale === scale) return cached.placements;
+  const placements = [];
+  for (const label of labels) {
+    const town = label.category === "town";
+    if (scale < (town ? 0.1 : 0.29)) continue;
+    const size = town ? 16 : 14;
+    const font = `${town ? "600" : "400"} ${size}px Arial, sans-serif`;
+    ctx.font = font;
+    const halfWidth = ctx.measureText(label.name).width / 2 + 5;
+    const halfHeight = size / 2 + 4;
+    const x = label.x * scale, y = -label.z * scale;
+    if (placements.some(p => Math.abs(x - p.x) < halfWidth + p.halfWidth &&
+        Math.abs(y - p.y) < halfHeight + p.halfHeight)) continue;
+    placements.push({label, font, x, y, halfWidth, halfHeight});
+  }
+  placeLayouts.set(labels, {scale, placements});
+  return placements;
+}
+
 export function drawMapLabels(ctx, labels, view, width, height) {
-  const occupied = [];
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -287,29 +309,19 @@ export function drawMapLabels(ctx, labels, view, width, height) {
   ctx.shadowOffsetY = 0;
   ctx.shadowColor = "transparent";
   const pixelRatio = ctx.getTransform().a || 1;
-  for (const label of labels) {
-    // Towns anchor the overview; smaller named places and landscape features
-    // share a detail tier, about 32% closer than the previous POI threshold.
-    if (view.scale < (label.category === "town" ? 0.1 : 0.29)) continue;
-    const x = Math.round((width / 2 + (label.x - view.x) * view.scale) * pixelRatio) / pixelRatio;
-    const y = Math.round((height / 2 - (label.z - view.z) * view.scale) * pixelRatio) / pixelRatio;
-    const size = label.category === "town" ? 16 : 14;
-    ctx.font = `${label.category === "town" ? "600" : "400"} ${size}px Arial, sans-serif`;
-    const half = ctx.measureText(label.name).width / 2 + 5;
-    const box = [x - half, y - size / 2 - 4, x + half, y + size / 2 + 4];
-    if (box[2] < 0 || box[0] > width || box[3] < 0 || box[1] > height) continue;
-    if (
-      occupied.some(
-        (b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1],
-      )
-    )
-      continue;
-    occupied.push(box);
+  const originX = width / 2 - view.x * view.scale;
+  const originY = height / 2 + view.z * view.scale;
+  for (const p of placeLabelLayout(ctx, labels, view.scale)) {
+    const x = Math.round((originX + p.x) * pixelRatio) / pixelRatio;
+    const y = Math.round((originY + p.y) * pixelRatio) / pixelRatio;
+    if (x + p.halfWidth < 0 || x - p.halfWidth > width ||
+        y + p.halfHeight < 0 || y - p.halfHeight > height) continue;
+    ctx.font = p.font;
     ctx.strokeStyle = "#20251f";
     ctx.lineWidth = 2;
-    ctx.strokeText(label.name, x, y);
+    ctx.strokeText(p.label.name, x, y);
     ctx.fillStyle = "#f5f3e9";
-    ctx.fillText(label.name, x, y);
+    ctx.fillText(p.label.name, x, y);
   }
   ctx.restore();
 }
