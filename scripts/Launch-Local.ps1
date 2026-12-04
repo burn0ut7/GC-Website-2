@@ -1,5 +1,5 @@
 # Older enrolled tasks pass their existing checkout lock during the transition to manual updates.
-param([IO.FileStream]$ReleaseLock, [string]$ExpectedSha, [string]$ReleasePackage)
+param([IO.FileStream]$ReleaseLock, [string]$ExpectedSha, [string]$ReleasePackage, [hashtable]$DatabaseSettings)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
@@ -10,8 +10,7 @@ try {
     if ($root -eq 'C:\www\GC-Website-2' -and (Test-Path "$env:windir\System32\inetsrv\appcmd.exe")) {
         $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
         if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            $elevated = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-            exit $elevated.ExitCode
+            throw 'Run Launch.cmd from an already elevated Administrator command prompt.'
         }
     }
     . (Join-Path $PSScriptRoot 'Checkout-Iis.ps1')
@@ -67,7 +66,7 @@ try {
             & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
             $updatesInstalled = $true
         }
-        $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll')
+        $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll') $DatabaseSettings
     }
     if ($managed -and $iisTarget) {
         $workerName = "GC Website Worker - $($iisTarget.Name)"

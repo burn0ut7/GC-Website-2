@@ -7,8 +7,7 @@ try {
     if ($canonical) {
         $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
         if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            $run = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-            exit $run.ExitCode
+            throw 'Run Launch.cmd from an already elevated Administrator command prompt.'
         }
     }
     . (Join-Path $PSScriptRoot 'Checkout-Iis.ps1')

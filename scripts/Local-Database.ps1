@@ -209,7 +209,7 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         Start-Sleep -Seconds ([Math]::Min($attempt, 3))
     }
 }
-function Initialize-LocalDatabase($root, $dll) {
+function Initialize-LocalDatabase($root, $dll, $settings) {
     $data = Join-Path $root 'postgres-data'
     $state = Join-Path $root 'setup.xml'
     New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -230,7 +230,7 @@ function Initialize-LocalDatabase($root, $dll) {
             $settings | Export-Clixml "$state.tmp"
             Move-Item -LiteralPath "$state.tmp" -Destination $state
         }
-        $settings = Import-Clixml $state
+        if (!$settings) { $settings = Import-Clixml $state }
         if (!(Test-Path (Join-Path $data 'PG_VERSION'))) {
             $pwfile = Join-Path $root 'init-password.tmp'
             try {

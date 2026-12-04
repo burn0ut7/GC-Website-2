@@ -1,7 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $site = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'site.json') -Raw | ConvertFrom-Json
 Set-Location -LiteralPath $site.Checkout
-$state = Import-Clixml (Join-Path $site.Storage 'setup.xml')
+. (Join-Path $PSScriptRoot 'DatabaseTaskState.ps1')
+$state = Read-DatabaseTaskState (Join-Path $PSScriptRoot 'worker-state')
 $secret = [Net.NetworkCredential]::new('', $state.gc_worker).Password
 $env:ConnectionStrings__Gc = "Host=127.0.0.1;Port=$($state.Port);Database=gc_website2;Username=gc_worker;Password=$secret"
 $configPath = Join-Path $site.Checkout 'appsettings.json'
