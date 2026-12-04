@@ -2,7 +2,7 @@
 
 ## Production configuration
 
-Set `GameControl.ApiKey` in the website's private `appsettings.Local.json`, or `GameControl__ApiKey` in the website service environment, to a random key of at least 32 characters. Use the same key in the game profile below. It authorizes mission voting, in-game mission selection, and linked-admin checks. On the same Windows host, these launch requests use the same local queue as the website's **Load mission** button. An external launch worker uses the existing `MissionLaunch` configuration. Sites with private ingest configured can keep using the ingest key for these routes when no separate game-control key is set.
+Set `GameControl.ApiKey` in the website's private `appsettings.json`, or `GameControl__ApiKey` in the website service environment, to a random key of at least 32 characters. Use the same key in the game profile below. It authorizes mission voting, in-game mission selection, and linked-admin checks. On the same Windows host, these launch requests use the same local queue as the website's **Load mission** button. An external launch worker uses the existing `MissionLaunch` configuration. Sites with private ingest configured can keep using the ingest key for these routes when no separate game-control key is set.
 
 The dedicated game server and GC Lobby launcher read their private
 `$profile:GCLobby.json` file:

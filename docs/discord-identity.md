@@ -20,7 +20,7 @@ Configure `Discord:GuildId`, `Discord:DeveloperRoleId`, and `Discord:BotToken`.
 For the Global Conflicts production site, set the IIS application pool environment
 variable `Discord__GuildId` to `635885194288562206` and recycle that pool.
 Alternatively, set `"GuildId": "635885194288562206"` in the existing `Discord`
-object in the server checkout's private `appsettings.Local.json` and restart.
+object in the server checkout's private `appsettings.json` and restart.
 Each installation supplies its own guild ID.
 These IDs identify the server and role, never a list of privileged people. The
 legacy `Auth:AdminDiscordIds` setting is ignored and may be removed from old
@@ -148,7 +148,7 @@ was copied into this implementation.
 2. Use the dedicated GC database described in the main README, apply its migrations
    with the schema owner, and use the restricted web runtime connection afterward.
    Do not run website migrations against the existing Lobby2 proof database.
-3. Edit the private root file `appsettings.Local.json`. Copy `docs/examples/appsettings.Local.example.json` if missing. Use strict JSON without comments. `ClientId` and `ClientSecret` come from the application in Discord Developer Portal; `GuildId` identifies the community server, `DeveloperRoleId` its Developer role, and `BotToken` the private credential used for role checks. The file is ignored by Git, copied into local build output, and excluded from published builds. It is plaintext: keep it private. Restart after editing. Environment/command-line settings override it. No prompt script or personal user-ID list is used.
+3. Edit the private root file `appsettings.json`. Copy `docs/examples/appsettings.example.json` if missing. Use strict JSON without comments. `ClientId` and `ClientSecret` come from the application in Discord Developer Portal; `GuildId` identifies the community server, `DeveloperRoleId` its Developer role, and `BotToken` the private credential used for role checks. The file is ignored by Git, excluded from build output, and excluded from published builds. It is plaintext: keep it private. Restart after editing. Environment/command-line settings override it. No prompt script or personal user-ID list is used.
 4. Run `dotnet dev-certs https --trust` once, then start with
    `dotnet run --project GC.Web.csproj --no-launch-profile -- --urls https://localhost:5081`
    with `ASPNETCORE_ENVIRONMENT=Development`. Open

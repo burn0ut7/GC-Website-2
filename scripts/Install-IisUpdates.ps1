@@ -65,8 +65,12 @@ try {
         $entry['value'] = $value
         $null = $variables.Add($entry)
     }
-    $private = Join-Path $path 'appsettings.Local.json'
-    if ((Test-Path -LiteralPath $private) -and !($variables | Where-Object { $_['name'] -eq 'GC_WEB_CONFIG_PATH' })) {
+    $private = Join-Path $path 'appsettings.json'
+    $pin = $variables | Where-Object { $_['name'] -eq 'GC_WEB_CONFIG_PATH' }
+    if ($pin -and [IO.Path]::GetFileName($pin['value']) -eq 'appsettings.Local.json') {
+        # Keep the original operator directory pinned across versioned IIS releases.
+        Set-PoolVariable 'GC_WEB_CONFIG_PATH' (Join-Path (Split-Path $pin['value'] -Parent) 'appsettings.json')
+    } elseif (!$pin -and (Test-Path -LiteralPath $private)) {
         Set-PoolVariable 'GC_WEB_CONFIG_PATH' $private
     }
     Set-PoolVariable 'GC_IIS_UPDATE_EVENT' $source

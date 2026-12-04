@@ -51,31 +51,30 @@ internal static class PrivateWebSettings
         var root = snapshot is null ? null : Checkout(snapshot, new DirectoryInfo(AppContext.BaseDirectory));
         if (root is not null)
         {
-            FileStream? stream;
-            try { stream = File.OpenRead(Path.Combine(root.FullName, "appsettings.Local.json")); }
-            catch (FileNotFoundException) { stream = null; }
-            if (stream is not null)
+            using var saved = new ConfigurationManager();
+            saved.AddJsonFile(snapshot!, optional: false, reloadOnChange: false);
+            using var settings = new ConfigurationManager();
+            settings.AddJsonFile(Path.Combine(root.FullName, "appsettings.json"), optional: true, reloadOnChange: false);
+            // Old slot snapshots may contain credentials. Only inherit launcher-provisioned fields.
+            foreach (var key in new[] { "ConnectionStrings:Gc", "Storage:DataDirectory",
+                "Storage:BackupDirectory", "Auth:KeysPath", "Maps:StoragePath", "Ingest:ArchivePath" })
             {
-                using (stream)
-                {
-                    using var local = new ConfigurationManager();
-                    local.AddJsonStream(stream);
-                    using var saved = new ConfigurationManager();
-                    saved.AddJsonFile(snapshot!, optional: false, reloadOnChange: false);
-                    // The launcher provisions these values even when the operator's file is empty.
-                    // Preserve its connection and storage defaults without reviving removed OAuth secrets.
-                    foreach (var key in new[] { "ConnectionStrings:Gc", "Storage:DataDirectory",
-                        "Storage:BackupDirectory", "Auth:KeysPath", "Maps:StoragePath", "Ingest:ArchivePath" })
-                    {
-                        var value = local[key];
-                        if (string.IsNullOrWhiteSpace(value)) local[key] = saved[key];
-                        else if (key != "ConnectionStrings:Gc") local[key] = Path.GetFullPath(value, root.FullName);
-                    }
-                    configuration.AddInMemoryCollection(local.AsEnumerable().Where(entry => entry.Value is not null));
-                }
-                return;
+                var value = settings[key];
+                if (string.IsNullOrWhiteSpace(value)) settings[key] = saved[key];
+                else if (key != "ConnectionStrings:Gc") settings[key] = Path.GetFullPath(value, root.FullName);
             }
+            configuration.AddInMemoryCollection(settings.AsEnumerable().Where(entry => entry.Value is not null));
+            return;
         }
-        configuration.AddJsonFile(snapshot ?? "appsettings.Local.json", optional: snapshot is null, reloadOnChange: false);
+
+        // Previously enrolled standalone pools can still point to the old filename.
+        if (string.Equals(Path.GetFileName(snapshot), "appsettings.Local.json", StringComparison.OrdinalIgnoreCase))
+            snapshot = Path.Combine(Path.GetDirectoryName(snapshot!) ?? "", "appsettings.json");
+        var file = snapshot ?? "appsettings.json";
+        if (snapshot is null && File.Exists(Path.Combine(Environment.CurrentDirectory, "GC.Web.csproj")) &&
+            AppContext.BaseDirectory.StartsWith(Path.Combine(Environment.CurrentDirectory, "artifacts", "build", "web", "bin") +
+                Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            file = Path.Combine(Environment.CurrentDirectory, file);
+        configuration.AddJsonFile(file, optional: snapshot is null, reloadOnChange: false);
     }
 }

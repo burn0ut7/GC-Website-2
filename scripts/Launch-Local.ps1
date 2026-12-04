@@ -34,10 +34,7 @@ try {
         if ($LASTEXITCODE) { Write-Warning 'GC Lobby launcher preparation failed. The worker will retry before launching a mission.' }
     }
     $config = $null
-    $localConfig = Join-Path $root 'appsettings.Local.json'
-    if ($iisTarget -and !(Test-Path -LiteralPath $localConfig) -and (Test-Path -LiteralPath (Join-Path $root 'artifacts\web\appsettings.Local.json'))) {
-        $localConfig = Join-Path $root 'artifacts\web\appsettings.Local.json'
-    }
+    $localConfig = Join-Path $root 'appsettings.json'
     if (Test-Path -LiteralPath $localConfig) {
         $config = Get-Content -LiteralPath $localConfig -Raw | ConvertFrom-Json
         $pgRoot = $config.LocalPostgresRoot
@@ -120,7 +117,7 @@ try {
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
-        Publish-CheckoutIisSite $iisTarget $root $config $managed (git rev-parse HEAD)
+        Publish-CheckoutIisSite $iisTarget $root $managed (git rev-parse HEAD)
         if (!$updatesInstalled) {
             $updateOptions = @{}
             if ($managed) { $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port} }
@@ -131,6 +128,7 @@ try {
         exit 0
     }
     Write-Host 'Starting website. Open the listening address printed below. Press Ctrl+C to stop.'
+    if (Test-Path -LiteralPath $localConfig) { $env:GC_WEB_CONFIG_PATH = $localConfig }
     try { & dotnet (Join-Path $root 'artifacts\build\web\bin\Release\net10.0\GC.Web.dll') }
     finally { if ($worker -and -not $worker.HasExited) { Stop-Process -Id $worker.Id } }
     exit $LASTEXITCODE

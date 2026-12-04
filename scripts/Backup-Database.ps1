@@ -2,7 +2,7 @@ param([string]$Destination, [switch]$External)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Local-Database.ps1')
 $root=Get-WebsiteDataRoot
-$configFile=Join-Path (Split-Path $PSScriptRoot -Parent) 'appsettings.Local.json'
+$configFile=Join-Path (Split-Path $PSScriptRoot -Parent) 'appsettings.json'
 if (Test-Path $configFile) { $config=Get-Content -Raw $configFile | ConvertFrom-Json }
 $legacy= !$External -and !$env:ConnectionStrings__Gc -and $config.LocalPostgresRoot -and $config.ConnectionStrings.Gc
 if ($legacy) { $bin=Join-Path $config.LocalPostgresRoot 'postgres/bin' } else { $bin=Find-PostgresBin }

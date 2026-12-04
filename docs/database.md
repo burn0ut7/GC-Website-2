@@ -32,7 +32,7 @@ The default storage root is the checkout's `data` folder. Git and publish exclud
 | Uploaded map packages | maps under the storage root |
 | Authentication key ring when enabled | keys under the storage root |
 | Launcher login settings | setup.xml under the storage root, encrypted for the launching Windows user |
-| Private integration settings if configured | appsettings.Local.json and appsettings.Worker.Local.json or the host's secret store |
+| Private integration settings if configured | appsettings.json and appsettings.Worker.Local.json or the host's secret store |
 
 In Administration → Storage and backups, Developer-role users can see the configured database host, name and available storage paths. A remote PostgreSQL data directory is on the database server. Managed providers may expose its location only through their console. Capture workers can also have private settings on a separate host. Back up the worker's actual archive and unacknowledged game profile outboxes.
 

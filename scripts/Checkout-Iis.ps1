@@ -161,7 +161,7 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
     } catch { return $false }
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $config, $managed, $sha) {
+function Publish-CheckoutIisSite($target, $checkout, $managed, $sha) {
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
     $next = New-CheckoutSlot $target $checkout
     & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
@@ -170,14 +170,13 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed, $sha) {
     if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
-    $localSettings = Join-Path $checkout 'appsettings.Local.json'
+    $localSettings = Join-Path $checkout 'appsettings.json'
     if (Test-Path -LiteralPath $localSettings -PathType Leaf) {
         $acl = Get-Acl -LiteralPath $localSettings
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'Read', 'Allow'))
         Set-Acl -LiteralPath $localSettings -AclObject $acl
     }
     $private = New-CheckoutPrivateFolder $next $identity
-    if (!$config) { $config = [pscustomobject]@{} }
     $settings = [ordered]@{}
     if ($env:ConnectionStrings__Gc) { $settings['ConnectionStrings:Gc'] = $env:ConnectionStrings__Gc }
     if ($managed) {
@@ -190,13 +189,8 @@ function Publish-CheckoutIisSite($target, $checkout, $config, $managed, $sha) {
         Grant-WebsiteFolderAccess $env:Maps__StoragePath $identity Modify
         Grant-WebsiteFolderAccess $env:Ingest__ArchivePath $identity ReadAndExecute
     }
-    foreach ($key in $settings.Keys) {
-        $section,$name = $key.Split(':')
-        if (!$config.$section) { $config | Add-Member -Force NoteProperty $section ([pscustomobject]@{}) }
-        $config.$section | Add-Member -Force NoteProperty $name $settings[$key]
-    }
     $settingsPath = Join-Path $private 'launcher.json'
-    $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $settingsPath -Encoding UTF8
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding UTF8
     Set-CheckoutConfigPath $next $settingsPath
     Set-CheckoutSitePath $target $target.Path $next
     try {
