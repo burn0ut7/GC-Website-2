@@ -92,26 +92,32 @@ public static class MissionCatalog
             ) AS names
         ) mods
         CROSS JOIN LATERAL (
-            SELECT ARRAY(
-                SELECT DISTINCT label FROM unnest(m.tags || ARRAY(
-                    SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'generated'->'factions','null'),'[]'))
+            SELECT coalesce(array_agg(DISTINCT label ORDER BY label), ARRAY[]::text[]) AS names,
+                coalesce(array_agg(DISTINCT label ORDER BY label) FILTER (WHERE is_faction), ARRAY[]::text[]) AS factions
+            FROM (
+                SELECT unnest(m.tags) AS raw, false AS is_faction
+                UNION ALL
+                SELECT faction, true FROM (
+                    SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'generated'->'factions','null'),'[]')) AS faction
                     UNION SELECT jsonb_object_keys(coalesce(nullif(meta.data->'factionNames','null'),'{}'))
-                )) raw
-                CROSS JOIN LATERAL (
-                    SELECT coalesce(
-                        CASE WHEN meta.data->'factionNames'->>raw NOT LIKE '#%' THEN meta.data->'factionNames'->>raw END,
-                        $2::jsonb->>(meta.data->'factionNames'->>raw),$2::jsonb->>raw,raw) AS label
-                ) translated
-                WHERE left(label,1)<>'#' AND lower(label) NOT IN ('','unknown faction','coop','co-op','tvt','cotvt','trng','training','lol','test','testing','broken')
-                    AND raw !~* '^[a-f0-9]{16}$'
-                    AND lower(raw) <> lower(coalesce(terrain.name,''))
-                    AND NOT EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE lower(mod)=lower(raw))
-                    AND NOT EXISTS (
-                        SELECT 1 FROM jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) declared_mod
-                        WHERE lower(trim(declared_mod))=lower(trim(raw))
-                    )
-                ORDER BY label
-            ) AS names
+                    UNION SELECT force->>'faction' FROM jsonb_array_elements(coalesce(nullif(meta.data->'forces','null'),'[]')) force
+                    UNION SELECT unnest(ARRAY[slot->>'faction',slot->>'loadoutFaction'])
+                        FROM jsonb_array_elements(coalesce(nullif(meta.data->'generated'->'playerSlots','null'),'[]')) slot
+                ) observed
+            ) tag
+            CROSS JOIN LATERAL (
+                SELECT coalesce(
+                    CASE WHEN meta.data->'factionNames'->>raw NOT LIKE '#%' THEN meta.data->'factionNames'->>raw END,
+                    $2::jsonb->>(meta.data->'factionNames'->>raw),$2::jsonb->>raw,raw) AS label
+            ) translated
+            WHERE left(label,1)<>'#' AND lower(label) NOT IN ('','unknown faction','coop','co-op','tvt','cotvt','trng','training','lol','test','testing','broken')
+                AND raw !~* '^[a-f0-9]{16}$'
+                AND lower(raw) <> lower(coalesce(terrain.name,''))
+                AND NOT EXISTS (SELECT 1 FROM unnest(mods.names) mod WHERE lower(mod)=lower(raw))
+                AND NOT EXISTS (
+                    SELECT 1 FROM jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) declared_mod
+                    WHERE lower(trim(declared_mod))=lower(trim(raw))
+                )
         ) labels
         """;
 
@@ -200,7 +206,8 @@ public static class MissionCatalog
                 player_range.min_players,m.max_players,labels.names,mods.names,
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
                     WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
-                coalesce(plays.play_count,0),plays.last_play,plays.average_seconds,player_range.max_players
+                coalesce(plays.play_count,0),plays.last_play,plays.average_seconds,player_range.max_players,
+                meta.data->>'era',labels.factions,meta.data->>'startTime'
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             {BrowseFields}
             {PlayerRangeFields}
@@ -238,7 +245,9 @@ public static class MissionCatalog
                 tags = row.GetFieldValue<string[]>(8), mods, availability = row.IsDBNull(10) ? null : row.GetString(10),
                 playCount = row.GetInt64(11), lastPlayedAt = row.IsDBNull(12) ? (long?)null : row.GetInt64(12),
                 averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13),
-                rangeMaxPlayers = row.IsDBNull(14) ? (int?)null : row.GetInt32(14)
+                rangeMaxPlayers = row.IsDBNull(14) ? (int?)null : row.GetInt32(14),
+                era = row.IsDBNull(15) ? null : row.GetString(15), factions = row.GetFieldValue<string[]>(16),
+                startTime = row.IsDBNull(17) ? null : row.GetString(17)
             });
         }
         return new { missions, modNames };

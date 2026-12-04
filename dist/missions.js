@@ -1,6 +1,6 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
-import {missionTypes} from './mission-types.mjs';
+import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=tag-order-1';
 let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
@@ -13,11 +13,6 @@ const date=value=>value?new Date(value*1000).toLocaleString(): '—';
 async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view session history.':r.status===403?'Session history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
 
 let sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
-
-function summaryLabels(metadata,tags) {
-  const mods=new Set((metadata?.mods || []).map(value=>value.toLowerCase()));
-  return missionLabels(metadata,tags).filter(value=>!mods.has(value.toLowerCase()));
-}
 
 const filters=$('filters');
 const catalogOrder=GCTables.controls($('catalogTable'),{
@@ -40,7 +35,8 @@ function catalogRow(m) {
     preview.className='catalog-description';
     name.append(preview);
   }
-  const labels=m.availability?[...m.tags,m.availability]:m.tags;
+  const labels=orderedMissionTags(m.type,m.era,m.factions || [],m.startTime,m.tags);
+  if(m.availability)labels.push(m.availability);
   if(labels.length)name.append(node('small',labels.join(' · ')));
   const size=node('td');
   displayPackSize(size,m.modpackSize);
@@ -235,7 +231,7 @@ async function start() {
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
       import('./mission-addons.mjs?v=verified-runtime-1'),
-      import('./mission-presentation.mjs?v=faction-labels-1')
+      import('./mission-presentation.mjs?v=tag-order-1')
     ]);
     ({addonGroups,isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
@@ -316,7 +312,7 @@ async function showMission(m) {
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
   const factions=missionFactions(meta);
-  for(const label of summaryLabels(meta,[...(m.tags || []),meta.missionType])) {
+  for(const label of missionLabels(meta,m.tags)) {
     $('tags').append(node('span',label));
   }
   function facts(title,values,target=$('missionFacts')) {

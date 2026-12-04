@@ -1,6 +1,6 @@
 import english from './faction-names.en.json?v=faction-labels-1' with {type:'json'};
 
-import {missionTypes} from './mission-types.mjs';
+import {missionTypes, orderedMissionTags} from './mission-types.mjs?v=tag-order-1';
 export {missionTypes};
 
 export function mapName(metadata, maps) {
@@ -37,16 +37,13 @@ export function slotLabel(slot) {
 
 export function missionLabels(metadata = {}, tags = []) {
   const factions = new Set(missionFactions(metadata));
-  const values = [...tags, metadata.startTime, metadata.era, ...(metadata.objectives || []),
-    ...(metadata.assetTypes || []), ...factions, ...(metadata.mods || []),
-    ...(metadata.tags || [])].filter(Boolean);
-  const unique = new Map();
-  for (const value of values) {
-    const fallback = factions.has(value) || value.startsWith('#') ? 'Unknown faction' : value;
-    const label = missionTypes[value] ?? missionFactionName(value, metadata, fallback);
-    if (!unique.has(label.toLowerCase())) unique.set(label.toLowerCase(), label);
-  }
-  return [...unique.values()];
+  const displayName = value => missionTypes[value] ?? missionFactionName(value, metadata,
+    factions.has(value) || value.startsWith('#') ? 'Unknown faction' : value);
+  const factionLabels = [...factions, ...Object.keys(metadata.factionNames || {})].map(displayName);
+  const mods = new Set((metadata.mods || []).map(value => value.toLowerCase()));
+  const extras = [...tags, ...(metadata.objectives || []), ...(metadata.assetTypes || []), ...(metadata.tags || [])]
+    .filter(value => value && !mods.has(value.toLowerCase())).map(displayName).sort();
+  return orderedMissionTags(metadata.missionType, metadata.era, factionLabels, metadata.startTime, extras);
 }
 
 export const leadershipStatLabels = {commanderMissions:'CO', leaderMissions:'Leadership'};
