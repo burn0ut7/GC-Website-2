@@ -374,7 +374,7 @@ async function showMission(m) {
   await Promise.all([plays(),summary]);
 }
 
-const playStates={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed'};
+const playStates={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
 const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
 const dayFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
 const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});

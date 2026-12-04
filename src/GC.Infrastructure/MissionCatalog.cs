@@ -157,7 +157,7 @@ public static class MissionCatalog
     private static readonly string CatalogPlays = $"""
         WITH plays AS MATERIALIZED (
             SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
-            FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND metadata->>'status' IN {PlayedStatuses}
+            FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND play_status IS NOT NULL
             GROUP BY catalog_id
         )
         """;
@@ -312,13 +312,12 @@ public static class MissionCatalog
         return reader.ReadToEnd();
     }
 
-    private const string PlayedStatuses = "('running','completed','interrupted','crashed')";
     private const string AverageCompletedSeconds = "avg((metadata->>'observedSeconds')::double precision) FILTER (WHERE metadata->>'status'='completed')";
 
     public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var query = db.CreateCommand($"""
-            WITH plays AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND metadata->>'status' IN {PlayedStatuses})
+            WITH plays AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND play_status IS NOT NULL)
             SELECT count(*), {AverageCompletedSeconds},
                 (SELECT count(DISTINCT p.identity) FROM plays JOIN gc.mission_players p USING(server_id,mission_id))
             FROM plays
@@ -333,7 +332,7 @@ public static class MissionCatalog
     public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct,
         string? status = null, long? since = null, bool includeLinks = false, string? search=null, string? sort=null, bool descending=true)
     {
-        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed"))
+        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed" or "recorded"))
             throw new ArgumentException("Invalid play filter");
         if (search?.Length>200) throw new ArgumentException("Invalid search");
         var order = sort switch { null or "" or "date" => "started_at", "duration" => "seconds::double precision",
@@ -341,7 +340,7 @@ public static class MissionCatalog
             _ => throw new ArgumentException("Invalid column") };
         var direction=descending?"DESC":"ASC";
         await using var query = db.CreateCommand($"""
-            WITH plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.metadata->>'status' state,s.metadata->>'outcome' outcome,
+            WITH plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,s.metadata->>'outcome' outcome,
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
@@ -352,8 +351,8 @@ public static class MissionCatalog
                  LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
                      WHERE value->>'faction'=w.key AND (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision
                      ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners
-            FROM gc.catalog_sessions s WHERE catalog_id=$1 AND metadata->>'status' IN {PlayedStatuses}
-                AND ($3='' OR metadata->>'status'=$3) AND ($4::bigint IS NULL OR started_at >= $4)
+            FROM gc.catalog_sessions s WHERE catalog_id=$1 AND play_status IS NOT NULL
+                AND ($3='' OR play_status=$3) AND ($4::bigint IS NULL OR started_at >= $4)
              )
             SELECT * FROM plays WHERE $5='' OR strpos(lower(concat_ws(' ',to_char(to_timestamp(started_at) AT TIME ZONE 'UTC','YYYY-MM-DD Mon DD YYYY HH24:MI'),
                 CASE state WHEN 'running' THEN 'In progress' ELSE state END,outcome,players,

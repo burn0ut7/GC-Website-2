@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-exclude-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-<link rel="modulepreload" href="/missions.js?v=mission-core-mods-1">
+<link rel="modulepreload" href="/missions.js?v=recorded-plays-1">
 <script src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -74,7 +74,7 @@
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
       <div class="play-filters"><input type="search" maxlength="200" id="playSearch" aria-label="Search plays" placeholder="Search plays">
         <select id="playDates" aria-label="Filter plays by date"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option></select>
-        <select id="playStatus" aria-label="Filter plays by status"><option value="">All statuses</option><option value="completed">Completed</option><option value="running">In progress</option><option value="interrupted">Interrupted</option><option value="crashed">Crashed</option></select>
+        <select id="playStatus" aria-label="Filter plays by status"><option value="">All statuses</option><option value="completed">Completed</option><option value="running">In progress</option><option value="interrupted">Interrupted</option><option value="crashed">Crashed</option><option value="recorded">Recorded</option></select>
       </div>
     </header>
     <table id="playsTable" aria-labelledby="playsHeading"><thead><tr><th scope="col">Date</th><th scope="col">Duration</th><th scope="col">Players</th><th scope="col">Status</th><th scope="col">Outcome</th></tr></thead><tbody id="sessions"></tbody></table>
@@ -82,4 +82,4 @@
   </section>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch history" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="confirmLoad">Launch mission</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-core-mods-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=recorded-plays-1"></script></body></html>
