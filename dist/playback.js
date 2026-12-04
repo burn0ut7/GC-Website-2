@@ -784,7 +784,8 @@ function renderFactions(preserve = false) {
 function renderActorFaction(badge, title, actor) {
   const state = actorAt(model, actor, clock, false);
   const color = state ? colorFor(state.faction) : "";
-  badge.textContent = state ? state.faction : "Not present";
+  const faction = state ? state.faction : "Not present";
+  if (badge.textContent !== faction) badge.textContent = faction;
   badge.style.color = color;
   title.style.color = state?.kind === "player" ? color : "";
 }
@@ -964,8 +965,9 @@ function seek(t, refreshSidebar = true) {
   if (refreshSidebar) update();
   else draw();
 }
-function update() {
-  if (!model) return;
+const unitDetails = $("actors").closest("details");
+function updateActorList() {
+  if (!model || !unitDetails.open) return;
   if ($("search").value) renderActors();
   for (const title of $("actors").querySelectorAll(".actor-name")) {
     const name = actorNameAt(
@@ -981,6 +983,11 @@ function update() {
   for (const title of $("actors").querySelectorAll(".actor-name")) {
     renderActorFaction(title.nextElementSibling, title, model.actors.get(title.dataset.actor));
   }
+}
+unitDetails.addEventListener("toggle", updateActorList);
+function update() {
+  if (!model) return;
+  updateActorList();
   $("timeline").value = clock;
   $("timeline").style.setProperty("--played", timelinePercent(clock));
   $("clock").textContent =
@@ -1159,6 +1166,16 @@ function paintRecording() {
     const baseRadius = state.kind === "vehicle" ? 19 : image || state.voice ? 14 : 7;
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale, baseRadius);
     const radius = sizing.radius;
+    // Include the rotated silhouette, facing pointer, selection ring and voice badge.
+    const margin = Math.max(radius + 10, 30 * sizing.factor + 2, labelSize);
+    if (p[1] < -margin || p[1] > height + margin || p[0] > width + margin) continue;
+    if (p[0] < -margin) {
+      if (!labelSize) continue;
+      ctx.font = `${labelSize}px system-ui`;
+      const labelRight = p[0] + (showIcon ? radius + labelSize * (5 / 12) : 0) +
+        ctx.measureText(state.name).width + labelSize;
+      if (labelRight < 0) continue;
+    }
     if (showIcon) {
       if (state.kind !== "vehicle") {
         // Anchor every pointer to the speaking marker footprint, independent of its current glyph.
@@ -1664,11 +1681,38 @@ $("showGrid").onchange = draw;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
+const timingOutput = $("playbackTiming");
+const recordingDetails = timingOutput.closest("details");
+let timingIntervals = [], timingRedraws = 0, timingStart = null;
+function reportTiming(now, redrawn) {
+  if (!recordingDetails.open || document.hidden) {
+    timingStart = null;
+    return;
+  }
+  if (timingStart === null) {
+    timingStart = now;
+    timingIntervals = [];
+    timingRedraws = 0;
+    return;
+  }
+  timingIntervals.push(now - previous);
+  if (redrawn) timingRedraws++;
+  const elapsed = now - timingStart;
+  if (elapsed < 1000) return;
+  timingIntervals.sort((a, b) => a - b);
+  const p95 = timingIntervals[Math.ceil(timingIntervals.length * .95) - 1];
+  const renderer = terrainRenderer.residentTerrain ? "WebGL" : terrainRenderer.baked?.frameWorker ? "Worker" :
+    terrainRenderer.legacy ? "Legacy terrain" : "Canvas 2D";
+  timingOutput.textContent = `${Math.round(1000 * timingRedraws / elapsed)} map redraws/s · ${p95.toFixed(1)} ms p95 browser frame interval · ${renderer}`;
+  timingStart = now;
+  timingIntervals.length = 0;
+  timingRedraws = 0;
+}
+document.addEventListener("visibilitychange", () => { timingStart = null; });
 let previous = performance.now(), sidebarAt = -Infinity;
 function tick(now) {
   transportControls.tick(now);
   const delta = Math.min(now - previous, 250);
-  previous = now;
   if (wheelZoom && !exportJob) {
     const {scale, x, y} = wheelZoom;
     const distance = Math.log(scale / view.scale);
@@ -1688,10 +1732,13 @@ function tick(now) {
     zoomPending = false;
     drawRequested = true;
   }
-  if (drawRequested && !exportJob) {
+  const redrawn = drawRequested && !exportJob;
+  if (redrawn) {
     drawRequested = false;
     drawNow();
   }
+  reportTiming(now, redrawn);
+  previous = now;
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);

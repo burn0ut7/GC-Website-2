@@ -4,7 +4,7 @@ import earcut from './vendor/earcut.mjs';
 // width through zoom without tessellating again. Earcut 3.0.2, ISC (vendor/).
 const roadColors=[[.784,.784,.784],[.913,.833,.124],[.913,.873,.422],[.578,.421,.268],[1,.07,.07],[.159,.159,.159],[1,1,1]];
 class Vertices {
-  constructor(){this.data=new Float32Array(4096);this.length=0;}
+  constructor(){this.data=new Float32Array(256);this.length=0;}
   add(x,z,dx,dz,c){if(this.length+8>this.data.length){const next=new Float32Array(this.data.length*2);next.set(this.data);this.data=next;}this.data.set([x,z,dx,dz,...c,this.depth],this.length);this.length+=8;}
   finish(){return this.data.slice(0,this.length);}
 }
@@ -71,6 +71,7 @@ function* meshFeatures(features, includeContours) {
 export function buildTerrainMesh(data, includeContours=false){
   if(data?.version!==1||!Array.isArray(data.features)||data.features.length>200000)throw new Error('Unsupported terrain geometry');
   const groups=new Map(),roadKinds=new Map();let featureCount=0;
+  const cellSize = includeContours ? 128 : 512;
   for(const f of data.features)if(f.layer==='roads'&&!roadKinds.has(f.kind))roadKinds.set(f.kind,roadKinds.size);
   let orderIndex=0;
   for(const f of meshFeatures(data.features,includeContours)){
@@ -79,7 +80,7 @@ export function buildTerrainMesh(data, includeContours=false){
     if(!Array.isArray(p)||p.length<4||p.length%2||p.length>200000||p.some(x=>!Number.isFinite(x)||Math.abs(x)>100000))throw new Error('Invalid terrain coordinates');
     const b=[Infinity,Infinity,-Infinity,-Infinity];
     for(let i=0;i<p.length;i+=2){b[0]=Math.min(b[0],p[i]);b[1]=Math.min(b[1],p[i+1]);b[2]=Math.max(b[2],p[i]);b[3]=Math.max(b[3],p[i+1]);}
-    const key=[f.layer,f.kind,Math.floor((b[0]+b[2])/1024),Math.floor((b[1]+b[3])/1024)].join(':');
+    const key=[f.layer,f.kind,Math.floor((b[0]+b[2])/(2*cellSize)),Math.floor((b[1]+b[3])/(2*cellSize))].join(':');
     let g=groups.get(key);if(!g){g={layer:f.layer,kind:f.kind,bounds:[...b],vertices:new Vertices()};groups.set(key,g);}
     g.bounds=[Math.min(g.bounds[0],b[0]),Math.min(g.bounds[1],b[1]),Math.max(g.bounds[2],b[2]),Math.max(g.bounds[3],b[3])];
     const out=g.vertices;

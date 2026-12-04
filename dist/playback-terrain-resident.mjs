@@ -94,8 +94,8 @@ export class ResidentTerrain {
         gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
         gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(data.buffer),gl.STATIC_DRAW);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU terrain buffer upload failed');
-        this.query = terrainIndex(data.ranges,512);
-        this.contourQuery = terrainIndex(data.ranges.filter(range => range.layer === "contours"), 512);
+        this.query = terrainIndex(data.ranges,128);
+        this.contourQuery = terrainIndex(data.ranges.filter(range => range.layer === "contours"), 128);
         this.hasRoads = data.ranges.some(range => range.layer === 'roads');
         this.hasContours = data.ranges.some(range => range.layer === 'contours');
         this.hasPowerLines = data.ranges.some(range => range.layer === 'powerlines');
@@ -119,7 +119,12 @@ export class ResidentTerrain {
     this.key = key;
     this.sources = sources;
     const render = this.compositor;
-    if (!render.begin(width,height,dpr,new Set([...sources,this.overviewImage]))) return;
+    // Once the ground is composited, its original textures can leave GPU memory.
+    const textures = images.groundComposite
+      ? [images.groundComposite, images.roads, images.powerHigh, images.powerMedium, images.powerLow,
+          images.contours5, images.contours10, images.contours20]
+      : sources;
+    if (!render.begin(width,height,dpr,new Set([...textures,this.overviewImage]))) return;
     const textureRevision = render.textureRevision;
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
     const visible = this.query?.([view.x-dx,view.z-dz,view.x+dx,view.z+dz]) ?? [];

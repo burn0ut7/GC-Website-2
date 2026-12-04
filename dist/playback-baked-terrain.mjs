@@ -298,7 +298,7 @@ export class BakedTerrain {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
         if (!this.roadLoad) this.gpu.setGeometry(this.scene.terrainData ?? null, this.extraGeometry);
         if (!this.paintOverview(view, width, height, dpr, exact, null))
-          this.gpu.paint(mapConfig?.bounds, this.frameImages(), options, view, width, height, dpr, exact);
+          this.gpu.paint(mapConfig?.bounds, this.detailImages(), options, view, width, height, dpr, exact);
         this.framePending = exact && Boolean(this.gpu.worker || this.roadLoad);
       } catch (error) { this.leaveGpu(error); this.framePending = exact; }
       return;
@@ -333,7 +333,7 @@ export class BakedTerrain {
       if (this.overview) this.overview.cameraKey = null;
       return false;
     }
-    const images = this.frameImages();
+    const images = this.detailImages();
     const geometry = this.gpu?.query ?? this.buildings;
     const liveContours = Boolean(this.gpu ? this.gpu.hasContours : this.contours);
     const overviewOptions = {...options, terrainContours: false};
@@ -530,6 +530,12 @@ export class BakedTerrain {
     if (preview.style.transform !== transform) preview.style.transform = transform;
   }
 
+  detailImages() {
+    const images = this.frameImages();
+    images.groundComposite = this.groundComposite(images, this.scene.options);
+    return images;
+  }
+
   groundComposite(images, options) {
     if (!this.scene.assetsReady || this.worker) return null;
     const key = JSON.stringify([options.terrainRelief, options.terrainWater, options.terrainTrees,
@@ -565,8 +571,7 @@ export class BakedTerrain {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-    const images = this.frameImages();
-    images.groundComposite = this.groundComposite(images, options);
+    const images = this.detailImages();
     drawTerrainFrame(ctx, mapConfig?.bounds, images, options, view, width, height, roads, this.buildings,
       this.contours ? {contours: () => this.drawContours(ctx, view, width, height)} : null);
   }
