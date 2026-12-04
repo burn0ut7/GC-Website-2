@@ -69,7 +69,7 @@ The map uses GC Lobby's amber spectator badge for unconscious characters and a w
 - Hand-grenade markers appear at observed projectile samples and confirmed contacts. Older recordings with only a throw event still show the throw in Activity.
 - Explosions animate at recorded detonation positions even without a linked shooter. The display scales from optional `visualSize` supplied by the game. Older detonations and events without a size use a standard pulse. The Explosions checkbox controls this layer.
 - This capture has 59 shots, 26 damage events, three deaths and all three stance values. Its damage projectile IDs are empty, its hit positions are zero, and coverage explicitly says impacts=false. Exact bullet landings cannot be recovered from it. Future precise landing capture needs an authoritative engine collision hook and schema evidence; the UI already accepts those event types.
-- Vehicle/AI names are readable prefab names, not a localization/asset-name catalogue. AI entity IDs distinguish otherwise identical units. Arma identities are not automatically matched to Discord accounts.
+- AI labels use the editable component display name recorded in the spawn event’s optional `roleName` field. Older captures use prefab and icon metadata where available. Vehicle names use readable prefab names. AI entity IDs distinguish otherwise identical units. Arma identities are not automatically matched to Discord accounts.
 - Viewing does not change recordings, stats, Lobby2 files or server state. There are no browser-to-game calls or test-login bypasses in the shipped app.
 
 ## Arland map provenance

@@ -18,7 +18,8 @@ export const label = (p) =>
   (p ?? "").split("/").pop().replace(/\.et$/i, "").replace(/_/g, " ") ||
   "Unknown";
 
-const aiRoles = new Map(Object.entries({
+// Older recordings only identify roles through prefab and icon metadata.
+const legacyAiRoles = new Map(Object.entries({
   aat: "Assistant Anti-Tank",
   ar: "Automatic Rifleman",
   at: "Anti-Tank",
@@ -89,16 +90,22 @@ const aiRoles = new Map(Object.entries({
 }));
 
 function aiRole(data) {
-  const words = label(data.prefab).toLowerCase().split(/[^a-z0-9]+/);
-  for (let i = 0; i < words.length; i++) {
-    const role = aiRoles.get(words.slice(i, i + 3).join("")) ??
-      aiRoles.get(words.slice(i, i + 2).join("")) ?? aiRoles.get(words[i]);
-    if (role) return role;
-  }
-  if (words[0] === "character" && words.slice(2).includes("pl")) return "Platoon Leader";
+  const recorded = typeof data.roleName === "string" ? data.roleName.trim() : "";
+  if (recorded && !recorded.startsWith("#")) return recorded;
+
   const icon = actorIcon(data)?.name ?? data.iconName;
   const category = /^EditableEntity_Character_(\w+)$/.exec(icon ?? "")?.[1];
-  return aiRoles.get(category?.toLowerCase().replace(/_/g, "")) ?? "AI";
+  const iconRole = legacyAiRoles.get(category?.toLowerCase().replace(/_/g, ""));
+  let prefabRole;
+  const words = label(data.prefab).toLowerCase().split(/[^a-z0-9]+/);
+  for (let i = 0; i < words.length; i++) {
+    const role = legacyAiRoles.get(words.slice(i, i + 3).join("")) ??
+      legacyAiRoles.get(words.slice(i, i + 2).join("")) ?? legacyAiRoles.get(words[i]);
+    if (role && role !== "Rifleman") return role;
+    if (role) prefabRole = role;
+  }
+  if (words[0] === "character" && words.slice(2).includes("pl")) return "Platoon Leader";
+  return iconRole ?? prefabRole ?? "AI";
 }
 
 export const factionKey = (data) => data.faction?.trim() || "Unknown";
