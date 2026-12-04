@@ -68,6 +68,7 @@
 
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>
+  <div id="missionFacts"></div>
   <section id="missionAddons"><h2>Mission mods</h2><ul id="requiredMods"></ul><p id="modsStatus" role="status">Loading mods…</p></section>
   <section class="plays" aria-labelledby="playsHeading">
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
@@ -79,7 +80,6 @@
     <table id="playsTable" aria-labelledby="playsHeading"><thead><tr><th scope="col">Date</th><th scope="col">Duration</th><th scope="col">Players</th><th scope="col">Status</th><th scope="col">Outcome</th></tr></thead><tbody id="sessions"></tbody></table>
     <p id="playMessage" role="status"></p><button id="moreSessions" hidden>Older plays</button>
   </section>
-  <div id="missionFacts"></div>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Launch this mission on the GC server?</h2><p id="loadMessage"></p><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch history" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="confirmLoad">Launch mission</button></form></dialog>
 </section>
 <p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-exclude-1"></script></body></html>
