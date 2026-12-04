@@ -65,7 +65,7 @@ For a first installation, copy the tracked `docs/examples/appsettings.example.js
 | Maps__StoragePath | C:\GC\Web2\data\maps |
 | Ingest__Enabled | false for direct worker delivery |
 | Discord__ClientId, Discord__ClientSecret | Community application's OAuth credentials |
-| Discord__GuildId, Discord__DeveloperRoleId, Discord__BotToken | Discord server ID, privileged role ID and bot credential |
+| Discord__GuildId, Discord__DeveloperRoleId, Discord__AdminRoleId, Discord__BotToken | Discord server ID, optional Developer and Admin role IDs, and bot credential |
 | Patreon__PublicOrigin, Steam__PublicOrigin | https://new.globalconflicts.net |
 | Patreon__ClientId, Patreon__ClientSecret, Patreon__CampaignId | Patreon v2 client and numeric GC campaign ID |
 | Patreon__CreatorAccessToken | Campaign owner's server-only credential for donation totals |
@@ -129,7 +129,7 @@ The scheduled task and Application event source are named `GC Website Update - <
 
 ## 4. Connect Discord and Patreon
 
-In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://new.globalconflicts.net/auth/discord/callback` as the callback for this website. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and Developer role ID. Assign that role only to people trusted with the website's privileged operations, including data removal. Usernames, role names and paid support do not grant access.
+In the [Discord Developer Portal](https://discord.com/developers/applications), open the community-owned application. Under OAuth2 add `https://new.globalconflicts.net/auth/discord/callback` as the callback for this website. Website login requests identify. Install the application's bot into the intended guild for membership lookups. Use the existing bot token if already installed. Role lookup needs neither Administrator nor Manage Roles. In Discord enable Developer Mode and copy the server ID and the Developer and Admin role IDs. Assign these roles only to people trusted with the website's privileged operations, including data removal. For each unset role ID, the website resolves the unique matching role name in that server.
 
 Visit `/account.html`, sign in as an ordinary member and confirm the private admin API denies access. With a Developer-role account verify the inspector opens. Remove the role from a test account and verify access expires after the positive cache window (30 seconds). Confirm legacy login still works. A first Discord login creates a Website 2 account; legacy records require an explicit identity migration. [Discord identity details](discord-identity.md)
 

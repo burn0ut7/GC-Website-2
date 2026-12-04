@@ -53,7 +53,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt, DisplayName: membership.DisplayName);
             var assigned = membership.RoleIds.ToHashSet();
             var roles = await Catalog(guild, credential, token);
-            return new("ok", roles.Where(r => assigned.Contains(r.Id)).ToArray(), membership.ChangedAt, DisplayName: membership.DisplayName);
+            var administrators = await AdministratorIds(false, token, roles);
+            var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
+            var assignedRoles = roles.Where(r => assigned.Contains(r.Id))
+                .Select(r => administrators.Contains(r.Id) ? r with { Access = access } : r).ToArray();
+            return new("ok", assignedRoles, membership.ChangedAt, DisplayName: membership.DisplayName);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)
@@ -99,14 +103,14 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids,names.ToArray(),false,token);
     }
 
-    internal Task<string[]> MapManagementIds(bool fresh, CancellationToken token)
+    internal Task<string[]> AdministratorIds(bool fresh, CancellationToken token, Role[]? knownRoles = null)
     {
         var names = new List<string>();
         var admin = configuration["Discord:AdminRoleId"];
         var developer = configuration["Discord:DeveloperRoleId"];
         if (string.IsNullOrWhiteSpace(admin)) names.Add("Admin");
         if (string.IsNullOrWhiteSpace(developer)) names.Add("Developer");
-        return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token);
+        return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
     internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)
@@ -135,13 +139,13 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids,["Developer","Admin","Game Master","Game Masters","Arma GM"],fresh,token);
     }
 
-    private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token)
+    private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token,Role[]? knownRoles=null)
     {
         if(names.Length>0 && configuration["Discord:GuildId"] is { Length: >0 } guild && configuration["Discord:BotToken"] is { Length: >0 } credential)
         {
             try
             {
-                var roles=await Catalog(guild,credential,token,fresh);
+                var roles=knownRoles ?? await Catalog(guild,credential,token,fresh);
                 ids.AddRange(roles.Where(r=>names.Contains(r.Name.Trim(),StringComparer.OrdinalIgnoreCase)).GroupBy(r=>r.Name.Trim(),StringComparer.OrdinalIgnoreCase)
                     .Where(group=>group.Count()==1).Select(group=>group.Single().Id));
             }
@@ -163,11 +167,10 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             if (!fresh && catalogGuild==guild && catalogVersion == version && catalogUntil > DateTime.UtcNow) return catalog;
             using var document = await Fetch($"guilds/{guild}/roles", credential, token)
                 ?? throw new InvalidDataException("Role catalog unavailable.");
-            var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
             catalog = document.RootElement.EnumerateArray().OrderByDescending(r => r.GetProperty("position").GetInt32())
                 .ThenBy(r => ulong.Parse(r.GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture))
                 .Select(r => new Role(r.GetProperty("id").GetString()!, r.GetProperty("name").GetString()!,
-                    r.GetProperty("color").GetInt32(), r.GetProperty("id").GetString() == configuration["Discord:DeveloperRoleId"] ? access : []))
+                    r.GetProperty("color").GetInt32(), []))
                 .ToArray();
             catalogGuild=guild;
             catalogVersion = version;

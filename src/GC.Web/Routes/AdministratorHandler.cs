@@ -48,13 +48,6 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
             if (await access.HasAnyRole(discord.Subject,ids,cancellation,false)) context.Succeed(requirement);
             return;
         }
-        if (requirement is MapManagementRequirement)
-        {
-            var refresh = context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
-            var ids = await services.GetRequiredService<AccountRoles>().MapManagementIds(refresh, cancellation);
-            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
-            return;
-        }
         if (requirement is SessionDeletionRequirement)
         {
             var refresh = context.Resource is HttpContext request && HttpMethods.IsDelete(request.Request.Method);
@@ -67,6 +60,13 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
             var refresh=context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
             var ids=await services.GetRequiredService<AccountRoles>().MissionLaunchIds(refresh,cancellation);
             if(await access.HasAnyRole(discord.Subject,ids,cancellation,refresh))context.Succeed(requirement);
+            return;
+        }
+        if (requirement.RoleSetting is null)
+        {
+            var refresh = context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
+            var ids = await services.GetRequiredService<AccountRoles>().AdministratorIds(refresh, cancellation);
+            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;
         }
         if (await access.HasRole(discord.Subject, cancellation, requirement.RoleSetting, fresh, requirement.Exact) ||

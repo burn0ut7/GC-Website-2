@@ -14,8 +14,8 @@ This is not a migration/link to an existing old-site account. No accounts are
 merged by username or email, and a different Discord account means a different
 GC account. Additional providers require a separate ownership-proving flow.
 
-The community Discord server's **Developer role** grants private inspector access.
-Configure `Discord:GuildId`, `Discord:DeveloperRoleId`, and `Discord:BotToken`.
+The community Discord server's **Developer and Admin roles** grant private inspector access.
+Configure `Discord:GuildId` and `Discord:BotToken`. Use `Discord:DeveloperRoleId` and `Discord:AdminRoleId` to pin each role by ID.
 
 For the Global Conflicts production site, set the IIS application pool environment
 variable `Discord__GuildId` to `635885194288562206` and recycle that pool.
@@ -24,13 +24,11 @@ object in the server checkout's private `appsettings.json` and restart.
 Each installation supplies its own guild ID.
 These IDs identify the server and role, never a list of privileged people. The
 legacy `Auth:AdminDiscordIds` setting is ignored and may be removed from old
-configuration. There is no automatic Admin-role, first-user or development bypass.
+configuration.
 
 Every privileged request resolves the website account's verified Discord link,
 then uses Discord's HTTPS Get Guild Member endpoint using the server-held bot
-credential. Access requires that member's role-ID array to contain the configured
-Developer role. Names are display labels, not identity: renaming a role preserves
-access; deleting/recreating it requires configuring its new ID.
+credential. Access requires the member to hold either privileged role. A configured role ID survives renames. For each unset ID, the website resolves a unique whole-role name (Developer or Admin) in the configured guild, ignoring case.
 
 Results are cached only in server memory: positive checks for 30 seconds, denials
 for 5 seconds, at most 1,024 entries. Concurrent checks share a serialized lookup;
@@ -159,7 +157,7 @@ was copied into this implementation.
    Trust forwarded headers only from a configured reverse proxy; key storage
    must remain outside the web root and readable only by the service identity.
 
-Assign or remove the Developer role in Discord to manage inspector access.
+Assign or remove the Developer or Admin role in Discord to manage inspector access.
 Do not post OAuth secrets, bot tokens or database passwords in chat or commit them.
 OAuth setup and live consent remain necessary
 before claiming that a real community account has successfully signed in.
