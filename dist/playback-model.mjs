@@ -190,6 +190,7 @@ export function buildModel(records, players = []) {
           "spawn",
           "state",
           "vehicle-state",
+          "character-status",
           "death",
           "despawn",
           "seat",
@@ -199,10 +200,16 @@ export function buildModel(records, players = []) {
         ].includes(row.type)
       ) {
         const prev = actor.states.at(-1);
+        let status = prev?.status ?? null;
+        if (row.type === "death") status = "dead";
+        else if (row.type === "character-status" && status !== "dead" &&
+          ["conscious", "unconscious", "dead"].includes(d.status)) {
+          status = d.status;
+        }
         actor.states.push({
           timeMs: row.timeMs,
-          data: { ...prev?.data, ...d },
-          dead: prev?.dead || row.type === "death",
+          data: row.type === "character-status" ? prev.data : { ...prev?.data, ...d },
+          status,
           despawn: prev?.despawn || row.type === "despawn",
           wasPlayer:
             prev?.wasPlayer || d.kind === "player" || !!d.playerIdentity,
@@ -247,8 +254,9 @@ export function actorAt(
   includeDespawn = false,
 ) {
   if (time < actor.spawn.timeMs) return null;
-  const { data, dead, despawn, wasPlayer } =
+  const { data, status, despawn, wasPlayer } =
     actor.states[latest(actor.states, time)];
+  const dead = status === "dead";
   if (despawn && !includeDespawn) return null;
   const idx = latest(actor.positions, time),
     prev = actor.positions[idx],
@@ -295,6 +303,7 @@ export function actorAt(
     data,
     position: p,
     heading: facing,
+    status,
     dead,
     kind,
     name: actorNameAt(model, actor, time),

@@ -63,3 +63,11 @@ not provide a snapshot token across requests. It returns recorded events only,
 not interpolated positions, a seek checkpoint, inferred continuity or terrain.
 An unreadable archive returns 503; a failed checksum/size check reports
 `archive_integrity` and returns no event data.
+
+Schema 2 can include `character-status` events with `data.entity` (the
+recorded character ID) and `data.status` (`conscious`, `unconscious`, or
+`dead`). They carry the initial observation and subsequent changes, including
+recovery. Combat `death` events still carry attribution and also establish the
+dead status for older recordings. Update both the website and the telemetry
+projection worker to Lobby2.Contracts 1.1.4 before the producer emits these
+events in production.

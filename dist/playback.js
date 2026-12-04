@@ -69,6 +69,12 @@ let factions = new Set();
 const factionColors = new Map();
 const iconImages = new Map();
 const mapGlyphs = new Map();
+const unconsciousIcon = { url: "/icons/reforger/lobby-spectator-wounded.png" };
+const characterStatusLabels = {
+  conscious: "Conscious",
+  unconscious: "Unconscious",
+  dead: "Dead",
+};
 function iconImage(icon) {
   if (!icon) return null;
   if (!iconImages.has(icon.url)) {
@@ -947,7 +953,7 @@ function update() {
   const d = state.data,
     vehicle = model.actors.get(d.vehicle);
   $("selection").textContent = [
-    state.name + (state.dead ? " · Dead" : ""),
+    [state.name, characterStatusLabels[state.status]].filter(Boolean).join(" · "),
     [d.stance != null ? (["Standing", "Crouched", "Prone"][d.stance] ?? "") : "",
       d.vehicle ? (vehicle?.name ?? "In vehicle") : "",
       d.weaponPrefab ? label(d.weaponPrefab) : ""].filter(Boolean).join(" · "),
@@ -1092,6 +1098,7 @@ function paintRecording() {
     drawMapLabels(ctx, mapLabels, view, width, height);
   if (!model) return;
   drawRecordedMap();
+  const woundedBadge = iconImage(unconsciousIcon);
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const labelSize = checked("labels") ? unitLabelSize(view.scale, worldScale) : 0;
   for (const actor of model.actors.values()) {
@@ -1149,6 +1156,15 @@ function paintRecording() {
         ctx.stroke();
       }
       ctx.restore();
+      if (state.status === "unconscious" && woundedBadge) {
+        const badgeX = p[0] - radius;
+        const badgeY = p[1] - radius;
+        ctx.fillStyle = "#182016";
+        ctx.beginPath();
+        ctx.arc(badgeX, badgeY, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(woundedBadge, badgeX - 6, badgeY - 6, 12, 12);
+      }
       if (selected === actor.id) {
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = "#fff";
