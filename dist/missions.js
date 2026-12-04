@@ -49,7 +49,7 @@ function catalogRow(m) {
   return row;
 }
 
-const pagers=[$('catalogTop'),$('catalogBottom')];
+const pager=$('catalogBottom');
 let missionBrowser, matches=[], currentPage=1;
 
 function displayPackSize(element,size) {
@@ -69,15 +69,13 @@ function renderCatalogPage() {
   const result=missionPage(matches,currentPage,Number($('catalogPageSize').value));
   currentPage=result.page;
   $('missions').replaceChildren(...result.rows.map(catalogRow));
-  for(const pager of pagers) {
-    pager.hidden=!matches.length;
-    const label=pager.querySelector('.catalog-page-status');
-    const status=matches.length ? 'Page '+currentPage+' of '+result.pageCount+' · '+matches.length+
-      (matches.length===1?' mission':' missions') : '';
-    if(label.textContent!==status)label.textContent=status;
-    pager.querySelector('[data-page-step="-1"]').disabled=currentPage===1;
-    pager.querySelector('[data-page-step="1"]').disabled=currentPage===result.pageCount;
-  }
+  pager.hidden=!matches.length;
+  const label=pager.querySelector('.catalog-page-status');
+  const status=matches.length ? 'Page '+currentPage+' of '+result.pageCount+' · '+matches.length+
+    (matches.length===1?' mission':' missions') : '';
+  if(label.textContent!==status)label.textContent=status;
+  pager.querySelector('[data-page-step="-1"]').disabled=currentPage===1;
+  pager.querySelector('[data-page-step="1"]').disabled=currentPage===result.pageCount;
   $('catalogStatus').textContent=matches.length?'':'No missions match your search or filters.';
 }
 
@@ -117,14 +115,12 @@ $('catalogPageSize').addEventListener('change',()=>{
   currentPage=1;
   renderCatalogPage();
 });
-for(const pager of pagers) {
-  for(const button of pager.querySelectorAll('[data-page-step]')) {
-    button.addEventListener('click',()=>{
-      currentPage+=Number(button.dataset.pageStep);
-      renderCatalogPage();
-      if(pager===$('catalogBottom'))$('catalogTop').focus();
-    });
-  }
+for(const button of pager.querySelectorAll('[data-page-step]')) {
+  button.addEventListener('click',()=>{
+    currentPage+=Number(button.dataset.pageStep);
+    renderCatalogPage();
+    $('missions').querySelector('a')?.focus();
+  });
 }
 
 $('retryCatalog').onclick=loadCatalog;
