@@ -490,7 +490,7 @@ async function loadMap(info, recording, signal) {
       };
       image.src = config.image;
       if (config.natural) {
-        const entries = Object.entries(config.natural).filter(([layer]) => !/^contours(?:5|10|20)$/.test(layer));
+        const entries = Object.entries(config.natural);
         let loaded = 0,
           failed = 0;
         $("naturalCoverage").textContent = "Loading scenery…";
@@ -1079,9 +1079,7 @@ function paintTerrain() {
   const resident = terrainRenderer.residentTerrain;
   const contourKey = !options.terrainContours ? "Contours hidden." : resident?.hasContours
     ? "Source contours · 25 m index lines."
-    : options.terrainRelief && view.scale <= .45
-    ? "Contours appear as you zoom in. Elevations in metres."
-    : `${interval} m intervals · index every ${interval * 5} m${options.terrainRelief ? " · fades with zoom" : ""}.`;
+    : `${interval} m intervals · index every ${interval * 5} m.`;
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
   try {
     terrainRenderer.update({mapConfig, mapImage, naturalImages, terrainData, topography, options}, view, width, height, dpr,

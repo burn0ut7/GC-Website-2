@@ -27,18 +27,19 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
   };
   const relief = options.terrainRelief && images.ocean && images.relief;
   raster(relief || images.base, relief ? 1 : 0.7);
-  if (options.terrainContours) {
-    const t = Math.max(0, Math.min(1, (scale - 0.45) / 1.15));
-    const opacity = relief ? 0.68 * t * t * (3 - 2 * t) : 1;
-    if (geometry?.contours) geometry.contours(Boolean(relief));
-    else if (opacity > 0) raster(images["contours" + contourIntervalForScale(scale)], opacity);
-  }
   raster((options.terrainWater && images.inlandWater) || images.ocean);
   if (options.terrainWater && !images.inlandWater) raster(images.waterGeometry);
   const opacity = options.sceneryOpacity / 100;
   if (options.terrainTrees) raster(images.trees, opacity);
   if (options.terrainBushes) raster(images.bushes, opacity);
   if (options.terrainRocks) raster(images.rocks, opacity);
+  if (options.terrainContours) {
+    if (geometry?.contours) geometry.contours();
+    else {
+      const selected = images["contours" + contourIntervalForScale(scale)];
+      raster(selected ?? images.contours10 ?? images.contours20 ?? images.contours5);
+    }
+  }
   if (options.terrainPower) {
     if (geometry?.powerLines) geometry.powerLines();
     else {

@@ -61,8 +61,7 @@ export class TerrainRenderer {
   exportStatus() {
     const legacy = this.legacy;
     if (!legacy) {
-      const loadingContours = this.scene?.options.terrainContours && this.baked.contour?.pending;
-      return this.baked.worker || loadingContours || this.baked.roadPending || this.baked.framePending ? "loading" : "ready";
+      return this.baked.worker || this.baked.roadPending || this.baked.framePending ? "loading" : "ready";
     }
     if (legacy.fallback) return "ready";
     if (!legacy.worker) return this.scene?.mapConfig ? "unavailable" : "ready";

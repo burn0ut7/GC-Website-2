@@ -1,4 +1,4 @@
-import { contourIntervalForScale, prepareTopography } from "./playback-topography.mjs";
+import { prepareTopography } from "./playback-topography.mjs";
 import { terrainIndex } from "./playback-terrain-index.mjs";
 import { drawTerrainFrame } from "./playback-terrain-frame.mjs";
 import { ResidentTerrain } from "./playback-terrain-resident.mjs";
@@ -98,7 +98,6 @@ export class BakedTerrain {
     this.worker = null;
     for (const image of Object.values(this.images)) image.close();
     this.images = {};
-    this.contour = null;
     this.paintKey = null;
     this.roadLoad?.abort();
     this.roadLoad = null;
@@ -172,25 +171,6 @@ export class BakedTerrain {
     this.scene = scene;
   }
 
-  contourImage(key) {
-    const image = this.scene.naturalImages[key] ?? this.images[key];
-    const url = this.scene.mapConfig?.natural?.[key];
-    if (image || !url) return image;
-    if (this.contour?.url !== url) {
-      const contour = { url, image: new Image(), pending: true };
-      this.contour = contour;
-      const settled = () => {
-        if (this.contour !== contour) return;
-        contour.pending = false;
-        this.paintKey = null;
-        this.changed();
-      };
-      contour.image.onload = contour.image.onerror = settled;
-      contour.image.src = url;
-    }
-    return this.contour.image;
-  }
-
   detailRoads() {
     if (this.roadIndex !== undefined) return this.roadIndex;
     this.roadIndex = null;
@@ -239,7 +219,7 @@ export class BakedTerrain {
       try {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
         if (!this.roadLoad) this.gpu.setGeometry(this.scene.terrainData ?? null, this.extraGeometry);
-        this.gpu.paint(mapConfig?.bounds, this.frameImages(view), options, view, width, height, dpr, exact);
+        this.gpu.paint(mapConfig?.bounds, this.frameImages(), options, view, width, height, dpr, exact);
         this.framePending = exact && Boolean(this.gpu.worker || this.roadLoad);
       } catch (error) { this.leaveGpu(error); this.framePending = exact; }
       return;
@@ -281,16 +261,8 @@ export class BakedTerrain {
     if (this.canvas.style.transform !== transform) this.canvas.style.transform = transform;
   }
 
-  frameImages(view) {
-    const {mapImage, naturalImages, options} = this.scene;
-    const images = {...this.images, ...naturalImages, base: mapImage};
-    if (this.gpu?.hasContours) return images;
-    if (options.terrainContours && (view.scale > 0.45 || !(options.terrainRelief && images.ocean && images.relief))) {
-      const key = "contours" + contourIntervalForScale(view.scale);
-      const contour = this.contourImage(key);
-      if (contour && contour.complete !== false) images[key] = contour;
-    }
-    return images;
+  frameImages() {
+    return {...this.images, ...this.scene.naturalImages, base: this.scene.mapImage};
   }
 
   uploadImages(images) {
@@ -316,7 +288,7 @@ export class BakedTerrain {
 
   paintAsync(view, width, height, dpr, zooming, exact) {
     const {mapConfig, options} = this.scene;
-    const images = this.frameImages(view);
+    const images = this.frameImages();
     this.uploadImages(images);
     const bounds = mapConfig?.bounds;
     const previous = this.presentation?.view;
@@ -402,6 +374,6 @@ export class BakedTerrain {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
-    drawTerrainFrame(ctx, mapConfig?.bounds, this.frameImages(view), options, view, width, height, roads, this.buildings);
+    drawTerrainFrame(ctx, mapConfig?.bounds, this.frameImages(), options, view, width, height, roads, this.buildings);
   }
 }
