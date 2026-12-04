@@ -80,6 +80,18 @@ The launcher verifies the machine-wide .NET 10 runtime, ASP.NET Core runtime, II
 
 The launcher builds the web and worker, runs the existing managed database migration, and publishes the web application to alternating `artifacts\iis\blue` and `artifacts\iis\green` folders. IIS starts the web application, and the worker runs in the background. Configure private web settings in the checkout's `appsettings.Local.json`. IIS reads the checkout-root private file each time the web process starts. After editing Discord credentials, recycle the dedicated website application pool and check /api/auth/status. Give that pool read access to the private file. The launcher generates an access-controlled IIS settings file with the web database login and storage defaults. If the checkout-root file is absent, IIS uses the generated snapshot. It checks the local HTTPS binding and database readiness after switching the site, restoring the previous published path if readiness fails.
 
+Older checkouts can stop at launch because Git previously tracked `appsettings.json`. From PowerShell in the website checkout, run the following once. The repair advances the checkout while leaving both settings files in place. The website reads its operator settings from `appsettings.Local.json`.
+
+```powershell
+git fetch origin main
+if ($LASTEXITCODE) { throw 'Fetch failed.' }
+$repair = Join-Path $env:TEMP ("gc-checkout-" + [guid]::NewGuid() + ".ps1")
+git show FETCH_HEAD:scripts/Repair-IisCheckout.ps1 | Set-Content -Encoding UTF8 -LiteralPath $repair
+if ($LASTEXITCODE) { throw 'Could not extract the checkout repair.' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $repair
+if ($LASTEXITCODE -eq 0) { .\Launch.cmd }
+```
+
 GitHub Actions publishes the website package on pushes to main, signals the enrolled IIS updater, and waits for the public SHA and database readiness. The IIS task runs under its built-in service identity. **Explore > Diagnostics > Refresh from GitHub** can retry a deployment. The managed PostgreSQL recovery task checks at server startup and every two minutes using the account that provisioned the cluster. Its latest recovery error is recorded in `postgres-recovery-error.log` in the database storage directory. Updating previously installed scheduled tasks requires enrolling the current updater on the host once. Worker updates and schema migrations use the existing server launcher.
 
 ### Manually requested website operations

@@ -37,8 +37,7 @@ try {
     Write-Host 'Downloading website update...'
     git fetch --no-tags origin refs/heads/main | Out-Host
     if ($LASTEXITCODE) { throw 'Download failed.' }
-    git merge --ff-only --no-overwrite-ignore FETCH_HEAD | Out-Host
-    if ($LASTEXITCODE) { throw 'Could not fast-forward this checkout.' }
+    & (Join-Path $PSScriptRoot 'Repair-IisCheckout.ps1')
     if ($Production) {
         $fetched = git rev-parse FETCH_HEAD
         if ($fetched -notmatch '^[0-9a-f]{40}$' -or (git rev-parse HEAD) -ne $fetched) { throw 'Checkout differs from GitHub main.' }
