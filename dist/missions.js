@@ -1,5 +1,5 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
-import {searchableFilter} from './mission-filter.mjs?v=4';
+import {searchableFilter} from './mission-filter.mjs?v=5';
 import {missionTypes} from './mission-types.mjs';
 let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
@@ -29,7 +29,7 @@ for(const [value,label] of Object.entries(missionTypes)) {
   option.value=value;
   filters.elements.type.append(option);
 }
-const catalogFilters=new Map([['type',searchableFilter(filters.elements.type)]]);
+const catalogFilters=new Map([['type',searchableFilter(filters.elements.type,['BROKEN'])]]);
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
