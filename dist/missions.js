@@ -1,7 +1,7 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=6';
 import {searchableFilter} from './mission-filter.mjs?v=3';
 import {missionTypes} from './mission-types.mjs';
-let mapNames=[],addonGroups,mapName,missionFactions,missionFactionName,missionLabels;
+let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -266,10 +266,10 @@ async function start() {
     const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
-      import('./mission-addons.mjs?v=3'),
+      import('./mission-addons.mjs?v=4'),
       import('./mission-presentation.mjs?v=faction-labels-1')
     ]);
-    ({addonGroups}=addons);
+    ({addonGroups,isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
     mapNames=maps;
     $('detail').hidden=false;
@@ -318,13 +318,13 @@ async function showMods(m) {
     const mods = new Map(fallback.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
     for (const mod of workshop)
       if (mod.name !== mod.id || !mods.has(mod.id)) mods.set(mod.id, mod);
-    const items = [...mods.values()].sort((a,b) => a.name.localeCompare(b.name));
+    const items = [...mods.values()].filter(isMissionSpecificMod).sort((a,b) => a.name.localeCompare(b.name));
     $('requiredMods').replaceChildren(...items.map(addon => {
       const row = node('li');
       row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
       return row;
     }));
-    $('modsStatus').textContent = [coverage, status || (!items.length ? 'No mods listed for this mission.' : '')].filter(Boolean).join(' ');
+    $('modsStatus').textContent = [coverage, status || (!items.length ? 'No mission-specific mods listed.' : '')].filter(Boolean).join(' ');
   }
   render([], 'Checking Workshop dependencies…');
   try {
