@@ -69,6 +69,7 @@ try {
         $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll') $DatabaseSettings
     }
     if ($managed -and $iisTarget) {
+        & (Join-Path $PSScriptRoot 'Install-DesktopMissionTask.ps1') -Checkout $root
         $workerName = "GC Website Worker - $($iisTarget.Name)"
         $existingWorker = Get-ScheduledTask -TaskName $workerName -ErrorAction SilentlyContinue
         if ($existingWorker.State -eq 'Running') { Stop-ScheduledTask -TaskName $workerName }

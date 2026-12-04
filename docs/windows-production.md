@@ -96,6 +96,8 @@ if ($LASTEXITCODE -eq 0) { .\Launch.cmd }
 
 On the managed game host, run **Launch.cmd once as the Windows account that provisioned PostgreSQL** to enroll full updates. Use an already elevated command prompt. The updater and worker use passwordless S4U scheduled tasks and can run while the account is signed out. Enrollment writes machine-encrypted database settings under the protected updater installation directory. The limited worker task receives only its own database login.
 
+For website submission launches, sign in to Windows on the game host using that same account. The worker starts the **GC Website Desktop Mission** task in that account's interactive session. The dedicated server writes its live output to a visible console there. If the account is signed out, sign in and retry the submission.
+
 On each push to main, the updater verifies the GitHub package digest, fast-forwards the checkout and runs the same launcher used by Launch.cmd. The launcher applies database migrations and runtime grants, rebuilds the worker, installs the matching IIS package with the host settings, and starts the worker in its own scheduled task. GitHub verifies the live revision, database readiness, Discord Member role lookup and a worker heartbeat after the launcher finishes. See `.local/managed-release.log` for launcher output. **Explore > Diagnostics > Refresh from GitHub** requests the same update. The separate managed PostgreSQL recovery task checks the cluster at startup and every two minutes.
 
 ### Manually requested website operations
