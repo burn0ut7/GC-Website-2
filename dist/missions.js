@@ -234,7 +234,7 @@ async function start() {
     const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
-      import('./mission-addons.mjs?v=4'),
+      import('./mission-addons.mjs?v=verified-runtime-1'),
       import('./mission-presentation.mjs?v=faction-labels-1')
     ]);
     ({addonGroups,isMissionSpecificMod}=addons);
@@ -277,11 +277,9 @@ function showLaunchProgress() {
 
 async function showMods(m) {
   const metadata = m.metadata || {};
-  const fallback = addonGroups(metadata).required;
-  const coverage = metadata.addonCoverage === 'editorCapture'
-    ? 'Includes mods recorded by the mission editor. The runtime list has not been reviewed.'
-    : !metadata.requiredAddonIds?.length && !metadata.generated
-      ? 'Only package and terrain dependencies are known for this mission.' : '';
+  const unverified = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions'
+    && metadata.addonCoverage !== 'runtime';
+  const fallback = unverified || metadata.addonCoverage === 'runtime' ? [] : addonGroups(metadata).required;
   function render(workshop, status) {
     const mods = new Map(fallback.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
     for (const mod of workshop)
@@ -292,13 +290,18 @@ async function showMods(m) {
       row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
       return row;
     }));
-    $('modsStatus').textContent = [coverage, status || (!items.length ? 'No mission-specific mods listed.' : '')].filter(Boolean).join(' ');
+    $('modsStatus').textContent = status || (!items.length ? 'No mission-specific mods listed.' : '');
+  }
+  if (unverified) {
+    displayPackSize($('modpackSize'), null);
+    render([], 'This mission is waiting for a verified runtime add-on list.');
+    return;
   }
   render([], 'Checking Workshop dependencies…');
   try {
     const data=await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
     displayPackSize($('modpackSize'),data.size);
-    render(data.mods, data.complete ? '' : 'Some Workshop dependencies could not be verified.');
+    render(data.complete ? data.mods : [], data.complete ? '' : 'The complete Workshop dependency list could not be verified.');
   } catch { displayPackSize($('modpackSize'),null); render([], 'Workshop dependencies are unavailable.'); }
 }
 
@@ -330,9 +333,11 @@ async function showMission(m) {
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;
-  const unavailable = !m.available || !m.scenarioId || meta.missionType==='BROKEN';
+  const missingRuntime = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions'
+    && meta.addonCoverage !== 'runtime';
+  const unavailable = !m.available || !m.scenarioId || meta.missionType==='BROKEN' || missingRuntime;
   $('loadMission').disabled = unavailable;
-  if(unavailable) $('loadMission').title = 'This mission is unavailable for launch.';
+  if(unavailable) $('loadMission').title = missingRuntime ? 'This mission is waiting for a verified runtime add-on list.' : 'This mission is unavailable for launch.';
   if(access.allowed && access.configured!==false && !unavailable && (requestId=sessionStorage.getItem(requestKey))) {
     trackLaunch(true);
     $('launchStatus').textContent = 'Checking launch status…';

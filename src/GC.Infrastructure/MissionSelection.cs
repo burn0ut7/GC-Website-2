@@ -147,6 +147,9 @@ public static class MissionSelection
             metadata=fields.ToJsonString();
         }
         using var parsed = JsonDocument.Parse(metadata);
+        if (repository.Equals(MissionVoting.LocalRepository, StringComparison.OrdinalIgnoreCase) &&
+            (!parsed.RootElement.TryGetProperty("addonCoverage", out var runtimeCoverage) || runtimeCoverage.GetString() != "runtime"))
+            throw new ArgumentException("The runtime addon list has not been verified for this mission.");
         if (parsed.RootElement.TryGetProperty("missionType", out var type) && type.GetString() == "BROKEN")
             throw new ArgumentException("Mission is marked broken");
         var addons = parsed.RootElement.TryGetProperty("requiredAddonIds", out var declared)
