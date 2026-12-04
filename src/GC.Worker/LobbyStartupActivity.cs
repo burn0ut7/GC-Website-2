@@ -16,9 +16,11 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private readonly List<string> order = new();
     private const string Name = @"[\p{L}\p{N}][\p{L}\p{N} ._'&()+:#/-]{0,95}";
     private static readonly Regex download = new(@"\bBACKEND\s*:\s*Addon Download started [0-9A-Fa-f]{16} - (" + Name + @")\s*$");
-    private static readonly Regex percent = new(@"\bBACKEND\s*:\s*(" + Name + @"): \[[= >.-]*\]\s*(100|[1-9]?\d)%");
+    private static readonly Regex percent = new(@"\bBACKEND\s*:\s*(" + Name + @"): \[[= >._-]*\]\s*(100|[1-9]?\d)%");
     private static readonly Regex speed = new(@"\bBACKEND\s*:\s*Download speed (\d+(?:\.\d+)? [KMG]?B/s)\s*$");
-    private static readonly Regex update = new(@"\bBACKEND\s*:\s*Updating ([0-9A-Fa-f]{16}) from ([\d.]{1,20}) to ([\d.]{1,20})\s*$");
+    private static readonly Regex update = new(@"\bBACKEND\s*:\s*Updating ([0-9A-Fa-f]{16}) from [\d.]{1,20} to [\d.]{1,20}\s*$");
+    private static readonly Regex refresh = new(@"^Refreshing Workshop addon (" + Name + @")\.\s*$");
+    private static readonly Regex staleWorkshop = new(@"^Could not verify the latest Workshop release of mounted addon ([0-9A-Fa-f]{16})\.");
     private static readonly Regex planned = new(@"\((\d{1,4}) addons including native dependencies\)");
     private static readonly Regex started = new(@"^Started Reforger PID (\d+)\. Launch diagnostics: (.+?gc-launch\.log)");
     private string? lastPublished;
@@ -77,6 +79,11 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
             Failure = "GC Lobby stopped the server because the published Workshop mission requirements differ from the selected GitHub header.";
             return;
         }
+        if (staleWorkshop.Match(line.Trim()) is { Success: true } stale)
+        {
+            Failure = $"GC Lobby could not verify the latest Workshop release of add-on {stale.Groups[1].Value}.";
+            return;
+        }
         if (line.Contains("GC | Launch | acknowledged id=") &&
             line.Contains(" scenario=" + scenario + " addons=") &&
             Regex.Match(line, @" addons=(\d{1,4})\s*$") is { Success: true } acknowledgement)
@@ -84,6 +91,10 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         var match = planned.Match(line);
         if (line.Contains("Proposed Workshop set for " + scenario) && match.Success)
             Set("plan", $"Workshop plan includes {match.Groups[1].Value} add-ons.");
+        if (line.Trim() == "Checking Workshop for addon updates...")
+            Set("workshop", "Checking Workshop for add-on updates.");
+        if ((match = refresh.Match(line.Trim())).Success)
+            Set("refresh/" + match.Groups[1].Value, $"Refreshing {match.Groups[1].Value} from Workshop.");
         if ((match = started.Match(line)).Success)
         {
             var path = match.Groups[2].Value;
@@ -105,7 +116,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
             if (!messages.ContainsKey("download/" + name)) Set("download/" + name, $"Downloading {name}.");
         }
         if ((match = update.Match(line)).Success)
-            Set("version/" + match.Groups[1].Value, $"Updating add-on {match.Groups[1].Value} from {match.Groups[2].Value} to {match.Groups[3].Value}.");
+            Set("update/" + match.Groups[1].Value, $"Updating add-on {match.Groups[1].Value}.");
         if ((match = percent.Match(line)).Success)
         {
             var name = match.Groups[1].Value.Trim();
