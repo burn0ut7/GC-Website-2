@@ -201,7 +201,11 @@ function pause() {
   transportControls.setPlaying(false);
 }
 function controls(on) {
-  if (!on) { $("timelineCheckpoints").replaceChildren(); $("openExport").disabled = true; }
+  if (!on) {
+    $("timelineCheckpoints").replaceChildren();
+    $("openExport").disabled = true;
+    setTimelineBounds(0, 0);
+  }
   for (const id of ["play", "timeline"])
     $(id).disabled = !on;
 }
@@ -337,7 +341,7 @@ async function load(recording, selectedSummary) {
     );
     $("statistics").textContent =
       `Recording event counts\n${JSON.stringify(info.recordTypes, null, 2)}`;
-    $("timeline").min = info.fromMs;
+    setTimelineBounds(info.fromMs, info.untilMs);
     eventLimit = 100;
     for await (const part of recordingWindows(info, base, get, signal)) {
       if (signal.aborted) return;
@@ -351,7 +355,7 @@ async function load(recording, selectedSummary) {
       renderFactions(!first);
       renderActors();
       renderEvents();
-      $("timeline").max = loadedUntil;
+      $("timeline").style.setProperty("--buffered", part.complete ? "100%" : timelinePercent(loadedUntil));
       renderCheckpoints();
       if (first) fit();
       controls(true);
@@ -900,11 +904,27 @@ function updateEvents() {
     );
   }
 }
+function setTimelineBounds(start, end) {
+  const timeline = $("timeline");
+  timeline.min = start;
+  timeline.max = end;
+  timeline.value = start;
+  timeline.style.setProperty("--buffered", "0%");
+  timeline.style.setProperty("--played", "0%");
+  $("clock").textContent = `0:00 / ${time(end - start)}`;
+  timeline.setAttribute("aria-valuetext", $("clock").textContent);
+}
+
+function timelinePercent(position) {
+  const duration = summary.untilMs - summary.fromMs;
+  return duration > 0 ? (position - summary.fromMs) / duration * 100 + "%" : "0%";
+}
+
 function renderCheckpoints() {
   const container = $("timelineCheckpoints");
   container.replaceChildren();
   if (!model || !summary || !checked("timelineCombat")) return;
-  const duration = loadedUntil - summary.fromMs;
+  const duration = summary.untilMs - summary.fromMs;
   if (duration <= 0) return;
   const fragment = document.createDocumentFragment();
   for (const point of combatCheckpoints(model)) {
@@ -958,8 +978,10 @@ function update() {
     renderActorFaction(title.nextElementSibling, title, model.actors.get(title.dataset.actor));
   }
   $("timeline").value = clock;
+  $("timeline").style.setProperty("--played", timelinePercent(clock));
   $("clock").textContent =
     `${displayTime(clock)} / ${time(summary.durationMs)}`;
+  $("timeline").setAttribute("aria-valuetext", $("clock").textContent);
   updateEvents();
   draw();
   const actor = model.actors.get(selected);

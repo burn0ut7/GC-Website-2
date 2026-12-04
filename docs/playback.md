@@ -16,8 +16,8 @@ lower bitrates. If the recording still exceeds the limit, choose a faster speed.
 ## Progressive loading
 
 The first complete 10-second window enables Play. Remaining 30-second windows
-load in the background, using pages of up to 500 records. The timeline ends at
-the loaded boundary; playback waits there until more data arrives. Loaded state
+load in the background, using pages of up to 500 records. The timeline shows the full recording duration from the start. Its buffered
+segment grows as windows arrive, and playback waits at the loaded boundary. Loaded state
 is retained from the beginning so actor baselines are not invented. Filters,
 colors, selection and playhead survive window updates. This is progressive
 loading within the existing memory limit, not unlimited streaming or random

@@ -454,7 +454,26 @@ pre {
 @media (min-width: 1101px) { .activity { grid-column: 3; } }
 
 .timeline-track { position: relative; flex: 1; min-width: 80px; }
-.timeline-track #timeline { display: block; width: 100%; margin: 0; }
+.timeline-track #timeline {
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(to right, #d6bc72 var(--played, 0%), #818a77 var(--played, 0%) var(--buffered, 0%), #424a3e var(--buffered, 0%)) center / calc(100% - 16px) 5px no-repeat;
+}
+#timeline::-webkit-slider-runnable-track { background: transparent; }
+#timeline::-moz-range-track { background: transparent; }
+#timeline::-moz-range-progress { background: transparent; }
+#timeline::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #d6bc72; }
+#timeline::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #d6bc72; }
+@media (forced-colors: active) {
+  .timeline-track #timeline { appearance: auto; background: revert; }
+  #timeline::-webkit-slider-thumb { appearance: auto; }
+}
 #timelineCheckpoints { position: absolute; inset: 0 8px; pointer-events: none; }
 .timeline-checkpoint { position: absolute; width: 10px; min-width: 0; height: 10px; padding: 0; border: 0; background: transparent; transform: translateX(-50%); pointer-events: auto; }
 .timeline-checkpoint::after { content: ''; position: absolute; left: 4px; top: 1px; width: 2px; height: 8px; background: currentColor; }
