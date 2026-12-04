@@ -157,7 +157,7 @@ public static class MissionCatalog
     private static readonly string CatalogPlays = $"""
         WITH plays AS MATERIALIZED (
             SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
-            FROM gc.catalog_sessions WHERE catalog_id IS NOT NULL AND play_status IS NOT NULL
+            FROM ({MissionSessionLinks.Query}) s WHERE catalog_id IS NOT NULL AND play_status IS NOT NULL
             GROUP BY catalog_id
         )
         """;
@@ -317,7 +317,7 @@ public static class MissionCatalog
     public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var query = db.CreateCommand($"""
-            WITH plays AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND play_status IS NOT NULL)
+            WITH plays AS (SELECT * FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND play_status IS NOT NULL)
             SELECT count(*), {AverageCompletedSeconds},
                 (SELECT count(DISTINCT p.identity) FROM plays JOIN gc.mission_players p USING(server_id,mission_id))
             FROM plays
@@ -351,7 +351,7 @@ public static class MissionCatalog
                  LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
                      WHERE value->>'faction'=w.key AND (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision
                      ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners
-            FROM gc.catalog_sessions s WHERE catalog_id=$1 AND play_status IS NOT NULL
+            FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND play_status IS NOT NULL
                 AND ($3='' OR play_status=$3) AND ($4::bigint IS NULL OR started_at >= $4)
              )
             SELECT * FROM plays WHERE $5='' OR strpos(lower(concat_ws(' ',to_char(to_timestamp(started_at) AT TIME ZONE 'UTC','YYYY-MM-DD Mon DD YYYY HH24:MI'),
@@ -382,8 +382,8 @@ public static class MissionCatalog
 
     public static async Task<object> Statistics(NpgsqlDataSource db,Guid catalog,Guid? server,CancellationToken ct)
     {
-        await using var q=db.CreateCommand("""
-            WITH sessions AS (SELECT * FROM gc.catalog_sessions WHERE catalog_id=$1 AND ($2::uuid IS NULL OR server_id=$2)),
+        await using var q=db.CreateCommand($"""
+            WITH sessions AS (SELECT * FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND ($2::uuid IS NULL OR server_id=$2)),
             players AS (SELECT p.* FROM gc.mission_players p JOIN sessions s USING(server_id,mission_id))
             SELECT (SELECT count(*) FROM sessions),(SELECT count(DISTINCT identity) FROM players),
                 (SELECT count(DISTINCT (t.server_id,t.recording_id)) FROM gc.telemetry_batches t JOIN sessions s USING(server_id,mission_id)),
@@ -403,15 +403,15 @@ public static class MissionCatalog
         if (search.Length > 200) throw new ArgumentException("Invalid search");
         if(offset<0||offset>100000)throw new ArgumentException("Invalid page");
         await using var q=db.CreateCommand($"""
-            WITH ids AS (
-                SELECT server_id,mission_id FROM gc.catalog_sessions WHERE ($1::uuid IS NULL OR catalog_id=$1) AND ($2::uuid IS NULL OR server_id=$2)
+            WITH linked_sessions AS ({MissionSessionLinks.Query}), ids AS (
+                SELECT server_id,mission_id FROM linked_sessions WHERE ($1::uuid IS NULL OR catalog_id=$1) AND ($2::uuid IS NULL OR server_id=$2)
                 UNION SELECT server_id,mission_id FROM gc.mission_batches WHERE $1 IS NULL AND ($2 IS NULL OR server_id=$2)
                 UNION SELECT server_id,mission_id FROM gc.telemetry_batches WHERE $1 IS NULL AND mission_id IS NOT NULL AND ($2 IS NULL OR server_id=$2)
             )
             SELECT i.server_id,i.mission_id,coalesce(s.started_at,b.started_at) AS started,s.metadata,coalesce(s.link_status,'unlinked'),
                 ARRAY(SELECT DISTINCT recording_id FROM gc.telemetry_batches t WHERE t.server_id=i.server_id AND t.mission_id=i.mission_id ORDER BY recording_id LIMIT 50),
                 m.id,m.name,coalesce(map_identity.name,nullif(m.metadata->'data'->>'map',''))
-            FROM ids i LEFT JOIN gc.catalog_sessions s USING(server_id,mission_id)
+            FROM ids i LEFT JOIN linked_sessions s USING(server_id,mission_id)
             LEFT JOIN LATERAL (SELECT min(started_at) AS started_at,min(world) AS world FROM gc.mission_batches b WHERE b.server_id=i.server_id AND b.mission_id=i.mission_id) b ON true
             LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
             LEFT JOIN LATERAL (

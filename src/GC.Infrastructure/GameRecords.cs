@@ -95,7 +95,7 @@ public static class GameRecords
                     UNION SELECT target FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
                     UNION SELECT c->>'identity' FROM jsonb_array_elements(s.metadata->'commanders') c
                 ) refs WHERE ref<>'' AND EXISTS(SELECT 1 FROM gc.mission_players known WHERE known.identity=ref))
-            FROM (SELECT 1) anchor LEFT JOIN gc.catalog_sessions s ON s.server_id=$1 AND s.mission_id=$2
+            FROM (SELECT 1) anchor LEFT JOIN ({MissionSessionLinks.Query}) s ON s.server_id=$1 AND s.mission_id=$2
             LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
             """);
         q.Parameters.AddWithValue(server);q.Parameters.AddWithValue(session);
