@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Npgsql;
 
 namespace GC.Web;
@@ -160,22 +161,39 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         if(!await row.ReadAsync(ct))return false;
         var id=row.GetGuid(0);
         var channel=row.GetString(1);
-        // Plain text prevents mention pings and does not require Embed Links.
-        string Value(int index,int limit)
+        static string Shorten(string input,int limit)
         {
-            var value=System.Text.RegularExpressions.Regex.Replace(row.GetString(index),@"\s+"," ").Trim();
-            return string.Concat(value.EnumerateRunes().Take(limit).Select(r=>r.ToString()));
+            var value=Regex.Replace(input,@"\s+"," ").Trim();
+            var clipped=string.Concat(value.EnumerateRunes().Take(limit).Select(r=>r.ToString()));
+            return clipped.Length<value.Length ? clipped+"…" : clipped;
         }
-        var action=row.IsDBNull(6) ? Value(4,100).Replace('-', ' ') : Value(6,120);
-        if (row.GetString(4) is "auto-admin" or "linked-auto-admin") action="Admin access granted";
-        var target=Value(5,280);
+        static string Escape(string value) => Regex.Replace(value,@"[\\*_`~|<>\[\]]",m=>"\\"+m.Value);
+        var code=row.GetString(4);
+        var label=row.IsDBNull(6) ? code.Replace('-', ' ') : row.GetString(6);
+        if (code is "auto-admin" or "linked-auto-admin") label="Admin access granted";
+        var target=row.GetString(5);
         // Entity resources identify the unit or item. The full audit retains engine IDs and coordinates.
-        if (row.GetString(4) is "gm-take-control" or "gear-spawn" or "vehicle-spawn")
+        if (code is "gm-take-control" or "gear-spawn" or "vehicle-spawn")
         {
-            var prefab=System.Text.RegularExpressions.Regex.Match(target,@"\bprefab=(?:\{[^}]+\})?([^\s\]]+)");
+            var prefab=Regex.Match(target,@"\bprefab=(?:\{[^}]+\})?([^\s\]]+)");
             if(prefab.Success) target=Path.GetFileNameWithoutExtension(prefab.Groups[1].Value).Replace('_',' ');
         }
-        var content=$"**{Value(2,16)} admin action**\nActor: {Value(3,90)}\nAction: {action}\nTarget: {target}";
+        var subject="**"+Escape(Shorten(row.GetString(3),64))+"**";
+        if (row.GetString(2)=="Website") subject="Website · "+subject;
+        target=Escape(Shorten(target,100));
+        var content=code switch
+        {
+            "admin-login" => $"{subject} logged in as admin",
+            "gm-enter" => $"{subject} entered Game Master",
+            "gm-take-control" => $"{subject} took control of {target}",
+            "gm-spawn" => $"{subject} spawned {target}",
+            "gm-resupply" => $"{subject} resupplied {target}",
+            "gm-delete" => $"{subject} deleted {target}",
+            "gm-move" => $"{subject} moved {target}",
+            "gm-teleport" => $"{subject} teleported {target}",
+            "gm-heal" => $"{subject} healed or repaired {target}",
+            _ => $"{subject} · {Escape(Shorten(label,100))} → {target}"
+        };
         await row.CloseAsync();
         using var client=Client(clients,config);
         using var response=await client.PostAsJsonAsync($"channels/{channel}/messages",new {
