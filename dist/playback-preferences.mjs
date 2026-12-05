@@ -59,7 +59,7 @@ export function playbackPreferences(doc = document, storage = null) {
     }
   }, {passive: true});
   doc.documentElement.addEventListener('pointerleave', () => panelButtons.forEach(button => button.classList.remove('edge-near')));
-  let markerFaction = typeof state.controls?.mapFaction === "string" ? state.controls.mapFaction : "";
+  let markerFaction = typeof state.controls?.mapFaction === "string" ? state.controls.mapFaction : "@all";
   apply(state.controls,state.sections);
   function save() {
     state.controls=Object.fromEntries(controls.map(el=>[key(el),value(el)]));
@@ -86,6 +86,6 @@ export function playbackPreferences(doc = document, storage = null) {
     unitEnabled:id=>typeof units.exceptions[id]==='boolean'?units.exceptions[id]:units.default,
     setUnit(id,enabled) { units.exceptions[id]=enabled;saveUnits(); },
     allUnits(enabled) { units.default=enabled;units.exceptions={};saveUnits(); },
-    reset() { state={panels:state.panels,panelControlsVersion:2};markerFaction="";apply(defaults,defaultSections);units.default=true;units.exceptions={};saveUnits();save(); }
+    reset() { state={panels:state.panels,panelControlsVersion:2};markerFaction="@all";apply(defaults,defaultSections);units.default=true;units.exceptions={};saveUnits();save(); }
   };
 }

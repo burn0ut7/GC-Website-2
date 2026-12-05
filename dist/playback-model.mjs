@@ -453,3 +453,31 @@ export function mapStateAt(model, faction, time) {
   const index = latest(states, time);
   return index < 0 ? null : states[index].data;
 }
+
+
+// Each faction snapshot already contains the markers visible to everyone.
+// Rebuild the union only when the active snapshot changes (including a backward seek).
+export const allMarkerFactions = "@all";
+const mergedMaps = new WeakMap();
+export function visibleMapState(model, faction, time) {
+  if (faction !== allMarkerFactions) return mapStateAt(model, faction, time);
+  const snapshots = [];
+  for (const key of model.mapStates.keys()) {
+    const state = mapStateAt(model, key, time);
+    if (state) snapshots.push(state);
+  }
+  if (!snapshots.length) return null;
+  const cached = mergedMaps.get(model);
+  if (cached?.snapshots.length === snapshots.length && snapshots.every((s,i) => s === cached.snapshots[i]))
+    return cached.state;
+  function unique(field) {
+    const items = new Map();
+    for (const snapshot of snapshots)
+      for (const item of snapshot[field]) items.set(JSON.stringify(item), item);
+    return [...items.values()];
+  }
+  const state = {markers:unique("markers"), shapes:unique("shapes"),
+    markersAvailable:snapshots.some(s => s.markersAvailable), drawingsAvailable:snapshots.some(s => s.drawingsAvailable)};
+  mergedMaps.set(model, {snapshots,state});
+  return state;
+}

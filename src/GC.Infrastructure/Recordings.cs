@@ -69,6 +69,25 @@ public static class Recordings
                 metadata = doc.RootElement.Clone();
             }
         }
+        var playerNames = new Dictionary<string, string>();
+        if (includeRevisions && metadata is JsonElement headerData &&
+            headerData.TryGetProperty("missionId", out var missionId) && missionId.TryGetGuid(out var mission))
+        {
+            await using var names = new NpgsqlCommand("""
+                SELECT DISTINCT ON (identity) identity,name FROM (
+                    SELECT identity,name,1 priority,0 sequence FROM gc.mission_players WHERE server_id=$1 AND mission_id=$2
+                    UNION ALL
+                    SELECT p.identity,p.name,0,e.sequence FROM gc.session_events e
+                    CROSS JOIN LATERAL (VALUES (e.actor,e.detail::jsonb->>'actorName'),
+                                              (e.target,e.detail::jsonb->>'targetName')) p(identity,name)
+                    WHERE server_id=$1 AND mission_id=$2 AND e.event_type<>'admin'
+                ) names WHERE identity<>'' AND name<>'' AND identity<>name
+                ORDER BY identity,priority DESC,sequence DESC
+                """, connection, transaction);
+            names.Parameters.AddWithValue(server); names.Parameters.AddWithValue(mission);
+            await using var reader = await names.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token)) playerNames.Add(reader.GetString(0), reader.GetString(1));
+        }
         var types = new Dictionary<string, long>();
         await using (var query = new NpgsqlCommand("""
             SELECT item.key, sum(item.value::bigint)::bigint FROM gc.telemetry_batches b
@@ -91,7 +110,7 @@ public static class Recordings
         return new { recordingId = recording, allBatchesPresent = allPresent, closed, droppedRecords = drops,
             status = pending > 0 ? "pending" : rejected > 0 || drops > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
             validatedBatches = count, revisions, receipts, fromMs = from, untilMs = until, durationMs = until - from,
-            recordCount = records, spawnedEntityCount = entityCount, recordTypes = types, metadata };
+            recordCount = records, spawnedEntityCount = entityCount, recordTypes = types, playerNames, metadata };
     }
 
     public static async Task<object> Range(NpgsqlDataSource database, string archive, Guid server, Guid recording,

@@ -9,7 +9,7 @@ import {
   buildModel,
   appendRecords,
   latest,
-  mapStateAt,
+  visibleMapState, allMarkerFactions,
   actorAt,
   actorNameAt,
   shotAt,
@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=telemetry-roster-2";
+} from "./playback-model.mjs?v=names-and-markers-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -38,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingBatches } from "./playback-loader.mjs?v=telemetry-roster-2";
+import { recordingBatches } from "./playback-loader.mjs?v=names-and-markers-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -342,6 +342,7 @@ async function load(recording, selectedSummary) {
       }
       roster.parentElement.hidden = !roster.childElementCount;
     }
+    const players = Object.entries(info.playerNames ?? {}).map(([identity, name]) => ({identity, name}));
     if (automatic) {
       const rows = [];
       for (const revision of info.revisions) {
@@ -349,7 +350,7 @@ async function load(recording, selectedSummary) {
         for (const event of batch) rows.push(event);
       }
       if (rows.length !== info.recordCount) throw new Error("Incomplete replay data.");
-      model = buildModel(rows);
+      model = buildModel(rows, players);
       enabled = new Set(model.actors.keys());
       renderFactions();
       renderMapFactions();
@@ -383,7 +384,7 @@ async function load(recording, selectedSummary) {
       if (signal.aborted) return;
       const first = !model;
       const previousActors = new Set(model?.actors.keys() ?? []);
-      if (first) model = buildModel([]);
+      if (first) model = buildModel([], players);
       appendRecords(model, part.rows);
       loadedUntil = part.until;
       loadedCount = part.count;
@@ -422,6 +423,15 @@ async function load(recording, selectedSummary) {
     );
     if (document.body.hasAttribute("data-viewer-check")) {
       seek(info.untilMs);
+      const identities = new Set(), named = new Set();
+      for (const actor of model.actors.values()) for (const {data} of actor.states) {
+        if (!data.playerIdentity) continue;
+        identities.add(data.playerIdentity);
+        if (data.playerName || model.names.get(data.playerIdentity)) named.add(data.playerIdentity);
+      }
+      const mapLayers = [...model.mapStates].map(([faction, rows]) => ({faction, snapshots:rows.length,
+        maxMarkers:rows.reduce((n,r) => Math.max(n,r.data.markers.length),0),
+        maxShapes:rows.reduce((n,r) => Math.max(n,r.data.shapes.length),0)}));
       const maps = await get("/api/playback/maps", signal);
       const ruha = maps.find(m => m.worldSuffix.toLowerCase() === "worlds/ruha.ent");
       let ruhaPreviews;
@@ -438,7 +448,7 @@ async function load(recording, selectedSummary) {
         }
       }
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
-        ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        players:{recorded:identities.size,named:named.size}, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
       return;
@@ -712,7 +722,7 @@ async function loadPlayers(recording, signal) {
         throw new Error("Invalid player pagination.");
       after = page.nextAfter;
     } while (after);
-    model.names = new Map(players.map(p => [p.identity, p.name]));
+    for (const player of players) if (player.name) model.names.set(player.identity, player.name);
     renderCheckpoints();
     $("statistics").textContent +=
       `\n\nMission totals (latest, not seek time)\n${players.map((p) => `${p.name || p.identity}\n${JSON.stringify(p.counters, null, 2)}`).join("\n\n") || "No player statistics received."}`;
@@ -728,19 +738,19 @@ async function loadPlayers(recording, signal) {
 
 function renderMapFactions() {
   const selected = preferences.markerFaction();
-  $("mapFaction").replaceChildren();
+  $("mapFaction").replaceChildren(new Option("All factions", allMarkerFactions));
   for (const key of [...model.mapStates.keys()].sort()) {
     const option = document.createElement("option");
     option.value = key;
     option.textContent = key || "Everyone";
     $("mapFaction").append(option);
   }
-  $("mapFaction").value = model.mapStates.has(selected) ? selected : "";
+  $("mapFaction").value = model.mapStates.has(selected) ? selected : allMarkerFactions;
   $("mapFaction").disabled = !model.mapStates.size;
 }
 let mapCoverageState;
 function drawRecordedMap() {
-  const state = mapStateAt(model, $("mapFaction").value, clock);
+  const state = visibleMapState(model, $("mapFaction").value, clock);
   const coverage = state ?? Boolean(model.mapStates.size);
   if (coverage !== mapCoverageState) {
     mapCoverageState = coverage;
@@ -1273,10 +1283,12 @@ function paintRecordingAtClock() {
   drawRecordedMap();
   const woundedBadge = iconImage(unconsciousIcon);
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
-  const labelSize = checked("labels") ? unitLabelSize(view.scale, worldScale) : 0;
+  const showLabels = checked("labels");
+  const scaledLabel = unitLabelSize(view.scale, worldScale);
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
+    const labelSize = showLabels ? (state.data.playerIdentity ? Math.max(11, scaledLabel) : scaledLabel) : 0;
     const color = colorFor(state.faction);
     const p = screen(state.position);
     let labelBounds = null;
