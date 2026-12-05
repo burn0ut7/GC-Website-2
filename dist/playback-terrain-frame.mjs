@@ -59,7 +59,7 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
 }
 
 export function drawGroundLayers(raster, images, options) {
-  const relief = options.terrainRelief && images.ocean && images.relief;
+  const relief = options.terrainRelief && images.relief;
   raster(relief || images.base, relief ? 1 : 0.7);
   raster((options.terrainWater && images.inlandWater) || images.ocean);
   if (options.terrainWater && !images.inlandWater) raster(images.waterGeometry);

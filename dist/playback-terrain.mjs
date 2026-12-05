@@ -8,7 +8,7 @@ export function drawStaticMap(ctx, view, width, height, scene) {
     const b = mapConfig.bounds,
       p = screen([b[0], 0, b[3]]);
     const natural =
-      checked("terrainRelief") && naturalImages.ocean && naturalImages.relief;
+      checked("terrainRelief") && naturalImages.relief;
     ctx.globalAlpha = natural ? 1 : 0.7;
     if (natural || mapImage)
       ctx.drawImage(

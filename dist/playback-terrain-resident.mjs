@@ -125,7 +125,7 @@ export class ResidentTerrain {
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
     const extent = [view.x-dx,view.z-dz,view.x+dx,view.z+dz];
     const visible = this.query?.(extent) ?? [];
-    const textured = Boolean(options.terrainRelief && images.relief && images.ocean);
+    const textured = Boolean(options.terrainRelief && images.relief);
     this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(view.scale,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
       separateGround:true,

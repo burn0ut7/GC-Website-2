@@ -64,7 +64,7 @@ Playback matches the exported scenario's world suffix. A different mission path 
 
 Everon/Kolguyev use 8 m height samples, real 4 m ground-color averages and 4096-pixel scenery/water layers (3.125 m per pixel). Very narrow water features can be smaller than this grid. Arland retains its existing 1 m layer grid. All water depths come from the engine's terrain and water surfaces; vegetation is layered above water and submerged scenery fades by its measured depth.
 
-The file-only terrain reconstruction experiment is not used for water, heights or scene classification. Reading source texture/TOPO bytes is still part of preparation, while Workbench remains the authority for resolved world data.
+Archive-derived packages can include elevation contours from native height tiles and a `natural.relief` image assembled from the terrain color tiles. Playback can display that relief independently of an ocean layer. Archive-derived relief can retain the map's native artwork where water coverage is uncertain. Workbench supplies resolved water depths, scenery and object previews for detailed packages.
 
 
 ## Anizay installed-mod example

@@ -342,7 +342,7 @@ class LegacyTerrainRenderer {
         (r-x)*view.scale,(t-z)*view.scale,width,height);
     };
     if(this.vectors) {
-      const natural=scene.options.terrainRelief&&scene.naturalImages.ocean&&scene.naturalImages.relief;
+      const natural=scene.options.terrainRelief&&scene.naturalImages.relief;
       ctx.globalAlpha=natural?1:.7;raster(natural||scene.mapImage);ctx.globalAlpha=1;
     }
     this.paintFrames(ctx,view,width,height,'image');
