@@ -28,6 +28,10 @@ export function eventSummary(event) {
       label = scope === 'true' ? 'Enable recording' : 'Disable recording';
       context = '';
     }
+    if (scope === 'workspace' && action === 'admin-tools' && result === 'view opened') label = 'Opened admin tools';
+    if (action === 'session-log' && result === 'view opened') label = 'Viewed session logs';
+    if (['auto-admin','linked-auto-admin'].includes(action) && result === 'accepted') label = 'Admin access granted';
+    if (action === 'game-master' && result === 'dispatched') label = 'Requested Game Master mode';
     if (action === 'gm-take-control') {
       label = 'Game Master unit control';
       context = prefab(scope.match(/\bprefab=(?:\{[^}]+\})?([^\s\]]+)/)?.[1]) || scope;

@@ -32,6 +32,7 @@ internal static class SiteOperations
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/admin-audit", CheckAdminAudit);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}/voice", CheckPlaybackVoice);
         group.MapGet("/diagnostics/session/{server:guid}/{mission:guid}", CheckSession);
@@ -57,6 +58,38 @@ internal static class SiteOperations
             await AdminActionFeed.Record(http,"Requested catalog refresh","Mission catalog");
             return Results.Accepted();
         });
+    }
+
+    private static async Task<IResult> CheckAdminAudit(NpgsqlDataSource db,CancellationToken ct)
+    {
+        // Operational counts only. Player names, identities, audit details and moderation reasons stay private.
+        await using var query=db.CreateCommand("""
+            SELECT now(),(SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='scheduler'),
+                (SELECT max(received_at) FROM gc.ingest_receipts WHERE stream='session'),
+                (SELECT max(processed_at) FROM gc.ingest_receipts WHERE stream='session' AND status='projected'),
+                (SELECT count(*) FROM gc.ingest_receipts WHERE stream='session' AND status IN ('failed','rejected')
+                    AND received_at>now()-interval '1 day'),
+                (SELECT count(*) FROM gc.delivery_failures WHERE stream='session'),
+                (SELECT max(occurred_at) FROM gc.admin_action_posts WHERE origin='Game'),
+                (SELECT max(occurred_at) FROM gc.admin_action_posts WHERE origin='Game' AND message_id IS NOT NULL);
+            SELECT CASE WHEN action IN ('auto-admin','linked-auto-admin','admin-login','admin-tools','session-log','game-master')
+                        THEN action WHEN action LIKE 'gm-%' THEN 'gm-actions' ELSE 'other' END,
+                count(*),count(*) FILTER(WHERE feed_visible),count(*) FILTER(WHERE message_id IS NOT NULL),
+                max(occurred_at)
+            FROM gc.admin_action_posts WHERE origin='Game' AND occurred_at>now()-interval '1 day'
+            GROUP BY 1 ORDER BY 1
+            """);
+        await using var rows=await query.ExecuteReaderAsync(ct);
+        await rows.ReadAsync(ct);
+        DateTime? Time(int index) => rows.IsDBNull(index)?null:rows.GetDateTime(index);
+        var pipeline=new {checkedAt=Time(0),workerHeartbeat=Time(1),lastSessionReceived=Time(2),lastSessionProjected=Time(3),
+            failedBatchesLastDay=rows.GetInt64(4),sessionDeliveryFailures=rows.GetInt64(5),
+            lastGameAudit=Time(6),lastPostedGameAction=Time(7)};
+        var actions=new List<object>();
+        await rows.NextResultAsync(ct);
+        while(await rows.ReadAsync(ct)) actions.Add(new {action=rows.GetString(0),recorded=rows.GetInt64(1),
+            eligibleForDiscord=rows.GetInt64(2),posted=rows.GetInt64(3),lastSeen=Time(4)});
+        return Results.Ok(new {pipeline,actions});
     }
 
     private static async Task<IResult> CheckSession(Guid server, Guid mission, NpgsqlDataSource db, CancellationToken ct)

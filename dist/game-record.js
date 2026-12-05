@@ -1,4 +1,4 @@
-import {eventSummary, elapsed} from './session-events.mjs?v=admin-visibility-1';
+import {eventSummary, elapsed} from './session-events.mjs?v=admin-access-2';
 import {factionName} from './faction-name.mjs';
 import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 

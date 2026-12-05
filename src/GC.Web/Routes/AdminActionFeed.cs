@@ -167,6 +167,7 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             return string.Concat(value.EnumerateRunes().Take(limit).Select(r=>r.ToString()));
         }
         var action=row.IsDBNull(6) ? Value(4,100).Replace('-', ' ') : Value(6,120);
+        if (row.GetString(4) is "auto-admin" or "linked-auto-admin") action="Admin access granted";
         var target=Value(5,280);
         // Entity resources identify the unit or item. The full audit retains engine IDs and coordinates.
         if (row.GetString(4) is "gm-take-control" or "gear-spawn" or "vehicle-spawn")
