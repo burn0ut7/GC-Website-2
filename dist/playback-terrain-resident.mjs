@@ -148,8 +148,9 @@ export class ResidentTerrain {
     const interval = contourIntervalForScale(view.scale);
     const contours = visible.filter(r => r.layer === 'contours' && r.kind !== 0 && r.kind % interval === 0);
     const index = interval * 5;
-    this.draw(contours.filter(r => r.kind % index !== 0), view, width, height, 1.2, textured ? .78 : .82);
-    this.draw(contours.filter(r => r.kind % index === 0), view, width, height, 1.8, .96);
+    const style = contourStyle(view.scale, textured);
+    this.draw(contours.filter(r => r.kind % index !== 0), view, width, height, style.minorWidth, style.minorOpacity);
+    this.draw(contours.filter(r => r.kind % index === 0), view, width, height, style.indexWidth, style.indexOpacity);
     this.compositor.resume();
   }
 

@@ -517,8 +517,12 @@ export class BakedTerrain {
       if (liveContours) this.paintOverviewContours(render, cache, bounds, density, view, width, height, dpr);
       else {
         const contour = images["contours" + contourIntervalForScale(view.scale)] ?? images.contours10 ?? images.contours20 ?? images.contours5;
-        if (contour) render.drawImage(contour, 0, 0, contour.naturalWidth ?? contour.width,
-          contour.naturalHeight ?? contour.height, x, y, w, h);
+        if (contour) {
+          render.globalAlpha = contour.naturalWidth ? .55 : 1;
+          render.drawImage(contour, 0, 0, contour.naturalWidth ?? contour.width,
+            contour.naturalHeight ?? contour.height, x, y, w, h);
+          render.globalAlpha = 1;
+        }
       }
     }
     if (this.gpu && render.textureRevision !== uploads && render.gl.getError() !== render.gl.NO_ERROR)

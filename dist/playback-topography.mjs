@@ -25,11 +25,13 @@ export function contourIntervalForScale(scale) {
 
 // Brown index/intermediate hierarchy follows topographic-map conventions.
 export function contourStyle(scale, textured = false) {
+  const indexOpacity = textured ? .58 : .62, minorOpacity = textured ? .36 : .4;
   return {
-    indexColor: `rgba(165, 135, 83, ${textured ? .92 : .96})`,
-    minorColor: `rgba(155, 125, 78, ${textured ? .78 : .82})`,
-    indexWidth: 1.8,
-    minorWidth: 1.2,
+    indexOpacity, minorOpacity,
+    indexColor: `rgba(143, 116, 74, ${indexOpacity})`,
+    minorColor: `rgba(134, 108, 70, ${minorOpacity})`,
+    indexWidth: 1.5,
+    minorWidth: 1.0,
     visible: true,
     labels: scale >= (textured ? 1.6 : .8),
     labelColor: textured ? 'rgba(185, 157, 108, .65)' : '#a58a5d',

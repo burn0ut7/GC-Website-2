@@ -568,7 +568,8 @@ pre {
 .baked-terrain-canvas { right:auto; bottom:auto; transform-origin:0 0; will-change:transform; }
 .terrain-preview { position:absolute; top:0; left:0; max-width:none; pointer-events:none; transform-origin:0 0; will-change:transform; }
 .terrain-preview[hidden], .baked-terrain-canvas[hidden] { display:none; }
-#map { position:relative; }
+.map-overview-image { z-index:1; }
+#map { position:relative; z-index:1; }
 
 /* Navigation overlays the map: hiding it exposes real map pixels, not a spacer.
    Keep geometry stable across the idle transition to avoid a terrain rebuild. */

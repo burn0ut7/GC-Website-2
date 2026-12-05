@@ -34,7 +34,8 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
     if (geometry?.contours) geometry.contours();
     else {
       const selected = images["contours" + contourIntervalForScale(scale)];
-      raster(selected ?? images.contours10 ?? images.contours20 ?? images.contours5);
+      const contour = selected ?? images.contours10 ?? images.contours20 ?? images.contours5;
+      raster(contour, contour?.naturalWidth ? .55 : 1);
     }
   }
   if (options.terrainPower) {

@@ -30,7 +30,7 @@ function stroke(out,p,color,width,closed){
 }
 // Contour strips use two shared screen-space offsets per segment instead of round fans.
 function contourStroke(out, points, previous, next) {
-  const color = [.64, .52, .31], n = points.length / 2;
+  const color = [.55, .45, .28], n = points.length / 2;
   const normal = (a,b) => {
     const ax = a < 0 ? previous[0] : points[a*2], az = a < 0 ? previous[1] : points[a*2+1];
     const bx = b === n ? next[0] : points[b*2], bz = b === n ? next[1] : points[b*2+1];
