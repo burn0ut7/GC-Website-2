@@ -47,7 +47,7 @@ public static class OutboxDelivery
                 // Retry telemetry rejected by the older decoder immediately on upgrade.
                 await using(var failures=database.CreateCommand("""
                     SELECT filename FROM gc.delivery_failures WHERE server_id=$1 AND stream=$2 AND next_attempt_at>now()
-                      AND NOT (stream='telemetry' AND error_code='invalid_source')
+                      AND NOT (stream='telemetry' AND error_code IN ('invalid_source','invalid_payload'))
                     """))
                 {
                     failures.Parameters.AddWithValue(server);failures.Parameters.AddWithValue(source.Key);
@@ -73,7 +73,11 @@ public static class OutboxDelivery
                         if(source.Key=="telemetry") invalidCode="invalid_payload";
                         await using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
                         {
-                            if(file.Length<=0||file.Length>LobbyBatch.MaximumBytes(source.Key))throw new InvalidDataException("Invalid source size.");
+                            if(file.Length<=0||file.Length>LobbyBatch.MaximumBytes(source.Key))
+                            {
+                                if(source.Key=="telemetry") invalidCode=file.Length==0?"empty_payload":"oversized_payload";
+                                throw new InvalidDataException("Invalid source size.");
+                            }
                             bytes=new byte[(int)file.Length];await file.ReadExactlyAsync(bytes,token);
                         }
                         using var batch=LobbyBatch.Read(bytes);
@@ -91,12 +95,24 @@ public static class OutboxDelivery
                     }
                     catch(Exception error)when(LobbyBatch.IsInvalid(error)||error is IOException or UnauthorizedAccessException)
                     {
+                        if(invalidCode=="invalid_payload" && LobbyBatch.IsInvalid(error))
+                            invalidCode=TelemetryFailureCode(error);
                         await Failure(database,server,source.Key,filename,LobbyBatch.IsInvalid(error)?invalidCode:"source_unavailable",token);
                     }
                 }
             }
         }
         return delivered;
+    }
+
+    // Restrict diagnostics to decoder code locations. Exception text may contain player data.
+    internal static string TelemetryFailureCode(Exception error)
+    {
+        var frames=new System.Diagnostics.StackTrace(error).GetFrames()
+            .Where(frame=>frame.GetMethod()?.DeclaringType?.Assembly==typeof(LobbyBatch).Assembly)
+            .Take(5)
+            .Select(frame=>$"{frame.GetMethod()!.Name}@{frame.GetILOffset():X}");
+        return "decoder_"+error.GetType().Name+"_"+string.Join("/",frames);
     }
 
     private static async Task Failure(NpgsqlDataSource database,Guid server,string stream,string filename,string error,CancellationToken token)

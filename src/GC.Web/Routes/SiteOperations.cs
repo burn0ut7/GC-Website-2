@@ -127,13 +127,24 @@ internal static class SiteOperations
               WHERE server_id=$1 AND stream='telemetry' GROUP BY status,error_code
             UNION ALL
             SELECT 'outbox', 'failed', error_code, count(*) FROM gc.delivery_failures
-              WHERE server_id=$1 AND stream='telemetry' GROUP BY error_code
+              WHERE server_id=$1 AND stream='telemetry' GROUP BY error_code;
+            SELECT t.recording_id, f.error_code, count(*), min(f.filename)
+            FROM (SELECT DISTINCT recording_id FROM gc.telemetry_batches WHERE server_id=$1 AND mission_id=$2) t
+            JOIN gc.delivery_failures f ON f.server_id=$1 AND f.stream='telemetry'
+                AND f.filename ~ ('^'||t.recording_id::text||'-telemetry-[0-9]+[.](json|l2t)$')
+            GROUP BY t.recording_id,f.error_code ORDER BY t.recording_id,f.error_code
             """);
         query.Parameters.AddWithValue(server);
+        query.Parameters.AddWithValue(mission);
         await using var reader = await query.ExecuteReaderAsync(ct);
         var serverTelemetry = new List<object>();
         while (await reader.ReadAsync(ct))
             serverTelemetry.Add(new { stage=reader.GetString(0), status=reader.GetString(1), error=reader.GetString(2), batches=reader.GetInt64(3) });
+        var recordingFailures = new List<object>();
+        await reader.NextResultAsync(ct);
+        while(await reader.ReadAsync(ct))
+            recordingFailures.Add(new {recording=reader.GetGuid(0),error=reader.GetString(1),
+                batches=reader.GetInt64(2),example=reader.GetString(3)});
         var history = session.GetProperty("streams").GetProperty("history");
         var phases = new List<string>();
         if (history.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("phases", out var entries) &&
@@ -145,7 +156,7 @@ internal static class SiteOperations
                     phases.Add(name);
         }
         return Results.Ok(new { server, mission, phases, recordings=session.GetProperty("recordingIds"),
-            sessionReceipts=session.GetProperty("receipts"), serverTelemetry });
+            sessionReceipts=session.GetProperty("receipts"), recordingFailures, serverTelemetry });
     }
 
     private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,
