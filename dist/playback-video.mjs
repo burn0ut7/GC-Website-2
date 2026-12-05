@@ -1,9 +1,8 @@
 import { ArrayBufferTarget, Muxer } from "./vendor/mp4-muxer-5.2.2.mjs";
 
-const byteLimit = 20_000_000;
 const yieldTask = () => new Promise(resolve => setTimeout(resolve, 0));
 
-export async function exportVideo({ durationMs, speed, prepare, render, signal, progress }) {
+export async function exportVideo({ durationMs, speed, prepare, render, signal, progress, byteLimit = 20_000_000 }) {
   if (!globalThis.VideoEncoder || !globalThis.VideoFrame)
     throw new Error("This browser cannot export MP4 video. Try a current desktop browser with H.264 encoding.");
   const seconds = Math.max(1 / 24, durationMs / speed / 1000);
@@ -62,5 +61,5 @@ export async function exportVideo({ durationMs, speed, prepare, render, signal, 
     }
     bitrate = Math.max(1000, Math.floor(bitrate * .55));
   }
-  throw new Error("This recording exceeds 20 MB at this speed. Increase the export speed and try again.");
+  throw new Error("This recording exceeds the video size limit at this speed.");
 }

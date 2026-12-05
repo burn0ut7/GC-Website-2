@@ -14,6 +14,7 @@ on:
           - check-playback
           - check-playback-voice
           - check-admin-audit
+          - check-aar-replay
           - check-session
           - admin-action-channel
       server:
@@ -61,7 +62,7 @@ jobs:
               gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
-            diagnostics|check-admin-audit|admin-action-channel) ;;
+            diagnostics|check-admin-audit|check-aar-replay|admin-action-channel) ;;
             check-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -92,6 +93,10 @@ jobs:
           fi
           if [[ "$OPERATION" == check-admin-audit ]]; then
             curl -fsS --max-time 20 -H "Authorization: Bearer $token" "$audience/diagnostics/admin-audit" | jq .
+            exit 0
+          fi
+          if [[ "$OPERATION" == check-aar-replay ]]; then
+            curl -sS --max-time 110 -H "Authorization: Bearer $token" "$audience/diagnostics/aar-replay" | jq -e '. as $r | $r, ($r.videoBytes > 0 and $r.videoBytes <= 10000000)'
             exit 0
           fi
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi

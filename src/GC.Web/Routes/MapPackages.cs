@@ -284,12 +284,14 @@ public sealed class MapPackages(string root)
             catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException or ArgumentException or OverflowException)
             { return Results.BadRequest(new { error = error is InvalidDataException ? error.Message : "Invalid map manifest or asset data." }); }
         }).RequireAuthorization(MapManagementRequirement.Policy).RequireRateLimiting("intake");
-        app.MapGet("/map-packages/{id}/{revision}/{**asset}", (string id, string revision, string asset) =>
-        {
-            if (!Id.IsMatch(id) || !Regex.IsMatch(revision, "^[a-f0-9]{64}$") || !Asset.IsMatch(asset) || asset == "manifest.json") return Results.NotFound();
-            var path = Path.Combine(root, id, revision, asset.Replace('/', Path.DirectorySeparatorChar));
-            return File.Exists(path) ? Results.File(path, asset.EndsWith(".json") ? "application/json" : asset.EndsWith(".webp") ? "image/webp" : "image/png") : Results.NotFound();
-        }).RequireAuthorization(SessionReadRequirement.Policy);
+        app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).RequireAuthorization(SessionReadRequirement.Policy);
+    }
+
+    internal IResult ReadAsset(string id,string revision,string asset)
+    {
+        if (!Id.IsMatch(id) || !Regex.IsMatch(revision,"^[a-f0-9]{64}$") || !Asset.IsMatch(asset) || asset=="manifest.json") return Results.NotFound();
+        var path=Path.Combine(rootPath,id,revision,asset.Replace('/',Path.DirectorySeparatorChar));
+        return File.Exists(path)?Results.File(path,asset.EndsWith(".json")?"application/json":asset.EndsWith(".webp")?"image/webp":"image/png"):Results.NotFound();
     }
 
     private static IEnumerable<string> WorldSuffixes(JsonNode map)

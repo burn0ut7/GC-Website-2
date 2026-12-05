@@ -62,7 +62,7 @@ public static class WebMissionLaunch
             await using var query = db.CreateCommand("""
                 SELECT status,requested_at,claimed_at,finished_at,outcome->>'processId',
                        outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested',outcome->>'summary',
-                       outcome->'progress'->'activity',aar_status
+                       outcome->'progress'->'activity',aar_status,aar_thread
                 FROM gc.mission_launch_requests
                 WHERE request_id=$1 AND catalog_id=$2 AND server_id=$3 AND requester_identity=$4
                 """);
@@ -73,6 +73,7 @@ public static class WebMissionLaunch
             await using var row=await query.ExecuteReaderAsync(ct);
             if(!await row.ReadAsync(ct))return Results.NotFound();
             return Results.Ok(new { status=row.GetString(0), queuedAt=row.GetDateTime(1), discord=row.IsDBNull(9)?null:row.GetString(9),
+                aarThreadUrl=row.IsDBNull(10)?null:$"https://discord.com/channels/{app.Configuration["Discord:GuildId"]}/{row.GetString(10)}",
                 claimedAt=row.IsDBNull(2)?(DateTime?)null:row.GetDateTime(2),
                 finishedAt=row.IsDBNull(3)?(DateTime?)null:row.GetDateTime(3),
                 processId=row.IsDBNull(4)?null:row.GetString(4),planReadyAt=row.IsDBNull(5)?null:row.GetString(5),

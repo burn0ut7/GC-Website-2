@@ -6,6 +6,19 @@ namespace GC.Infrastructure;
 
 public static class Recordings
 {
+    public static async Task<JsonElement> ExportBatch(NpgsqlDataSource db,string archive,Guid server,Guid recording,int revision,CancellationToken ct)
+    {
+        await using var query=db.CreateCommand("""
+            SELECT r.archive_name,r.byte_count,r.sha256 FROM gc.telemetry_batches b JOIN gc.ingest_receipts r
+              USING(server_id,recording_id,revision) WHERE r.stream='telemetry' AND b.server_id=$1 AND b.recording_id=$2 AND b.revision=$3
+            """);
+        query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(recording);query.Parameters.AddWithValue(revision);
+        await using var row=await query.ExecuteReaderAsync(ct);
+        if(!await row.ReadAsync(ct))throw new InvalidDataException("Missing replay batch.");
+        using var batch=TelemetryBatch.Read(await TelemetryProjection.ReadVerified(archive,row.GetString(0),row.GetInt32(1),row.GetString(2),ct));
+        return batch.RootElement.GetProperty("records").Clone();
+    }
+
     public static async Task<object?> Summary(NpgsqlDataSource database, Guid server, Guid recording, CancellationToken token)
     {
         await using var connection = await database.OpenConnectionAsync(token);

@@ -8,7 +8,7 @@ public static class OutboxDelivery
     public static readonly IReadOnlyDictionary<string,string> Folders=new Dictionary<string,string>
     { ["stats"]="Lobby2Stats",["session"]="Lobby2SessionLogs",["history"]="Lobby2History",["telemetry"]="Lobby2Telemetry" };
 
-    public static async Task<int> Deliver(NpgsqlDataSource database,string profile,string archive,Guid? expectedServer,CancellationToken token)
+    public static async Task<int> Deliver(NpgsqlDataSource database,string profile,string archive,Guid? expectedServer,CancellationToken token,bool localLaunchProfile=false)
     {
         if(!Path.IsPathFullyQualified(profile)||!Path.IsPathFullyQualified(archive)||expectedServer==Guid.Empty)
             throw new ArgumentException("Delivery requires absolute paths and a server identity.");
@@ -20,6 +20,17 @@ public static class OutboxDelivery
         if(!Guid.TryParse((await File.ReadAllTextAsync(identityPath,token)).Trim(),out var server)||server==Guid.Empty||
             (expectedServer.HasValue && expectedServer.Value!=server))
             throw new InvalidDataException("Profile server identity does not match delivery configuration.");
+        if(localLaunchProfile)
+        {
+            await using var bind=database.CreateCommand("""
+                UPDATE gc.mission_launch_requests SET aar_capture_server=$1 WHERE server_id=$2 AND aar_replay_enabled
+                AND aar_status IS NOT NULL AND aar_capture_server IS NULL AND status IN ('running','completed')
+                AND claimed_at>now()-interval '1 day'
+                """);
+            bind.Parameters.AddWithValue(server);
+            bind.Parameters.AddWithValue(MissionLaunchQueue.LocalLobby);
+            await bind.ExecuteNonQueryAsync(token);
+        }
         var delivered=0;
         foreach(var source in Folders)
         {

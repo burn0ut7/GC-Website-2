@@ -98,13 +98,14 @@ public sealed class MissionAarPosts(NpgsqlDataSource db, IHttpClientFactory clie
         }
         await using var update = new NpgsqlCommand("""
             UPDATE gc.mission_launch_requests SET aar_status=$2,aar_channel=$3,aar_thread=$4,aar_message=$5,
-                aar_attempts=$6,aar_next_attempt=now()+interval '30 seconds' WHERE request_id=$1
+                aar_attempts=$6,aar_next_attempt=now()+interval '30 seconds',aar_guild=$7 WHERE request_id=$1
             """,connection,tx);
         update.Parameters.AddWithValue(request);
         update.Parameters.AddWithValue(status);
         foreach (var value in new[]{channel,thread,message})
             update.Parameters.Add(new NpgsqlParameter { NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text, Value=(object?)value??DBNull.Value });
         update.Parameters.AddWithValue(attempts);
+        update.Parameters.AddWithValue(config["Discord:GuildId"]??"");
         await update.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
     }

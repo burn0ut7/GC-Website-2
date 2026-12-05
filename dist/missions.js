@@ -435,6 +435,11 @@ async function monitor() {
     if(report.status==='completed' && report.discord==='pending')
       $('launchStatus').textContent='Mission loaded. Waiting for the Discord post…';
     else finish(report.status);
+    if(report.discord==='posted' && report.aarThreadUrl) {
+      const thread=node('a','Open Discord AAR thread');
+      thread.href=report.aarThreadUrl;
+      $('launchStatus').append(' · ',thread);
+    }
     const entries=[[report.queuedAt,'Website queued the mission.'],
       [report.claimedAt,'Game host received the mission and began launch preparation.'],
       [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],

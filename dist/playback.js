@@ -320,12 +320,26 @@ async function load(recording, selectedSummary) {
     if (!info.recordCount || !Number.isFinite(info.fromMs) || !Number.isFinite(info.untilMs))
       throw new Error("No recorded events are available yet.");
     const partial = !info.closed || !info.allBatchesPresent || info.status === "pending";
-    if (info.recordCount > 100000 || info.durationMs > 7200000)
+    const automatic = document.body.hasAttribute("data-aar-render");
+    if (!automatic && (info.recordCount > 100000 || info.durationMs > 7200000))
       throw new Error(
         "This first playback viewer supports up to 100,000 records or two hours per recording.",
       );
     summary = info;
     const mapReady = loadMap(info, recording, signal);
+    if (automatic) {
+      const rows = [];
+      for (let revision = 0; revision < info.validatedBatches; revision++) {
+        const batch = await get("/render/batches/" + revision, signal, 64 * 1024 * 1024, 60000);
+        for (const event of batch) rows.push(event);
+      }
+      if (rows.length !== info.recordCount) throw new Error("Incomplete replay data.");
+      model = buildModel(rows);
+      enabled = new Set(model.actors.keys());
+      await mapReady;
+      await renderVideo(true);
+      return;
+    }
     clock = info.fromMs;
     loadedUntil = info.fromMs;
     const impacts =
@@ -388,6 +402,7 @@ async function load(recording, selectedSummary) {
     void mapReady.then(() => { if (!signal.aborted) $("openExport").disabled = !model; });
   } catch (e) {
     if (signal.aborted) return;
+    if (document.body.hasAttribute("data-aar-render")) await fetch("/render/error",{method:"POST",body:e.message});
     pause();
     message(
       (e.name === "TimeoutError"
@@ -1549,12 +1564,15 @@ dialog.onclose = clearDownload;
 
 $("exportForm").onsubmit = async event => {
   event.preventDefault();
-  if (exportJob || !model || $("openExport").disabled) return;
+  await renderVideo(false);
+};
+async function renderVideo(automatic) {
+  if (exportJob || !model || (!automatic && $("openExport").disabled)) return;
   exportJob = new AbortController();
   const signal = AbortSignal.any([exportJob.signal, abort.signal]);
   const saved = { clock, view, playing, recording: current };
   const start = summary.fromMs;
-  const speed = $("exportSpeed").valueAsNumber;
+  const speed = automatic ? 10 : $("exportSpeed").valueAsNumber;
   const progress = text => { $("exportStatus").textContent = text; };
   clearDownload();
   pause();
@@ -1567,6 +1585,7 @@ $("exportForm").onsubmit = async event => {
     const { exportVideo } = await import("./playback-video.mjs");
     const blob = await exportVideo({
       durationMs: summary.untilMs - start, speed, signal, progress,
+      byteLimit: automatic ? 10_000_000 : undefined,
       async prepare(w, h) {
         width = canvas.width = background.width = output.width = w;
         height = canvas.height = background.height = output.height = h;
@@ -1599,12 +1618,18 @@ $("exportForm").onsubmit = async event => {
         paint.drawImage(canvas, 0, 0);
       },
     });
+    if (automatic) {
+      const receipt = await fetch("/render/video",{method:"POST",body:blob,signal});
+      if (!receipt.ok) throw new Error("Could not save rendered replay.");
+      return;
+    }
     download.href = URL.createObjectURL(blob);
     download.download = `${recordingTitle(current).replace(/[<>:"/\\|?*]/g, "_")} - ${speed}x.mp4`;
     download.hidden = false;
     progress(`Ready · ${(blob.size / 1e6).toFixed(2)} MB`);
     download.focus();
   } catch (error) {
+    if (automatic) throw error;
     progress(signal.aborted ? "Export canceled." : error.message);
   } finally {
     exportJob = null;
@@ -1619,7 +1644,7 @@ $("exportForm").onsubmit = async event => {
     $("exportSpeed").disabled = $("startExport").disabled = false;
     $("closeExport").textContent = "Close";
   }
-};
+}
 function togglePlayback() {
   if ($("play").disabled || !summary) return;
   if (playing) {

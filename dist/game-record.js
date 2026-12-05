@@ -285,6 +285,7 @@ async function showSession(server,id){
     }
   }else actions.append(el('span','Playback unavailable'));
   if(s.catalogId)actions.append(link('View mission',missionUrl(s.catalogId)));
+  if(s.aarThreadUrl)actions.append(link('Open Discord AAR thread',s.aarThreadUrl));
   void access.then(allowed=>{if(allowed)actions.append(deleteControl(server,id,name,s.startedAt,()=>location.assign('/sessions')));});
   cards(record,[['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);
   const inspect=sessionInspector();

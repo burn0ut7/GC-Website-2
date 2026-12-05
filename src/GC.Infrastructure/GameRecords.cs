@@ -94,7 +94,9 @@ public static class GameRecords
                     SELECT actor AS ref FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
                     UNION SELECT target FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
                     UNION SELECT c->>'identity' FROM jsonb_array_elements(s.metadata->'commanders') c
-                ) refs WHERE ref<>'' AND EXISTS(SELECT 1 FROM gc.mission_players known WHERE known.identity=ref))
+                ) refs WHERE ref<>'' AND EXISTS(SELECT 1 FROM gc.mission_players known WHERE known.identity=ref)),
+                (SELECT 'https://discord.com/channels/'||aar_guild||'/'||aar_thread FROM gc.mission_launch_requests
+                 WHERE aar_capture_server=$1 AND aar_session=$2 AND aar_status='posted')
             FROM (SELECT 1) anchor LEFT JOIN ({MissionSessionLinks.Query}) s ON s.server_id=$1 AND s.mission_id=$2
             LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
             """);
@@ -103,6 +105,7 @@ public static class GameRecords
         if(summary is null && r.IsDBNull(0) && r.GetInt64(5)==0)return null;
         return new {serverId=server,sessionId=session,catalogId=r.IsDBNull(1)?(Guid?)null:r.GetGuid(1),
             missionName=r.IsDBNull(2)?null:r.GetString(2),startedAt=r.IsDBNull(3)?(long?)null:r.GetInt64(3),
-            metadata=r.IsDBNull(4)?(JsonElement?)null:Json(r,4),recordedPlayers=r.GetInt64(5),totals=Json(r,6),profileIdentities=r.GetFieldValue<string[]>(7),summary};
+            metadata=r.IsDBNull(4)?(JsonElement?)null:Json(r,4),recordedPlayers=r.GetInt64(5),totals=Json(r,6),profileIdentities=r.GetFieldValue<string[]>(7),
+            aarThreadUrl=r.IsDBNull(8)?null:r.GetString(8),summary};
     }
 }
