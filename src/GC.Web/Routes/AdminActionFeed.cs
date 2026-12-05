@@ -65,6 +65,10 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             lookup.Parameters.AddWithValue(guild);
             var tracked=await lookup.ExecuteScalarAsync(ct) as string;
             var channels=await client.GetFromJsonAsync<JsonElement>($"guilds/{guild}/channels",ct);
+            var categories=channels.EnumerateArray().Where(c=>c.GetProperty("type").GetInt32()==4 &&
+                string.Concat(c.GetProperty("name").GetString()!.Where(char.IsLetterOrDigit)).ToLowerInvariant() is "adminpen" or "adminspen").ToArray();
+            if(categories.Length!=1) return Results.Conflict(new {error="Cannot uniquely identify the Admin Pen category."});
+            var parent=categories[0].GetProperty("id").GetString()!;
             var room=channels.EnumerateArray().FirstOrDefault(c=>c.GetProperty("id").GetString()==tracked);
             var named=channels.EnumerateArray().Where(c=>c.GetProperty("name").GetString()==ChannelName).ToArray();
             if(named.Length>1 || (named.Length==1 && room.ValueKind!=JsonValueKind.Undefined && named[0].GetProperty("id").GetString()!=tracked))
@@ -74,23 +78,23 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             if(room.ValueKind==JsonValueKind.Undefined)
             {
                 using var created=await client.PostAsJsonAsync($"guilds/{guild}/channels",new {
-                    name=ChannelName,type=0,topic="Live Global Conflicts game and website admin actions.",permission_overwrites=rules
+                    name=ChannelName,type=0,parent_id=parent,topic="Live Global Conflicts game and website admin actions.",permission_overwrites=rules
                 },ct);
                 created.EnsureSuccessStatusCode();
                 room=await created.Content.ReadFromJsonAsync<JsonElement>(ct);
                 action="Created audit channel";
             }
-            else if(!Verified(room,guild,member,bot))
+            else if(!Verified(room,guild,member,bot,parent))
             {
                 if(room.GetProperty("id").GetString()!=tracked || room.GetProperty("type").GetInt32()!=0)
                     return Results.Conflict(new {error="An unmanaged channel already uses the admin-logs name."});
-                using var changed=await client.PatchAsJsonAsync($"channels/{tracked}",new {name=ChannelName,permission_overwrites=rules},ct);
+                action=InCategory(room,parent) ? "Updated audit channel permissions" : "Moved audit channel to Admin Pen";
+                using var changed=await client.PatchAsJsonAsync($"channels/{tracked}",new {name=ChannelName,parent_id=parent,permission_overwrites=rules},ct);
                 changed.EnsureSuccessStatusCode();
                 room=await changed.Content.ReadFromJsonAsync<JsonElement>(ct);
-                action="Updated audit channel permissions";
             }
-            if (!Verified(room,guild,member,bot))
-                return Results.Conflict(new {error="Discord did not confirm Member read access and bot-only posting."});
+            if (!Verified(room,guild,member,bot,parent))
+                return Results.Conflict(new {error="Discord did not confirm Admin Pen placement, Member read access and bot-only posting."});
             var id=room.GetProperty("id").GetString()!;
             await using var save=new NpgsqlCommand("""
                 INSERT INTO gc.admin_action_channel(guild,channel) VALUES($1,$2)
@@ -109,7 +113,7 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             audit.Parameters.AddWithValue(action!="Verified audit channel permissions");
             var receipt=(Guid)(await audit.ExecuteScalarAsync(ct))!;
             await tx.CommitAsync(ct);
-            return Results.Ok(new {guild,channel=id,memberRole=member,action,receipt});
+            return Results.Ok(new {guild,channel=id,category=categories[0].GetProperty("name").GetString(),parentId=parent,memberRole=member,action,receipt});
         }
         catch(HttpRequestException e)
         {
@@ -117,9 +121,12 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         }
     }
 
-    static bool Verified(JsonElement channel,string guild,string member,string bot)
+    static bool InCategory(JsonElement channel,string parent) =>
+        channel.TryGetProperty("parent_id",out var id) && id.GetString()==parent;
+
+    static bool Verified(JsonElement channel,string guild,string member,string bot,string parent)
     {
-        if(channel.GetProperty("type").GetInt32()!=0 || channel.GetProperty("name").GetString()!=ChannelName) return false;
+        if(!InCategory(channel,parent) || channel.GetProperty("type").GetInt32()!=0 || channel.GetProperty("name").GetString()!=ChannelName) return false;
         var rules=channel.GetProperty("permission_overwrites").EnumerateArray().ToArray();
         bool Matches(string id,int type,ulong allow,ulong deny) => rules.Any(rule=>
             rule.GetProperty("id").GetString()==id && rule.GetProperty("type").GetInt32()==type &&
