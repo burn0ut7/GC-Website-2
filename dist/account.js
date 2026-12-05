@@ -67,6 +67,9 @@ async function loadAccount(){
   $('#authState').hidden=true;
   $('#profile').hidden=false;
   showSection();loadRoles();loadSteam();
+  fetch('/api/mission-launch/access',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(access=>{
+    if(access?.records){const sessions=$('#playedSessionsLink');sessions.href='/sessions?mine=true';sessions.hidden=false;}
+  }).catch(()=>{});
 
  }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
 
@@ -136,6 +139,11 @@ async function loadSteam(){
   const profileLink=$('#playerStatsLink');
   profileLink.hidden=connection.status!=='matched';
   if(!profileLink.hidden)profileLink.href='/players?identity='+encodeURIComponent(connection.armaIdentity);
+  const sessions=$('#playedSessionsLink');
+  if(sessions.getAttribute('href')!=='/sessions?mine=true'){
+    sessions.hidden=profileLink.hidden;
+    if(!sessions.hidden)sessions.href='/account/player?identity='+encodeURIComponent(connection.armaIdentity)+'#sessions';
+  }
   $('#steamState').textContent=linked?'Connected':enabled?'Not connected':'Not configured';$('#steamState').classList.toggle('connected',linked);
 
   

@@ -90,28 +90,44 @@ async function showPlayers(){
 }
 async function showSessions(){
   heading('Sessions','');$('subtitle').hidden=true;
-  const fields=[['time','Time'],['mission','Mission name'],['map','Map'],['outcome','Outcome'],['duration','Duration']];
+  const fields=[['mission','Mission'],['time','Played'],['map','Map'],['players','Players'],['duration','Duration'],['outcome','Outcome']];
   let sort=fields.some(([key])=>key===params.get('sort'))?params.get('sort'):'time';
-  let direction=params.get('direction')==='asc'?'asc':'desc',mine=params.get('mine')==='true',search=params.get('search')||'',cursor=null,version=0;
-  const controls=el('div');controls.className='session-controls';
-  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('aria-label','Session scope');
+  let direction=params.get('direction')==='asc'?'asc':'desc',mine=params.get('mine')==='true',cursor=null,version=0;
+  const controls=el('div');controls.className='session-scope';
+  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Session scope');
   const all=el('button','All sessions'),my=el('button','My sessions');tabs.append(all,my);
-  const form=el('form'),input=el('input'),apply=el('button','Search');input.type='search';input.maxLength=200;input.placeholder='Search mission, map or outcome';input.setAttribute('aria-label',input.placeholder);input.value=params.get('search')||'';
-  form.append(input,apply);controls.append(tabs,form);record.append(controls);
-  const notice=el('p');notice.className='muted';notice.hidden=true;record.append(notice);
+  controls.append(tabs);record.append(controls);
+  const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
+  const form=$('sessionFilters').content.firstElementChild.cloneNode(true);
+  panel.append(form);
+  const {search:input,period,status,replay}=form.elements;
+  input.value=params.get('search')||'';
+  for(const select of [period,status,replay]){
+    const value=params.get(select.name);
+    if([...select.options].some(option=>option.value===value))select.value=value;
+    select.onchange=()=>reload();
+  }
+  const notice=el('p');notice.className='muted';notice.hidden=true;panel.append(notice,$('status'));
   const manage=await canDeleteSessions();
   let editing=false;
-  const body=table(record,['',...fields.map(([,label])=>label),...(manage?['Manage']:[])]);
+  const body=table(panel,[...fields.map(([,label])=>label),'Replay',...(manage?['Manage']:[])]);
   const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
   if(manage){
     const toggle=el('button','Manage sessions');toggle.setAttribute('aria-pressed','false');controls.append(toggle);manageHead.hidden=true;
     toggle.onclick=()=>{editing=!editing;toggle.setAttribute('aria-pressed',String(editing));manageHead.hidden=!editing;
       for(const tr of body.rows)tr.lastElementChild.hidden=!editing;};
   }
-  body.parentElement.querySelector('th').setAttribute('aria-label','Playback');
-  GCTables.controls(body.closest('table'),{keys:[null,...fields.map(([key])=>key),null],input,state:{sort,direction},
-    change:q=>{sort=q.sort;direction=q.direction;search=q.search;reload();}});
-  const empty=el('p'),more=el('button','Show more');empty.hidden=true;more.hidden=true;record.append(empty,more);
+  GCTables.controls(body.closest('table'),{keys:[...fields.map(([key])=>key),null,null],input,state:{sort,direction},
+    change:q=>{sort=q.sort;direction=q.direction;reload();}});
+  const clear=form.querySelector('[type=reset]');
+  form.onreset=e=>{
+    e.preventDefault();
+    input.value=period.value=status.value=replay.value='';
+    reload();input.focus();
+  };
+  const more=el('button','Show more');more.hidden=true;panel.append(more);
+  const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
+  const statusLabels={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
   function draw(s){
     const m=s.metadata||{},name=s.missionName||m.missionName||'Untitled session',ids=s.recordingIds||[];
     let play;
@@ -119,27 +135,54 @@ async function showSessions(){
     else if(ids.length>1)play=link('▶',sessionUrl({...s,sessionId:s.missionId})+'#playback');
     else {play=el('button','▶');play.disabled=true;}
     play.className='session-play';play.title=ids.length?'Play '+name:'No replay telemetry has been indexed for this session.';play.setAttribute('aria-label',play.title);
-    const tr=row(body,[play,link(date(s.startedAt),sessionUrl({...s,sessionId:s.missionId})),s.catalogId?link(name,missionUrl(s.catalogId)):name,s.map||'—',m.outcome||'—',duration(m.observedSeconds)]);
+    const title=el('div');title.append(link(name,sessionUrl({...s,sessionId:s.missionId})));
+    const details=el('small',statusLabels[s.status]||s.status);
+    if(s.catalogId){
+      if(details.textContent)details.append(' · ');
+      details.append(link('Mission details',missionUrl(s.catalogId)));
+    }
+    if(details.textContent)title.append(details);
+    let played='Date unrecorded';
+    if(s.startedAt!=null){
+      const start=new Date(s.startedAt*1000),today=start.toDateString()===new Date().toDateString();
+      played=(today?'Today':start.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+' · '+start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+    }
+    const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),outcomes[m.outcome]||m.outcome||'—',play]);
     if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,reload));}
   }
   async function load(reset=false){
     const request=++version;
-    if(reset){cursor=null;body.replaceChildren();empty.hidden=true;}
+    if(reset){cursor=null;body.replaceChildren();}
     more.disabled=true;more.hidden=true;$('status').textContent='Loading…';
-    const query=new URLSearchParams({sort,direction,mine:String(mine),search,offset:String(cursor??0)});
-    const address=new URLSearchParams(query);address.delete('offset');history.replaceState(null,'','/sessions?'+address);
+    const address=new URLSearchParams();
+    if(mine)address.set('mine','true');
+    if(sort!=='time'||direction!=='desc'){address.set('sort',sort);address.set('direction',direction);}
+    if(input.value.trim())address.set('search',input.value.trim());
+    for(const select of [period,status,replay])if(select.value)address.set(select.name,select.value);
+    clear.disabled=!(input.value||period.value||status.value||replay.value);
+    history.replaceState(null,'','/sessions'+(address.size?'?'+address:''));
+    const query=new URLSearchParams(address);
+    query.delete('period');
+    if(period.value){
+      const start=new Date();start.setHours(0,0,0,0);
+      const end=new Date(start);end.setDate(end.getDate()+1);
+      start.setDate(start.getDate()-({today:0,week:6,month:29}[period.value]));
+      query.set('since',start.getTime()/1000);query.set('before',end.getTime()/1000);
+    }
+    query.set('offset',cursor??0);
     all.setAttribute('aria-pressed',String(!mine));my.setAttribute('aria-pressed',String(mine));
     notice.hidden=true;
     try{
       const [data,steam]=await Promise.all([get(api+'/sessions?'+query),mine?get('/api/account/steam'):Promise.resolve(null)]);
       if(request!==version)return;
       data.sessions.forEach(draw);cursor=data.nextOffset;more.hidden=cursor==null;
-      empty.textContent=mine?'No matching sessions for your linked game account.':'No matching sessions.';empty.hidden=body.children.length!==0;
+      const count=body.rows.length;
+      $('status').textContent=count?(cursor==null?count+' session'+(count===1?'':'s'):count+' sessions shown'):
+        (mine?'No matching sessions for your linked game account.':'No matching sessions.');
       if(steam && steam.connection.status!=='matched'){
         const messages={not_linked:'Link your Steam account to find your sessions.',awaiting_server:'Your Steam account is linked. Sessions will appear once a server confirms your game identity.',conflict:'Your game identity could not be matched uniquely. Check your linked account.'};
-        notice.replaceChildren(document.createTextNode(messages[steam.connection.status]||'Your game identity is not matched yet.'),document.createTextNode(' '),link('Account settings','/account.html'));notice.hidden=false;
+        notice.replaceChildren(document.createTextNode(messages[steam.connection.status]||'Your game identity is not matched yet.'),document.createTextNode(' '),link('Connected accounts','/account.html#connections'));notice.hidden=false;
       }
-      $('status').textContent='';
     }catch(error){if(request===version){$('status').textContent=error.message;more.hidden=cursor==null;}}
     finally{if(request===version)more.disabled=false;}
   }
@@ -163,6 +206,11 @@ async function showPlayer(identity){
     return content;
   }
   const overall=panel('Overall stats'),history=panel('Sessions played'),records=panel('Records');
+  if(ownProfile){
+    void get('/api/mission-launch/access').then(access=>{
+      if(access.records)history.querySelector('h2').after(link('Browse my sessions','/sessions?mine=true'));
+    }).catch(()=>{});
+  }
   const roles=panel('Discord roles'),roleList=el('p','Loading roles…'),changed=el('small');
   roles.append(roleList,changed);
   let loadingRoles=false;
@@ -180,7 +228,7 @@ async function showPlayer(identity){
   panels.at(-1)[0].addEventListener('click',refreshRoles);
   document.addEventListener('visibilitychange',refreshRoles);
   setInterval(refreshRoles,20000);
-  panels[0][0].click();
+  panels[location.hash==='#sessions'?1:0][0].click();
   const totals=table(overall,['Statistic','Category','Total']);
   for(const [group,fields] of groups){
     for(const [key,label] of Object.entries(fields)){

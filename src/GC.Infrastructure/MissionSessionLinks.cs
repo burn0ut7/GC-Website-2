@@ -11,7 +11,7 @@ internal static class MissionSessionLinks
             SELECT server_id,mission_id,min(started_at) started_at FROM gc.mission_batches GROUP BY server_id,mission_id
             UNION ALL
             SELECT t.server_id,t.mission_id,min((t.header::jsonb->>'startedAt')::bigint)
-            FROM gc.telemetry_batches t WHERE NOT EXISTS (
+            FROM gc.telemetry_batches t WHERE t.mission_id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM gc.mission_batches b WHERE b.server_id=t.server_id AND b.mission_id=t.mission_id)
             GROUP BY t.server_id,t.mission_id
         ), headers AS (
@@ -35,7 +35,7 @@ internal static class MissionSessionLinks
                 {{Path("metadata->'repositoryFacts'->>'resolvedWorld'")}} resolved_key
             FROM gc.catalog_missions
         )
-        SELECT h.server_id,h.mission_id,h.started_at,h.metadata,
+        SELECT h.server_id,h.mission_id,h.started_at,h.metadata,h.world_resource,
             CASE WHEN c.matches=1 THEN c.id END catalog_id,
             CASE WHEN c.matches=1 THEN c.reason WHEN c.matches>1 THEN 'ambiguous' ELSE 'unmatched' END link_status,
             CASE WHEN h.metadata->>'status' IN ('running','completed','interrupted','crashed') THEN h.metadata->>'status'

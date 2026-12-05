@@ -429,9 +429,9 @@ public static class MissionCatalog
             playerSeconds=r.IsDBNull(3)?(double?)null:r.GetDouble(3),kills=r.IsDBNull(4)?(decimal?)null:r.GetFieldValue<decimal>(4),deaths=r.IsDBNull(5)?(decimal?)null:r.GetFieldValue<decimal>(5)};
     }
 
-    public static async Task<object> Sessions(NpgsqlDataSource db,Guid? catalog,Guid? server,int offset,CancellationToken ct, string search = "", string sort = "time", bool ascending = false, Guid? user = null, SessionMapIdentity[]? maps = null)
+    public static async Task<object> Sessions(NpgsqlDataSource db,Guid? catalog,Guid? server,int offset,CancellationToken ct, string search = "", string sort = "time", bool ascending = false, Guid? user = null, SessionMapIdentity[]? maps = null, long? since = null, long? before = null, string? status = null, bool replayOnly = false)
     {
-        var order = sort switch { "time" => "started", "mission" => "lower(coalesce(m.name,s.metadata->>'missionName'))", "map" => "lower(coalesce(map_identity.name,nullif(m.metadata->'data'->>'map','')))", "outcome" => "lower(s.metadata->>'outcome')", "duration" => "(s.metadata->>'observedSeconds')::double precision", _ => throw new ArgumentException("Invalid sort") };
+        var order = sort switch { "time" => "started", "players" => "players", "mission" => "lower(coalesce(m.name,s.metadata->>'missionName'))", "map" => "lower(coalesce(map_identity.name,nullif(m.metadata->'data'->>'map','')))", "outcome" => "lower(s.metadata->>'outcome')", "duration" => "(s.metadata->>'observedSeconds')::double precision", _ => throw new ArgumentException("Invalid sort") };
         if (search.Length > 200) throw new ArgumentException("Invalid search");
         if(offset<0||offset>100000)throw new ArgumentException("Invalid page");
         await using var q=db.CreateCommand($"""
@@ -442,16 +442,22 @@ public static class MissionCatalog
             )
             SELECT i.server_id,i.mission_id,coalesce(s.started_at,b.started_at) AS started,s.metadata,coalesce(s.link_status,'unlinked'),
                 ARRAY(SELECT DISTINCT recording_id FROM gc.telemetry_batches t WHERE t.server_id=i.server_id AND t.mission_id=i.mission_id ORDER BY recording_id LIMIT 50),
-                m.id,m.name,coalesce(map_identity.name,nullif(m.metadata->'data'->>'map',''))
+                m.id,m.name,coalesce(map_identity.name,nullif(m.metadata->'data'->>'map','')),s.play_status,
+                CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=i.server_id AND b.mission_id=i.mission_id AND b.stream='stats')
+                     THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=i.server_id AND p.mission_id=i.mission_id) END AS players
             FROM ids i LEFT JOIN linked_sessions s USING(server_id,mission_id)
             LEFT JOIN LATERAL (SELECT min(started_at) AS started_at,min(world) AS world FROM gc.mission_batches b WHERE b.server_id=i.server_id AND b.mission_id=i.mission_id) b ON true
             LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
             LEFT JOIN LATERAL (
                 SELECT CASE WHEN count(DISTINCT entry->>'Name')=1 THEN min(entry->>'Name') END AS name
                 FROM jsonb_array_elements($6::jsonb) entry
-                WHERE right(lower(replace(coalesce(s.metadata->>'world',m.metadata->'data'->>'world',b.world,''),chr(92),'/')),length(entry->>'WorldSuffix'))=lower(replace(entry->>'WorldSuffix',chr(92),'/'))
+                WHERE right(lower(replace(coalesce(nullif(s.world_resource,''),m.metadata->'data'->>'world',b.world,''),chr(92),'/')),length(entry->>'WorldSuffix'))=lower(replace(entry->>'WorldSuffix',chr(92),'/'))
             ) map_identity ON true
             WHERE ($4='' OR strpos(lower(coalesce(m.name,s.metadata->>'missionName','') || ' ' || coalesce(map_identity.name,nullif(m.metadata->'data'->>'map',''),'') || ' ' || coalesce(s.metadata->>'outcome','')),lower($4))>0)
+                AND ($7::bigint IS NULL OR coalesce(s.started_at,b.started_at)>=$7)
+                AND ($8::bigint IS NULL OR coalesce(s.started_at,b.started_at)<$8)
+                AND ($9::text IS NULL OR s.play_status=$9)
+                AND (NOT $10 OR EXISTS (SELECT 1 FROM gc.telemetry_batches t WHERE t.server_id=i.server_id AND t.mission_id=i.mission_id))
                 AND ($5::uuid IS NULL OR EXISTS (
                     SELECT 1 FROM gc.mission_players p
                     JOIN gc.verified_game_identities g ON g.identity::text=p.identity
@@ -462,11 +468,15 @@ public static class MissionCatalog
         q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)catalog??DBNull.Value);q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server??DBNull.Value);q.Parameters.AddWithValue(offset);
         q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)user??DBNull.Value);
         q.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(maps??[]));
+        q.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)since??DBNull.Value);
+        q.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)before??DBNull.Value);
+        q.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)status??DBNull.Value);
+        q.Parameters.AddWithValue(replayOnly);
         var rows=new List<object>();await using var r=await q.ExecuteReaderAsync(ct);
         while(await r.ReadAsync(ct)) {
             if(rows.Count==50)return new {sessions=rows,nextOffset=(int?)(offset+50)};
             rows.Add(new{serverId=r.GetGuid(0),missionId=r.GetGuid(1),startedAt=r.IsDBNull(2)?(long?)null:r.GetInt64(2),metadata=r.IsDBNull(3)?(JsonElement?)null:JsonSerializer.Deserialize<JsonElement>(r.GetString(3)),linkStatus=r.GetString(4),recordingIds=r.GetFieldValue<Guid[]>(5),
-                catalogId=r.IsDBNull(6)?(Guid?)null:r.GetGuid(6),missionName=r.IsDBNull(7)?null:r.GetString(7),map=r.IsDBNull(8)?null:r.GetString(8)});
+                catalogId=r.IsDBNull(6)?(Guid?)null:r.GetGuid(6),missionName=r.IsDBNull(7)?null:r.GetString(7),map=r.IsDBNull(8)?null:r.GetString(8),status=r.IsDBNull(9)?null:r.GetString(9),recordedPlayers=r.IsDBNull(10)?(long?)null:r.GetInt64(10)});
         }
         return new{sessions=rows,nextOffset=(int?)null};
     }

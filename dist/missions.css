@@ -150,3 +150,14 @@
 .session-detail #playback>span {color:#b8b69e}
 
 #dismissLoad {margin-right:auto}
+
+.session-scope {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:20px 0 16px}
+.session-catalog .mission-filter-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.session-catalog :is(th,td) {padding:12px;vertical-align:middle}
+.session-catalog th {background:var(--panel)}
+.session-catalog td:first-child {width:32%;min-width:12rem}
+.session-catalog td:first-child a {font-weight:700;text-underline-offset:3px}
+.session-catalog td:nth-child(2) {min-width:8rem;font-variant-numeric:tabular-nums}
+.session-catalog :is(#status,.muted) {margin:12px;color:var(--muted);font-size:14px}
+.session-catalog>button {margin:12px}
+.session-catalog tbody tr:hover {background:var(--panel)}
