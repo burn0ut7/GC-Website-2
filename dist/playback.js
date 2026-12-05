@@ -7,6 +7,7 @@ import { TerrainRenderer } from "./playback-terrain-client.mjs";
 import { findBuilding, buildingModels, findMapObject } from "./playback-buildings.mjs";
 import {
   buildModel,
+  appendRecords,
   latest,
   mapStateAt,
   actorAt,
@@ -19,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs";
+} from "./playback-model.mjs?v=incremental-history-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -37,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingWindows } from "./playback-loader.mjs";
+import { recordingWindows } from "./playback-loader.mjs?v=incremental-history-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -321,10 +322,6 @@ async function load(recording, selectedSummary) {
       throw new Error("No recorded events are available yet.");
     const partial = !info.closed || !info.allBatchesPresent || info.status === "pending";
     const automatic = document.body.hasAttribute("data-aar-render");
-    if (!automatic && (info.recordCount > 100000 || info.durationMs > 7200000))
-      throw new Error(
-        "This first playback viewer supports up to 100,000 records or two hours per recording.",
-      );
     summary = info;
     const mapReady = loadMap(info, recording, signal);
     if (automatic) {
@@ -366,7 +363,8 @@ async function load(recording, selectedSummary) {
       if (signal.aborted) return;
       const first = !model;
       const previousActors = new Set(model?.actors.keys() ?? []);
-      model = buildModel(part.rows);
+      if (first) model = buildModel([]);
+      appendRecords(model, part.rows);
       loadedUntil = part.until;
       for (const id of model.actors.keys())
         if (!previousActors.has(id) && preferences.unitEnabled(id)) enabled.add(id);
@@ -380,7 +378,7 @@ async function load(recording, selectedSummary) {
       controls(true);
       update();
       message(
-        `${partial ? "Partial recording" : "Ready to play"} · ${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded · ${part.rows.length.toLocaleString()} / ${info.recordCount.toLocaleString()} records${part.complete ? " · checking completeness..." : " · loading more..."}`,
+        `${partial ? "Partial recording" : "Ready to play"} · ${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded · ${part.count.toLocaleString()} / ${info.recordCount.toLocaleString()} records${part.complete ? " · checking completeness..." : " · loading more..."}`,
       );
       // Let the browser paint and accept Play while further windows arrive.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -668,7 +666,7 @@ async function loadPlayers(recording, signal) {
         throw new Error("Invalid player pagination.");
       after = page.nextAfter;
     } while (after);
-    model = buildModel(model.rows, players);
+    model.names = new Map(players.map(p => [p.identity, p.name]));
     renderCheckpoints();
     $("statistics").textContent +=
       `\n\nMission totals (latest, not seek time)\n${players.map((p) => `${p.name || p.identity}\n${JSON.stringify(p.counters, null, 2)}`).join("\n\n") || "No player statistics received."}`;
@@ -801,11 +799,7 @@ function renderFactions(preserve = false) {
       (input) => input.value,
     ),
   );
-  const available = new Set(
-    [...model.actors.values()].flatMap((a) =>
-      a.states.map((s) => factionKey(s.data)),
-    ),
-  );
+  const available = model.factions;
   factions = new Set(
     [...available].filter(
       (key) => preserve && known.has(key) ? previous.has(key) : preferences.factionEnabled(key),

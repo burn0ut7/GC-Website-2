@@ -18,10 +18,9 @@ lower bitrates. If the recording still exceeds the limit, choose a faster speed.
 The first complete 10-second window enables Play. Remaining 30-second windows
 load in the background, using pages of up to 500 records. The timeline shows the full recording duration from the start. Its buffered
 segment grows as windows arrive, and playback waits at the loaded boundary. Loaded state
-is retained from the beginning so actor baselines are not invented. Filters,
+is indexed once as each window arrives so actor baselines and backward seeking remain available. Filters,
 colors, selection and playhead survive window updates. This is progressive
-loading within the existing memory limit, not unlimited streaming or random
-seeking into unloaded data.
+loading. Browser memory usage grows with indexed history.
 
 Each request has a 15-second deadline. Failures show an error and Reload action;
 partially loaded data remains usable. Map imagery and supplemental player
@@ -62,7 +61,7 @@ The map uses GC Lobby's amber spectator badge for unconscious characters and a w
 
 ## Data truth and boundaries
 
-- The first viewer loads a stable closed recording: at most 100,000 records, two hours and 32 MB of returned JSON. Larger recordings need a future indexed/windowed baseline API, not raised limits alone. Range requests remain bounded and cancellable. Missing batches block playback; explicit gaps/drops are marked degraded.
+- The viewer loads bounded, cancellable pages and retains actor and event indexes for the buffered timeline. Missing sequence intervals are marked as gaps.
 - Actor states are precomputed for binary-search seeking, including backward seeks, ownership, seats, death and despawn. Interpolation only joins adjacent continuous samples within one second and never crosses a recorded gap. Paths show only recorded samples in the previous 3 seconds. Last-known positions remain visible until despawn; absent telemetry is not proof of an actor's current state.
 - Players are sampled regularly. Current Lobby2 captures AI incidentally during combat, not a complete AI census. Vehicle transforms and seat changes are supported, but this walking/shooting capture contains no vehicle entry; vehicle behavior has synthetic model coverage only.
 - Shots now default to sampled projectile-position dots. Optional direction hints show 60-metre velocity rays; the arbitrary length is not flight distance or a confirmed landing. These sampled positions are not verified muzzle locations. Actual linked impact/detonation records are supported with endpoint markers. A matching projectile ID and nonzero damage position can produce a damage line, explicitly distinct from a terrain impact. Legacy damage zero vectors are treated as unset. No time/proximity matching invents projectile attribution.

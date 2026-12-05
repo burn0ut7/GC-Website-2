@@ -145,20 +145,17 @@ export function latest(rows, time) {
   return lo - 1;
 }
 export function buildModel(records, players = []) {
-  const rows = [...records].sort((a, b) => a.sequence - b.sequence),
-    actors = new Map(),
-    mapStates = new Map(),
-    shots = new Map(),
-    explosions = [],
-    events = [],
-    gaps = [];
-  const names = new Map(players.map((p) => [p.identity, p.name]));
-  // Native rewind can deliver a contact before its character shot callback.
-  // Index identities first; rendering still checks the recorded event times.
-  for (const row of rows)
-    if (row.type === "shot" || row.type === "grenade")
-      shots.set(row.data.projectileId, { shot: row, points: [], lastTime: row.timeMs });
-  let previous;
+  const model = { actors: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
+    explosions: [], events: [], gaps: [], factions: new Set(), previous: null,
+    names: new Map(players.map(p => [p.identity, p.name])) };
+  appendRecords(model, [...records].sort((a,b) => a.sequence - b.sequence));
+  return model;
+}
+
+// The range API delivers records in sequence order, including across page boundaries.
+export function appendRecords(model, rows) {
+  const { actors, mapStates, shots, events, explosions, gaps, pendingContacts } = model;
+  let previous = model.previous;
   for (const row of rows) {
     if (previous && row.sequence > previous.sequence + 1) {
       const gap = { type: "gap", sequence: previous.sequence + 1, timeMs: previous.timeMs,
@@ -178,7 +175,6 @@ export function buildModel(records, players = []) {
       actors.set(d.entity, {
         id: d.entity,
         spawn: row,
-        frames: [],
         states: [],
         positions: [],
         voice: { local: [], radio: [] },
@@ -188,7 +184,6 @@ export function buildModel(records, players = []) {
       });
     const actor = actors.get(d.entity);
     if (actor) {
-      actor.frames.push(row);
       if (["voice-start", "voice-refresh", "voice-stop"].includes(row.type))
         actor.voice[d.channel]?.push(row);
       if (["ownership", "death", "despawn"].includes(row.type)) {
@@ -230,18 +225,30 @@ export function buildModel(records, players = []) {
           wasPlayer:
             prev?.wasPlayer || d.kind === "player" || !!d.playerIdentity,
         });
+        model.factions.add(factionKey(actor.states.at(-1).data));
       }
+    }
+    if (row.type === "shot" || row.type === "grenade") {
+      const points = pendingContacts.get(d.projectileId) ?? [];
+      let lastTime = row.timeMs;
+      for (const point of points) lastTime = Math.max(lastTime, point.timeMs);
+      shots.set(d.projectileId, { shot: row, points, lastTime });
+      pendingContacts.delete(d.projectileId);
     }
     if (
       ["impact", "detonation", "damage", "projectile-sample"].includes(
         row.type,
       ) &&
-      d.projectileId &&
-      shots.has(d.projectileId)
+      d.projectileId
     ) {
       const shot = shots.get(d.projectileId);
-      shot.points.push(row);
-      shot.lastTime = Math.max(shot.lastTime, row.timeMs);
+      if (shot) {
+        shot.points.push(row);
+        shot.lastTime = Math.max(shot.lastTime, row.timeMs);
+      } else {
+        if (!pendingContacts.has(d.projectileId)) pendingContacts.set(d.projectileId, []);
+        pendingContacts.get(d.projectileId).push(row);
+      }
     }
     if (
       [
@@ -258,9 +265,7 @@ export function buildModel(records, players = []) {
       events.push(row);
     if (row.type === "gap") gaps.push(row);
   }
-  events.sort((a, b) => a.timeMs - b.timeMs || a.sequence - b.sequence);
-  explosions.sort((a, b) => a.timeMs - b.timeMs || a.sequence - b.sequence);
-  return { rows, actors, shots, explosions, events, gaps, players, names, mapStates };
+  model.previous = previous;
 }
 export function actorAt(
   model,

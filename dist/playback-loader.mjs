@@ -1,23 +1,24 @@
 // Publish only complete time windows so seeking never crosses unloaded data.
 export async function* recordingWindows(info, base, get, signal) {
-  const rows = new Map();
-  let bytes = 0;
+  let count = 0;
+  let lastSequence = 0;
   let start = info.fromMs;
   do {
-    const end = Math.min(start + (rows.size ? 30000 : 10000), info.untilMs);
-    let cursor = 0;
+    const rows = [];
+    const end = Math.min(start + (count ? 30000 : 10000), info.untilMs);
+    let cursor = lastSequence;
     do {
       const page = await get(
         `${base}/records?fromMs=${start}&untilMs=${end}&afterSequence=${cursor}&limit=500`,
         signal,
       );
       if (signal.aborted) return;
-      bytes += JSON.stringify(page).length;
-      if (bytes > 32 * 1024 * 1024)
-        throw new Error("Recording exceeds the 32 MB playback limit.");
-      for (const row of page.records) rows.set(row.sequence, row);
-      if (rows.size > 100000)
-        throw new Error("Recording exceeds the playback record limit.");
+      for (const row of page.records) {
+        if (row.sequence <= lastSequence) continue;
+        rows.push(row);
+        lastSequence = row.sequence;
+        count++;
+      }
       if (page.nextAfterSequence != null && page.nextAfterSequence <= cursor)
         throw new Error(
           "The record cursor did not advance. Press Reload to retry.",
@@ -25,13 +26,13 @@ export async function* recordingWindows(info, base, get, signal) {
       cursor = page.nextAfterSequence;
     } while (cursor != null);
     yield {
-      rows: [...rows.values()],
+      rows, count,
       until: end,
       complete: end === info.untilMs,
     };
     if (end === info.untilMs) break;
     start = end;
   } while (true);
-  if (rows.size !== info.recordCount)
+  if (count !== info.recordCount)
     throw new Error("Recording has missing records. Press Reload to retry.");
 }
