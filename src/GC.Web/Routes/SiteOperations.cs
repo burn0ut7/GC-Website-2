@@ -72,10 +72,12 @@ internal static class SiteOperations
                 (SELECT count(*) FROM gc.delivery_failures WHERE stream='session'),
                 (SELECT max(occurred_at) FROM gc.admin_action_posts WHERE origin='Game'),
                 (SELECT max(occurred_at) FROM gc.admin_action_posts WHERE origin='Game' AND message_id IS NOT NULL);
-            SELECT CASE WHEN action IN ('auto-admin','linked-auto-admin','admin-login','admin-tools','session-log','game-master')
+            SELECT CASE WHEN action IN ('auto-admin','linked-auto-admin','admin-login','admin-tools','session-log','game-master',
+                         'gm-take-control','heal','teleport','teleport-result','teleport-group','teleport-group-result',
+                         'gear-spawn','vehicle-spawn','gm-spawn','gm-move','gm-repair','gm-resupply')
                         THEN action WHEN action LIKE 'gm-%' THEN 'gm-actions' ELSE 'other' END,
                 count(*),count(*) FILTER(WHERE feed_visible),count(*) FILTER(WHERE message_id IS NOT NULL),
-                max(occurred_at)
+                max(occurred_at),count(*) FILTER(WHERE action IN ('auto-admin','linked-auto-admin') AND outcome='accepted')
             FROM gc.admin_action_posts WHERE origin='Game' AND occurred_at>now()-interval '1 day'
             GROUP BY 1 ORDER BY 1
             """);
@@ -88,7 +90,7 @@ internal static class SiteOperations
         var actions=new List<object>();
         await rows.NextResultAsync(ct);
         while(await rows.ReadAsync(ct)) actions.Add(new {action=rows.GetString(0),recorded=rows.GetInt64(1),
-            eligibleForDiscord=rows.GetInt64(2),posted=rows.GetInt64(3),lastSeen=Time(4)});
+            eligibleForDiscord=rows.GetInt64(2),posted=rows.GetInt64(3),lastSeen=Time(4),confirmedLegacyGrants=rows.GetInt64(5)});
         return Results.Ok(new {pipeline,actions});
     }
 

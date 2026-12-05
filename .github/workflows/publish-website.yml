@@ -64,9 +64,14 @@ jobs:
             "repos/$GITHUB_REPOSITORY/actions/workflows/site-operations.yml/dispatches" \
             --input - --jq '.workflow_run_id' <<< "$request")
           [[ "$run" =~ ^[0-9]+$ ]]
-          # A newly dispatched run can briefly return 404 from the reads API.
-          for i in {1..12}; do
-            if gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status >/dev/null 2>&1; then break; fi
-            sleep 5
+          # The run and its jobs can become visible at different times. Only the run result is needed.
+          for i in {1..150}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // empty' || true)
+            if [[ -n "$result" ]]; then
+              echo "Deployment run $run concluded with $result."
+              [[ "$result" == success ]] && exit 0
+              exit 1
+            fi
+            sleep 8
           done
-          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 8 --exit-status
+          exit 1
