@@ -58,13 +58,14 @@ def prepare(settings, spec):
                 raise ValueError(f'Preserving modified export fixture: {path}')
         else:
             path.write_text(content)
-    create('addon.gproj', f'GameProject {{\n ID "{project_id}"\n GUID "{guid("project")}"\n TITLE "{project_id}"\n Dependencies {{\n  "6A115D5DFF7ED8A1"\n  "{spec["workshopId"]}"\n }}\n}}\n')
+    export_addon = spec.get('exportAddonId', '6A115D5DFF7ED8A1')
+    create('addon.gproj', f'GameProject {{\n ID "{project_id}"\n GUID "{guid("project")}"\n TITLE "{project_id}"\n Dependencies {{\n  "{export_addon}"\n  "{spec["workshopId"]}"\n }}\n}}\n')
     create(world, f'SubScene {{\n Parent "{spec["parentWorld"]}"\n}}\n')
     create(world + '.meta', f'MetaFileClass {{\n Name "{{{guid("world")}}}{world}"\n}}\n')
     entities = [
         ('SCR_AIWorld', spec['aiWorld']),
         ('SCR_FactionManager Factions', '{589540B35EBA8CDC}Prefabs/MP/Managers/Factions/FactionManager_USxUSSR.et'),
-        ('GC_LobbyGameMode GameMode_Lobby2', '{6A4D100000000010}Prefabs/MP/Modes/GameMode_Lobby_Example.et'),
+        ('GC_LobbyGameMode GameMode_Lobby2', spec.get('modePrefab', '{6A4D100000000010}Prefabs/MP/Modes/GameMode_Lobby_Example.et')),
         ('RadioManagerEntity', '{B8E09FAB91C4ECCD}Prefabs/Systems/Radio/RadioManager.et'),
         ('ScriptedChatEntity', '{6A63000000000001}Prefabs/MP/GC_LobbyChat.et'),
     ]
