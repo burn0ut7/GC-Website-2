@@ -108,6 +108,9 @@ roots as the full exporter, but no running editor. Minimal recipes need `name`,
 already supply these. Game MapEntity prefabs identify the raster resource;
 unknown mission/terrain inheritance and bounds are not guessed from names or
 image pixel counts. Supply a verified recipe for an unfamiliar mod map.
+Recipes can also include `worldAliases`, a list of verified mission world
+suffixes that use the same calibrated raster. Use the authored world inheritance
+to verify each suffix before adding it.
 
 This is the game's authored map raster (which may be cartographic rather than
 satellite imagery). It remains marked Basic map only and stays on the admin

@@ -22,9 +22,15 @@ def validate(recipe):
         raise ValueError('Record the source of the world bounds in calibration')
     if not recipe['raster'].lower().endswith('.edds'):
         raise ValueError('Supply the exact installed map raster resource')
-    world = recipe['worldSuffix']
-    if not world.lower().startswith('worlds/') or not world.lower().endswith('.ent') or '..' in world or '\\' in world:
-        raise ValueError('Supply the exact recording world suffix')
+    aliases = recipe.get('worldAliases', [])
+    if not isinstance(aliases, list) or len(aliases) > 4096:
+        raise ValueError('Supply recording world aliases as a list of world suffixes')
+    for world in [recipe['worldSuffix'], *aliases]:
+        if (not isinstance(world, str) or len(world) > 512
+                or not world.lower().startswith('worlds/') or not world.lower().endswith('.ent')
+                or '..' in world or '\\' in world or ':' in world
+                or re.search(r'[\x00-\x1f\x7f-\x9f]', world)):
+            raise ValueError('Supply exact recording world suffixes')
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -52,6 +58,8 @@ def main():
     config = dict(name=recipe['name'], worldSuffix=recipe['worldSuffix'], bounds=recipe['bounds'],
                   image='/maps/raster.webp', quality='raster', source='Installed game map raster',
                   provenance=dict(resource=recipe['raster'], sha256=hashlib.sha256(Path(extracted).read_bytes()).hexdigest(), calibration=recipe['calibration']))
+    if recipe.get('worldAliases'):
+        config['worldAliases'] = recipe['worldAliases']
     (dist/'playback-maps.json').write_text(json.dumps([config]))
     spec=importlib.util.spec_from_file_location('package',ROOT/'scripts/package-map.py')
     package=importlib.util.module_from_spec(spec);spec.loader.exec_module(package)
