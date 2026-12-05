@@ -305,7 +305,7 @@ export class BakedTerrain {
   paint(view, width, height, dpr, zooming = false, exact = false) {
     if (!this.scene || width <= 0 || height <= 0) return;
     const {mapConfig, mapImage, naturalImages, options} = this.scene;
-    if (this.groundContext) this.paintGround(view, width, height, dpr, this.frameImages());
+    if (this.groundContext) this.paintGround(view, width, height, dpr, this.frameImages(), exact);
     if (this.gpu) {
       try {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
@@ -549,22 +549,60 @@ export class BakedTerrain {
     if (preview.style.transform !== transform) preview.style.transform = transform;
   }
 
-  paintGround(view, width, height, dpr, images) {
+  paintGround(view, width, height, dpr, images, exact) {
     const {options, mapConfig} = this.scene;
-    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, this.assetRevision,
-      options.terrainRelief, options.terrainWater, options.terrainTrees, options.terrainBushes,
-      options.terrainRocks, options.sceneryOpacity]);
-    if (key === this.groundCamera &&
-        this.lastWater === images.waterGeometry && this.groundBounds === mapConfig?.bounds) return;
+    const bounds = mapConfig?.bounds;
+    const settings = JSON.stringify([this.assetRevision, options.terrainRelief, options.terrainWater,
+      options.terrainTrees, options.terrainBushes, options.terrainRocks, options.sceneryOpacity]);
     const ctx = this.groundContext, canvas = ctx.canvas;
+    if (settings !== this.groundSettings || this.lastWater !== images.waterGeometry) {
+      const layers = [];
+      drawGroundLayers((image, alpha = 1) => {
+        if (image && alpha > 0) layers.push({image, alpha});
+      }, images, options);
+      this.groundLayers = layers;
+      this.groundWidth = Math.max(0, ...layers.map(({image}) => image.naturalWidth ?? image.width));
+      this.groundHeight = Math.max(0, ...layers.map(({image}) => image.naturalHeight ?? image.height));
+      this.groundSettings = settings;
+      this.lastWater = images.waterGeometry;
+      this.groundCamera = null;
+    }
+    const w = this.groundWidth, h = this.groundHeight;
+    // Keep a source-resolution surface in map coordinates. Only the compositor
+    // transform follows the camera. Exports need viewport pixels for drawImage.
+    if (bounds && !exact && w && h && Math.max(w, h) <= 4096) {
+      if (this.groundCamera !== "world") {
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        canvas.classList.add("terrain-ground");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = "#192017";
+        ctx.fillRect(0, 0, w, h);
+        for (const {image, alpha} of this.groundLayers) {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(image, 0, 0, w, h);
+        }
+        ctx.globalAlpha = 1;
+        this.groundCamera = "world";
+      }
+      const [left, bottom, right, top] = bounds;
+      const x = width / 2 + (left - view.x) * view.scale;
+      const y = height / 2 + (view.z - top) * view.scale;
+      const transform = `translate3d(${x}px,${y}px,0) scale(${(right-left)*view.scale/w},${(top-bottom)*view.scale/h})`;
+      if (canvas.style.transform !== transform) canvas.style.transform = transform;
+      return;
+    }
+
+    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, bounds]);
+    if (key === this.groundCamera) return;
+    canvas.classList.remove("terrain-ground");
+    canvas.style.transform = "";
     if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
     if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
     ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-    drawTerrainFrame(ctx, mapConfig?.bounds, images, {...options, terrainContours: false,
+    drawTerrainFrame(ctx, bounds, images, {...options, terrainContours: false,
       terrainPower: false, terrainRoads: false, terrainBuildings: false}, view, width, height);
     this.groundCamera = key;
-    this.lastWater = images.waterGeometry;
-    this.groundBounds = mapConfig?.bounds;
   }
 
   detailImages() {

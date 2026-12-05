@@ -564,6 +564,7 @@ pre {
 
 /* Terrain composites independently from moving actors and interaction overlays. */
 .terrain-canvas { position:absolute; inset:0; pointer-events:none; }
+.terrain-ground { width:auto; height:auto; right:auto; bottom:auto; transform-origin:0 0; will-change:transform; }
 .baked-terrain-canvas { right:auto; bottom:auto; transform-origin:0 0; will-change:transform; }
 .terrain-preview { position:absolute; top:0; left:0; max-width:none; pointer-events:none; transform-origin:0 0; will-change:transform; }
 .terrain-preview[hidden], .baked-terrain-canvas[hidden] { display:none; }
