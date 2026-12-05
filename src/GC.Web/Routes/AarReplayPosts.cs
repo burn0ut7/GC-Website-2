@@ -55,9 +55,9 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
                 ) scenario ON true
                 WHERE r.aar_status='posted' AND r.aar_replay_enabled AND r.aar_session IS NULL
                 AND (lower(scenario.resource)=lower(r.manifest->>'scenario')
-                    OR (scenario.resource IS NULL AND lower(replace(scenario.path,chr(92),'/'))=lower(substr(r.manifest->>'scenario',19)))
-                    OR (scenario.resource IS NULL AND scenario.path IS NULL AND r.aar_capture_server=h.server_id
-                        AND h.started_at<=ceil(extract(epoch FROM r.finished_at))))
+                    OR (scenario.resource ~ '^[0-9A-Fa-f]{16}$'
+                        AND lower(scenario.resource)=lower(substring(r.manifest->>'scenario' from '^\{([0-9A-Fa-f]{16})\}')))
+                    OR (scenario.resource IS NULL AND lower(replace(scenario.path,chr(92),'/'))=lower(substr(r.manifest->>'scenario',19))))
                 AND NOT EXISTS(SELECT 1 FROM gc.mission_launch_requests n WHERE n.server_id=r.server_id
                     AND n.claimed_at>r.claimed_at AND n.claimed_at<=to_timestamp(h.started_at))
                 AND NOT EXISTS(SELECT 1 FROM gc.mission_launch_requests used WHERE used.aar_capture_server=h.server_id AND used.aar_session=h.mission_id)
