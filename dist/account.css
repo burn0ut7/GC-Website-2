@@ -87,3 +87,5 @@
 #accountMatches select {margin-inline-start:auto;}
 
 .account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+.map-package-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }

@@ -38,7 +38,9 @@ Large maps take several minutes. Scenery capture can temporarily occupy the edit
 
 Uploading the same map ID activates the new version atomically. Existing playback tabs can continue using the old immutable asset URLs; old revisions are retained. Failed validation leaves the active map unchanged. No deployment or server rebuild is required for later map imports.
 
-Set `Maps:StoragePath` in the server's private configuration to a persistent directory outside the deployment folder. The default is `%LOCALAPPDATA%/GCWebsite/Maps` for the website service account. Back up that directory, including `active.json`. This initial implementation assumes one website process owns the directory; it is not a shared multi-server registry. Old revisions are intentionally not automatically deleted.
+**Delete package** in the installed maps list removes the selected upload, including its retained revisions and downloadable ZIP. The map disappears from the playback registry and another eligible map can take its place. A ZIP already saved on your computer stays there. Upload a replacement from the same page.
+
+Set `Maps:StoragePath` in the server's private configuration to a persistent directory outside the deployment folder. The default is `%LOCALAPPDATA%/GCWebsite/Maps` for the website service account. Back up that directory, including `active.json`. This initial implementation assumes one website process owns the directory; it is not a shared multi-server registry. Uploading a replacement retains older revisions until an administrator deletes the package.
 
 ## Package contract
 

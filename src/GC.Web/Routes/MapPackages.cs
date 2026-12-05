@@ -15,12 +15,84 @@ public sealed class MapPackages(string root)
     private string rootPath => root;
     public const long UploadLimit = 256L * 1024 * 1024;
     private readonly SemaphoreSlim gate = new(1);
-    private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,63}$");
+    private static readonly Regex Id = new(@"\A[a-z0-9][a-z0-9-]{0,63}\z");
+    private static readonly Regex Revision = new(@"\A[a-f0-9]{64}\z");
     private static readonly Regex Asset = new("^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*\\.(json|webp|png)$");
     private static readonly Regex ResourceGuid = new(@"^\{([a-f0-9]{16})\}");
     private static readonly System.Text.Json.JsonSerializerOptions Json = new() { WriteIndented = true };
     private string Registry => Path.Combine(root, "active.json");
-    public JsonArray Active() => File.Exists(Registry) ? JsonNode.Parse(File.ReadAllText(Registry))!.AsArray() : [];
+    public JsonArray Active()
+    {
+        if (!File.Exists(Registry)) return [];
+        using var input = new FileStream(Registry, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        return JsonNode.Parse(input)!.AsArray();
+    }
+
+    private async Task SaveActive(JsonArray active, CancellationToken cancellation)
+    {
+        var temporary = Registry + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, active.ToJsonString(Json), cancellation);
+            File.Move(temporary, Registry, true);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private enum DeleteResult { Missing, Changed, Deleted, CleanupPending }
+
+    private async Task<DeleteResult> Delete(string id, string revision, CancellationToken cancellation)
+    {
+        await gate.WaitAsync(cancellation);
+        try
+        {
+            var active = Active();
+            var item = active.FirstOrDefault(node => (string?)node!["id"] == id);
+            if (item is null) return DeleteResult.Missing;
+            if ((string?)item["revision"] != revision) return DeleteResult.Changed;
+
+            var folder = Path.Combine(root, id);
+            var trash = Path.Combine(root, ".deleted-" + Guid.NewGuid().ToString("N"));
+            if (Directory.Exists(folder) && File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Map package directory must not be a link.");
+
+            var index = active.IndexOf(item);
+            active.RemoveAt(index);
+            await SaveActive(active, cancellation);
+            try
+            {
+                if (Directory.Exists(folder))
+                    await CommitDirectory(folder, trash, CancellationToken.None);
+            }
+            catch
+            {
+                active.Insert(index, item);
+                await SaveActive(active, CancellationToken.None);
+                throw;
+            }
+
+            return PurgeDeletedPackage(trash) ? DeleteResult.Deleted : DeleteResult.CleanupPending;
+        }
+        finally { gate.Release(); }
+    }
+
+    private static bool PurgeDeletedPackage(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private void PurgeDeletedPackages()
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (var folder in Directory.EnumerateDirectories(root, ".deleted-*"))
+            if (Guid.TryParseExact(Path.GetFileName(folder).AsSpan(".deleted-".Length), "N", out _))
+                PurgeDeletedPackage(folder);
+    }
 
     public async Task<JsonObject> Import(Stream input, CancellationToken cancellation)
     {
@@ -181,8 +253,7 @@ public sealed class MapPackages(string root)
                 for (var i = active.Count - 1; i >= 0; i--) if ((string?)active[i]!["id"] == id) active.RemoveAt(i);
                 var record = new JsonObject { ["id"] = id, ["revision"] = digest, ["installedAt"] = DateTimeOffset.UtcNow, ["map"] = map, ["canExport"] = true };
                 active.Add(record);
-                await File.WriteAllTextAsync(Registry + ".tmp", active.ToJsonString(Json), cancellation);
-                File.Move(Registry + ".tmp", Registry, true);
+                await SaveActive(active, cancellation);
                 return record.DeepClone().AsObject();
             }
             finally { gate.Release(); }
@@ -251,6 +322,7 @@ public sealed class MapPackages(string root)
     {
         var store = FromConfiguration(app.Configuration);
         var root = store.rootPath;
+        store.PurgeDeletedPackages();
         JsonArray AvailableMaps() => store.AvailableMaps(app.Environment.WebRootPath);
         app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(SessionReadRequirement.Policy);
         // Public catalogue needs map identities, never protected replay assets.
@@ -297,6 +369,32 @@ public sealed class MapPackages(string root)
             var folder = Path.Combine(root, id, (string)item["revision"]!);
             return await MapPackageArchive.Download(folder, Path.Combine(root, "previews"), id, cancellation);
         }).RequireAuthorization(MapManagementRequirement.Policy);
+        app.MapDelete("/api/admin/maps/{id}/{revision}", async Task<IResult> (string id, string revision,
+            HttpContext context, IAntiforgery csrf, ILogger<MapPackages> logger) =>
+        {
+            if (!Id.IsMatch(id) || !Revision.IsMatch(revision)) return Results.NotFound();
+            try { await csrf.ValidateRequestAsync(context); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(new { error = "Please reload the page and try again." }); }
+
+            DeleteResult result;
+            try { result = await store.Delete(id, revision, context.RequestAborted); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(error, "Could not delete map package {Map} {Revision}", id, revision);
+                return Results.Problem("The package could not be removed from storage. Try again.");
+            }
+            if (result == DeleteResult.Missing) return Results.NotFound();
+            if (result == DeleteResult.Changed)
+                return Results.Conflict(new { error = "This package has changed. Refresh the list and try again." });
+            logger.LogInformation("Map package {Map} {Revision} deleted by {User}", id, revision, context.User.Identity?.Name);
+            await AdminActionFeed.Record(context, "Deleted map package", id);
+            if (result == DeleteResult.CleanupPending)
+            {
+                logger.LogWarning("Map package {Map} was removed; cleanup of quarantined files is pending", id);
+                return Results.Ok(new { cleanupPending = true });
+            }
+            return Results.NoContent();
+        }).RequireAuthorization(MapManagementRequirement.Policy).RequireRateLimiting("intake");
         app.MapPost("/api/admin/maps", async (HttpContext context, IAntiforgery csrf, ILogger<MapPackages> logger) =>
         {
             try { await csrf.ValidateRequestAsync(context); }
@@ -319,7 +417,7 @@ public sealed class MapPackages(string root)
 
     internal IResult ReadAsset(string id,string revision,string asset)
     {
-        if (!Id.IsMatch(id) || !Regex.IsMatch(revision,"^[a-f0-9]{64}$") || !Asset.IsMatch(asset) || asset=="manifest.json") return Results.NotFound();
+        if (!Id.IsMatch(id) || !Revision.IsMatch(revision) || !Asset.IsMatch(asset) || asset=="manifest.json") return Results.NotFound();
         var path=Path.Combine(rootPath,id,revision,asset.Replace('/',Path.DirectorySeparatorChar));
         return File.Exists(path)?Results.File(path,asset.EndsWith(".json")?"application/json":asset.EndsWith(".webp")?"image/webp":"image/png"):Results.NotFound();
     }

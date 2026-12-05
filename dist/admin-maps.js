@@ -73,13 +73,55 @@
       const imported=row.insertCell();
       imported.textContent=new Date(item.installedAt).toLocaleString();imported.dataset.sort=Date.parse(item.installedAt);
       const action=row.insertCell();
+      const controls=document.createElement('div');
+      controls.className='map-package-actions';
+      action.append(controls);
       if(item.canExport){
         const link=document.createElement('a');link.href='/api/admin/maps/'+encodeURIComponent(item.id)+'/export';
-        link.textContent='Download package';action.append(link);
+        link.textContent='Download package';controls.append(link);
       }
+      const remove=document.createElement('button');
+      remove.type='button';
+      remove.className='btn';
+      remove.textContent='Delete package';
+      remove.setAttribute('aria-label', `Delete package for ${item.map.name}`);
+      remove.onclick=()=>deletePackage(item,remove);
+      controls.append(remove);
     }
     if (!maps.length) target.textContent = 'No uploaded packages yet. Bundled maps are still available.';
 
+  }
+
+  async function deletePackage(item, button) {
+    if (uploadButton.disabled || !window.confirm(`Delete ${item.map.name} and all of its uploaded revisions from the website? Reloading playback may show a fallback until you upload a replacement.`)) return;
+    button.disabled = packages.disabled = uploadButton.disabled = true;
+    status.textContent = `Deleting ${item.map.name}…`;
+    try {
+      const tokenResponse = await fetch('/api/auth/csrf');
+      if (!tokenResponse.ok) throw new Error('Please sign in again.');
+      const {token} = await tokenResponse.json();
+      const response = await fetch(`/api/admin/maps/${encodeURIComponent(item.id)}/${encodeURIComponent(item.revision)}`, {
+        method: 'DELETE', headers: {'X-CSRF-TOKEN': token}
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        if (response.status === 404 || response.status === 409) await list();
+        throw new Error(detail?.error || detail?.detail || (response.status === 404
+          ? 'This package has already been removed.' : `Could not delete the package (${response.status}).`));
+      }
+      const cleanupPending = response.status === 200 && (await response.json()).cleanupPending;
+      status.textContent = `Deleted ${item.map.name}. You can upload the replacement now.`;
+      if (cleanupPending) status.textContent += ' Storage cleanup is pending.';
+      await Promise.all([list(), missingMaps()]).catch(() => {
+        status.textContent += ' Refresh this page to see the updated list.';
+      });
+      packages.disabled = false;
+      packages.focus();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = packages.disabled = uploadButton.disabled = false;
+    }
   }
 
   function upload(file, token, position) {
