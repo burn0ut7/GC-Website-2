@@ -195,10 +195,19 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             _ => $"{subject} · {Escape(Shorten(label,100))} → {target}"
         };
         await row.CloseAsync();
+        var accent=code switch
+        {
+            "admin-login" or "auto-admin" or "linked-auto-admin" or "gm-enter" => 0x579BE6,
+            "player-ban" or "player-kick" or "player-warn" or "player-unban" => 0xE6A347,
+            _ when code.StartsWith("gm-",StringComparison.Ordinal) => 0x4FAD94,
+            _ => 0x8692A6
+        };
         using var client=Client(clients,config);
         using var response=await client.PostAsJsonAsync($"channels/{channel}/messages",new {
-            content,allowed_mentions=new {parse=Array.Empty<string>()},nonce=Convert.ToBase64String(id.ToByteArray()),enforce_nonce=true,
-            flags=4
+            // Discord draws a separate container even when several messages share the same author.
+            components=new[]{new {type=17,accent_color=accent,components=new[]{new {type=10,content}}}},
+            flags=1<<15, // IS_COMPONENTS_V2
+            allowed_mentions=new {parse=Array.Empty<string>()},nonce=Convert.ToBase64String(id.ToByteArray()),enforce_nonce=true
         },ct);
         string? message=null;
         double delay=60;
