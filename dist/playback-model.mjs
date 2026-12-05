@@ -108,6 +108,17 @@ function aiRole(data) {
   return iconRole ?? prefabRole ?? "AI";
 }
 
+export function vehicleName(data) {
+  const display = data.displayName?.trim();
+  if (display && !display.startsWith("#")) return display;
+  const prefab = (data.prefab ?? "").replace(/^\{[0-9a-f]{16}\}/i, "").split(/[\\/]/).pop();
+  if (prefab) {
+    const name = prefab.replace(/\.et$/i, "").replace(/_/g, " ").trim();
+    if (name) return name.replace(/^(.+?) armed (.+)$/i, "$1 ($2)");
+  }
+  return actorIcon(data)?.label || "Vehicle";
+}
+
 export const factionKey = (data) => data.faction?.trim() || "Unknown";
 export function factionColor(key, recorded) {
   const packed = recorded?.[key];
@@ -158,7 +169,7 @@ export function appendRecords(model, rows) {
         states: [],
         positions: [],
         voice: { local: [], radio: [] },
-        name: d.kind === "ai" ? aiRole(d) : label(d.prefab)
+        name: d.kind === "vehicle" ? vehicleName(d) : d.kind === "ai" ? aiRole(d) : label(d.prefab)
           .replace(/^Character\s+/i, "").replace(/^USSR\s+/i, ""),
         kind: d.kind,
       });
@@ -329,6 +340,7 @@ export function voiceAt(actor, time) {
   return null;
 }
 export function actorNameAt(model, actor, time) {
+  if (actor.kind === "vehicle") return actor.name;
   const index = latest(actor.states, time);
   const identity = index >= 0 ? actor.states[index].data.playerIdentity : "";
   if (identity) return actor.states[index].data.playerName || model.names.get(identity) || "Player";

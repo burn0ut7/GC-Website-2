@@ -20,12 +20,13 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=names-and-markers-1";
+} from "./playback-model.mjs?v=vehicle-labels-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=bounded-units-1";
+import { placeActorLabels } from "./playback-labels.mjs";
 import { drawUnitSymbol } from "./playback-unit-symbol.mjs";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
@@ -37,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingBatches } from "./playback-loader.mjs?v=names-and-markers-1";
+import { recordingBatches } from "./playback-loader.mjs?v=vehicle-labels-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -415,6 +416,9 @@ async function load(recording, selectedSummary) {
       const mapLayers = [...model.mapStates].map(([faction, rows]) => ({faction, snapshots:rows.length,
         maxMarkers:rows.reduce((n,r) => Math.max(n,r.data.markers.length),0),
         maxShapes:rows.reduce((n,r) => Math.max(n,r.data.shapes.length),0)}));
+      const vehicles = [...model.actors.values()].filter(actor => actor.kind === "vehicle");
+      const vehicleLabels = {actors:vehicles.length, generic:vehicles.filter(v => v.name === "Vehicle").length,
+        humvee:[...new Set(vehicles.map(v => v.name).filter(name => /M1025|M998|HMMWV/i.test(name)))]};
       const maps = await get("/api/playback/maps", signal);
       const ruha = maps.find(m => m.worldSuffix.toLowerCase() === "worlds/ruha.ent");
       let ruhaPreviews;
@@ -431,7 +435,7 @@ async function load(recording, selectedSummary) {
         }
       }
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
-        players:{recorded:identities.size,named:named.size}, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
       return;
@@ -871,7 +875,7 @@ function renderFactions(preserve = false) {
 function renderActorFaction(badge, title, actor) {
   const state = actorAt(model, actor, clock, false);
   const color = state ? colorFor(state.faction) : "";
-  const faction = state ? (factionNames.get(state.faction) || state.faction) : "Not present";
+  const faction = state ? (state.faction === "Unknown" ? "Faction unrecorded" : factionNames.get(state.faction) || state.faction) : "Not present";
   if (badge.textContent !== faction) badge.textContent = faction;
   badge.style.color = color;
   title.style.color = state?.kind === "player" ? color : "";
@@ -1267,6 +1271,7 @@ function paintRecordingAtClock() {
   const woundedBadge = iconImage(unconsciousIcon);
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const showLabels = checked("labels");
+  const labels = [];
   const scaledLabel = unitLabelSize(view.scale, worldScale);
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
@@ -1274,7 +1279,6 @@ function paintRecordingAtClock() {
     const labelSize = showLabels ? (state.data.playerIdentity ? Math.max(11, scaledLabel) : scaledLabel) : 0;
     const color = colorFor(state.faction);
     const p = screen(state.position);
-    let labelBounds = null;
     const icon = actorIcon(state.data);
     const image = iconImage(icon);
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale);
@@ -1293,28 +1297,31 @@ function paintRecordingAtClock() {
       drawUnitSymbol(ctx, p, state, color, icon, image && state.kind !== "vehicle" && !state.voice ? roleGlyph(image) : null,
         woundedBadge, sizing, checked("facing"), selected === actor.id);
     }
+    const hit = {id:actor.id, p, showIcon, hitRadius:Math.max(6, radius + 3)};
     if (labelSize) {
-      ctx.save();
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      const labelX = p[0] + (showIcon ? radius + labelSize * (5 / 12) : 0);
       ctx.font = `${labelSize}px system-ui`;
-      ctx.lineWidth = labelSize / 3;
-      ctx.strokeStyle = "#182016";
-      ctx.strokeText(state.name, labelX, p[1]);
-      ctx.fillStyle = color;
-      ctx.fillText(state.name, labelX, p[1]);
-      labelBounds = [
-        labelX - ctx.lineWidth / 2,
-        p[1] - labelSize * 0.75,
-        labelX + ctx.measureText(state.name).width + ctx.lineWidth / 2,
-        p[1] + labelSize * 0.75,
-      ];
-      ctx.restore();
+      labels.push({p, size:labelSize, name:state.name, color, hit,
+        gap:(showIcon ? radius : 0) + 4, textWidth:ctx.measureText(state.name).width,
+        priority:actor.id === selected ? 0 : state.kind === "vehicle" && state.name !== "Vehicle" ? 1 :
+          state.data.playerIdentity ? 2 : 3});
     }
-    if (!exportJob && (showIcon || labelBounds))
-      hitActors.push({ id: actor.id, p, showIcon, labelBounds, hitRadius: Math.max(6, radius + 3) });
+    if (!exportJob && (showIcon || labelSize)) hitActors.push(hit);
   }
+  placeActorLabels(labels, width, height);
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.strokeStyle = "#182016";
+  for (const label of labels) {
+    if (!label.bounds) continue;
+    ctx.font = `${label.size}px system-ui`;
+    ctx.lineWidth = label.size / 3;
+    ctx.strokeText(label.name, label.x, label.y);
+    ctx.fillStyle = label.color;
+    ctx.fillText(label.name, label.x, label.y);
+    label.hit.labelBounds = label.bounds;
+  }
+  ctx.restore();
   if (checked("shots"))
     for (const shot of model.shots.values()) {
       const ray = shotAt(shot, clock),
