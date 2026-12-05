@@ -25,9 +25,8 @@ import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs";
-import { drawVehicle } from "./playback-vehicles.mjs";
-import { drawVoiceGlyph } from "./playback-voice.mjs";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=bounded-units-1";
+import { drawUnitSymbol } from "./playback-unit-symbol.mjs";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
@@ -113,22 +112,6 @@ function roleGlyph(image) {
     roleGlyphs.set(image.src, glyph);
   }
   return roleGlyphs.get(image.src);
-}
-// Category symbols stay upright; the pointer carries world orientation.
-function drawFacing(p, heading, color, scale) {
-  if (heading === null || !checked("facing")) return;
-  ctx.save();
-  ctx.translate(...p);
-  ctx.rotate((heading * Math.PI) / 180);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(0, -26);
-  ctx.lineTo(5, -16);
-  ctx.lineTo(-5, -16);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
 }
 let loadedUntil = 0;
 let eventCursor = -2;
@@ -1294,8 +1277,7 @@ function paintRecordingAtClock() {
     let labelBounds = null;
     const icon = actorIcon(state.data);
     const image = iconImage(icon);
-    const baseRadius = state.kind === "vehicle" ? 19 : image || state.voice ? 14 : 7;
-    const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale, baseRadius);
+    const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale);
     const radius = sizing.radius;
     // Include the rotated silhouette, facing pointer, selection ring and voice badge.
     const margin = Math.max(radius + 10, 30 * sizing.factor + 2, labelSize);
@@ -1308,65 +1290,8 @@ function paintRecordingAtClock() {
       if (labelRight < 0) continue;
     }
     if (showIcon) {
-      if (state.kind !== "vehicle") {
-        // Anchor every pointer to the speaking marker footprint, independent of its current glyph.
-        const facing = unitSymbolSize(state.kind, icon, view.scale, worldScale, 14);
-        drawFacing(p, state.heading, color, facing.factor);
-      }
-      ctx.save();
-      ctx.translate(...p);ctx.scale(sizing.factor,sizing.factor);ctx.translate(-p[0],-p[1]);
-      ctx.fillStyle = color;
-      ctx.strokeStyle = "#10170f";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (state.kind === "vehicle") {
-        drawVehicle(ctx, p, state.heading, color, icon);
-      } else if (sizing.simple || (worldScale && !image && !state.voice)) {
-        ctx.arc(...p, baseRadius, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (state.voice) {
-        ctx.arc(...p, baseRadius, 0, Math.PI * 2);
-        ctx.fill();
-        drawVoiceGlyph(ctx, p, state.voice);
-      } else if (image) {
-        ctx.arc(...p, baseRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(roleGlyph(image), p[0] - 13, p[1] - 13, 26, 26);
-      } else {
-        if (state.kind === "ai") {
-          ctx.moveTo(p[0], p[1] - 6);
-          ctx.lineTo(p[0] + 6, p[1] + 5);
-          ctx.lineTo(p[0] - 6, p[1] + 5);
-          ctx.closePath();
-        } else ctx.arc(...p, 5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (state.dead) {
-        ctx.strokeStyle = "#fff";
-        ctx.beginPath();
-        ctx.moveTo(p[0] - 5, p[1] - 5);
-        ctx.lineTo(p[0] + 5, p[1] + 5);
-        ctx.moveTo(p[0] + 5, p[1] - 5);
-        ctx.lineTo(p[0] - 5, p[1] + 5);
-        ctx.stroke();
-      }
-      ctx.restore();
-      if (state.status === "unconscious" && woundedBadge) {
-        const badgeX = p[0] - radius;
-        const badgeY = p[1] - radius;
-        ctx.fillStyle = "#182016";
-        ctx.beginPath();
-        ctx.arc(badgeX, badgeY, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(woundedBadge, badgeX - 6, badgeY - 6, 12, 12);
-      }
-      if (selected === actor.id) {
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#fff";
-        ctx.beginPath();
-        ctx.arc(...p, radius + 4, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      drawUnitSymbol(ctx, p, state, color, icon, image && state.kind !== "vehicle" && !state.voice ? roleGlyph(image) : null,
+        woundedBadge, sizing, checked("facing"), selected === actor.id);
     }
     if (labelSize) {
       ctx.save();
