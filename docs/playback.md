@@ -17,7 +17,7 @@ lower bitrates. If the recording still exceeds the limit, choose a faster speed.
 
 The interactive viewer enables Play with the first validated archive batch and loads up to three further batches concurrently. It applies them in revision order and advances the buffered timeline as they arrive. Transient network failures retry the affected batch twice. Completion requires the loaded event count to match the recording summary. Archives remain subject to member authorization and integrity verification.
 
-Faction colors come from the runtime palette captured by GC Lobby. Older recordings use a palette extracted from installed game and addon faction resources, including inherited faction colors. The offline extractor accepts game roots in load order with `--faction-colors`. An unresolved faction appears neutral. The same palette is used for labels, timeline checkpoints, and new video exports.
+GC Lobby records the mission faction keys, display names and packed colors, along with its starting slot catalog (slot ID, role, group and faction). Spawn and ownership events capture player names and assigned slots as play progresses. The viewer and video renderer use the recording’s palette. Older recordings without a color show a neutral marker.
 
 Discord role checks use the bounded server cache described in discord-identity.md.
 Regression checks cover cancellation, pagination failures and role-cache expiry.

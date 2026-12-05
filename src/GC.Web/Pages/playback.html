@@ -30,6 +30,7 @@
 <label><input type="checkbox" id="ai" checked /> AI</label>
 <label><input type="checkbox" id="vehicles" checked /> Vehicles</label>
 <details  data-filter-section="factions"><summary>Factions</summary><div id="factions"></div></details>
+<details hidden><summary>Recorded lobby slots</summary><div id="recorded-slots"></div></details>
 <details  data-filter-section="units"><summary>Individual units</summary><input type="search" id="search" maxlength="120" placeholder="Search units" aria-label="Search units" /><div class="actions"><button id="all">Select all</button><button id="none">Clear</button></div><div id="actors" class="actors"></div></details>
 </fieldset><details open data-filter-section="display"><summary>Display</summary><label><input type="checkbox" id="labels" checked /> Unit names</label>
 <label><input type="checkbox" id="showActorIcons" checked /> Unit icons</label>
@@ -143,7 +144,7 @@
           <button id="closeExport" type="button">Close</button></div>
       </form>
     </dialog>
-    <script type="module" src="/playback.js?v=archive-playback-1"></script>
+    <script type="module" src="/playback.js?v=telemetry-roster-2"></script>
 
   </body>
 </html>

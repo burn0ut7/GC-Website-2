@@ -109,10 +109,10 @@ function aiRole(data) {
 }
 
 export const factionKey = (data) => data.faction?.trim() || "Unknown";
-export function factionColor(key, recorded, resources) {
+export function factionColor(key, recorded) {
   const packed = recorded?.[key];
   if (Number.isInteger(packed)) return "#" + (packed >>> 0).toString(16).padStart(8, "0").slice(2);
-  return Object.hasOwn(resources, key) ? resources[key] : null;
+  return null;
 }
 export function latest(rows, time) {
   let lo = 0,
@@ -166,7 +166,8 @@ export function appendRecords(model, rows) {
     if (actor) {
       if (["voice-start", "voice-refresh", "voice-stop"].includes(row.type))
         actor.voice[d.channel]?.push(row);
-      if (["ownership", "death", "despawn"].includes(row.type)) {
+      if (["death", "despawn"].includes(row.type) ||
+          (row.type === "ownership" && actor.states.at(-1)?.data.playerIdentity !== d.playerIdentity)) {
         const stop = { ...row, type: "voice-stop" };
         actor.voice.local.push(stop);
         actor.voice.radio.push(stop);
@@ -199,7 +200,9 @@ export function appendRecords(model, rows) {
         }
         actor.states.push({
           timeMs: row.timeMs,
-          data: row.type === "character-status" ? prev.data : { ...prev?.data, ...d },
+          data: row.type === "character-status" ? prev.data : row.type === "ownership"
+            ? { ...prev?.data, slotId: -1, playerName: "", slotRole: "", rolePrefab: "", groupName: "", groupId: null, slotFaction: "", ...d }
+            : { ...prev?.data, ...d },
           status,
           despawn: prev?.despawn || row.type === "despawn",
           wasPlayer:
@@ -328,7 +331,7 @@ export function voiceAt(actor, time) {
 export function actorNameAt(model, actor, time) {
   const index = latest(actor.states, time);
   const identity = index >= 0 ? actor.states[index].data.playerIdentity : "";
-  if (identity) return model.names.get(identity) || "Player";
+  if (identity) return actor.states[index].data.playerName || model.names.get(identity) || "Player";
   return actor.name;
 }
 export function shotAt(shot, time, ttl = 3000) {

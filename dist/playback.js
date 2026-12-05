@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=archive-playback-1";
+} from "./playback-model.mjs?v=telemetry-roster-2";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -38,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingBatches } from "./playback-loader.mjs?v=archive-playback-1";
+import { recordingBatches } from "./playback-loader.mjs?v=telemetry-roster-2";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -71,7 +71,8 @@ let view = { x: 0, z: 0, scale: 1 },
   mapImage = null,
   mapConfig = null;
 let factions = new Set();
-let resourceColors = {};
+let recordedColors = Object.create(null);
+let factionNames = new Map();
 const iconImages = new Map();
 const mapGlyphs = new Map();
 const unconsciousIcon = { url: "/icons/reforger/lobby-spectator-wounded.png" };
@@ -324,10 +325,22 @@ async function load(recording, selectedSummary) {
     const automatic = document.body.hasAttribute("data-aar-render");
     summary = info;
     const mapReady = loadMap(info, recording, signal);
-    resourceColors = {};
-    if (!info.metadata?.factionColors) {
-      resourceColors = await get("/faction-colors.json", signal).catch(() => ({}));
-      if (signal.aborted) return;
+    recordedColors = Object.assign(Object.create(null), info.metadata?.factionColors);
+    factionNames = new Map();
+    for (const faction of info.metadata?.factions ?? []) {
+      recordedColors[faction.key] = faction.color;
+      factionNames.set(faction.key, faction.name || faction.key);
+    }
+    const roster = $("recorded-slots");
+    if (roster) {
+      roster.replaceChildren();
+      for (const slot of info.metadata?.slots ?? []) {
+        const row = document.createElement("div");
+        row.textContent = [factionNames.get(slot.slotFaction) || slot.slotFaction, slot.groupName,
+          "Slot " + slot.slotId, slot.slotRole || (slot.rolePrefab && label(slot.rolePrefab))].filter(Boolean).join(" · ");
+        roster.append(row);
+      }
+      roster.parentElement.hidden = !roster.childElementCount;
     }
     if (automatic) {
       const rows = [];
@@ -808,7 +821,7 @@ function visible(actor) {
   );
 }
 function colorFor(key) {
-  return factionColor(key, summary?.metadata?.factionColors, resourceColors) ?? "#a0a0a0";
+  return factionColor(key, recordedColors) ?? "#a0a0a0";
 }
 function renderFactions(preserve = false) {
   const previous = factions;
@@ -838,12 +851,11 @@ function renderFactions(preserve = false) {
       renderEvents();
       update();
     };
-    label.append(check, document.createTextNode(` ${key}`));
+    label.append(check, document.createTextNode(` ${factionNames.get(key) || key}`));
     const color = document.createElement("span");
     color.className = "faction-swatch";
     color.style.backgroundColor = colorFor(key);
-    color.title = Number.isInteger(summary?.metadata?.factionColors?.[key]) ? "Recorded game color"
-      : Object.hasOwn(resourceColors, key) ? "Game resource color" : "Faction color unavailable";
+    color.title = Number.isInteger(recordedColors[key]) ? "Recorded game color" : "Faction color not recorded";
     row.append(label, color);
     $("factions").append(row);
   }
@@ -851,7 +863,7 @@ function renderFactions(preserve = false) {
 function renderActorFaction(badge, title, actor) {
   const state = actorAt(model, actor, clock, false);
   const color = state ? colorFor(state.faction) : "";
-  const faction = state ? state.faction : "Not present";
+  const faction = state ? (factionNames.get(state.faction) || state.faction) : "Not present";
   if (badge.textContent !== faction) badge.textContent = faction;
   badge.style.color = color;
   title.style.color = state?.kind === "player" ? color : "";
@@ -1075,6 +1087,7 @@ function update() {
     vehicle = model.actors.get(d.vehicle);
   $("selection").textContent = [
     [state.name, characterStatusLabels[state.status]].filter(Boolean).join(" Â· "),
+    d.slotId >= 0 ? [d.groupName, "Slot " + d.slotId, d.slotRole || (d.rolePrefab && label(d.rolePrefab))].filter(Boolean).join(" · ") : "",
     [d.stance != null ? (["Standing", "Crouched", "Prone"][d.stance] ?? "") : "",
       d.vehicle ? (vehicle?.name ?? "In vehicle") : "",
       d.weaponPrefab ? label(d.weaponPrefab) : ""].filter(Boolean).join(" Â· "),
