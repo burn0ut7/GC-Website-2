@@ -28,13 +28,22 @@ export function buildingModels(catalog, feature) {
     .map(model=>({...model, ambiguous: feature.ambiguous === true || match?.ambiguous === true || !!feature.models}));
 }
 
+// The original archive importer identified Workbench screenshots by their capture map.
+const legacyCaptureMaps = new Set(["Arland", "Everon", "Kolguyev", "Anizay", "Zarichne"]);
+function hasGameScreenshot(catalog, model) {
+  if (model.captureMethod) return model.captureMethod === "reforger-screenshot";
+  if (model.previewSource) return legacyCaptureMaps.has(model.previewSource);
+  return catalog.source === "Arma Reforger 1.8.0.13; native TOPO + live prefab bounds" &&
+    /^[a-f0-9]{64}$/.test(catalog.exportSha256) && /^[a-f0-9]{64}$/.test(catalog.detailSha256);
+}
+
 export function buildingModel(catalog, feature) {
   if (catalog?.version !== 1 || !feature) return null;
   const key = feature.points?.join(',');
   const match = feature.model ? null : catalog.buildings?.find(b => b.points.join(',') === key);
   const model = catalog.models?.[feature.model ?? match?.model];
   if (!model || typeof model.name !== 'string') return null;
-  return {name:model.name, image: /^\/(?:map-previews\/[a-f0-9]{64}\.webp|(?:map-packages\/[a-z0-9][a-z0-9-]{0,63}\/[a-f0-9]{64}\/)?maps\/buildings\/[a-f0-9]{16}\.webp)$/.test(model.image ?? '') ? model.image : null};
+  return {name:model.name, image: hasGameScreenshot(catalog, model) && /^\/(?:map-previews\/[a-f0-9]{64}\.webp|(?:map-packages\/[a-z0-9][a-z0-9-]{0,63}\/[a-f0-9]{64}\/)?maps\/buildings\/[a-f0-9]{16}\.webp)$/.test(model.image ?? '') ? model.image : null};
 }
 
 export function findMapObject(symbols, x, z, scale) {

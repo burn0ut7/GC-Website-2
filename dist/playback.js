@@ -4,7 +4,7 @@ import { combatCheckpoints } from "./playback-checkpoints.mjs";
 import { playbackControls } from "./playback-controls.mjs";
 import { playbackPreferences } from "./playback-preferences.mjs";
 import { TerrainRenderer } from "./playback-terrain-client.mjs";
-import { findBuilding, buildingModels, findMapObject } from "./playback-buildings.mjs";
+import { findBuilding, buildingModels, findMapObject } from "./playback-buildings.mjs?v=engine-previews-1";
 import {
   buildModel,
   appendRecords,
@@ -1476,7 +1476,7 @@ async function inspectBuilding(feature) {
     $("buildingTitle").textContent = model.name;
     const image = $("buildingImage");
     image.hidden = true;
-    $("buildingStatus").textContent = model.image ? "Loading model preview…" : "No physical model preview available.";
+    $("buildingStatus").textContent = model.image ? "Loading model preview…" : "No in-game screenshot available.";
     if (!model.image) { image.removeAttribute("src"); return; }
     image.alt = model.name + " — game model preview";
     image.onload = () => {

@@ -37,6 +37,7 @@ def attach_previews(profile, root, slug, export_name, catalog):
                 image.thumbnail((640,640), Image.Resampling.LANCZOS)
                 image.convert('RGB').save(output / f'{key}.webp', quality=85)
             model['image'] = f'/maps/buildings/{key}.webp'
+            model['captureMethod'] = 'reforger-screenshot'
     (root/f'dist/maps/{slug}-buildings.json').write_text(json.dumps(catalog,separators=(',',':')),encoding='utf-8')
 
 
