@@ -1,3 +1,4 @@
+import { landmarkMinimumScale } from "./playback-symbol-visibility.mjs";
 import { recordingCalendar } from "./playback-calendar.mjs";
 import { combatCheckpoints } from "./playback-checkpoints.mjs";
 import { playbackControls } from "./playback-controls.mjs";
@@ -141,12 +142,12 @@ const time = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 const displayTime = (t) => time(t - (summary?.fromMs ?? 0));
-async function get(url, signal) {
+async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
   const response = await fetch(url, {
     cache: "no-store",
     signal: AbortSignal.any([
       ...(signal ? [signal] : []),
-      AbortSignal.timeout(15000),
+      AbortSignal.timeout(timeout),
     ]),
   });
   if (!response.ok)
@@ -158,7 +159,7 @@ async function get(url, signal) {
           : `Could not load data (${response.status}).`,
     );
   const text = await response.text();
-  if (text.length > 3 * 1024 * 1024)
+  if (text.length > maxBytes)
     throw new Error("Response exceeded the playback limit.");
   return JSON.parse(text);
 }
@@ -418,6 +419,60 @@ function mapNotice(world, failed = false, raster = false) {
     .then(response => response.ok).catch(() => false);
   void mapManagementAccess.then(allowed => { action.hidden = !allowed; });
 }
+function hasZarichneOverview(config) {
+  return config.bounds?.join(",") === "0,0,4608,4608" &&
+    (config.provenance?.sourceFingerprint === "30446a4fc6ad5bbe2feaf3936f8e4b1d9c7ab77f1716cb4533d3ffb8e8ee2aa9" ||
+     config.provenance?.topographySha256 === "1ed91529648657f25582597a19d1e5bde583e2dc86f7511bd4e999536b702fad" ||
+     config.name?.toLowerCase() === "zarichne");
+}
+
+async function loadTerrainDetail(config, signal) {
+  const matchesZarichne = hasZarichneOverview(config);
+  // Older packages keep all geometry in one file. Recording API limits are
+  // smaller than the map importer's 64 MiB per-file limit.
+  const readPart = url => get(url, signal, 64 * 1024 * 1024, 60000);
+  let data;
+  try {
+    data = config.details ? await readPart(config.details) : {version: 1, features: []};
+    if (Array.isArray(data.parts)) {
+      if (data.parts.length > 128) throw new Error("Too many terrain parts");
+      const features = [];
+      for (let i = 0; i < data.parts.length; i += 3) {
+        const parts = await Promise.all(data.parts.slice(i, i + 3).map(readPart));
+        for (const part of parts) {
+          if (!Array.isArray(part.features) || features.length + part.features.length > 200000)
+            throw new Error("Invalid terrain part");
+          for (const feature of part.features) features.push(feature);
+        }
+        signal.throwIfAborted();
+        $("terrainCoverage").textContent = `Loading terrain detail� ${Math.min(i + 3, data.parts.length)}/${data.parts.length}`;
+      }
+      data = {...data, features};
+    }
+    if (data.version !== 1 || !Array.isArray(data.features) || data.features.length > 200000)
+      throw new Error("Unsupported terrain detail");
+  } catch (error) {
+    if (!matchesZarichne || signal.aborted) throw error;
+    data = {version: 1, bounds: config.bounds, features: []};
+  }
+  if (matchesZarichne) {
+    const layers = new Set(data.features.map(f => f.layer));
+    if (!layers.has("buildings") || !layers.has("roads")) {
+      let supplement;
+      try {
+        supplement = await get("/maps/zarichne-close-roads.json?v=2", signal, 3 * 1024 * 1024, 60000);
+      } catch (error) {
+        if (signal.aborted || !data.features.length) throw error;
+        return data;
+      }
+      if (supplement.bounds.join(",") !== config.bounds.join(",")) throw new Error("Overview bounds mismatch");
+      const additional = supplement.features.filter(f => !layers.has(f.layer));
+      data = {...data, features: data.features.concat(additional), overviewFallback: true};
+    }
+  }
+  return data;
+}
+
 async function loadMap(info, recording, signal) {
   try {
     const pending = [];
@@ -527,32 +582,17 @@ async function loadMap(info, recording, signal) {
           layerImage.src = url;
         }
       }
-      if (config.details) {
+      if (config.details || hasZarichneOverview(config)) {
         $("terrainCoverage").textContent = "Loading terrain detail…";
         try {
-          let data = await get(config.details, signal);
-          if (Array.isArray(data.parts)) {
-            if (data.parts.length > 128) throw new Error("Too many terrain parts");
-            const features = [];
-            // Bound concurrent downloads; each part retains the normal JSON limit.
-            for (let i = 0; i < data.parts.length; i += 3) {
-              const parts = await Promise.all(data.parts.slice(i, i + 3).map(url => get(url, signal)));
-              for (const part of parts) features.push(...part.features);
-              if (features.length > 200000) throw new Error("Too many terrain features");
-              if (signal.aborted) return;
-              $("terrainCoverage").textContent = `Loading terrain detail… ${Math.min(i + 3, data.parts.length)}/${data.parts.length}`;
-            }
-            data = { version: 1, bounds: config.bounds, features, source: data.source };
-          }
+          const data = await loadTerrainDetail(config, signal);
           if (signal.aborted) return;
-          if (data.version !== 1 || !Array.isArray(data.features) || data.features.length > 200000)
-            throw new Error("Unsupported map detail");
           topography = prepareTopography({ ...data,
             features: data.features.filter(f => f.layer === "buildings" || f.layer === "walls"),
           });
           terrainData = data;
 
-          $("terrainCoverage").textContent =
+          $("terrainCoverage").textContent = data.overviewFallback ? "Using packaged overview geometry" :
             "Interactive buildings & walls · static terrain layers";
           draw();
         } catch {
@@ -1087,10 +1127,13 @@ function paintTerrain() {
   const dpr = canvas.width / width;
   const options = Object.fromEntries(["terrainRelief", "terrainWater", "terrainTrees", "terrainBushes",
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
+  const contoursInRange = view.scale >= landmarkMinimumScale;
+  options.terrainContours &&= contoursInRange;
   if (powerLines.length && !terrainRenderer.residentTerrain?.hasPowerLines) options.terrainPower = false;
   options.sceneryOpacity = Number($("sceneryOpacity").value);
   const interval = contourIntervalForScale(view.scale);
-  const contourKey = !options.terrainContours ? "Contours hidden."
+  const contourKey = checked("terrainContours") && !contoursInRange ? "Zoom in to show contours with map symbols."
+    : !options.terrainContours ? "Contours hidden."
     : `${interval} m intervals · index every ${interval * 5} m.`;
   if ($("contourKey").textContent !== contourKey) $("contourKey").textContent = contourKey;
   try {
