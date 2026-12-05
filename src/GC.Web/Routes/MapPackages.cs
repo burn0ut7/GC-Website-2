@@ -17,6 +17,7 @@ public sealed class MapPackages(string root)
     private readonly SemaphoreSlim gate = new(1);
     private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,63}$");
     private static readonly Regex Asset = new("^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*\\.(json|webp|png)$");
+    private static readonly Regex ResourceGuid = new(@"^\{([a-f0-9]{16})\}");
     private static readonly System.Text.Json.JsonSerializerOptions Json = new() { WriteIndented = true };
     private string Registry => Path.Combine(root, "active.json");
     public JsonArray Active() => File.Exists(Registry) ? JsonNode.Parse(File.ReadAllText(Registry))!.AsArray() : [];
@@ -38,9 +39,6 @@ public sealed class MapPackages(string root)
                     await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
                 }
             }
-            string digest;
-            await using (var file = File.OpenRead(temporary))
-                digest = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellation)).ToLowerInvariant();
             using var zip = ZipFile.OpenRead(temporary);
             var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
             var portableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -79,11 +77,9 @@ public sealed class MapPackages(string root)
             }
             if (paths.Count + 1 != entries.Count) throw new InvalidDataException("Unlisted archive assets.");
             // Identical preview bytes have one authenticated URL across all maps.
-            var previews = files.Where(f => Regex.IsMatch((string?)f!["path"] ?? "", "^maps/buildings/[a-f0-9]{16}\\.webp$"))
-                .ToDictionary(f => (string)f!["path"]!, f => ((string?)f!["sha256"] ?? "").ToLowerInvariant());
-            if (previews.Values.Any(hash => !Regex.IsMatch(hash, "^[a-f0-9]{64}$")))
-                throw new InvalidDataException("Invalid preview checksum.");
-            digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("shared-previews-v1:" + digest))).ToLowerInvariant();
+            var previews = MapPackageArchive.PreviewReferences(files);
+            // The portable ZIP can be rebuilt with different compression and timestamps.
+            var digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("shared-previews-v2:" + manifest.ToJsonString()))).ToLowerInvariant();
             var prefix = $"/map-packages/{id}/{digest}/";
             JsonNode Rewrite(JsonNode node)
             {
@@ -121,6 +117,7 @@ public sealed class MapPackages(string root)
             if (map["natural"] is JsonObject natural)
                 foreach (var pair in natural) if (pair.Value is null || !pair.Value.GetValue<string>().StartsWith("@map/"))
                     throw new InvalidDataException("Natural layers must be package-local.");
+            var buildingCatalog = ((string?)map["buildings"])?[5..];
             Rewrite(map);
             Directory.CreateDirectory(stage);
             foreach (var file in files)
@@ -147,6 +144,7 @@ public sealed class MapPackages(string root)
                 if (path.EndsWith(".json"))
                 {
                     var node = JsonNode.Parse(data) ?? throw new InvalidDataException("Empty JSON asset.");
+                    if (path == buildingCatalog) IdentifyPrefabs(node);
                     await File.WriteAllTextAsync(destination, Rewrite(node).ToJsonString(), cancellation);
                 }
                 else
@@ -159,6 +157,7 @@ public sealed class MapPackages(string root)
                 }
             }
             await File.WriteAllTextAsync(Path.Combine(stage, "manifest.json"), manifest.ToJsonString(Json), cancellation);
+            await MapPackageArchive.Retain(zip, temporary, stage, previews, cancellation);
             await gate.WaitAsync(cancellation);
             try
             {
@@ -178,8 +177,7 @@ public sealed class MapPackages(string root)
                 }
                 var final = Path.Combine(root, id, digest);
                 Directory.CreateDirectory(Path.GetDirectoryName(final)!);
-                if (!Directory.Exists(final)) Directory.Move(stage, final);
-                File.Copy(temporary, Path.Combine(final, "package.zip"), true);
+                if (!Directory.Exists(final)) await CommitDirectory(stage, final, cancellation);
                 for (var i = active.Count - 1; i >= 0; i--) if ((string?)active[i]!["id"] == id) active.RemoveAt(i);
                 var record = new JsonObject { ["id"] = id, ["revision"] = digest, ["installedAt"] = DateTimeOffset.UtcNow, ["map"] = map, ["canExport"] = true };
                 active.Add(record);
@@ -193,6 +191,38 @@ public sealed class MapPackages(string root)
         {
             File.Delete(temporary);
             if (Directory.Exists(stage)) Directory.Delete(stage, true);
+        }
+    }
+
+    private static async Task CommitDirectory(string stage, string final, CancellationToken cancellation)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(stage, final);
+                return;
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                (error.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                await Task.Delay(40 << attempt, cancellation);
+            }
+        }
+    }
+
+    private static void IdentifyPrefabs(JsonNode catalog)
+    {
+        if (catalog is not JsonObject obj || obj["models"] is not JsonObject models) return;
+        foreach (var (_, entry) in models)
+        {
+            if (entry is not JsonObject model) continue;
+            model.Remove("prefabId");
+            if (model["resource"] is not JsonValue value || !value.TryGetValue<string>(out var resource)) continue;
+            var identity = resource.Trim().Replace('\\', '/').ToLowerInvariant();
+            if (identity.Length == 0) continue;
+            var guid = ResourceGuid.Match(identity);
+            model["prefabId"] = guid.Success ? "guid:" + guid.Groups[1].Value : identity;
         }
     }
 
@@ -232,7 +262,7 @@ public sealed class MapPackages(string root)
             if (!Regex.IsMatch(file, "^[a-f0-9]{64}\\.webp$")) return Results.NotFound();
             var path = Path.Combine(root, "previews", file);
             return File.Exists(path) ? Results.File(path, "image/webp") : Results.NotFound();
-        }).RequireAuthorization(SiteNavigation.AdminPolicy);
+        }).RequireAuthorization(SessionReadRequirement.Policy);
         app.MapGet("/admin/maps", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "maps.html"), "text/html"))
             .WithMetadata(new Identity.ProtectedPage(MapManagementRequirement.Message)).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/access", () => Results.NoContent()).RequireAuthorization(MapManagementRequirement.Policy);
@@ -259,13 +289,13 @@ public sealed class MapPackages(string root)
             return Results.Ok(missing);
         }).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps", () => Results.Json(store.Active())).RequireAuthorization(MapManagementRequirement.Policy);
-        app.MapGet("/api/admin/maps/{id}/export", (string id) =>
+        app.MapGet("/api/admin/maps/{id}/export", async Task<IResult> (string id, CancellationToken cancellation) =>
         {
             if (!Id.IsMatch(id)) return Results.NotFound();
             var item = store.Active().FirstOrDefault(n => (string?)n!["id"] == id);
             if (item is null) return Results.NotFound();
-            var path = Path.Combine(root, id, (string)item["revision"]!, "package.zip");
-            return File.Exists(path) ? Results.File(path, "application/zip", id + ".zip") : Results.NotFound();
+            var folder = Path.Combine(root, id, (string)item["revision"]!);
+            return await MapPackageArchive.Download(folder, Path.Combine(root, "previews"), id, cancellation);
         }).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapPost("/api/admin/maps", async (HttpContext context, IAntiforgery csrf, ILogger<MapPackages> logger) =>
         {
