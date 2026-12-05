@@ -8,13 +8,16 @@ namespace GC.Web;
 internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clients,IConfiguration config,
     ILogger<AarReplayPosts> log) : BackgroundService
 {
+    private volatile string state="starting";
+    internal string State => state;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(config["Discord:BotToken"])) return;
+        if (string.IsNullOrWhiteSpace(config["Discord:BotToken"])) { state="missing bot configuration"; return; }
         while (!ct.IsCancellationRequested)
         {
-            try { await RunNext(ct); }
-            catch(Exception e) when (!ct.IsCancellationRequested) { log.LogWarning(e,"AAR replay delivery failed"); }
+            try { await RunNext(ct); state="waiting"; }
+            catch(Exception e) when (!ct.IsCancellationRequested) { state=e is PostgresException pg ? $"database {pg.SqlState}: {pg.MessageText}" : e.GetType().Name; log.LogWarning(e,"AAR replay delivery failed"); }
             await Task.Delay(TimeSpan.FromSeconds(30),ct);
         }
     }
@@ -71,6 +74,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
                     SELECT 1 FROM gc.ingest_receipts i WHERE i.server_id=t.server_id AND i.recording_id=t.recording_id
                     AND i.stream='telemetry' AND (i.status='received_unvalidated' OR i.processed_at>now()-interval '5 minutes'))) ON CONFLICT DO NOTHING
             """,connection);
+        state="matching launches";
         await discover.ExecuteNonQueryAsync(ct);
         await using var query=new NpgsqlCommand("""
             SELECT r.request_id,r.aar_capture_server,r.aar_session,p.recording_id,r.aar_thread,p.nonce,m.name,p.first_upload_at
@@ -101,6 +105,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
         if(message==null)
         {
             byte[] video;
+            state="rendering "+recording;
             try { video=await AarReplayRenderer.Render(db,config,server,recording,ct); }
             catch(Exception e) when (!ct.IsCancellationRequested)
             {

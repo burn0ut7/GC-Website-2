@@ -117,7 +117,7 @@ internal static class SiteOperations
         return Results.Ok(new {pipeline,actions});
     }
 
-    private static async Task<IResult> CheckSession(Guid server, Guid mission, NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> CheckSession(Guid server, Guid mission, NpgsqlDataSource db, AarReplayPosts replayWorker, CancellationToken ct)
     {
         var summary = await Missions.Summary(db, server, mission, ct);
         if (summary is null) return Results.NotFound();
@@ -169,7 +169,12 @@ internal static class SiteOperations
             SELECT r.status,r.aar_status,r.aar_replay_enabled,r.aar_capture_server=$1,r.aar_session,
                 h.started_at-floor(extract(epoch FROM r.claimed_at))::bigint,
                 h.started_at-ceil(extract(epoch FROM r.finished_at))::bigint,
-                r.manifest->>'scenario',h.header::jsonb->>'scenarioResource',h.header::jsonb->>'scenarioPath'
+                r.manifest->>'scenario',h.header::jsonb->>'scenarioResource',h.header::jsonb->>'scenarioPath',
+                r.manifest->'metadata'->>'world',
+                (SELECT jsonb_agg(jsonb_build_object('session',other.mission_id,'world',other.world,
+                    'resource',other.header::jsonb->>'scenarioResource','path',other.header::jsonb->>'scenarioPath'))
+                 FROM gc.mission_batches other WHERE other.server_id=h.server_id AND other.stream='history' AND other.revision=0
+                 AND other.started_at BETWEEN floor(extract(epoch FROM r.claimed_at)) AND ceil(extract(epoch FROM r.finished_at))+60)::text
             FROM gc.mission_batches h JOIN gc.mission_launch_requests r ON
                 r.claimed_at BETWEEN to_timestamp(h.started_at)-interval '15 minutes' AND to_timestamp(h.started_at)+interval '2 minutes'
             WHERE h.server_id=$1 AND h.mission_id=$2 AND h.stream='history' AND h.revision=0
@@ -185,7 +190,8 @@ internal static class SiteOperations
                 bound=matches.IsDBNull(4)?(Guid?)null:matches.GetGuid(4),secondsAfterClaim=matches.GetInt64(5),
                 secondsAfterFinish=matches.IsDBNull(6)?(long?)null:matches.GetInt64(6),
                 scenarioMatches=!matches.IsDBNull(7)&&!matches.IsDBNull(8)&&string.Equals(matches.GetString(7),matches.GetString(8),StringComparison.OrdinalIgnoreCase),
-                hasScenarioPath=!matches.IsDBNull(9)&&matches.GetString(9).Length>0});
+                requestedScenario=matches.IsDBNull(7)?null:matches.GetString(7),requestedWorld=matches.IsDBNull(10)?null:matches.GetString(10),
+                startupSessions=matches.IsDBNull(11)?(JsonElement?)null:JsonSerializer.Deserialize<JsonElement>(matches.GetString(11))});
         var history = session.GetProperty("streams").GetProperty("history");
         var phases = new List<string>();
         if (history.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("phases", out var entries) &&
@@ -196,7 +202,11 @@ internal static class SiteOperations
                     phase.ValueKind == JsonValueKind.String && phase.GetString() is { } name)
                     phases.Add(name);
         }
-        return Results.Ok(new { server, mission, phases, recordings=session.GetProperty("recordingIds"),
+        var latestHeader=history.TryGetProperty("metadata",out var header)?header:default;
+        string? HeaderText(string name)=>latestHeader.ValueKind==JsonValueKind.Object &&
+            latestHeader.TryGetProperty(name,out var field) && field.ValueKind==JsonValueKind.String ? field.GetString():null;
+        return Results.Ok(new { server, mission, phases,replayWorker=replayWorker.State,historyStatus=HeaderText("status"),
+            historyScenario=HeaderText("scenarioResource"),historyPath=HeaderText("scenarioPath"),world=HeaderText("world"), recordings=session.GetProperty("recordingIds"),
             sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry });
     }
 

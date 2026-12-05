@@ -89,7 +89,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 {
     builder.Services.AddSingleton(_ => Database.Open(connectionString));
     builder.Services.AddHostedService<MissionAarPosts>();
-    builder.Services.AddHostedService<AarReplayPosts>();
+    builder.Services.AddSingleton<AarReplayPosts>();
+    builder.Services.AddHostedService(sp=>sp.GetRequiredService<AarReplayPosts>());
     builder.Services.AddHostedService<AdminActionFeed>();
     builder.Services.AddHttpClient("discord-aar", client =>
     {
