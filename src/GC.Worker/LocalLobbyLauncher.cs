@@ -175,7 +175,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
             await WaitFor("plan.json");
             hash=Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(FileInRun("plan.json"),ct)));
             await MissionLaunchQueue.Report(db,Server,job.RequestId,new(job.ClaimId,"planReady"),ct);
-            await File.WriteAllTextAsync(FileInRun("start"),"",ct);
+            await ReleaseMissionStart(directory,ct);
             await MissionLaunchQueue.Report(db,Server,job.RequestId,new(job.ClaimId,"startupRequested"),ct);
             await WaitFor("ready.json");
             using var receipt=JsonDocument.Parse(await File.ReadAllBytesAsync(FileInRun("ready.json"),ct));
@@ -191,5 +191,39 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
             return new(job.ClaimId,"failed",ex is InvalidDataException ? ex.Message : "The worker could not complete the local batch handoff. Check the host worker log.",hash,null);
         }
         finally { launcher?.Dispose(); }
+    }
+
+    internal static async Task ReleaseMissionStart(string directory, CancellationToken ct)
+    {
+        var start = Path.Combine(directory, "start");
+        // A recovering worker may be supervising the newly started mission already.
+        if (File.Exists(start)) return;
+        if (File.Exists(Path.Combine(directory, "stop")) ||
+            DateTime.UtcNow - File.GetLastWriteTimeUtc(Path.Combine(directory, "plan.json")) >= TimeSpan.FromSeconds(120))
+            throw new InvalidDataException("The mission launch handoff expired. Submit a new launch.");
+
+        ct.ThrowIfCancellationRequested();
+        var servers = Process.GetProcessesByName("ArmaReforgerServer");
+        try
+        {
+            foreach (var server in servers)
+            {
+                try
+                {
+                    server.Kill();
+                    await server.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15), ct);
+                }
+                catch (InvalidOperationException) when (server.HasExited) { }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException)
+                {
+                    throw new InvalidDataException($"Could not stop Reforger dedicated server PID {server.Id}: {ex.Message}", ex);
+                }
+            }
+        }
+        finally
+        {
+            foreach (var server in servers) server.Dispose();
+        }
+        await File.WriteAllTextAsync(start, "", ct);
     }
 }
