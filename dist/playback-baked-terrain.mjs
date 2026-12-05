@@ -126,6 +126,10 @@ export class BakedTerrain {
   }
 
   clear(keepFrame = false) {
+    this.canvas.style.visibility = "";
+    this.fittedCache = null;
+    this.fittedPainted = false;
+    this.groundCamera = null;
     this.overview = this.ground = this.contours = this.overviewContours = this.contourLabels = null;
     if (this.gpu) this.gpu.overviewImage = null;
     this.worker?.terminate();
@@ -350,13 +354,83 @@ export class BakedTerrain {
     }
   }
 
+  paintFittedMap(bounds, fit, density, images, view, width, height, dpr) {
+    const {options, topography, terrainData} = this.scene;
+    const key = JSON.stringify([fit, density, options, this.assetRevision]);
+    let cache = this.fittedCache;
+    if (!cache || cache.key !== key || cache.data !== terrainData || cache.structures !== topography) {
+      cache = this.fittedCache = {key, data: terrainData, structures: topography,
+        layer: this.buildFittedLayer(bounds, fit, density, images)};
+      if (this.fittedPainted) {
+        this.groundCamera = null;
+        this.paintGround(view, width, height, dpr, images, false);
+      }
+    }
+    if (!this.fittedPainted) {
+      const ground = this.groundContext;
+      ground.drawImage(cache.layer, 0, 0, ground.canvas.width, ground.canvas.height);
+      this.fittedPainted = true;
+      this.canvas.style.visibility = "hidden";
+      if (this.gpu) this.gpu.labelStyle = null;
+    }
+  }
+
+  buildFittedLayer(bounds, fit, density, images) {
+    const {options, terrainData, topography} = this.scene;
+    const [left, bottom, right, top] = bounds;
+    const layer = document.createElement("canvas");
+    layer.width = Math.max(1, Math.round((right - left) * density));
+    layer.height = Math.max(1, Math.round((top - bottom) * density));
+    const ctx = layer.getContext("2d");
+    const w = (right - left) * fit, h = (top - bottom) * fit;
+    ctx.scale(layer.width / w, layer.height / h);
+    const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: fit};
+    const raw = terrainData?.features ?? [];
+    const interval = contourIntervalForScale(fit);
+    const drawPaths = (source, name) => {
+      const paths = prepareTopography({version: 1, features: source});
+      drawTopography(ctx, paths, center, w, h, new Set([name]), null, interval,
+        contourStyle(fit, Boolean(options.terrainRelief && images.relief)));
+    };
+    const features = name => {
+      const native = raw.filter(f => f.layer === name);
+      return native.length ? native : (this.extraGeometry ?? []).filter(f => f.layer === name);
+    };
+    const contours = options.terrainContours ? features("contours").filter(f => f.kind && f.kind % interval === 0) : [];
+    const power = options.terrainPower ? features("powerlines") : [];
+    const roads = options.terrainRoads && this.roadFeatures?.length ? this.roadFeatures : null;
+    drawTerrainFrame(ctx, bounds, images, options, center, w, h, null, null, {
+      separateGround: true, roads: Boolean(roads),
+      contours: contours.length ? () => drawPaths(contours, "contours") :
+        this.contours ? () => this.drawContours(ctx, center, w, h, this.overviewContours) : null,
+      powerLines: power.length ? () => drawPaths(power, "powerlines") : null,
+      structures: () => {
+        if (roads) drawPaths(roads, "roads");
+        if (options.terrainBuildings && topography) {
+          drawTopography(ctx, topography, center, w, h, new Set(["walls", "buildings"]));
+          this.markSmallBuildings(ctx, bounds, fit, 1);
+        }
+      }
+    });
+    return layer;
+  }
+
   // At whole-map scales, keep contours and building symbols in the same cached
   // image. Closer views select and draw contours at the current scale.
   paintOverview(view, width, height, dpr, exact, roads) {
     const {mapConfig, mapImage, options, assetsReady} = this.scene;
     const bounds = mapConfig?.bounds;
     if (this.gpu?.compositor.lost) throw new Error("GPU terrain context lost");
-    if (!bounds) return false;
+    const leaveFittedMap = () => {
+      if (!this.fittedPainted && this.canvas.style.visibility !== "hidden") return;
+      this.fittedPainted = false;
+      this.canvas.style.visibility = "";
+      this.groundCamera = null;
+      this.paintGround(view, width, height, dpr, this.frameImages(), exact);
+      if (this.gpu) this.gpu.key = null;
+      if (this.overview) this.overview.cameraKey = null;
+    };
+    if (!bounds) { leaveFittedMap(); return false; }
     const [left, bottom, right, top] = bounds;
     const maxDensity = overviewPixels / Math.max(right - left, top - bottom);
     const margin = Math.min(24, Math.min(width, height) * .05);
@@ -366,10 +440,16 @@ export class BakedTerrain {
     const density = fitted ? Math.min(maxDensity, fit * 1.35 * dpr) : maxDensity;
     if (!assetsReady || exact || !mapImage || this.worker || this.roadLoad ||
         this.gpu?.worker || (!fitted && view.scale * dpr > density)) {
+      leaveFittedMap();
       if (this.overview) this.overview.cameraKey = null;
       return false;
     }
     const images = this.detailImages();
+    if (fitted && this.groundCamera === "world") {
+      this.paintFittedMap(bounds, fit, density, images, view, width, height, dpr);
+      return true;
+    }
+    leaveFittedMap();
     const geometry = this.gpu?.query ?? this.buildings;
     const liveContours = Boolean(this.gpu ? this.gpu.hasContours : this.contours);
     const overviewOptions = {...options, terrainContours: fitted && options.terrainContours};
@@ -623,6 +703,7 @@ export class BakedTerrain {
           ctx.drawImage(image, 0, 0, w, h);
         }
         ctx.globalAlpha = 1;
+        this.fittedPainted = false;
         this.groundCamera = "world";
       }
       const [left, bottom, right, top] = bounds;
