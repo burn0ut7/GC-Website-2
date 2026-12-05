@@ -24,7 +24,7 @@ public static class MissionRoutes
         });
         group.MapGet("/{mission:guid}/players",async(HttpContext context,Guid mission,string? after)=>Results.Ok(await Missions.Players(
             context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,after,context.RequestAborted)));
-        group.MapGet("/{mission:guid}/events",async(HttpContext context,Guid mission,int? afterSequence,string? type)=>Results.Ok(await Missions.Events(
-            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,afterSequence??0,type,context.RequestAborted)));
+        group.MapGet("/{mission:guid}/events",async(HttpContext context,Guid mission,int? afterSequence,string? type,bool? significantAdminOnly)=>Results.Ok(await Missions.Events(
+            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,afterSequence??0,type,context.RequestAborted,significantAdminOnly==true)));
     }
 }

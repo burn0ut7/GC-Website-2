@@ -76,9 +76,10 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             await save.ExecuteNonQueryAsync(ct);
             await using var audit=new NpgsqlCommand("""
                 INSERT INTO gc.admin_action_posts(origin,actor,action,target)
-                VALUES('Website',$1,'Verified audit channel permissions','#admin-actions') RETURNING id
+                VALUES('Website',$1,$2,'#admin-actions') RETURNING id
                 """,connection,tx);
             audit.Parameters.AddWithValue(Actor(http));
+            audit.Parameters.AddWithValue(matches.Count==0 ? "Created audit channel" : "Verified audit channel permissions");
             var receipt=(Guid)(await audit.ExecuteScalarAsync(ct))!;
             await tx.CommitAsync(ct);
             return Results.Ok(new {guild,channel=id,receipt});
@@ -121,9 +122,9 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
         await using var query=new NpgsqlCommand("""
-            SELECT p.id,c.channel,p.origin,p.actor,p.action,p.target,p.outcome,p.occurred_at
+            SELECT p.id,c.channel,p.origin,p.actor,p.action,p.target,p.outcome,p.occurred_at,p.display_summary
             FROM gc.admin_action_posts p CROSS JOIN gc.admin_action_channel c
-            WHERE c.guild=$1 AND p.message_id IS NULL AND p.next_attempt<=now()
+            WHERE c.guild=$1 AND p.feed_visible AND p.message_id IS NULL AND p.next_attempt<=now()
             ORDER BY p.occurred_at,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED
             """,connection,tx);
         query.Parameters.AddWithValue(config["Discord:GuildId"]!);
@@ -138,7 +139,15 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             return string.Concat(value.EnumerateRunes().Take(limit).Select(r=>r.ToString()));
         }
         var stamp=new DateTimeOffset(row.GetDateTime(7)).ToUnixTimeSeconds();
-        var content=$"**{Value(2,16)} admin action** · <t:{stamp}:f>\nActor: {Value(3,90)}\nAction: {Value(4,100)}\nTarget: {Value(5,280)}\nOutcome: {Value(6,200)}";
+        var action=row.IsDBNull(8) ? Value(4,100).Replace('-', ' ') : Value(8,120);
+        var target=Value(5,280);
+        // Entity resources identify the unit or item. The full audit retains engine IDs and coordinates.
+        if (row.GetString(4) is "gm-take-control" or "gear-spawn" or "vehicle-spawn")
+        {
+            var prefab=System.Text.RegularExpressions.Regex.Match(target,@"\bprefab=(?:\{[^}]+\})?([^\s\]]+)");
+            if(prefab.Success) target=Path.GetFileNameWithoutExtension(prefab.Groups[1].Value).Replace('_',' ');
+        }
+        var content=$"**{Value(2,16)} admin action** · <t:{stamp}:f>\nActor: {Value(3,90)}\nAction: {action}\nTarget: {target}\nOutcome: {Value(6,200)}";
         await row.CloseAsync();
         using var client=Client(clients,config);
         using var response=await client.PostAsJsonAsync($"channels/{channel}/messages",new {

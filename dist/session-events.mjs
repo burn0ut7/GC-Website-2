@@ -28,6 +28,11 @@ export function eventSummary(event) {
       label = scope === 'true' ? 'Enable recording' : 'Disable recording';
       context = '';
     }
+    if (action === 'gm-take-control') {
+      label = 'Game Master unit control';
+      context = prefab(scope.match(/\bprefab=(?:\{[^}]+\})?([^\s\]]+)/)?.[1]) || scope;
+    }
+    if (event.type === 'admin' && typeof event.adminSummary === 'string' && event.adminSummary) label = event.adminSummary;
     return {label, context:[context, observed ? 'Initiator unknown' : human(result)].filter(Boolean).join(' · '), observed};
   }
   const labels = {joined:'Player joined', left:'Player left', aiKill:'AI killed', shot:'Shot fired', damage:'Damage dealt', death:'Death'};

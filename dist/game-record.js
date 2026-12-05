@@ -1,4 +1,4 @@
-import {eventSummary, elapsed} from './session-events.mjs';
+import {eventSummary, elapsed} from './session-events.mjs?v=admin-visibility-1';
 import {factionName} from './faction-name.mjs';
 import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 
@@ -62,7 +62,7 @@ async function paginate(parent,load,render,empty){
     return pending;
   }
   more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});
-  GCTables.local(table,{label:parent.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
+  GCTables.local(table,{label:parent.closest('section')?.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
     prepare:async()=>{while(!finished && table.isConnected)await page();}});
   await page();
 }
@@ -310,32 +310,47 @@ async function showSession(server,id){
       if(!(adminOnly?summary.eventTypes?.admin:summary.eventCount)){
         view.append(el('p',adminOnly?'No admin actions recorded.':'No events recorded.'));return;
       }
-      const rows=table(view,['Elapsed','Event','Participants']);
-      await paginate(view,async cursor=>{
-        const query=new URLSearchParams({afterSequence:String(cursor??0)});
-        if(adminOnly)query.set('type','admin');
-        const page=await get(path+'/events?'+query);
-        return {items:page.events,next:page.nextAfterSequence};
-      },event=>{
-        const {label,context,observed}=eventSummary(event);
-        const cell=el('div'),open=el('button',label);open.className='session-inspect';open.setAttribute('aria-haspopup','dialog');
-        open.onclick=()=>inspect(label,p=>{
-          const fields=el('dl');fields.className='event-fields';p.append(fields);
-          for(const [key,value] of Object.entries(event)){
-            if(value==null||value===''||(value===-1&&['distanceMetres','damageType'].includes(key)))continue;
-            const label=key.replace(/([a-z])([A-Z])/g,'$1 $2');
-            fields.append(el('dt',label),el('dd',typeof value==='object'?JSON.stringify(value):String(value)));
-          }
-        });
-        cell.append(open);if(context)cell.append(el('small',context));
-        const people=el('div');
-        for(const [key,role] of [['actor',observed?'Recorded player':'Actor'],['target','Target']]){
-          const identity=event[key],participant=event[key+'Name']||event[key+'Kind'];
-          if(identity||participant){const line=el('div');line.append(role+' · ',person(identity,participant));people.append(line);}
-        }
-        row(rows,[elapsed(event.sessionSeconds),cell,people]).cells[0].dataset.sort=event.sessionSeconds;
-      },'No events recorded.');
+      const list=el('div');
+      const all=el('input');all.type='checkbox';
+      if(summary.eventTypes?.admin){
+        const label=el('label');label.append(all,' Show routine admin events');view.append(label);
+      }
+      view.append(list);
+      const refresh=()=>{
+        const page=el('div');list.replaceChildren(page);
+        return renderEvents(page,adminOnly,all.checked);
+      };
+      all.onchange=()=>refresh().catch(error=>{$('status').textContent=error.message;});
+      await refresh();
     };
+  }
+  async function renderEvents(view,adminOnly,showRoutine){
+    const rows=table(view,['Elapsed','Event','Participants']);
+    await paginate(view,async cursor=>{
+      const query=new URLSearchParams({afterSequence:String(cursor??0)});
+      if(adminOnly)query.set('type','admin');
+      if(!showRoutine)query.set('significantAdminOnly','true');
+      const page=await get(path+'/events?'+query);
+      return {items:page.events,next:page.nextAfterSequence};
+    },event=>{
+      const {label,context,observed}=eventSummary(event);
+      const cell=el('div'),open=el('button',label);open.className='session-inspect';open.setAttribute('aria-haspopup','dialog');
+      open.onclick=()=>inspect(label,p=>{
+        const fields=el('dl');fields.className='event-fields';p.append(fields);
+        for(const [key,value] of Object.entries(event)){
+          if(value==null||value===''||(value===-1&&['distanceMetres','damageType'].includes(key)))continue;
+          const label=key.replace(/([a-z])([A-Z])/g,'$1 $2');
+          fields.append(el('dt',label),el('dd',typeof value==='object'?JSON.stringify(value):String(value)));
+        }
+      });
+      cell.append(open);if(context)cell.append(el('small',context));
+      const people=el('div');
+      for(const [key,role] of [['actor',observed?'Recorded player':'Actor'],['target','Target']]){
+        const identity=event[key],participant=event[key+'Name']||event[key+'Kind'];
+        if(identity||participant){const line=el('div');line.append(role+' · ',person(identity,participant));people.append(line);}
+      }
+      row(rows,[elapsed(event.sessionSeconds),cell,people]).cells[0].dataset.sort=event.sessionSeconds;
+    },adminOnly&&!showRoutine?'No significant admin actions recorded.':'No events recorded.');
   }
   const first=panel('Timeline',timeline(false));
   panel('Admin actions',timeline(true));

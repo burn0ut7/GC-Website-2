@@ -78,7 +78,12 @@ jobs:
             echo "$result" | jq .
             receipt=$(jq -er '.receipt' <<< "$result")
             for i in {1..24}; do
-              message=$(curl -fsS -H "Authorization: Bearer $token" "$audience/$OPERATION/$receipt" | jq -r '.message // empty')
+              delivery=$(curl -fsS -H "Authorization: Bearer $token" "$audience/$OPERATION/$receipt")
+              if jq -e '.visible == false and .message == null' <<< "$delivery" >/dev/null; then
+                echo "Verified channel permissions and retained the routine check without a Discord post."
+                exit 0
+              fi
+              message=$(jq -r '.message // empty' <<< "$delivery")
               if [[ -n "$message" ]]; then echo "Verified Discord message $message"; exit 0; fi
               sleep 5
             done
