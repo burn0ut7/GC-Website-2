@@ -159,8 +159,8 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
         $ready = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/ready?launch=$([guid]::NewGuid())"
         if ($LASTEXITCODE -or ($ready | ConvertFrom-Json).status -ne 'ready') { return $false }
         # The deployment marker is still held here. Check the visitor routes before releasing it.
-        $home = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/?launch=$sha"
-        if ($LASTEXITCODE -or !($home -match 'class="field page-home"')) { return $false }
+        $landingHtml = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/?launch=$sha"
+        if ($LASTEXITCODE -or !($landingHtml -match 'class="field page-home"')) { return $false }
         $destination = & curl.exe --silent --max-time 5 --output NUL --write-out '%{http_code} %{redirect_url}' @curlOptions "$origin/aar?launch=$sha"
         if ($LASTEXITCODE -or $destination -ne "302 $origin/maintenance") { return $false }
         $notice = & curl.exe --silent --max-time 5 --write-out '\n%{http_code}' @curlOptions "$origin/maintenance?launch=$sha"
