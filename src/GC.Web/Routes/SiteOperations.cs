@@ -210,9 +210,16 @@ internal static class SiteOperations
             sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry });
     }
 
-    private static async Task<IResult> CheckPlayback(Guid server, Guid recording, bool? viewer, NpgsqlDataSource db,
+    private static async Task<IResult> CheckPlayback(Guid server, Guid recording, bool? viewer, bool? catalog, NpgsqlDataSource db,
         IConfiguration configuration, IWebHostEnvironment environment, AccountRoles roles, CancellationToken ct)
     {
+        if (catalog == true && viewer == true)
+        {
+            var sessions = JsonSerializer.SerializeToElement(await MissionCatalog.Sessions(db, recording, server, 0, ct, replayOnly:true));
+            var latest = sessions.GetProperty("sessions").EnumerateArray()
+                .SelectMany(session => session.GetProperty("recordingIds").EnumerateArray()).FirstOrDefault();
+            if (latest.ValueKind != JsonValueKind.String || !latest.TryGetGuid(out recording)) return Results.NotFound();
+        }
         var summary = await Recordings.Summary(db, server, recording, ct);
         if (summary is null) return Results.NotFound();
         var info = JsonSerializer.SerializeToElement(summary);
@@ -227,7 +234,7 @@ internal static class SiteOperations
             try
             {
                 var report=await AarReplayRenderer.Render(db,configuration,server,recording,deadline.Token,viewerCheck:true);
-                return Results.Ok(new {viewer=JsonSerializer.Deserialize<JsonElement>(report),expected=info.GetProperty("recordCount"),
+                return Results.Ok(new {recording,viewer=JsonSerializer.Deserialize<JsonElement>(report),expected=info.GetProperty("recordCount"),
                     memberRole=await roles.CheckMemberRole(ct)});
             }
             catch(Exception e) when(!ct.IsCancellationRequested)

@@ -13,6 +13,7 @@ on:
           - diagnostics
           - check-playback
           - check-playback-viewer
+          - check-mission-playback
           - check-playback-voice
           - check-admin-audit
           - check-aar-replay
@@ -22,7 +23,7 @@ on:
         description: Server UUID for playback or session checks
         type: string
       recording:
-        description: Recording UUID for playback checks or session UUID for check-session
+        description: Recording UUID for playback checks, catalog UUID for check-mission-playback, or session UUID for check-session
         type: string
       revision:
         description: Published revision for automatic update
@@ -64,7 +65,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             diagnostics|check-admin-audit|check-aar-replay|admin-action-channel) ;;
-            check-playback|check-playback-viewer|check-playback-voice|check-session)
+            check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
             *) exit 1 ;;
@@ -110,8 +111,10 @@ jobs:
               jq -e '. as $r | $r, (if $r.completeScan then true else error("Voice scan exceeded the archive read limit") end)'
             exit 0
           fi
-          if [[ "$OPERATION" == check-playback-viewer ]]; then
-            curl -fsS --max-time 250 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING?viewer=true" |
+          if [[ "$OPERATION" == check-playback-viewer || "$OPERATION" == check-mission-playback ]]; then
+            by_catalog=false
+            if [[ "$OPERATION" == check-mission-playback ]]; then by_catalog=true; fi
+            curl -fsS --max-time 250 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING?viewer=true&catalog=$by_catalog" |
               jq -e '. as $r | $r, ($r.viewer.loadedCount > 0 and $r.viewer.loadedCount == $r.expected and $r.viewer.playheadMs == $r.viewer.durationMs and $r.memberRole == "verified")'
             exit 0
           fi
