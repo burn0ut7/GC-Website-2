@@ -149,6 +149,42 @@ internal static class SiteOperations
         while(await rows.ReadAsync(ct))
             recordingFailures.Add(new {recording=rows.GetGuid(0),error=rows.GetString(1),
                 batches=rows.GetInt64(2),example=rows.GetString(3)});
+        await rows.CloseAsync();
+        await using var delivery=db.CreateCommand("""
+            SELECT r.aar_status,p.recording_id,p.attempts,p.message_id,r.aar_thread,r.aar_guild
+            FROM gc.mission_launch_requests r LEFT JOIN gc.aar_replay_posts p USING(request_id)
+            WHERE r.aar_capture_server=$1 AND r.aar_session=$2
+            """);
+        delivery.Parameters.AddWithValue(server);
+        delivery.Parameters.AddWithValue(mission);
+        await using var posts=await delivery.ExecuteReaderAsync(ct);
+        var replayPosts=new List<object>();
+        while(await posts.ReadAsync(ct))
+            replayPosts.Add(new {aarStatus=posts.GetString(0),recording=posts.IsDBNull(1)?(Guid?)null:posts.GetGuid(1),
+                attempts=posts.IsDBNull(2)?0:posts.GetInt32(2),message=posts.IsDBNull(3)?null:posts.GetString(3),
+                thread=posts.IsDBNull(4)?null:posts.GetString(4),guild=posts.IsDBNull(5)?null:posts.GetString(5)});
+        await posts.CloseAsync();
+        await using var launches=db.CreateCommand("""
+            SELECT r.status,r.aar_status,r.aar_replay_enabled,r.aar_capture_server=$1,r.aar_session,
+                h.started_at-floor(extract(epoch FROM r.claimed_at))::bigint,
+                h.started_at-ceil(extract(epoch FROM r.finished_at))::bigint,
+                r.manifest->>'scenario',h.header::jsonb->>'scenarioResource',h.header::jsonb->>'scenarioPath'
+            FROM gc.mission_batches h JOIN gc.mission_launch_requests r ON
+                r.claimed_at BETWEEN to_timestamp(h.started_at)-interval '15 minutes' AND to_timestamp(h.started_at)+interval '2 minutes'
+            WHERE h.server_id=$1 AND h.mission_id=$2 AND h.stream='history' AND h.revision=0
+            ORDER BY r.claimed_at DESC LIMIT 5
+            """);
+        launches.Parameters.AddWithValue(server);
+        launches.Parameters.AddWithValue(mission);
+        await using var matches=await launches.ExecuteReaderAsync(ct);
+        var nearbyLaunches=new List<object>();
+        while(await matches.ReadAsync(ct))
+            nearbyLaunches.Add(new {status=matches.GetString(0),aarStatus=matches.IsDBNull(1)?null:matches.GetString(1),
+                replayEnabled=matches.GetBoolean(2),serverMatches=!matches.IsDBNull(3)&&matches.GetBoolean(3),
+                bound=matches.IsDBNull(4)?(Guid?)null:matches.GetGuid(4),secondsAfterClaim=matches.GetInt64(5),
+                secondsAfterFinish=matches.IsDBNull(6)?(long?)null:matches.GetInt64(6),
+                scenarioMatches=!matches.IsDBNull(7)&&!matches.IsDBNull(8)&&string.Equals(matches.GetString(7),matches.GetString(8),StringComparison.OrdinalIgnoreCase),
+                hasScenarioPath=!matches.IsDBNull(9)&&matches.GetString(9).Length>0});
         var history = session.GetProperty("streams").GetProperty("history");
         var phases = new List<string>();
         if (history.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("phases", out var entries) &&
@@ -160,7 +196,7 @@ internal static class SiteOperations
                     phases.Add(name);
         }
         return Results.Ok(new { server, mission, phases, recordings=session.GetProperty("recordingIds"),
-            sessionReceipts=session.GetProperty("receipts"), recordingFailures, serverTelemetry });
+            sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry });
     }
 
     private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,

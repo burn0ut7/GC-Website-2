@@ -7,7 +7,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Lobby2.Contracts" Version="1.1.4" />
+    <PackageReference Include="Lobby2.Contracts" Version="1.1.5" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <EmbeddedResource Include="../../dist/faction-names.en.json" LogicalName="FactionNames.en.json" WithCulture="false" />
     <EmbeddedResource Include="Migrations/*.sql" />

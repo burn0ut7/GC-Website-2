@@ -33,8 +33,8 @@
       },
       "Lobby2.Contracts": {
         "type": "Transitive",
-        "resolved": "1.1.4",
-        "contentHash": "4ey8Ebul81GeG2g3L3WpEwuCz3SpoOQ2g/L6U5YoSlIgZXzbm6Ucx3aAiQQ8t/uCmqV8rpSk9F03xCnrb2IRaA=="
+        "resolved": "1.1.5",
+        "contentHash": "Q/UcyasoZkZh6ZS8rxlXDdNYsAfqGOK/9mxVaccdFQB964XKjt5iBMFeQOlYn95PZPmwilJpNl6JuzK3nha98g=="
       },
       "Microsoft.Extensions.Configuration": {
         "type": "Transitive",
@@ -368,7 +368,7 @@
       "gc.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Lobby2.Contracts": "[1.1.4, )",
+          "Lobby2.Contracts": "[1.1.5, )",
           "Npgsql": "[10.0.3, )"
         }
       }

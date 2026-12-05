@@ -19,7 +19,7 @@ public static class Recordings
         return batch.RootElement.GetProperty("records").Clone();
     }
 
-    public static async Task<object?> Summary(NpgsqlDataSource database, Guid server, Guid recording, CancellationToken token)
+    public static async Task<object?> Summary(NpgsqlDataSource database, Guid server, Guid recording, CancellationToken token, bool includeRevisions=false)
     {
         await using var connection = await database.OpenConnectionAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
@@ -31,6 +31,7 @@ public static class Recordings
             while (await reader.ReadAsync(token)) receipts.Add(reader.GetString(0), reader.GetInt64(1));
         }
         if (receipts.Count == 0) return null;
+        int[]? revisions = null;
         var count = 0L; var allPresent = false; var closed = false; var drops = 0;
         double? from = null, until = null; long records = 0;
         await using (var query = new NpgsqlCommand("""
@@ -48,6 +49,12 @@ public static class Recordings
                 closed = reader.GetBoolean(6); drops = reader.GetInt32(7);
                 allPresent = closed && reader.GetInt32(1) == 0 && (long)reader.GetInt32(2) + 1 == count;
             }
+        }
+        if(includeRevisions)
+        {
+            await using var revisionsQuery=new NpgsqlCommand("SELECT ARRAY(SELECT revision FROM gc.telemetry_batches WHERE server_id=$1 AND recording_id=$2 ORDER BY revision)",connection,transaction);
+            revisionsQuery.Parameters.AddWithValue(server); revisionsQuery.Parameters.AddWithValue(recording);
+            revisions=(int[]?)await revisionsQuery.ExecuteScalarAsync(token);
         }
         // Archived receipts survive session removal. A projected receipt with no remaining
         // batches represents a removed recording, even after a later delivery is rejected.
@@ -83,7 +90,7 @@ public static class Recordings
         var rejected = receipts.GetValueOrDefault("rejected") + receipts.GetValueOrDefault("failed");
         return new { recordingId = recording, allBatchesPresent = allPresent, closed, droppedRecords = drops,
             status = pending > 0 ? "pending" : rejected > 0 || drops > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
-            validatedBatches = count, receipts, fromMs = from, untilMs = until, durationMs = until - from,
+            validatedBatches = count, revisions, receipts, fromMs = from, untilMs = until, durationMs = until - from,
             recordCount = records, spawnedEntityCount = entityCount, recordTypes = types, metadata };
     }
 

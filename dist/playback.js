@@ -329,13 +329,15 @@ async function load(recording, selectedSummary) {
     const mapReady = loadMap(info, recording, signal);
     if (automatic) {
       const rows = [];
-      for (let revision = 0; revision < info.validatedBatches; revision++) {
+      for (const revision of info.revisions) {
         const batch = await get("/render/batches/" + revision, signal, 64 * 1024 * 1024, 60000);
         for (const event of batch) rows.push(event);
       }
       if (rows.length !== info.recordCount) throw new Error("Incomplete replay data.");
       model = buildModel(rows);
       enabled = new Set(model.actors.keys());
+      renderFactions();
+      renderMapFactions();
       await mapReady;
       await renderVideo(true);
       return;
@@ -1160,6 +1162,27 @@ function paintTerrain() {
 }
 const powerLineLayer = new Set(["powerlines"]);
 function paintRecording() {
+  const requested = clock;
+  const gap = model?.gaps.find(g => g.data.reason === "missing-telemetry" &&
+    requested > g.data.fromMs && requested < g.data.untilMs);
+  try {
+    if (gap) clock = gap.data.fromMs;
+    paintRecordingAtClock();
+  } finally {
+    clock = requested;
+  }
+  if (gap) {
+    ctx.save();
+    ctx.font = "bold 14px system-ui";
+    const text = "Telemetry gap · holding last frame";
+    ctx.fillStyle = "#171717";
+    ctx.fillRect(8, 8, ctx.measureText(text).width + 16, 28);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(text, 16, 27);
+    ctx.restore();
+  }
+}
+function paintRecordingAtClock() {
   if (checked("terrainPower") && powerLines.length && !terrainRenderer.residentTerrain?.hasPowerLines)
     drawTopography(ctx, powerLines, view, width, height, powerLineLayer);
   terrainRenderer.paintLabels(ctx, view, width, height);

@@ -158,7 +158,16 @@ export function buildModel(records, players = []) {
   for (const row of rows)
     if (row.type === "shot" || row.type === "grenade")
       shots.set(row.data.projectileId, { shot: row, points: [], lastTime: row.timeMs });
+  let previous;
   for (const row of rows) {
+    if (previous && row.sequence > previous.sequence + 1) {
+      const gap = { type: "gap", sequence: previous.sequence + 1, timeMs: previous.timeMs,
+        data: { fromMs: previous.timeMs, untilMs: row.timeMs, reason: "missing-telemetry",
+          droppedRecords: row.sequence - previous.sequence - 1 } };
+      gaps.push(gap);
+      events.push(gap);
+    }
+    previous = row;
     const d = row.data;
     if (row.type === "detonation") explosions.push(row);
     if (row.type === "map-state") {

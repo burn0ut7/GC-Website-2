@@ -58,8 +58,10 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             WHERE r.aar_status='posted' AND EXISTS(SELECT 1 FROM gc.mission_batches h WHERE h.server_id=t.server_id
                 AND h.mission_id=t.mission_id AND h.stream='history' AND h.header::jsonb->>'status'='completed')
             AND NOT EXISTS(SELECT 1 FROM gc.aar_replay_posts p WHERE p.request_id=r.request_id AND p.recording_id=t.recording_id)
-            GROUP BY r.request_id,t.recording_id HAVING bool_or(t.closed) AND min(t.revision)=0 AND count(*)=max(t.revision)+1
-                AND sum(t.record_count)>0 ON CONFLICT DO NOTHING
+            GROUP BY r.request_id,t.server_id,t.recording_id HAVING bool_or(t.closed) AND sum(t.record_count)>0
+                AND (min(t.revision)=0 AND count(*)=max(t.revision)+1 OR NOT EXISTS (
+                    SELECT 1 FROM gc.ingest_receipts i WHERE i.server_id=t.server_id AND i.recording_id=t.recording_id
+                    AND i.stream='telemetry' AND (i.status='received_unvalidated' OR i.processed_at>now()-interval '5 minutes'))) ON CONFLICT DO NOTHING
             """,connection);
         await discover.ExecuteNonQueryAsync(ct);
         await using var query=new NpgsqlCommand("""

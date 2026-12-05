@@ -22,7 +22,7 @@ internal static class AarReplayRenderer
     {
         var browser=EncoderBrowser(config)??throw new FileNotFoundException("Install Edge or configure Replay:BrowserPath on the website host.");
         var archive=config["Ingest:ArchivePath"]??throw new InvalidOperationException("Missing recording archive.");
-        var info=await Recordings.Summary(db,server,recording,ct)??throw new InvalidDataException("Recording is unavailable.");
+        var info=await Recordings.Summary(db,server,recording,ct,includeRevisions:true)??throw new InvalidDataException("Recording is unavailable.");
         var summary=JsonSerializer.SerializeToNode(info)!.AsObject();
         JsonElement? sample=null;
         if(diagnosticRevision.HasValue)
@@ -32,7 +32,7 @@ internal static class AarReplayRenderer
             sample=JsonSerializer.SerializeToElement(rows.EnumerateArray().TakeWhile(r=>r.GetProperty("timeMs").GetDouble()<=start+30000));
             var count=sample.Value.GetArrayLength();
             var end=sample.Value[count-1].GetProperty("timeMs").GetDouble();
-            summary["validatedBatches"]=1;summary["recordCount"]=count;
+            summary["revisions"]=new JsonArray(diagnosticRevision.Value);summary["validatedBatches"]=1;summary["recordCount"]=count;
             summary["fromMs"]=start;summary["untilMs"]=end;summary["durationMs"]=end-start;
         }
         var webRoot=Path.Combine(AppContext.BaseDirectory,"dist");
