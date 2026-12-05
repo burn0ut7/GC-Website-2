@@ -462,9 +462,9 @@ async function monitor() {
 $('loadMission').onclick=()=>{
   if(trackingLaunch || resultPending) { showLaunchProgress(); return; }
   const offline=access.configured===false;
-  $('loadTitle').textContent=offline?'Game host connection required':'Post to Discord?';
+  $('loadTitle').textContent=offline?'Game host connection required':'Post to Discord';
   $('loadMessage').textContent = offline ? 'The website has no GC Lobby launcher configured.' :
-    'Launching '+$('missionName').textContent+' will end any current session on the server. Choose Yes to also post the mission in the Discord AAR thread, or No to launch quietly.';
+    `Launching ${$('missionName').textContent}`;
   $('dismissLoad').textContent=offline?'Close':'Cancel';
   $('launchStatus').textContent='';
   $('launchLog').hidden=true;
