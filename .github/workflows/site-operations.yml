@@ -84,7 +84,7 @@ jobs:
                 exit 0
               fi
               message=$(jq -r '.message // empty' <<< "$delivery")
-              if [[ -n "$message" ]]; then echo "Verified Discord message $message"; exit 0; fi
+              if [[ -n "$message" ]]; then echo "Verified Discord message $message"; jq '{latestPostedGameAction}' <<< "$delivery"; exit 0; fi
               sleep 5
             done
             exit 1
@@ -106,7 +106,11 @@ jobs:
           fi
           reported=false
           request_time=$(date -u '+%Y-%m-%d %H:%M:%S')
-          curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"
+          # IIS can recycle after the host accepts an update but before its HTTP response completes.
+          if ! curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION"; then
+            [[ "$OPERATION" == update ]] || exit 1
+            echo "Checking the host for the requested release."
+          fi
           for i in {1..110}; do
             if [[ "$OPERATION" == refresh-missions ]]; then
               status=$(curl -fsS --max-time 5 "$ORIGIN/api/catalog/status?check=$GITHUB_RUN_ID-$i" || true)

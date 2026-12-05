@@ -84,8 +84,22 @@ builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete
 builder.Services.AddHostedService<CatalogRefreshListener>();
 if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLauncher>();
 var host = builder.Build();
-if (!await Database.IsReady(host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(), default))
-    throw new InvalidOperationException("Apply database migrations before starting the worker.");
+var source = host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();
+var startup = System.Diagnostics.Stopwatch.StartNew();
+while (true)
+{
+    try
+    {
+        if (!await Database.IsReady(source, default))
+            throw new InvalidOperationException("Apply database migrations before starting the worker.");
+        break;
+    }
+    catch (Npgsql.NpgsqlException error) when (error.IsTransient && startup.Elapsed < TimeSpan.FromMinutes(5))
+    {
+        Console.Error.WriteLine("Waiting for the website database to accept worker connections.");
+        await Task.Delay(TimeSpan.FromSeconds(5));
+    }
+}
 if(args.Contains("--catalog-once"))
 {
     var database=host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();

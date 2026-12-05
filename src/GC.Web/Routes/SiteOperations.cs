@@ -37,11 +37,15 @@ internal static class SiteOperations
         group.MapGet("/diagnostics/session/{server:guid}/{mission:guid}", CheckSession);
         group.MapGet("/admin-action-channel/{receipt:guid}", async (Guid receipt,NpgsqlDataSource db,CancellationToken ct) =>
         {
-            await using var query=db.CreateCommand("SELECT message_id,feed_visible FROM gc.admin_action_posts WHERE id=$1");
+            await using var query=db.CreateCommand("""
+                SELECT message_id,feed_visible,(SELECT max(occurred_at) FROM gc.admin_action_posts
+                    WHERE origin='Game' AND feed_visible AND message_id IS NOT NULL)
+                FROM gc.admin_action_posts WHERE id=$1
+                """);
             query.Parameters.AddWithValue(receipt);
             await using var row=await query.ExecuteReaderAsync(ct);
             if (!await row.ReadAsync(ct)) return Results.NotFound();
-            return Results.Ok(new {message=row.IsDBNull(0)?null:row.GetString(0),visible=row.GetBoolean(1)});
+            return Results.Ok(new {message=row.IsDBNull(0)?null:row.GetString(0),visible=row.GetBoolean(1),latestPostedGameAction=row.IsDBNull(2)?(DateTime?)null:row.GetDateTime(2)});
         });
         group.MapPost("/admin-action-channel", AdminActionFeed.Provision);
         group.MapPost("/update", (Delegate)((HttpContext http) => Signal(http,110)));

@@ -56,6 +56,19 @@ try {
     if ($managed) {
         if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
         $storage = Get-WebsiteDataRoot
+        if ($ReleasePackage) {
+            $gameRunning = @(Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue).Count -gt 0
+            Write-Host "Game server running before website database setup: $gameRunning"
+            foreach ($name in 'postgres.log','postgres-diagnostic.log') {
+                $path = Join-Path $storage $name
+                if (Test-Path -LiteralPath $path) {
+                    $tail = Get-Content -LiteralPath $path -Tail 80 -ErrorAction Continue
+                    $signals = @($tail | Select-String -AllMatches -Pattern 'FATAL|PANIC|recovery|shut down|ready to accept connections|access violation|failed' |
+                        ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
+                    Write-Host "$name (last 80 lines): $($signals -join ', ')"
+                } else { Write-Host "No $name present." }
+            }
+        }
         # Build setup separately so a failed database check leaves the serving processes in place.
         $setupBuild = Join-Path $root 'artifacts/database-setup'
         & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild

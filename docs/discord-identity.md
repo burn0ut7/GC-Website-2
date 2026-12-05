@@ -179,6 +179,6 @@ Each post goes into a thread titled with the UTC weekday and date. Launches up t
 
 ## Admin actions
 
-The public Discord channel and the website session timeline highlight interventions such as GM unit control, player moderation, teleportation, gear spawning and changes to mission rules. A group operation uses its result when the game records one. Confirmed authorization denials for these actions are visible. Menu opens, routine checks, pending steps and unattributed inventory callbacks stay in the audit history.
+The Member-readable Discord channel `#admin-logs` and the website session timeline highlight interventions such as GM unit control, player moderation, teleportation, gear spawning and changes to mission rules. A group operation uses its result when the game records one. Discord posts show the actor, action, and target. Blocked attempts remain visible in the website audit. Menu opens, routine checks, pending steps and unattributed inventory callbacks stay in the audit history.
 
 On a session’s **Timeline** or **Admin actions** tab, select **Show routine admin events** to inspect every recorded admin event. New Lobby versions supply a visibility flag and summary. Older recordings use their action, target context and outcome. Website moderation, mission launches, session or dataset deletion and manual restarts also appear in Discord. Background website updates and permission checks stay in the database.
