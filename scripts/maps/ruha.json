@@ -1,0 +1,10 @@
+{
+  "name": "Ruha",
+  "slug": "ruha",
+  "workshopId": "653CB36244ADBE0F",
+  "parentWorld": "{31A1248EA401F22C}worlds/Ruha.ent",
+  "aiWorld": "{65DEC16960498027}Prefabs/AI/SCR_AIWorld_Ruha.et",
+  "mapEntity": "{7EB1D56C7132DF18}Prefabs/World/Game/Ruha/MapEntity_Ruha.et",
+  "inheritedMapEntity": true,
+  "raster": "UI/Textures/Map/worlds/Ruha_map.edds"
+}

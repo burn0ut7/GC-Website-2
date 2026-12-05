@@ -68,7 +68,7 @@ def prepare(settings, spec):
         ('RadioManagerEntity', '{B8E09FAB91C4ECCD}Prefabs/Systems/Radio/RadioManager.et'),
         ('ScriptedChatEntity', '{6A63000000000001}Prefabs/MP/GC_LobbyChat.et'),
     ]
-    if spec.get('mapEntity'):
+    if spec.get('mapEntity') and not spec.get('inheritedMapEntity'):
         entities.append(('SCR_MapEntity', spec['mapEntity']))
     layer = ''.join(f'{kind} : "{prefab}" {{\n coords 0 0 0\n}}\n' for kind, prefab in entities)
     create(world[:-4] + '_Layers/default.layer', layer)
@@ -203,10 +203,12 @@ def discover(root, output, spec, mod, info, resource):
         raise ValueError('Unsupported live calibration: ' + info)
     dll = root/'src/GC.MapExtract/bin/Release/net10.0/GC.MapExtract.dll'
     terrain = json.loads(subprocess.check_output(['dotnet', str(dll), '--terrain', spec['mapEntity'].split('}',1)[1], str(mod)], text=True))
+    if spec.get('raster'):
+        terrain['raster'] = spec['raster']
     columns = math.isqrt(terrain['tileCount'])
     if columns**2 != terrain['tileCount'] or columns * 256 != size[0]:
         raise ValueError('Terrain tiles do not form a square')
-    recipe = dict(spec, **terrain, tileColumns=columns, bounds=[0,0,int(size[0]),int(size[2])],
+    recipe = dict(spec | terrain, tileColumns=columns, bounds=[0,0,int(size[0]),int(size[2])],
                   worldSuffix=suffix, calibration=info)
     target = output/'resolved-recipe.json'
     target.write_text(json.dumps(recipe, indent=2))
