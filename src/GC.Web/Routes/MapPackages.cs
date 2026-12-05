@@ -278,6 +278,7 @@ public sealed class MapPackages(string root)
             {
                 var record = await store.Import(context.Request.Body, context.RequestAborted);
                 logger.LogInformation("Map package {Map} {Revision} imported by {User}", (string?)record["id"], (string?)record["revision"], context.User.Identity?.Name);
+                await AdminActionFeed.Record(context,"Imported map package",(string?)record["id"] ?? "Map");
                 return Results.Json(record);
             }
             catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException or ArgumentException or OverflowException)

@@ -42,3 +42,5 @@ GRANT SELECT, INSERT ON gc.player_records TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.discord_member_roles TO gc_web;
 GRANT SELECT, INSERT ON gc.deleted_sessions TO gc_web;
 GRANT SELECT ON gc.deleted_sessions TO gc_worker;
+GRANT SELECT,INSERT,UPDATE ON gc.admin_action_posts,gc.admin_action_channel TO gc_web;
+GRANT INSERT ON gc.admin_action_posts TO gc_worker;

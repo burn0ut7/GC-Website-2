@@ -35,12 +35,20 @@ internal static class SiteOperations
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}/voice", CheckPlaybackVoice);
         group.MapGet("/diagnostics/session/{server:guid}/{mission:guid}", CheckSession);
-        group.MapPost("/update", () => Signal(110));
-        group.MapPost("/restart", () => Signal(111));
-        group.MapPost("/refresh-missions", async (NpgsqlDataSource db, CancellationToken ct) =>
+        group.MapGet("/admin-action-channel/{receipt:guid}", async (Guid receipt,NpgsqlDataSource db,CancellationToken ct) =>
+        {
+            await using var query=db.CreateCommand("SELECT message_id FROM gc.admin_action_posts WHERE id=$1");
+            query.Parameters.AddWithValue(receipt);
+            return Results.Ok(new {message=await query.ExecuteScalarAsync(ct) as string});
+        });
+        group.MapPost("/admin-action-channel", AdminActionFeed.Provision);
+        group.MapPost("/update", (Delegate)((HttpContext http) => Signal(http,110)));
+        group.MapPost("/restart", (Delegate)((HttpContext http) => Signal(http,111)));
+        group.MapPost("/refresh-missions", async (HttpContext http, NpgsqlDataSource db, CancellationToken ct) =>
         {
             await using var notify = db.CreateCommand("NOTIFY gc_refresh_missions");
             await notify.ExecuteNonQueryAsync(ct);
+            await AdminActionFeed.Record(http,"Requested catalog refresh","Mission catalog");
             return Results.Accepted();
         });
     }
@@ -117,7 +125,7 @@ internal static class SiteOperations
         return report is null ? Results.NotFound() : Results.Ok(report);
     }
 
-    private static IResult Signal(int eventId)
+    private static async Task<IResult> Signal(HttpContext http,int eventId)
     {
         var source = Environment.GetEnvironmentVariable("GC_IIS_UPDATE_EVENT");
         if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(source)
@@ -125,6 +133,7 @@ internal static class SiteOperations
             || (eventId == 111 && Environment.GetEnvironmentVariable("GC_RESTART_EVENT") != "111"))
             return Results.StatusCode(503);
         EventLog.WriteEntry(source, "GitHub operator requested website maintenance", EventLogEntryType.Information, eventId);
+        await AdminActionFeed.Record(http,eventId==110 ? "Requested website update" : "Requested website restart","Website");
         return Results.Accepted();
     }
 }

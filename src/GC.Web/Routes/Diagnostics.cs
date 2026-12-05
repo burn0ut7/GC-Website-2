@@ -219,6 +219,7 @@ internal static class Diagnostics
             EventLog.WriteEntry(source, OperatorPrefix + actor.ToString("D"), EventLogEntryType.Information, eventId);
             nextRequest = DateTimeOffset.UtcNow.AddMinutes(1);
         }
+        await AdminActionFeed.Record(http,"Requested release check","Website");
         return Results.Redirect("/diagnostics");
     }
 }

@@ -91,6 +91,7 @@ public static class DataExplorer
             if(batch.Stream=="history"&&batch.Root.GetProperty("serverId").GetGuid()!=server)return Results.BadRequest(new{error="The history file belongs to a different server."});
             var accepted=await Intake.Receive(h.RequestServices.GetRequiredService<NpgsqlDataSource>(),archive,server,batch.Stream,batch.Id,batch.Revision,bytes,h.RequestAborted);
             logs.CreateLogger("DataExplorer").LogInformation("Admin {User} imported {Server}/{Stream}/{Id}/{Revision}: {Accepted}",h.User.Identity?.Name,server,batch.Stream,batch.Id,batch.Revision,accepted);
+            if (accepted) await AdminActionFeed.Record(h,"Imported "+batch.Stream,$"{batch.Id} revision {batch.Revision}");
             return accepted?Results.Json(new{stream=batch.Stream,id=batch.Id,revision=batch.Revision,status="Accepted; processing may still be pending."},statusCode:202):Results.Conflict(new{error="This revision already exists with different contents."});
         });
         routes.MapDelete("/{server:guid}/{stream}/{id:guid}",async (HttpContext h,Guid server,string stream,Guid id,long expectedBatches,ILoggerFactory logs)=>
@@ -99,6 +100,7 @@ public static class DataExplorer
             var removed=await Remove(h.RequestServices.GetRequiredService<NpgsqlDataSource>(),server,stream,id,expectedBatches,h.RequestAborted);
             if(!removed)return Results.Conflict(new{error="Dataset changed. Refresh and review its current batch count."});
             logs.CreateLogger("DataExplorer").LogWarning("Admin {User} removed {Server}/{Stream}/{Id} ({Batches} batches); source archive retained",h.User.Identity?.Name,server,stream,id,expectedBatches);
+            await AdminActionFeed.Record(h,"Removed "+stream+" dataset",id.ToString());
             return Results.Ok(new{removed=true});
         });
     }

@@ -14,6 +14,7 @@ on:
           - check-playback
           - check-playback-voice
           - check-session
+          - admin-action-channel
       server:
         description: Server UUID for playback or session checks
         type: string
@@ -59,7 +60,7 @@ jobs:
               gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
-            diagnostics) ;;
+            diagnostics|admin-action-channel) ;;
             check-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -72,6 +73,17 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == admin-action-channel ]]; then
+            result=$(curl -sS --max-time 40 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION")
+            echo "$result" | jq .
+            receipt=$(jq -er '.receipt' <<< "$result")
+            for i in {1..24}; do
+              message=$(curl -fsS -H "Authorization: Bearer $token" "$audience/$OPERATION/$receipt" | jq -r '.message // empty')
+              if [[ -n "$message" ]]; then echo "Verified Discord message $message"; exit 0; fi
+              sleep 5
+            done
+            exit 1
+          fi
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi
           if [[ "$OPERATION" == check-session ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/session/$SERVER/$RECORDING" | jq .

@@ -81,6 +81,23 @@ public static class MissionProjection
                     """,work.Server,batch.Id,sequence,seconds,entry.GetProperty("type").GetString()!,
                     entry.GetProperty("actor").GetString()!,entry.GetProperty("target").GetString()!,entry.GetRawText());
                 await insert.ExecuteNonQueryAsync(token);
+                if (entry.GetProperty("type").GetString()=="admin")
+                {
+                    string Field(string key) => entry.TryGetProperty(key,out var v) && v.ValueKind==JsonValueKind.String ? v.GetString()! : "";
+                    var detail=Field("detail");
+                    var firstBar=detail.IndexOf(" | ",StringComparison.Ordinal);
+                    var lastBar=detail.LastIndexOf(" | ",StringComparison.Ordinal);
+                    var action=firstBar<0 ? "Admin action" : detail[..firstBar];
+                    var context=lastBar>firstBar ? detail[(firstBar+3)..lastBar] : "";
+                    var outcome=lastBar<0 ? detail : detail[(lastBar+3)..];
+                    var actor=new[]{Field("actorName"),Field("actor"),"Server"}.First(x=>x.Length>0);
+                    var target=new[]{Field("targetName"),Field("target"),context,"Session"}.First(x=>x.Length>0);
+                    await using var post=Command(work,"""
+                        INSERT INTO gc.admin_action_posts(source_key,occurred_at,origin,actor,action,target,outcome)
+                        VALUES($1,to_timestamp($2+$3),'Game', $4,$5,$6,$7) ON CONFLICT DO NOTHING
+                        """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome);
+                    await post.ExecuteNonQueryAsync(token);
+                }
             }
             // Sequence order must also be chronological across independently arriving batches.
             await using var order=Command(work,"""

@@ -89,6 +89,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 {
     builder.Services.AddSingleton(_ => Database.Open(connectionString));
     builder.Services.AddHostedService<MissionAarPosts>();
+    builder.Services.AddHostedService<AdminActionFeed>();
     builder.Services.AddHttpClient("discord-aar", client =>
     {
         client.BaseAddress = new Uri("https://discord.com/api/v10/");
