@@ -182,6 +182,17 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
     if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
+    # The game cache lives under the operator profile. Only its public mod folders need website access.
+    $gameProfile = 'C:\Users\Administrator\Documents\My Games\ArmaReforger'
+    foreach ($name in @('addons', 'mods')) {
+        $modPath = Join-Path $gameProfile $name
+        if (Test-Path -LiteralPath $modPath -PathType Container) {
+            $folder = Get-Item -LiteralPath $modPath
+            if (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Grant-WebsiteFolderAccess $modPath $identity ReadAndExecute
+            }
+        }
+    }
     $localSettings = Join-Path $checkout 'appsettings.json'
     if (Test-Path -LiteralPath $localSettings -PathType Leaf) {
         $acl = Get-Acl -LiteralPath $localSettings
