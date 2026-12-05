@@ -108,6 +108,14 @@ function aiRole(data) {
   return iconRole ?? prefabRole ?? "AI";
 }
 
+// Legacy telemetry records attached turrets as separate vehicle actors. Keep
+// their identity; the map can omit a redundant label when the hull is visible.
+function recordedVehicleModel(prefab) {
+  const file = (prefab ?? "").split(/[\\/]/).pop().replace(/\.et$/i, "");
+  const match = /^(.*?)_(gun_?mount|armed)(?:_|$)/i.exec(file);
+  return match ? {family:match[1].toLowerCase(), mount:match[2].toLowerCase() !== "armed"} : null;
+}
+
 export function vehicleName(data) {
   const display = data.displayName?.trim();
   if (display && !display.startsWith("#")) return display;
@@ -169,6 +177,7 @@ export function appendRecords(model, rows) {
         states: [],
         positions: [],
         voice: { local: [], radio: [] },
+        vehicleModel: d.kind === "vehicle" ? recordedVehicleModel(d.prefab) : null,
         name: d.kind === "vehicle" ? vehicleName(d) : d.kind === "ai" ? aiRole(d) : label(d.prefab)
           .replace(/^Character\s+/i, "").replace(/^USSR\s+/i, ""),
         kind: d.kind,

@@ -20,13 +20,13 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=vehicle-labels-1";
+} from "./playback-model.mjs?v=mounted-labels-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=bounded-units-1";
-import { placeActorLabels } from "./playback-labels.mjs";
+import { coveredMounts, placeActorLabels } from "./playback-labels.mjs?v=mounted-labels-1";
 import { drawUnitSymbol } from "./playback-unit-symbol.mjs";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
@@ -38,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingBatches } from "./playback-loader.mjs?v=vehicle-labels-1";
+import { recordingBatches } from "./playback-loader.mjs?v=mounted-labels-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -417,7 +417,15 @@ async function load(recording, selectedSummary) {
         maxMarkers:rows.reduce((n,r) => Math.max(n,r.data.markers.length),0),
         maxShapes:rows.reduce((n,r) => Math.max(n,r.data.shapes.length),0)}));
       const vehicles = [...model.actors.values()].filter(actor => actor.kind === "vehicle");
-      const vehicleLabels = {actors:vehicles.length, generic:vehicles.filter(v => v.name === "Vehicle").length,
+      let coveredAtSample = 0;
+      for (const mount of vehicles.filter(actor => actor.vehicleModel?.mount)) {
+        const time = mount.positions[0]?.timeMs;
+        if (time == null) continue;
+        const samples = vehicles.map(actor => ({hit:{id:actor.id}, vehicleModel:actor.vehicleModel,
+          position:actorAt(model, actor, time, false)?.position})).filter(sample => sample.position);
+        coveredAtSample = Math.max(coveredAtSample, coveredMounts(samples, null).size);
+      }
+      const vehicleLabels = {coveredAtSample, actors:vehicles.length, generic:vehicles.filter(v => v.name === "Vehicle").length,
         humvee:[...new Set(vehicles.map(v => v.name).filter(name => /M1025|M998|HMMWV/i.test(name)))]};
       const maps = await get("/api/playback/maps", signal);
       const ruha = maps.find(m => m.worldSuffix.toLowerCase() === "worlds/ruha.ent");
@@ -1300,14 +1308,15 @@ function paintRecordingAtClock() {
     const hit = {id:actor.id, p, showIcon, hitRadius:Math.max(6, radius + 3)};
     if (labelSize) {
       ctx.font = `${labelSize}px system-ui`;
-      labels.push({p, size:labelSize, name:state.name, color, hit,
+      labels.push({p, vehicleModel:actor.vehicleModel, position:state.position, size:labelSize, name:state.name, color, hit,
         gap:(showIcon ? radius : 0) + 4, textWidth:ctx.measureText(state.name).width,
         priority:actor.id === selected ? 0 : state.kind === "vehicle" && state.name !== "Vehicle" ? 1 :
           state.data.playerIdentity ? 2 : 3});
     }
     if (!exportJob && (showIcon || labelSize)) hitActors.push(hit);
   }
-  placeActorLabels(labels, width, height);
+  const redundant = coveredMounts(labels, selected);
+  placeActorLabels(labels.filter(label => !redundant.has(label)), width, height);
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
