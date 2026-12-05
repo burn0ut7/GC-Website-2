@@ -31,9 +31,9 @@ Large maps take several minutes. Scenery capture can temporarily occupy the edit
 
 ## Upload to the website
 
-1. Sign in with a Discord account that has the configured **Developer** role.
+1. Sign in with a Discord account that has the configured **Admin** or **Developer** role.
 2. Open **Administration → Playback maps**.
-3. Choose the exported ZIP and click **Upload map**. The page shows upload progress, then validation/install status.
+3. Choose one or more exported ZIPs and click **Upload maps**. The page uploads them one at a time, shows progress for each file, and lists any files that need attention.
 4. Reload playback. The map is discovered from the server registry, including all package-local layers and model images.
 
 Uploading the same map ID activates the new version atomically. Existing playback tabs can continue using the old immutable asset URLs; old revisions are retained. Failed validation leaves the active map unchanged. No deployment or server rebuild is required for later map imports.
@@ -50,7 +50,7 @@ The server keeps one copy of each preview image in `previews` and rewrites image
 
 `manifest.json` contains `format: "gc-map"`, `version: 1`, a lowercase map `id`, the calibrated `map` configuration, and `files` with exact case-sensitive paths, sizes and SHA-256 hashes. Internal references start with `@map/`; installation rewrites them to immutable `/map-packages/<id>/<revision>/...` URLs. Only JSON, PNG and WebP assets are accepted. Source archives, executable content and credentials do not belong in a package.
 
-Limits: 256 MB upload, 512 MB expanded, 10,000 entries, 64 MB per asset, image dimensions at most 8192 per side. Terrain details are divided into parts below 2 MB for the existing bounded playback loader. The importer verifies hashes, rejects unsafe paths/duplicate entries/external asset references and requires both Developer authorization and a CSRF token.
+Limits per package are 256 MB uploaded, 512 MB expanded, 10,000 entries, 64 MB per asset, and image dimensions of at most 8192 pixels per side. Terrain details are divided into parts below 2 MB for the existing bounded playback loader. The importer verifies hashes, rejects unsafe paths, duplicate entries and external asset references, and requires Admin or Developer authorization and a CSRF token.
 
 Included: native raster, ground-color relief, vegetation/rocks, unified water/depth shading, roads/buildings/power lines/contours, localized place names, native facility icons and exact-prefab building preview images. The exporter considers every resource-bearing world entity, without a model-name whitelist, and includes both native building and wall footprints. Matched footprints carry their model references into the rendered map. The native TOPO format does not carry source prefab IDs, so the initial association still uses spatial bounds: unresolved footprints are listed in artifacts/map-tools/<map>-unresolved-objects.json; overlapping candidates are captured together at their exported relative transforms as one preview, rather than a model dropdown. The association remains spatial and must not be described as an exact native source identity. Old multi-candidate packages need regeneration to supply a combined image. The compact preview catalog stores unique models, not a second copy of all geometry. Provenance records the source and height hashes, world identity and resolution.
 

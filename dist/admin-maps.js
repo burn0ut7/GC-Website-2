@@ -1,6 +1,9 @@
 (() => {
 
   const form = document.getElementById('mapUpload'), status = document.getElementById('mapStatus'), progress = document.getElementById('mapProgress');
+  const packages = document.getElementById('mapPackage'), results = document.getElementById('mapUploadResults');
+  const uploadButton = form.querySelector('button');
+  const uploadLimit = 256 * 1024 * 1024;
 
   async function missingMaps() {
 
@@ -79,62 +82,94 @@
 
   }
 
+  function upload(file, token, position) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/admin/maps');
+      xhr.setRequestHeader('X-CSRF-TOKEN', token);
+      xhr.setRequestHeader('Content-Type', 'application/zip');
+      xhr.upload.onprogress = e => { if (e.lengthComputable) progress.value = e.loaded / e.total * 100; };
+      xhr.upload.onload = () => {
+        status.textContent = `Checking and installing ${position}`;
+        progress.removeAttribute('value');
+      };
+      xhr.onerror = xhr.onabort = () => reject(new Error('The connection ended before installation was confirmed.'));
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        let message = `Upload failed (${xhr.status}).`;
+        try { message = JSON.parse(xhr.responseText).error || message; } catch {}
+        const authorizationFailed = xhr.status === 401 || xhr.status === 403;
+        const error = new Error(authorizationFailed ? 'Sign in again with Admin or Developer access.' : message);
+        error.stopBatch = authorizationFailed;
+        reject(error);
+      };
+      xhr.send(file);
+    });
+  }
+
+  function showFailure(file, message) {
+    const item = document.createElement('li');
+    item.textContent = `${file.name} — ${message}`;
+    results.append(item);
+    results.hidden = false;
+  }
+
   form.addEventListener('submit', async event => {
-
     event.preventDefault();
+    if (uploadButton.disabled) return;
+    const files = Array.from(packages.files);
+    if (!files.length) return;
 
-    const file = document.getElementById('mapPackage').files[0], button = form.querySelector('button');
-
-    if (!file || file.size > 256 * 1024 * 1024) { status.textContent = 'Choose a map ZIP smaller than 256 MB.'; return; }
-
-    button.disabled = true; progress.hidden = false; progress.value = 0;
-
+    packages.disabled = uploadButton.disabled = true;
+    results.replaceChildren();
+    results.hidden = true;
+    status.textContent = 'Preparing uploads…';
     try {
-
       const response = await fetch('/api/auth/csrf');
-
       if (!response.ok) throw new Error('Please sign in again.');
-
       const {token} = await response.json();
+      let installed = 0, failed = 0, skipped = 0;
+      for (const [index, file] of files.entries()) {
+        const position = `${index + 1} of ${files.length}, ${file.name}`;
+        try {
+          if (!file.size || file.size > uploadLimit || !file.name.toLowerCase().endsWith('.zip'))
+            throw new Error('Choose a nonempty map ZIP up to 256 MB.');
+          status.textContent = `Uploading ${position}`;
+          progress.hidden = false;
+          progress.value = 0;
+          await upload(file, token, position);
+          installed++;
+        } catch (error) {
+          failed++;
+          showFailure(file, error.message);
+          if (error.stopBatch) {
+            skipped = files.length - index - 1;
+            break;
+          }
+        } finally {
+          progress.hidden = true;
+        }
+      }
 
-      status.textContent = 'Uploading map…';
-
-      await new Promise((resolve, reject) => {
-
-        const xhr = new XMLHttpRequest();
-
-        xhr.open('POST', '/api/admin/maps');
-
-        xhr.setRequestHeader('X-CSRF-TOKEN', token);
-
-        xhr.setRequestHeader('Content-Type', 'application/zip');
-
-        xhr.upload.onprogress = e => { if (e.lengthComputable) progress.value = e.loaded / e.total * 100; };
-
-        xhr.upload.onload = () => { status.textContent = 'Checking files and installing map…'; progress.removeAttribute('value'); };
-
-        xhr.onerror = () => reject(new Error('Upload interrupted. The previous map remains available.'));
-
-        xhr.onload = () => {
-
-          if (xhr.status >= 200 && xhr.status < 300) resolve();
-
-          else { let message = `Upload failed (${xhr.status}).`; try { message = JSON.parse(xhr.responseText).error || message; } catch {} reject(new Error(message)); }
-
-        };
-
-        xhr.send(file);
-
-      });
-
-      status.textContent = 'Map installed. Reload playback to use it.';
-
-      form.reset(); await Promise.all([list(), missingMaps()]);
-
-    } catch (error) { status.textContent = error.message; }
-
-    finally { button.disabled = false; progress.hidden = true; }
-
+      const summary = [`${installed} of ${files.length} ${files.length === 1 ? 'map installed' : 'maps installed'}.`];
+      if (failed) summary.push(`${failed} ${failed === 1 ? 'file needs' : 'files need'} attention.`);
+      if (skipped) summary.push(`${skipped} ${skipped === 1 ? 'file was' : 'files were'} skipped.`);
+      if (installed) summary.push('Reload playback to use the installed maps.');
+      status.textContent = summary.join(' ');
+      if (!failed) form.reset();
+      if (installed) {
+        await Promise.all([list(), missingMaps()]).catch(() => {
+          status.textContent += ' Refresh this page to see the updated list.';
+        });
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      packages.disabled = uploadButton.disabled = false;
+    }
   });
 
   list().catch(error => { status.textContent = error.message; });
