@@ -37,6 +37,10 @@ export function eventSummary(event) {
       context = prefab(scope.match(/\bprefab=(?:\{[^}]+\})?([^\s\]]+)/)?.[1]) || scope;
     }
     if (event.type === 'admin' && typeof event.adminSummary === 'string' && event.adminSummary) label = event.adminSummary;
+    if (event.type === 'admin' && event.target && event.targetName && event.target !== event.targetName) {
+      if (context === event.target) context = event.targetName;
+      else context = context.replace(/\bidentity=(\S+)/g, (field, id) => id === event.target ? 'name=' + event.targetName : field);
+    }
     return {label, context:[context, observed ? 'Initiator unknown' : human(result)].filter(Boolean).join(' · '), observed};
   }
   const labels = {joined:'Player joined', left:'Player left', aiKill:'AI killed', shot:'Shot fired', damage:'Damage dealt', death:'Death'};

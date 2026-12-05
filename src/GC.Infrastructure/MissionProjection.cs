@@ -94,8 +94,10 @@ public static class MissionProjection
                     var target=new[]{Field("targetName"),Field("target"),context,"Session"}.First(x=>x.Length>0);
                     await using var post=Command(work,"""
                         INSERT INTO gc.admin_action_posts(source_key,occurred_at,origin,actor,action,target,outcome,feed_visible,display_summary)
-                        VALUES($1,to_timestamp($2+$3),'Game', $4,$5,$6,$7,gc.visible_admin_event($8::jsonb),nullif($9,'')) ON CONFLICT DO NOTHING
-                        """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome,entry.GetRawText(),Field("adminSummary"));
+                        VALUES($1,to_timestamp($2+$3),'Game',$4,$5,
+                            coalesce(nullif(gc.named_admin_event($10,$11,$8::jsonb)->>'targetName',''),$6),
+                            $7,gc.visible_admin_event($8::jsonb),nullif($9,'')) ON CONFLICT DO NOTHING
+                        """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome,entry.GetRawText(),Field("adminSummary"),work.Server,batch.Id);
                     await post.ExecuteNonQueryAsync(token);
                 }
             }

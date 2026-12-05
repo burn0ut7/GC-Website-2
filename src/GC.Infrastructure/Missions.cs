@@ -113,7 +113,7 @@ public static class Missions
     {
         if(after<0||type?.Length>32)throw new ArgumentException("Invalid event query.");
         await using var query=database.CreateCommand("""
-            SELECT sequence,detail FROM gc.session_events WHERE server_id=$1 AND mission_id=$2 AND sequence>$3
+            SELECT sequence,CASE WHEN event_type='admin' THEN gc.named_admin_event(server_id,mission_id,detail::jsonb)::text ELSE detail END FROM gc.session_events WHERE server_id=$1 AND mission_id=$2 AND sequence>$3
                 AND ($4::text IS NULL OR event_type=$4)
                 AND CASE WHEN $5 AND event_type='admin' THEN gc.visible_admin_event(detail::jsonb) ELSE true END
                 ORDER BY sequence LIMIT 101
