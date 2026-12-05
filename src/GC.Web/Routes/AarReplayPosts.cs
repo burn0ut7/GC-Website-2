@@ -43,10 +43,18 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
                 FROM gc.mission_launch_requests r JOIN gc.mission_batches h
                 ON h.server_id=coalesce(r.aar_capture_server,r.server_id) AND h.stream='history' AND h.revision=0
                 AND h.started_at BETWEEN floor(extract(epoch FROM r.claimed_at)) AND ceil(extract(epoch FROM r.finished_at))+60
-                AND (lower(h.header::jsonb->>'scenarioResource')=lower(r.manifest->>'scenario')
-                     OR (nullif(h.header::jsonb->>'scenarioResource','') IS NULL AND
-                         lower(replace(h.header::jsonb->>'scenarioPath',chr(92),'/'))=lower(substr(r.manifest->>'scenario',19))))
+                LEFT JOIN LATERAL (
+                    SELECT nullif(h2.header::jsonb->>'scenarioResource','') resource,
+                           nullif(h2.header::jsonb->>'scenarioPath','') path
+                    FROM gc.mission_batches h2 WHERE h2.server_id=h.server_id AND h2.mission_id=h.mission_id AND h2.stream='history'
+                    AND (nullif(h2.header::jsonb->>'scenarioResource','') IS NOT NULL OR nullif(h2.header::jsonb->>'scenarioPath','') IS NOT NULL)
+                    ORDER BY h2.revision DESC LIMIT 1
+                ) scenario ON true
                 WHERE r.aar_status='posted' AND r.aar_replay_enabled AND r.aar_session IS NULL
+                AND (lower(scenario.resource)=lower(r.manifest->>'scenario')
+                    OR (scenario.resource IS NULL AND lower(replace(scenario.path,chr(92),'/'))=lower(substr(r.manifest->>'scenario',19)))
+                    OR (scenario.resource IS NULL AND scenario.path IS NULL AND r.aar_capture_server=h.server_id
+                        AND h.started_at<=ceil(extract(epoch FROM r.finished_at))))
                 AND NOT EXISTS(SELECT 1 FROM gc.mission_launch_requests n WHERE n.server_id=r.server_id
                     AND n.claimed_at>r.claimed_at AND n.claimed_at<=to_timestamp(h.started_at))
                 AND NOT EXISTS(SELECT 1 FROM gc.mission_launch_requests used WHERE used.aar_capture_server=h.server_id AND used.aar_session=h.mission_id)
@@ -92,7 +100,23 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
         var message=firstUpload.HasValue?await FindUpload(client,thread,filename,firstUpload.Value,ct):null;
         if(message==null)
         {
-            var video=await AarReplayRenderer.Render(db,config,server,recording,ct);
+            byte[] video;
+            try { video=await AarReplayRenderer.Render(db,config,server,recording,ct); }
+            catch(Exception e) when (!ct.IsCancellationRequested)
+            {
+                await using var failure=new NpgsqlCommand("UPDATE gc.aar_replay_posts SET last_error=$3 WHERE request_id=$1 AND recording_id=$2",connection);
+                failure.Parameters.AddWithValue(request);failure.Parameters.AddWithValue(recording);
+                var reason=e.Message switch {
+                    "Replay encoder: Map terrain is unavailable. Reload playback and try again." => "map_unavailable",
+                    "Replay encoder: Map terrain is still loading. Try exporting again." => "map_timeout",
+                    "Replay encoder: This recording exceeds the video size limit at this speed." => "video_size",
+                    "Replay encoder: Incomplete replay data." => "record_count",
+                    _ => e.GetType().Name
+                };
+                failure.Parameters.AddWithValue(reason);
+                await failure.ExecuteNonQueryAsync(ct);
+                throw;
+            }
             await using var sending=new NpgsqlCommand("""
                 UPDATE gc.aar_replay_posts SET first_upload_at=coalesce(first_upload_at,now())
                 WHERE request_id=$1 AND recording_id=$2 AND NOT EXISTS
@@ -115,7 +139,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             message=(await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetString()
                 ?? throw new InvalidDataException("Missing Discord message receipt");
         }
-        await using var ack=new NpgsqlCommand("UPDATE gc.aar_replay_posts SET message_id=$3 WHERE request_id=$1 AND recording_id=$2",connection);
+        await using var ack=new NpgsqlCommand("UPDATE gc.aar_replay_posts SET message_id=$3,last_error=NULL WHERE request_id=$1 AND recording_id=$2",connection);
         ack.Parameters.AddWithValue(request);ack.Parameters.AddWithValue(recording);ack.Parameters.AddWithValue(message);
         await ack.ExecuteNonQueryAsync(ct);
     }

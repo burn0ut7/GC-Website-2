@@ -151,7 +151,7 @@ internal static class SiteOperations
                 batches=rows.GetInt64(2),example=rows.GetString(3)});
         await rows.CloseAsync();
         await using var delivery=db.CreateCommand("""
-            SELECT r.aar_status,p.recording_id,p.attempts,p.message_id,r.aar_thread,r.aar_guild
+            SELECT r.aar_status,p.recording_id,p.attempts,p.message_id,r.aar_thread,r.aar_guild,p.last_error,p.first_upload_at
             FROM gc.mission_launch_requests r LEFT JOIN gc.aar_replay_posts p USING(request_id)
             WHERE r.aar_capture_server=$1 AND r.aar_session=$2
             """);
@@ -162,7 +162,8 @@ internal static class SiteOperations
         while(await posts.ReadAsync(ct))
             replayPosts.Add(new {aarStatus=posts.GetString(0),recording=posts.IsDBNull(1)?(Guid?)null:posts.GetGuid(1),
                 attempts=posts.IsDBNull(2)?0:posts.GetInt32(2),message=posts.IsDBNull(3)?null:posts.GetString(3),
-                thread=posts.IsDBNull(4)?null:posts.GetString(4),guild=posts.IsDBNull(5)?null:posts.GetString(5)});
+                thread=posts.IsDBNull(4)?null:posts.GetString(4),guild=posts.IsDBNull(5)?null:posts.GetString(5),renderError=posts.IsDBNull(6)?null:posts.GetString(6),
+                uploadStarted= !posts.IsDBNull(7)});
         await posts.CloseAsync();
         await using var launches=db.CreateCommand("""
             SELECT r.status,r.aar_status,r.aar_replay_enabled,r.aar_capture_server=$1,r.aar_session,
