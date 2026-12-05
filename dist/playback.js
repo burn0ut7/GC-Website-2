@@ -506,9 +506,12 @@ async function loadMap(info, recording, signal) {
                 ? "Static map layers loaded"
                 : `Loading scenery… ${loaded}/${entries.length}`;
           };
+          let finishLayer;
+          pending.push(new Promise(resolve => { finishLayer = resolve; }));
           layerImage.onload = () => {
+            finishLayer();
             if (signal.aborted) return;
-            naturalImages[layer] = layerImage;
+            naturalImages = {...naturalImages, [layer]: layerImage};
             if (layer === "relief")
               $("mapName").textContent = config.name;
             loaded++;
@@ -516,12 +519,12 @@ async function loadMap(info, recording, signal) {
             draw();
           };
           layerImage.onerror = () => {
+            finishLayer();
             if (signal.aborted) return;
             failed++;
             report();
           };
           layerImage.src = url;
-          pending.push(layerImage.decode().catch(() => {}));
         }
       }
       if (config.details) {

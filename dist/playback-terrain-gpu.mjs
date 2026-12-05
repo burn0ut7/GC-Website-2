@@ -56,6 +56,59 @@ export class TerrainCompositor {
   save(){this.stack.push(this.globalAlpha);}
   restore(){this.globalAlpha=this.stack.pop();}
   fillRect(){const gl=this.gl;if(this.transparent)gl.clearColor(0,0,0,0);else gl.clearColor(25/255,32/255,23/255,1);gl.clear(gl.COLOR_BUFFER_BIT);}
+  cacheRenderTexture(width, height, texture) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.getError() !== gl.NO_ERROR) {
+      gl.deleteTexture(texture);
+      throw new Error("Unable to cache the terrain texture");
+    }
+    // Framebuffer rows start at the bottom, unlike uploaded map images.
+    const image = {width, height, framebufferTexture: true};
+    this.textures.set(image, new Map([["0:0", texture]]));
+    return image;
+  }
+  captureFrame(width, height) {
+    const gl = this.gl, texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, width, height, 0);
+    return this.cacheRenderTexture(width, height, texture);
+  }
+  composeGround(layers, width, height) {
+    const gl = this.gl;
+    if (width > this.maxTextureSize || height > this.maxTextureSize) return null;
+    const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+        throw new Error("Unable to allocate the terrain framebuffer");
+      this.resume();
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(this.uniforms.viewport, width, height);
+      this.fillRect();
+      for (const {image, alpha} of layers) {
+        this.globalAlpha = alpha;
+        this.drawImage(image, 0, 0, image.naturalWidth ?? image.width, image.naturalHeight ?? image.height,
+          0, 0, width, height);
+      }
+    } catch (error) {
+      gl.deleteTexture(texture);
+      throw error;
+    } finally {
+      this.globalAlpha = 1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(framebuffer);
+    }
+    return this.cacheRenderTexture(width, height, texture);
+  }
   drawImage(image,sx,sy,sw,sh,x,y,w,h) {
     if(w<=0||h<=0||this.globalAlpha===0)return;
     const gl=this.gl,iw=image.naturalWidth||image.width,ih=image.naturalHeight||image.height;
@@ -93,7 +146,9 @@ export class TerrainCompositor {
         chunks.set(key,texture);
         this.textureRevision++;
       } else gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.uniform4f(this.uniforms.source,(l-ul)/tw,(t-ut)/th,(r-l)/tw,(b-t)/th);
+      const v=(t-ut)/th, vh=(b-t)/th;
+      gl.uniform4f(this.uniforms.source,(l-ul)/tw,image.framebufferTexture ? 1-v : v,
+        (r-l)/tw,image.framebufferTexture ? -vh : vh);
       gl.uniform4f(this.uniforms.destination,x+(l-sx)/sw*w,y+(t-sy)/sh*h,(r-l)/sw*w,(b-t)/sh*h);
       gl.uniform1f(this.uniforms.opacity,this.globalAlpha);
       gl.drawArrays(gl.TRIANGLES,0,6);
