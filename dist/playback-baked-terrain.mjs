@@ -333,34 +333,68 @@ export class BakedTerrain {
     this.mapImage = mapImage;
   }
 
-  // Cache a map-aligned overview only while each of its texels covers at most
-  // one display pixel. Close views draw the original geometry on their first frame.
+  // Very small footprints can disappear when the overview is downsampled.
+  // Keep their positions and give each a two-CSS-pixel map symbol.
+  markSmallBuildings(ctx, bounds, scale, ratio) {
+    const [left, , , top] = bounds;
+    for (const feature of this.scene.topography ?? []) {
+      if (feature.layer !== "buildings") continue;
+      const [x, z, r, t] = feature.bounds;
+      if (Math.max(r - x, t - z) * scale >= 2) continue;
+      const cx = ((x + r) / 2 - left) * scale * ratio;
+      const cy = (top - (z + t) / 2) * scale * ratio;
+      ctx.fillStyle = "#313131";
+      ctx.fillRect(cx - ratio, cy - ratio, 2 * ratio, 2 * ratio);
+      ctx.fillStyle = "#a4a4a4";
+      ctx.fillRect(cx - .6 * ratio, cy - .6 * ratio, 1.2 * ratio, 1.2 * ratio);
+    }
+  }
+
+  // At whole-map scales, keep contours and building symbols in the same cached
+  // image. Closer views select and draw contours at the current scale.
   paintOverview(view, width, height, dpr, exact, roads) {
     const {mapConfig, mapImage, options, assetsReady} = this.scene;
     const bounds = mapConfig?.bounds;
     if (this.gpu?.compositor.lost) throw new Error("GPU terrain context lost");
     if (!bounds) return false;
     const [left, bottom, right, top] = bounds;
-    const density = overviewPixels / Math.max(right - left, top - bottom);
+    const maxDensity = overviewPixels / Math.max(right - left, top - bottom);
+    const margin = Math.min(24, Math.min(width, height) * .05);
+    const fit = Math.min((width - 2 * margin) / (right - left), (height - 2 * margin) / (top - bottom));
+    const fitted = view.scale <= fit * 1.35 &&
+      contourIntervalForScale(view.scale) === contourIntervalForScale(fit);
+    const density = fitted ? Math.min(maxDensity, fit * 1.35 * dpr) : maxDensity;
     if (!assetsReady || exact || !mapImage || this.worker || this.roadLoad ||
-        this.gpu?.worker || view.scale * dpr > density) {
+        this.gpu?.worker || (!fitted && view.scale * dpr > density)) {
       if (this.overview) this.overview.cameraKey = null;
       return false;
     }
     const images = this.detailImages();
     const geometry = this.gpu?.query ?? this.buildings;
     const liveContours = Boolean(this.gpu ? this.gpu.hasContours : this.contours);
-    const overviewOptions = {...options, terrainContours: false};
-    const settings = JSON.stringify(overviewOptions);
+    const overviewOptions = {...options, terrainContours: fitted && options.terrainContours};
+    const settings = JSON.stringify([overviewOptions, fitted ? fit : null, density]);
     let cache = this.overview;
     if (!cache || cache.settings !== settings || cache.geometry !== geometry ||
-        cache.revision !== this.assetRevision) {
+        cache.revision !== this.assetRevision || cache.topography !== this.scene.topography) {
       const w = Math.max(1, Math.round((right - left) * density));
       const h = Math.max(1, Math.round((top - bottom) * density));
-      const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: density};
+      const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: fitted ? fit : density};
+      const ratio = density / center.scale;
+      const markBuildings = fitted && options.terrainBuildings && this.scene.topography?.length;
       let image;
       if (this.gpu) {
-        this.gpu.paint(bounds, images, overviewOptions, center, w, h, 1, true);
+        this.gpu.paint(bounds, images, overviewOptions, center, w / ratio, h / ratio, ratio, true);
+        if (markBuildings) {
+          const marks = document.createElement("canvas");
+          const markRatio = Math.min(ratio, dpr);
+          marks.width = Math.ceil((right - left) * center.scale * markRatio);
+          marks.height = Math.ceil((top - bottom) * center.scale * markRatio);
+          this.markSmallBuildings(marks.getContext("2d"), bounds, center.scale, markRatio);
+          const render = this.gpu.compositor;
+          render.resume();
+          render.drawImage(marks, 0, 0, marks.width, marks.height, 0, 0, marks.width / markRatio, marks.height / markRatio);
+        }
         image = this.gpu.compositor.captureFrame(w, h);
         this.gpu.overviewImage = image;
       } else {
@@ -368,10 +402,16 @@ export class BakedTerrain {
         image.width = w;
         image.height = h;
         const ctx = image.getContext("2d", {alpha: Boolean(this.groundContext)});
-        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, w, h, roads, this.buildings,
-          {separateGround: Boolean(this.groundContext)});
+        ctx.scale(ratio, ratio);
+        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, w / ratio, h / ratio, roads, this.buildings,
+          {separateGround: Boolean(this.groundContext), contours: this.contours ?
+            () => this.drawContours(ctx, center, w / ratio, h / ratio, this.overviewContours) : null});
+        if (markBuildings) {
+          ctx.resetTransform();
+          this.markSmallBuildings(ctx, bounds, center.scale, ratio);
+        }
       }
-      cache = this.overview = {image, settings, geometry, revision: this.assetRevision};
+      cache = this.overview = {image, settings, geometry, topography: this.scene.topography, revision: this.assetRevision};
     }
     const cameraKey = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options.terrainContours]);
     if (cache.cameraKey === cameraKey) return true;
@@ -393,7 +433,7 @@ export class BakedTerrain {
     const w = (right - left) * view.scale, h = (top - bottom) * view.scale;
     const uploads = render.textureRevision;
     render.drawImage(image, 0, 0, image.width, image.height, x, y, w, h);
-    if (options.terrainContours) {
+    if (!fitted && options.terrainContours) {
       if (liveContours) this.paintOverviewContours(render, cache, bounds, density, view, width, height, dpr);
       else {
         const contour = images["contours" + contourIntervalForScale(view.scale)] ?? images.contours10 ?? images.contours20 ?? images.contours5;
