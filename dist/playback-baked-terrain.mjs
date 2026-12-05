@@ -45,6 +45,11 @@ export class BakedTerrain {
     this.pendingUploads = new Set();
     this.images = {};
     if (preferGpu) {
+      const ground = document.createElement("canvas");
+      ground.className = "terrain-canvas";
+      ground.setAttribute("aria-hidden", "true");
+      this.groundContext = ground.getContext("2d", {alpha: false});
+      overlay.before(ground);
       try {
         this.gpu = new ResidentTerrain(this.canvas, changed, error => this.leaveGpu(error));
         this.canvas.className = "terrain-canvas";
@@ -54,7 +59,7 @@ export class BakedTerrain {
       }
     }
     if (!this.gpu) {
-      if (preferGpu) this.ctx = this.canvas.getContext("2d", {alpha: false});
+      if (preferGpu) this.ctx = this.canvas.getContext("2d");
       else this.startFrameRenderer();
     }
     overlay.before(this.canvas);
@@ -89,7 +94,7 @@ export class BakedTerrain {
     const old = this.canvas;
     this.canvas = this.surface();
     old.replaceWith(this.canvas);
-    this.ctx = this.canvas.getContext("2d", {alpha: false});
+    this.ctx = this.canvas.getContext("2d");
     const scene = this.scene;
     this.scene = null;
     if (scene) this.update(scene);
@@ -150,6 +155,7 @@ export class BakedTerrain {
     this.frameWorker = null;
     this.preview?.remove();
     this.gpu?.dispose();
+    this.groundContext?.canvas.remove();
     this.canvas.remove();
   }
 
@@ -299,12 +305,14 @@ export class BakedTerrain {
   paint(view, width, height, dpr, zooming = false, exact = false) {
     if (!this.scene || width <= 0 || height <= 0) return;
     const {mapConfig, mapImage, naturalImages, options} = this.scene;
+    if (this.groundContext) this.paintGround(view, width, height, dpr, this.frameImages());
     if (this.gpu) {
       try {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
         if (!this.roadLoad) this.gpu.setGeometry(this.scene.terrainData ?? null, this.extraGeometry);
+        const images = this.frameImages();
         if (!this.paintOverview(view, width, height, dpr, exact, null))
-          this.gpu.paint(mapConfig?.bounds, this.detailImages(), options, view, width, height, dpr, exact);
+          this.gpu.paint(mapConfig?.bounds, images, options, view, width, height, dpr, exact);
         this.framePending = exact && Boolean(this.gpu.worker || this.roadLoad);
       } catch (error) { this.leaveGpu(error); this.framePending = exact; }
       return;
@@ -359,8 +367,9 @@ export class BakedTerrain {
         image = document.createElement("canvas");
         image.width = w;
         image.height = h;
-        const ctx = image.getContext("2d", {alpha: false});
-        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, w, h, roads, this.buildings);
+        const ctx = image.getContext("2d", {alpha: Boolean(this.groundContext)});
+        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, w, h, roads, this.buildings,
+          {separateGround: Boolean(this.groundContext)});
       }
       cache = this.overview = {image, settings, geometry, revision: this.assetRevision};
     }
@@ -378,7 +387,8 @@ export class BakedTerrain {
       render.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0);
     }
     render.fillStyle = "#192017";
-    render.fillRect(0, 0, width, height);
+    if (this.groundContext && !this.gpu) render.clearRect(0, 0, width, height);
+    else render.fillRect(0, 0, width, height);
     const x = width / 2 + (left - view.x) * view.scale, y = height / 2 - (top - view.z) * view.scale;
     const w = (right - left) * view.scale, h = (top - bottom) * view.scale;
     const uploads = render.textureRevision;
@@ -539,9 +549,27 @@ export class BakedTerrain {
     if (preview.style.transform !== transform) preview.style.transform = transform;
   }
 
+  paintGround(view, width, height, dpr, images) {
+    const {options, mapConfig} = this.scene;
+    const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, this.assetRevision,
+      options.terrainRelief, options.terrainWater, options.terrainTrees, options.terrainBushes,
+      options.terrainRocks, options.sceneryOpacity]);
+    if (key === this.groundCamera &&
+        this.lastWater === images.waterGeometry && this.groundBounds === mapConfig?.bounds) return;
+    const ctx = this.groundContext, canvas = ctx.canvas;
+    if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+    if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    drawTerrainFrame(ctx, mapConfig?.bounds, images, {...options, terrainContours: false,
+      terrainPower: false, terrainRoads: false, terrainBuildings: false}, view, width, height);
+    this.groundCamera = key;
+    this.lastWater = images.waterGeometry;
+    this.groundBounds = mapConfig?.bounds;
+  }
+
   detailImages() {
     const images = this.frameImages();
-    images.groundComposite = this.groundComposite(images, this.scene.options);
+    if (!this.groundContext) images.groundComposite = this.groundComposite(images, this.scene.options);
     return images;
   }
 
@@ -549,8 +577,7 @@ export class BakedTerrain {
     if (!this.scene.assetsReady || this.worker) return null;
     const key = JSON.stringify([options.terrainRelief, options.terrainWater, options.terrainTrees,
       options.terrainBushes, options.terrainRocks, options.sceneryOpacity, this.assetRevision]);
-    if (this.ground?.key === key && (!this.ground.image?.framebufferTexture ||
-        this.gpu?.compositor.textures.has(this.ground.image))) return this.ground.image;
+    if (this.ground?.key === key) return this.ground.image;
     const layers = [];
     drawGroundLayers((image, alpha = 1) => {
       if (image && alpha > 0) layers.push({image, alpha});
@@ -559,18 +586,15 @@ export class BakedTerrain {
     const height = Math.max(0, ...layers.map(({image}) => image.naturalHeight ?? image.height));
     let image = null;
     if (layers.length > 1 && width > 0 && height > 0 && width * height <= 4096 ** 2) {
-      if (this.gpu) image = this.gpu.compositor.composeGround(layers, width, height);
-      else {
-        image = document.createElement("canvas");
-        image.width = width;
-        image.height = height;
-        const ctx = image.getContext("2d", {alpha: false});
-        ctx.fillStyle = "#192017";
-        ctx.fillRect(0, 0, width, height);
-        for (const layer of layers) {
-          ctx.globalAlpha = layer.alpha;
-          ctx.drawImage(layer.image, 0, 0, width, height);
-        }
+      image = document.createElement("canvas");
+      image.width = width;
+      image.height = height;
+      const ctx = image.getContext("2d", {alpha: false});
+      ctx.fillStyle = "#192017";
+      ctx.fillRect(0, 0, width, height);
+      for (const layer of layers) {
+        ctx.globalAlpha = layer.alpha;
+        ctx.drawImage(layer.image, 0, 0, width, height);
       }
     }
     this.ground = {key, image};
@@ -586,6 +610,7 @@ export class BakedTerrain {
     ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
     const images = this.detailImages();
     drawTerrainFrame(ctx, mapConfig?.bounds, images, options, view, width, height, roads, this.buildings,
-      this.contours ? {contours: () => this.drawContours(ctx, view, width, height)} : null);
+      {separateGround: Boolean(this.groundContext),
+        contours: this.contours ? () => this.drawContours(ctx, view, width, height) : null});
   }
 }

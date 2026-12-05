@@ -5,7 +5,8 @@ const structureLayers = new Set(["buildings", "walls"]);
 
 export function drawTerrainFrame(ctx, bounds, images, options, view, width, height, roads, buildings, geometry) {
   ctx.fillStyle = "#192017";
-  ctx.fillRect(0, 0, width, height);
+  if (geometry?.separateGround && ctx.clearRect) ctx.clearRect(0, 0, width, height);
+  else ctx.fillRect(0, 0, width, height);
   if (!bounds) return;
 
   const [left, bottom, right, top] = bounds;
@@ -25,8 +26,10 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
       (x1 - x0) / sw * iw, (y1 - y0) / sh * ih, x0, y0, x1 - x0, y1 - y0);
     ctx.globalAlpha = 1;
   };
-  if (images.groundComposite) raster(images.groundComposite);
-  else drawGroundLayers(raster, images, options);
+  if (!geometry?.separateGround) {
+    if (images.groundComposite) raster(images.groundComposite);
+    else drawGroundLayers(raster, images, options);
+  }
   if (options.terrainContours) {
     if (geometry?.contours) geometry.contours();
     else {

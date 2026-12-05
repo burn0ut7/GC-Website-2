@@ -76,37 +76,7 @@ export class TerrainCompositor {
   captureFrame(width, height) {
     const gl = this.gl, texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, width, height, 0);
-    return this.cacheRenderTexture(width, height, texture);
-  }
-  composeGround(layers, width, height) {
-    const gl = this.gl;
-    if (width > this.maxTextureSize || height > this.maxTextureSize) return null;
-    const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();
-    try {
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-        throw new Error("Unable to allocate the terrain framebuffer");
-      this.resume();
-      gl.viewport(0, 0, width, height);
-      gl.uniform2f(this.uniforms.viewport, width, height);
-      this.fillRect();
-      for (const {image, alpha} of layers) {
-        this.globalAlpha = alpha;
-        this.drawImage(image, 0, 0, image.naturalWidth ?? image.width, image.naturalHeight ?? image.height,
-          0, 0, width, height);
-      }
-    } catch (error) {
-      gl.deleteTexture(texture);
-      throw error;
-    } finally {
-      this.globalAlpha = 1;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(framebuffer);
-    }
+    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, width, height, 0);
     return this.cacheRenderTexture(width, height, texture);
   }
   drawImage(image,sx,sy,sw,sh,x,y,w,h) {

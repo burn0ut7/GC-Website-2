@@ -9,7 +9,7 @@ export class ResidentTerrain {
   constructor(canvas, changed, failed) {
     this.changed = changed;
     this.failed = failed;
-    this.compositor = new TerrainCompositor(canvas, changed, false, true);
+    this.compositor = new TerrainCompositor(canvas, changed, true, true);
     const gl = this.gl = this.compositor.gl;
     const shader = (type, source) => {
       const result = gl.createShader(type);
@@ -119,18 +119,16 @@ export class ResidentTerrain {
     this.key = key;
     this.sources = sources;
     const render = this.compositor;
-    // Once the ground is composited, its original textures can leave GPU memory.
-    const textures = images.groundComposite
-      ? [images.groundComposite, images.roads, images.powerHigh, images.powerMedium, images.powerLow,
-          images.contours5, images.contours10, images.contours20]
-      : sources;
-    if (!render.begin(width,height,dpr,new Set([...textures,this.overviewImage]))) return;
+    const textures = [images.roads, images.powerHigh, images.powerMedium, images.powerLow,
+      images.contours, images.contours5, images.contours10, images.contours20, this.overviewImage];
+    if (!render.begin(width,height,dpr,new Set(textures))) return;
     const textureRevision = render.textureRevision;
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
     const visible = this.query?.([view.x-dx,view.z-dz,view.x+dx,view.z+dz]) ?? [];
     const textured = Boolean(options.terrainRelief && images.relief && images.ocean);
     this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(view.scale,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
+      separateGround:true,
       roads:this.hasRoads,
       powerLines:this.hasPowerLines ? () => {
         this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
