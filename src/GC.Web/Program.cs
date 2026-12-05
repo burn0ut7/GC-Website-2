@@ -176,6 +176,7 @@ AdminData.Map(app);
 Diagnostics.Map(app);
 SiteOperations.Map(app);
 MapPackages.Map(app);
+ServerModDownloads.Map(app);
 Integrations.Map(app);
 CatalogRoutes.Map(app);
 
