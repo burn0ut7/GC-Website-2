@@ -311,6 +311,12 @@ public sealed class MapPackages(string root)
                     var entry = map.DeepClone().AsObject();
                     entry.Remove("worldAliases");
                     entry["worldSuffix"] = world;
+                    // Older Ruha packages contain offline renders. Advertise a distinct
+                    // catalog URL so their immutable original assets stay addressable.
+                    if (record["id"]?.GetValue<string>() is "ruha" or "ruha-fallback" &&
+                        entry["buildings"]?.GetValue<string>() is string url &&
+                        url.EndsWith("/maps/archive-building-previews.json", StringComparison.Ordinal))
+                        entry["buildings"] = url[..url.LastIndexOf('/')] + "/ruha-game-captures-v1.json";
                     maps.Add(entry);
                 }
             }
@@ -329,12 +335,7 @@ public sealed class MapPackages(string root)
         app.MapGet("/api/catalog/maps", () => Results.Json(AvailableMaps().Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
         })));
-        app.MapGet("/map-previews/{file}", (string file) =>
-        {
-            if (!Regex.IsMatch(file, "^[a-f0-9]{64}\\.webp$")) return Results.NotFound();
-            var path = Path.Combine(root, "previews", file);
-            return File.Exists(path) ? Results.File(path, "image/webp") : Results.NotFound();
-        }).RequireAuthorization(SessionReadRequirement.Policy);
+        app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(SessionReadRequirement.Policy);
         app.MapGet("/admin/maps", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "maps.html"), "text/html"))
             .WithMetadata(new Identity.ProtectedPage(MapManagementRequirement.Message)).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/access", () => Results.NoContent()).RequireAuthorization(MapManagementRequirement.Policy);
@@ -415,9 +416,43 @@ public sealed class MapPackages(string root)
         app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).RequireAuthorization(SessionReadRequirement.Policy);
     }
 
+    private static readonly string CaptureDirectory = Path.Combine(AppContext.BaseDirectory, "data", "ruha-previews");
+    private static readonly Lazy<Dictionary<string, string[]>> RuhaCaptures = new(() =>
+        System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string[]>>(
+            File.ReadAllBytes(Path.Combine(CaptureDirectory, "captures.json")))!);
+
+    internal IResult ReadPreview(string file)
+    {
+        if (!Regex.IsMatch(file, @"\A[a-f0-9]{64}\.webp\z")) return Results.NotFound();
+        var path = Path.Combine(rootPath, "previews", file);
+        if (!File.Exists(path)) path = Path.Combine(CaptureDirectory, file);
+        return File.Exists(path) ? Results.File(path, "image/webp") : Results.NotFound();
+    }
+
+    private IResult RuhaCatalog(string id, string revision)
+    {
+        var source = Path.Combine(rootPath, id, revision, "maps", "archive-building-previews.json");
+        if (!File.Exists(source)) return Results.NotFound();
+        using var input = File.OpenRead(source);
+        var catalog = JsonNode.Parse(input);
+        if (catalog?["models"] is not JsonObject models) return Results.NotFound();
+        foreach (var (key, capture) in RuhaCaptures.Value)
+        {
+            if (models[key] is not JsonObject model ||
+                !string.Equals((string?)model["resource"], capture[0], StringComparison.OrdinalIgnoreCase) ||
+                (string?)model["image"] != $"/map-previews/{capture[1]}.webp") continue;
+            model["captureMethod"] = "reforger-screenshot";
+            model["previewSource"] = "Ruha";
+            model.Remove("previewMaterialCoverage");
+            model["image"] = $"/map-previews/{capture[2]}.webp";
+        }
+        return Results.Json(catalog);
+    }
+
     internal IResult ReadAsset(string id,string revision,string asset)
     {
         if (!Id.IsMatch(id) || !Revision.IsMatch(revision) || !Asset.IsMatch(asset) || asset=="manifest.json") return Results.NotFound();
+        if (id is "ruha" or "ruha-fallback" && asset == "maps/ruha-game-captures-v1.json") return RuhaCatalog(id, revision);
         var path=Path.Combine(rootPath,id,revision,asset.Replace('/',Path.DirectorySeparatorChar));
         return File.Exists(path)?Results.File(path,asset.EndsWith(".json")?"application/json":asset.EndsWith(".webp")?"image/webp":"image/png"):Results.NotFound();
     }

@@ -14,6 +14,7 @@
       <_Parameter2>$(GCDeploymentDiscordGuildId)</_Parameter2>
     </AssemblyAttribute>
     <Compile Include="src/GC.Web/**/*.cs" />
+    <Content Include="data/ruha-previews/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="data/mission-catalog/**/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings*.json;map-export.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <Content Remove="NuGet.Config" />

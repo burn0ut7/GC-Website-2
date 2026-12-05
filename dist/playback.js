@@ -422,8 +422,23 @@ async function load(recording, selectedSummary) {
     );
     if (document.body.hasAttribute("data-viewer-check")) {
       seek(info.untilMs);
+      const maps = await get("/api/playback/maps", signal);
+      const ruha = maps.find(m => m.worldSuffix.toLowerCase() === "worlds/ruha.ent");
+      let ruhaPreviews;
+      if (ruha?.buildings) {
+        const catalog = await get(ruha.buildings, signal);
+        const keys = Object.keys(catalog.models);
+        const images = keys.map(model => buildingModels(catalog, {model})[0]?.image).filter(Boolean);
+        const sample = keys.find(key => catalog.models[key].captureMethod === "reforger-screenshot");
+        if (sample) {
+          const photo = new Image();
+          photo.src = buildingModels(catalog, {model:sample})[0].image;
+          await photo.decode();
+          ruhaPreviews = {models:keys.length, images:images.length, width:photo.naturalWidth, height:photo.naturalHeight};
+        }
+      }
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
-        loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
       return;
