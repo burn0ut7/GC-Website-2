@@ -65,21 +65,19 @@ internal static class SiteOperations
     {
         if(AarReplayRenderer.EncoderBrowser(config)==null)return Results.Ok(new {error="Missing encoder browser"});
         await using var query=db.CreateCommand("""
-            SELECT server_id,recording_id,max(until_ms)-min(from_ms) duration FROM gc.telemetry_batches
-            GROUP BY server_id,recording_id HAVING bool_or(closed) AND min(revision)=0 AND count(*)=max(revision)+1
-            AND sum(record_count)>0 AND max(until_ms)-min(from_ms) BETWEEN 1000 AND 180000
-            ORDER BY duration LIMIT 1
+            SELECT server_id,recording_id,revision FROM gc.telemetry_batches
+            WHERE record_count>0 AND until_ms>from_ms ORDER BY revision,record_count LIMIT 1
             """);
         await using var row=await query.ExecuteReaderAsync(ct);
-        if(!await row.ReadAsync(ct))return Results.Ok(new {error="No short closed recording available"});
-        var server=row.GetGuid(0);var recording=row.GetGuid(1);var sourceMs=row.GetDouble(2);
+        if(!await row.ReadAsync(ct))return Results.Ok(new {error="No recording samples available"});
+        var server=row.GetGuid(0);var recording=row.GetGuid(1);var revision=row.GetInt32(2);
         await row.CloseAsync();
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(85));
-            var video=await AarReplayRenderer.Render(db,config,server,recording,timeout.Token);
-            return Results.Ok(new {sourceMs,videoBytes=video.Length});
+            var video=await AarReplayRenderer.Render(db,config,server,recording,timeout.Token,revision);
+            return Results.Ok(new {sampledBatches=1,videoBytes=video.Length});
         }
         catch(Exception e) when(!ct.IsCancellationRequested)
         { return Results.Ok(new {error=e.GetType().Name,detail=e.Message}); }

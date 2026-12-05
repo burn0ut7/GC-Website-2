@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using GC.Infrastructure;
 using Microsoft.Extensions.FileProviders;
 using Npgsql;
@@ -16,11 +18,23 @@ internal static class AarReplayRenderer
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Microsoft","Edge","Application","msedge.exe")}
         .FirstOrDefault(path=>!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) && File.Exists(path));
 
-    internal static async Task<byte[]> Render(NpgsqlDataSource db,IConfiguration config,Guid server,Guid recording,CancellationToken ct)
+    internal static async Task<byte[]> Render(NpgsqlDataSource db,IConfiguration config,Guid server,Guid recording,CancellationToken ct,int? diagnosticRevision=null)
     {
         var browser=EncoderBrowser(config)??throw new FileNotFoundException("Install Edge or configure Replay:BrowserPath on the website host.");
         var archive=config["Ingest:ArchivePath"]??throw new InvalidOperationException("Missing recording archive.");
-        var summary=await Recordings.Summary(db,server,recording,ct)??throw new InvalidDataException("Recording is unavailable.");
+        var info=await Recordings.Summary(db,server,recording,ct)??throw new InvalidDataException("Recording is unavailable.");
+        var summary=JsonSerializer.SerializeToNode(info)!.AsObject();
+        JsonElement? sample=null;
+        if(diagnosticRevision.HasValue)
+        {
+            var rows=await Recordings.ExportBatch(db,archive,server,recording,diagnosticRevision.Value,ct);
+            var start=rows[0].GetProperty("timeMs").GetDouble();
+            sample=JsonSerializer.SerializeToElement(rows.EnumerateArray().TakeWhile(r=>r.GetProperty("timeMs").GetDouble()<=start+30000));
+            var count=sample.Value.GetArrayLength();
+            var end=sample.Value[count-1].GetProperty("timeMs").GetDouble();
+            summary["validatedBatches"]=1;summary["recordCount"]=count;
+            summary["fromMs"]=start;summary["untilMs"]=end;summary["durationMs"]=end-start;
+        }
         var webRoot=Path.Combine(AppContext.BaseDirectory,"dist");
         var template=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","playback.html"),ct);
         var maps=MapPackages.FromConfiguration(config);
@@ -58,7 +72,7 @@ internal static class AarReplayRenderer
         host.MapGet($"/api/session-data/recordings/{server}/{recording}",()=>Results.Ok(summary));
         host.MapGet("/api/playback/maps",()=>Results.Json(maps.AvailableMaps(webRoot)));
         host.MapGet("/map-packages/{id}/{revision}/{**asset}",maps.ReadAsset);
-        host.MapGet("/render/batches/{revision:int}",async(int revision)=>Results.Json(await Recordings.ExportBatch(db,archive,server,recording,revision,token)));
+        host.MapGet("/render/batches/{revision:int}",async(int revision)=>Results.Json(sample??await Recordings.ExportBatch(db,archive,server,recording,revision,token)));
         host.MapPost("/render/error",async(HttpContext h)=>{
             using var reader=new StreamReader(h.Request.Body);
             var buffer=new char[512];var size=await reader.ReadBlockAsync(buffer,token);
