@@ -265,7 +265,7 @@ $('loadDialog').addEventListener('close', () => {
 function showLaunchProgress() {
   $('loadTitle').textContent = 'Mission launch';
   $('loadMessage').textContent = $('missionName').textContent;
-  $('confirmLoad').hidden = true;
+  $('confirmLoad').hidden = $('silentLoad').hidden = true;
   $('dismissLoad').textContent = 'Close';
   if (!$('loadDialog').open) $('loadDialog').showModal();
   $('dismissLoad').focus();
@@ -432,7 +432,9 @@ async function monitor() {
     if(r.status===401 || r.status===403){$('launchStatus').textContent='Launch access expired.';$('loadMission').hidden=true;return;}
     if(!r.ok)throw Error();
     const report=await r.json();
-    finish(report.status);
+    if(report.status==='completed' && report.discord==='pending')
+      $('launchStatus').textContent='Mission loaded. Waiting for the Discord post…';
+    else finish(report.status);
     const entries=[[report.queuedAt,'Website queued the mission.'],
       [report.claimedAt,'Game host received the mission and began launch preparation.'],
       [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],
@@ -443,6 +445,8 @@ async function monitor() {
     if(report.finishedAt) lines.push(new Date(report.finishedAt).toLocaleTimeString()+' — '+(report.status==='completed'
       ? 'Server confirmed mission startup (PID '+report.processId+').'
       : report.detail || 'Launch failed. Check launcher.log on the game host.'));
+    if(report.discord==='posted') lines.push('Posted to the Discord AAR thread.');
+    if(report.discord==='failed') lines.push('Could not post to the Discord AAR thread. Check the website log.');
     lines.forEach((line,i)=>{
       if(!log.children[i]) log.append(node('li',line));
       else if(log.children[i].textContent!==line) log.children[i].textContent=line;
@@ -458,15 +462,17 @@ async function monitor() {
 $('loadMission').onclick=()=>{
   if(trackingLaunch || resultPending) { showLaunchProgress(); return; }
   const offline=access.configured===false;
-  $('loadTitle').textContent=offline?'Game host connection required':'Launch this mission on the GC server?';
+  $('loadTitle').textContent=offline?'Game host connection required':'Post to Discord?';
   $('loadMessage').textContent = offline ? 'The website has no GC Lobby launcher configured.' :
-    'Launching '+$('missionName').textContent+' will end any current session on the server.';
+    'Launching '+$('missionName').textContent+' will end any current session on the server. Choose Yes to also post the mission in the Discord AAR thread, or No to launch quietly.';
   $('dismissLoad').textContent=offline?'Close':'Cancel';
   $('launchStatus').textContent='';
   $('launchLog').hidden=true;
-  $('confirmLoad').hidden=offline;
+  $('confirmLoad').hidden=$('silentLoad').hidden=offline;
   $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
-$('confirmLoad').onclick=async()=>{
+$('confirmLoad').onclick=()=>submitLaunch(true);
+$('silentLoad').onclick=()=>submitLaunch(false);
+async function submitLaunch(postToDiscord){
   if(trackingLaunch || access.configured===false)return;
   $('launchLog').replaceChildren(); $('launchLog').hidden=true;
   trackLaunch(true);
@@ -478,9 +484,8 @@ $('confirmLoad').onclick=async()=>{
     const {token}=await session.json();
     requestId ||= crypto.randomUUID();
     sessionStorage.setItem(requestKey,requestId);
-    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId})});
+    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId,postToDiscord})});
     if(!r.ok)throw Error(r.status===403?'Launch permission denied.':(await r.json().catch(()=>({}))).error || 'Could not request launch.');
-    finish((await r.json()).status);
     if(requestId)monitor();
   } catch(e){ $('launchStatus').textContent=e.message; trackLaunch(false); }
 };

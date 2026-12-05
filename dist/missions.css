@@ -148,3 +148,5 @@
 .session-detail .delete-session {margin-inline-start:auto}
 .mission-library .delete-session {color:#f1b9a9;border-color:#86574b}
 .session-detail #playback>span {color:#b8b69e}
+
+#dismissLoad {margin-right:auto}

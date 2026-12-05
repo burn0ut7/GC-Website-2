@@ -86,7 +86,16 @@ if (Array.IndexOf(args,"--import-local-mission") is var importAt && importAt >= 
     Console.WriteLine("Imported mission: "+id);return;
 }
 if (!string.IsNullOrWhiteSpace(connectionString))
+{
     builder.Services.AddSingleton(_ => Database.Open(connectionString));
+    builder.Services.AddHostedService<MissionAarPosts>();
+    builder.Services.AddHttpClient("discord-aar", client =>
+    {
+        client.BaseAddress = new Uri("https://discord.com/api/v10/");
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("DiscordBot (https://new.globalconflicts.net, 1.0)");
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<WebsitePageErrors>();
 Identity.Configure(builder);

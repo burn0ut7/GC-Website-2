@@ -8,7 +8,7 @@ namespace GC.Web;
 
 public static class WebMissionLaunch
 {
-    public sealed record Submission(Guid RequestId);
+    public sealed record Submission(Guid RequestId, bool PostToDiscord=false);
 
     internal static Guid Server(IConfiguration config)
     {
@@ -50,7 +50,7 @@ public static class WebMissionLaunch
             try
             {
                 var request = new MissionSelection.Launch(input.RequestId, id, "website:" + user);
-                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher) });
+                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher, postToDiscord:input.PostToDiscord) });
             }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException) { return Results.Conflict(); }
@@ -62,7 +62,7 @@ public static class WebMissionLaunch
             await using var query = db.CreateCommand("""
                 SELECT status,requested_at,claimed_at,finished_at,outcome->>'processId',
                        outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested',outcome->>'summary',
-                       outcome->'progress'->'activity'
+                       outcome->'progress'->'activity',aar_status
                 FROM gc.mission_launch_requests
                 WHERE request_id=$1 AND catalog_id=$2 AND server_id=$3 AND requester_identity=$4
                 """);
@@ -72,7 +72,7 @@ public static class WebMissionLaunch
             query.Parameters.AddWithValue("website:" + http.User.FindFirstValue(ClaimTypes.NameIdentifier));
             await using var row=await query.ExecuteReaderAsync(ct);
             if(!await row.ReadAsync(ct))return Results.NotFound();
-            return Results.Ok(new { status=row.GetString(0), queuedAt=row.GetDateTime(1),
+            return Results.Ok(new { status=row.GetString(0), queuedAt=row.GetDateTime(1), discord=row.IsDBNull(9)?null:row.GetString(9),
                 claimedAt=row.IsDBNull(2)?(DateTime?)null:row.GetDateTime(2),
                 finishedAt=row.IsDBNull(3)?(DateTime?)null:row.GetDateTime(3),
                 processId=row.IsDBNull(4)?null:row.GetString(4),planReadyAt=row.IsDBNull(5)?null:row.GetString(5),

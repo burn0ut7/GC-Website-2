@@ -170,3 +170,9 @@ rejection, PKCE exchange, stable identity on repeated login, secure cookies,
 anonymous/member/admin boundaries, role/link removal, ignored legacy user grants, provider failures and rate limits, and CSRF logout.
 The fake provider is test-only; shipped endpoints cannot choose provider URLs
 or impersonate an identity. Real Discord consent requires operator configuration.
+
+## Mission launch posts
+
+The mission launch dialog lets admins send a mission embed to the Discord AAR forum after the game host confirms startup. The website uses its configured Discord bot and guild. By default it looks for the forum named `after-action-reports`. Set `Discord:AarChannelId` to the forum ID if the name differs. Give the bot View Channel, Send Messages, Send Messages in Threads, and Embed Links in that forum.
+
+Each post goes into a thread titled with the UTC weekday and date. Launches up to four hours apart continue the same thread across midnight. Choosing No skips the Discord post and still counts as a launch for that timing rule. The launch status dialog reports delivery failures separately from mission startup.

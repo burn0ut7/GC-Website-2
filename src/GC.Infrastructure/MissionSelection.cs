@@ -87,7 +87,7 @@ public static class MissionSelection
         return await query.ExecuteScalarAsync(ct) as string;
     }
 
-    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false)
+    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false, bool? postToDiscord=null)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -170,6 +170,28 @@ public static class MissionSelection
             insert.Parameters.AddWithValue(request.RequestId); insert.Parameters.AddWithValue(server);
             insert.Parameters.AddWithValue(request.MissionId); insert.Parameters.AddWithValue(request.RequesterIdentity);
             insert.Parameters.AddWithValue(NpgsqlDbType.Jsonb, manifest); await insert.ExecuteNonQueryAsync(ct);
+        }
+        if (postToDiscord.HasValue)
+        {
+            // Keep the last thread across midnight when launches are at most four hours apart.
+            // A launch without a post can extend an existing session.
+            await using var session = new NpgsqlCommand("""
+                WITH previous AS (
+                    SELECT aar_day,requested_at FROM gc.mission_launch_requests
+                    WHERE server_id=$2 AND requester_identity LIKE 'website:%' AND request_id<>$1
+                    ORDER BY requested_at DESC LIMIT 1
+                )
+                UPDATE gc.mission_launch_requests r SET
+                    aar_day=coalesce((SELECT aar_day FROM previous WHERE aar_day=(r.requested_at AT TIME ZONE 'UTC')::date
+                        OR r.requested_at-previous.requested_at<=interval '4 hours'),
+                        CASE WHEN $3 THEN (r.requested_at AT TIME ZONE 'UTC')::date END),
+                    aar_status=CASE WHEN $3 THEN 'pending' END
+                WHERE r.request_id=$1
+                """, connection, transaction);
+            session.Parameters.AddWithValue(request.RequestId);
+            session.Parameters.AddWithValue(server);
+            session.Parameters.AddWithValue(postToDiscord.Value);
+            await session.ExecuteNonQueryAsync(ct);
         }
         await transaction.CommitAsync(ct);
         return "queued";
