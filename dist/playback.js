@@ -1109,35 +1109,6 @@ function draw() { drawRequested = true; }
 const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
 }, canvas, new URLSearchParams(location.search).get("terrain") !== "worker");
-// Keep the whole-map transport and structure layers visible while detailed
-// package geometry loads. Each bitmap uses the same calibrated bounds as the terrain.
-const overviewImages = new Map();
-function positionOverviewImages(options) {
-  const show = mapConfig && hasZarichneOverview(mapConfig) && view.scale < landmarkMinimumScale;
-  for (const [control, layer] of [["terrainRoads", "roads"], ["terrainBuildings", "buildings"]]) {
-    let image = overviewImages.get(control);
-    if (show && options[control] && !image) {
-      image = new Image();
-      image.className = "terrain-preview map-overview-image";
-      image.alt = "";
-      image.hidden = true;
-      image.onload = draw;
-      image.src = `/maps/zarichne-overview-${layer}.webp`;
-      canvas.before(image);
-      overviewImages.set(control, image);
-    }
-    if (!image) continue;
-    const hidden = !(show && options[control] && image.complete && image.naturalWidth);
-    if (image.hidden !== hidden) image.hidden = hidden;
-    if (image.hidden) continue;
-    const [left, bottom, right, top] = mapConfig.bounds;
-    const [x, y] = screen([left, 0, top]);
-    const transform = `translate3d(${x}px,${y}px,0) scale(${(right-left)*view.scale/image.naturalWidth},${(top-bottom)*view.scale/image.naturalHeight})`;
-    if (image.style.transform !== transform) image.style.transform = transform;
-    options[control] = false;
-  }
-}
-
 function drawNow() {
   if (mapConfig?.bounds && view.scale < minimumMapScale())
     centerMapOverview();
@@ -1156,7 +1127,6 @@ function paintTerrain() {
   const dpr = canvas.width / width;
   const options = Object.fromEntries(["terrainRelief", "terrainWater", "terrainTrees", "terrainBushes",
     "terrainRocks", "terrainRoads", "terrainBuildings", "terrainContours", "terrainPower"].map(k => [k, checked(k)]));
-  positionOverviewImages(options);
   const contoursInRange = view.scale >= landmarkMinimumScale;
   options.terrainContours &&= contoursInRange;
   if (powerLines.length && !terrainRenderer.residentTerrain?.hasPowerLines) options.terrainPower = false;
@@ -1619,13 +1589,6 @@ $("exportForm").onsubmit = async event => {
         base.fillRect(0, 0, w, h);
         for (const layer of canvas.parentElement.querySelectorAll(".terrain-canvas"))
           base.drawImage(layer, 0, 0, w, h);
-        for (const image of overviewImages.values()) {
-          if (image.hidden) continue;
-          const [left, bottom, right, top] = mapConfig.bounds;
-          const [x, y] = screen([left, 0, top]);
-          base.drawImage(image, x*w/width, y*h/height,
-            (right-left)*view.scale*w/width, (top-bottom)*view.scale*h/height);
-        }
         return output;
       },
       render(elapsed) {

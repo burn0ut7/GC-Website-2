@@ -5,7 +5,9 @@ export class TerrainCompositor {
     this.canvas=canvas;
     this.transparent=transparent;
     this.resident=geometry;
-    this.gl=canvas.getContext('webgl2',{alpha:transparent,antialias:geometry,depth:geometry,stencil:false,premultipliedAlpha:true,failIfMajorPerformanceCaveat:geometry});
+    // Terrain can stay stationary for many actor frames. Retain its completed
+    // drawing buffer until a camera, layer or geometry change redraws it.
+    this.gl=canvas.getContext('webgl2',{preserveDrawingBuffer:geometry,alpha:transparent,antialias:geometry,depth:geometry,stencil:false,premultipliedAlpha:true,failIfMajorPerformanceCaveat:geometry});
     if(!this.gl) throw new Error('WebGL 2 is required for terrain rendering.');
     this.textures=new Map();this.textureRevision=0;this.globalAlpha=1;this.stack=[];
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;changed();});
@@ -56,29 +58,6 @@ export class TerrainCompositor {
   save(){this.stack.push(this.globalAlpha);}
   restore(){this.globalAlpha=this.stack.pop();}
   fillRect(){const gl=this.gl;if(this.transparent)gl.clearColor(0,0,0,0);else gl.clearColor(25/255,32/255,23/255,1);gl.clear(gl.COLOR_BUFFER_BIT);}
-  cacheRenderTexture(width, height, texture) {
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    if (gl.getError() !== gl.NO_ERROR) {
-      gl.deleteTexture(texture);
-      throw new Error("Unable to cache the terrain texture");
-    }
-    // Framebuffer rows start at the bottom, unlike uploaded map images.
-    const image = {width, height, framebufferTexture: true};
-    this.textures.set(image, new Map([["0:0", texture]]));
-    return image;
-  }
-  captureFrame(width, height) {
-    const gl = this.gl, texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, width, height, 0);
-    return this.cacheRenderTexture(width, height, texture);
-  }
   drawImage(image,sx,sy,sw,sh,x,y,w,h) {
     if(w<=0||h<=0||this.globalAlpha===0)return;
     const gl=this.gl,iw=image.naturalWidth||image.width,ih=image.naturalHeight||image.height;
@@ -117,8 +96,8 @@ export class TerrainCompositor {
         this.textureRevision++;
       } else gl.bindTexture(gl.TEXTURE_2D,texture);
       const v=(t-ut)/th, vh=(b-t)/th;
-      gl.uniform4f(this.uniforms.source,(l-ul)/tw,image.framebufferTexture ? 1-v : v,
-        (r-l)/tw,image.framebufferTexture ? -vh : vh);
+      gl.uniform4f(this.uniforms.source,(l-ul)/tw,v,
+        (r-l)/tw,vh);
       gl.uniform4f(this.uniforms.destination,x+(l-sx)/sw*w,y+(t-sy)/sh*h,(r-l)/sw*w,(b-t)/sh*h);
       gl.uniform1f(this.uniforms.opacity,this.globalAlpha);
       gl.drawArrays(gl.TRIANGLES,0,6);

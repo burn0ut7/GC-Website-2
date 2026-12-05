@@ -189,7 +189,6 @@ export function drawTopography(
       ctx.setLineDash([]);
       ctx.stroke(f.path);
     } else {
-      if (f.layer === "walls" && view.scale < 0.4) continue;
       ctx.fillStyle =
         f.kind === 0 ? "rgb(45.6% 45.6% 45.6%)" : "rgb(20.4% 20.4% 20.4%)";
       ctx.fill(f.path);

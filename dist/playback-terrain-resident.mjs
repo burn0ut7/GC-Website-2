@@ -53,7 +53,6 @@ export class ResidentTerrain {
   }
 
   reset() {
-    this.overviewImage = null;
     this.worker?.terminate();
     this.worker = null;
     this.source = this.extra = this.query = this.contourQuery = this.labels = null;
@@ -94,7 +93,7 @@ export class ResidentTerrain {
         gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
         gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(data.buffer),gl.STATIC_DRAW);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU terrain buffer upload failed');
-        this.query = terrainIndex(data.ranges,128);
+        this.query = terrainIndex(data.ranges.filter(range => range.layer !== "contours"),128);
         this.contourQuery = terrainIndex(data.ranges.filter(range => range.layer === "contours"), 128);
         this.hasRoads = data.ranges.some(range => range.layer === 'roads');
         this.hasContours = data.ranges.some(range => range.layer === 'contours');
@@ -120,11 +119,12 @@ export class ResidentTerrain {
     this.sources = sources;
     const render = this.compositor;
     const textures = [images.roads, images.powerHigh, images.powerMedium, images.powerLow,
-      images.contours, images.contours5, images.contours10, images.contours20, this.overviewImage];
+      images.contours, images.contours5, images.contours10, images.contours20];
     if (!render.begin(width,height,dpr,new Set(textures))) return;
     const textureRevision = render.textureRevision;
     const dx = (width/2+3)/view.scale, dz = (height/2+3)/view.scale;
-    const visible = this.query?.([view.x-dx,view.z-dz,view.x+dx,view.z+dz]) ?? [];
+    const extent = [view.x-dx,view.z-dz,view.x+dx,view.z+dz];
+    const visible = this.query?.(extent) ?? [];
     const textured = Boolean(options.terrainRelief && images.relief && images.ocean);
     this.labelStyle = options.terrainContours && this.hasContours ? contourStyle(view.scale,textured) : null;
     drawTerrainFrame(render,bounds,images,options,view,width,height,null,null,{
@@ -134,7 +134,7 @@ export class ResidentTerrain {
         this.draw(visible.filter(range => range.layer === 'powerlines'),view,width,height,1,1);
         render.resume();
       } : null,
-      contours:this.hasContours ? () => this.drawContours(visible, view, width, height, textured) : null,
+      contours:this.hasContours ? () => this.drawContours(this.contourQuery(extent), view, width, height, textured) : null,
       structures:() => this.draw(visible.filter(range => {
         if (range.layer === 'roads') return options.terrainRoads;
         return (range.layer === 'buildings' || range.layer === 'walls') && options.terrainBuildings;

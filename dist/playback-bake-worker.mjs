@@ -25,7 +25,6 @@ self.onmessage = ({ data: { bounds, terrain, water } }) => {
       const image = canvas.transferToImageBitmap();
       self.postMessage({ key, image }, [image]);
     }
-    bake("roads", "roads", 4096);
     if (water) bake("waterGeometry", "water", 2048);
     for (const interval of [5, 10, 20]) bake("contours" + interval, "contours", interval === 5 ? 4096 : 2048, interval);
     ["powerHigh", "powerMedium", "powerLow"].forEach((key, kind) => bake(key, "powerlines", 2048, 10, kind));

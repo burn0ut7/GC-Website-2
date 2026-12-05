@@ -4,28 +4,6 @@ import { drawGroundLayers, drawTerrainFrame } from "./playback-terrain-frame.mjs
 import { ResidentTerrain } from "./playback-terrain-resident.mjs";
 
 const contourLayers = new Set(["contours"]);
-const overviewPixels = 3072;
-
-// Simplify a short contour section only within a known world-space tolerance.
-function appendContour(points, first, last, toleranceSquared, result) {
-  const x = points[first], z = points[first + 1];
-  const dx = points[last] - x, dz = points[last + 1] - z;
-  const lengthSquared = dx * dx + dz * dz;
-  let split = first, worst = toleranceSquared;
-  for (let i = first + 2; i < last; i += 2) {
-    const px = points[i] - x, pz = points[i + 1] - z;
-    const t = lengthSquared ? Math.max(0, Math.min(1, (px * dx + pz * dz) / lengthSquared)) : 0;
-    const error = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
-    if (error > worst) { worst = error; split = i; }
-  }
-  if (split === first) {
-    result.push(points[last], points[last + 1]);
-    return;
-  }
-  appendContour(points, first, split, toleranceSquared, result);
-  appendContour(points, split, last, toleranceSquared, result);
-}
-
 function frameSize(width, height, dpr, exact) {
   if (exact) return {width, height, dpr};
   // Reduce overscan on large displays before reducing detail inside the viewport.
@@ -126,12 +104,8 @@ export class BakedTerrain {
   }
 
   clear(keepFrame = false) {
-    this.canvas.style.visibility = "";
-    this.fittedCache = null;
-    this.fittedPainted = false;
     this.groundCamera = null;
-    this.overview = this.ground = this.contours = this.overviewContours = this.contourLabels = null;
-    if (this.gpu) this.gpu.overviewImage = null;
+    this.ground = this.contours = this.contourLabels = null;
     this.worker?.terminate();
     this.worker = null;
     for (const image of Object.values(this.images)) image.close();
@@ -204,7 +178,7 @@ export class BakedTerrain {
             if (this.worker === worker) this.failed(event.message);
           };
           // Only the explicit worker comparison needs baked lines when source paths exist.
-          const features = scene.terrainData.features.filter(f => f.layer !== "buildings" && f.layer !== "walls" &&
+          const features = scene.terrainData.features.filter(f => f.layer !== "roads" && f.layer !== "buildings" && f.layer !== "walls" &&
             (f.layer !== "contours" || this.frameWorker));
           worker.postMessage({ bounds: scene.mapConfig.bounds, terrain: {version: 1, features},
             water: !scene.mapConfig.natural?.inlandWater });
@@ -222,36 +196,26 @@ export class BakedTerrain {
 
   prepareContours(features, bounds) {
     if (!bounds) return;
-    const span = Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]);
-    const toleranceSquared = (.3 * span / overviewPixels) ** 2;
-    const detail = [], overview = [];
+    const detail = [];
     for (const {layer, kind, points} of features) {
       if (layer !== "contours" || !kind) continue;
-      const simplified = points.slice(0, 2);
       for (let start = 0; start < points.length - 2; start += 256) {
         const end = Math.min(start + 256, points.length - 2);
         detail.push({layer, kind, points: points.slice(start, end + 2)});
-        appendContour(points, start, end, toleranceSquared, simplified);
       }
-      overview.push({layer, kind, points: simplified});
     }
     if (detail.length) {
       this.contourLabels = contourLabelLayout(this.ctx, features, 1.6, 5);
       this.contours = terrainIndex(prepareTopography({version: 1, features: detail}));
-      this.overviewContours = terrainIndex(prepareTopography({version: 1, features: overview}));
     }
   }
 
-  drawContours(ctx, view, width, height, query = this.contours) {
+  drawContours(ctx, view, width, height) {
     const dx = (width / 2 + 2) / view.scale, dz = (height / 2 + 2) / view.scale;
     const bounds = [view.x - dx, view.z - dz, view.x + dx, view.z + dz];
     const textured = Boolean(this.scene.options.terrainRelief && this.scene.naturalImages.relief);
-    if (this.gpu) {
-      this.gpu.drawContours(this.gpu.contourQuery(bounds), view, width, height, textured);
-    } else {
-      drawTopography(ctx, query(bounds), view, width, height, contourLayers, null,
-        contourIntervalForScale(view.scale), contourStyle(view.scale, textured));
-    }
+    drawTopography(ctx, this.contours(bounds), view, width, height, contourLayers, null,
+      contourIntervalForScale(view.scale), contourStyle(view.scale, textured));
   }
 
   paintLabels(ctx, view, width, height) {
@@ -268,7 +232,7 @@ export class BakedTerrain {
     const {mapConfig, terrainData} = this.scene;
     const roads = terrainData?.features.filter(feature => feature.layer === "roads");
     const hasContours = terrainData?.features.some(feature => feature.layer === "contours");
-    const needsSupplement = !hasContours || (this.gpu && !terrainData.features.some(feature => feature.layer === "powerlines"));
+    const needsSupplement = !hasContours || (this.gpu && !terrainData?.features.some(feature => feature.layer === "powerlines"));
     if (roads?.length) {
       this.roadFeatures = roads;
       this.roadIndex = this.frameWorker || this.gpu ? null : terrainIndex(prepareTopography({version: 1, features: roads}));
@@ -315,13 +279,12 @@ export class BakedTerrain {
         if (mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details)) this.detailRoads();
         if (!this.roadLoad) this.gpu.setGeometry(this.scene.terrainData ?? null, this.extraGeometry);
         const images = this.frameImages();
-        if (!this.paintOverview(view, width, height, dpr, exact, null))
-          this.gpu.paint(mapConfig?.bounds, images, options, view, width, height, dpr, exact);
+        this.gpu.paint(mapConfig?.bounds, images, options, view, width, height, dpr, exact);
         this.framePending = exact && Boolean(this.gpu.worker || this.roadLoad);
       } catch (error) { this.leaveGpu(error); this.framePending = exact; }
       return;
     }
-    const useRoadDetail = Boolean(mapConfig?.bounds && options.terrainRoads && view.scale >= 1.5);
+    const useRoadDetail = Boolean(mapConfig?.bounds && options.terrainRoads);
     // Prepare road footprints before zooming into them.
     const roads = mapConfig?.bounds && (this.scene.terrainData || !mapConfig.details) ? this.detailRoads() : null;
     this.roadPending = useRoadDetail && Boolean(this.roadLoad);
@@ -331,235 +294,9 @@ export class BakedTerrain {
     }
     const key = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, exact, this.scene.assetsReady, options, Object.keys(naturalImages)]);
     if (key === this.paintKey && this.mapImage === mapImage) return;
-    if (!this.paintOverview(view, width, height, dpr, exact, roads))
-      this.rasterize(view, width, height, dpr, roads);
+    this.rasterize(view, width, height, dpr, roads);
     this.paintKey = key;
     this.mapImage = mapImage;
-  }
-
-  // Very small footprints can disappear when the overview is downsampled.
-  // Keep their positions and give each a two-CSS-pixel map symbol.
-  markSmallBuildings(ctx, bounds, scale, ratio) {
-    const [left, , , top] = bounds;
-    for (const feature of this.scene.topography ?? []) {
-      if (feature.layer !== "buildings") continue;
-      const [x, z, r, t] = feature.bounds;
-      if (Math.max(r - x, t - z) * scale >= 2) continue;
-      const cx = ((x + r) / 2 - left) * scale * ratio;
-      const cy = (top - (z + t) / 2) * scale * ratio;
-      ctx.fillStyle = "#313131";
-      ctx.fillRect(cx - ratio, cy - ratio, 2 * ratio, 2 * ratio);
-      ctx.fillStyle = "#a4a4a4";
-      ctx.fillRect(cx - .6 * ratio, cy - .6 * ratio, 1.2 * ratio, 1.2 * ratio);
-    }
-  }
-
-  paintFittedMap(bounds, fit, density, images, view, width, height, dpr) {
-    const {options, topography, terrainData} = this.scene;
-    const key = JSON.stringify([fit, density, options, this.assetRevision]);
-    let cache = this.fittedCache;
-    if (!cache || cache.key !== key || cache.data !== terrainData || cache.structures !== topography) {
-      cache = this.fittedCache = {key, data: terrainData, structures: topography,
-        layer: this.buildFittedLayer(bounds, fit, density, images)};
-      if (this.fittedPainted) {
-        this.groundCamera = null;
-        this.paintGround(view, width, height, dpr, images, false);
-      }
-    }
-    if (!this.fittedPainted) {
-      const ground = this.groundContext;
-      ground.drawImage(cache.layer, 0, 0, ground.canvas.width, ground.canvas.height);
-      this.fittedPainted = true;
-      this.canvas.style.visibility = "hidden";
-      if (this.gpu) this.gpu.labelStyle = null;
-    }
-  }
-
-  buildFittedLayer(bounds, fit, density, images) {
-    const {options, terrainData, topography} = this.scene;
-    const [left, bottom, right, top] = bounds;
-    const layer = document.createElement("canvas");
-    layer.width = Math.max(1, Math.round((right - left) * density));
-    layer.height = Math.max(1, Math.round((top - bottom) * density));
-    const ctx = layer.getContext("2d");
-    const w = (right - left) * fit, h = (top - bottom) * fit;
-    ctx.scale(layer.width / w, layer.height / h);
-    const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: fit};
-    const raw = terrainData?.features ?? [];
-    const interval = contourIntervalForScale(fit);
-    const drawPaths = (source, name) => {
-      const paths = prepareTopography({version: 1, features: source});
-      drawTopography(ctx, paths, center, w, h, new Set([name]), null, interval,
-        contourStyle(fit, Boolean(options.terrainRelief && images.relief)));
-    };
-    const features = name => {
-      const native = raw.filter(f => f.layer === name);
-      return native.length ? native : (this.extraGeometry ?? []).filter(f => f.layer === name);
-    };
-    const contours = options.terrainContours ? features("contours").filter(f => f.kind && f.kind % interval === 0) : [];
-    const power = options.terrainPower ? features("powerlines") : [];
-    const roads = options.terrainRoads && this.roadFeatures?.length ? this.roadFeatures : null;
-    drawTerrainFrame(ctx, bounds, images, options, center, w, h, null, null, {
-      separateGround: true, roads: Boolean(roads),
-      contours: contours.length ? () => drawPaths(contours, "contours") :
-        this.contours ? () => this.drawContours(ctx, center, w, h, this.overviewContours) : null,
-      powerLines: power.length ? () => drawPaths(power, "powerlines") : null,
-      structures: () => {
-        if (roads) drawPaths(roads, "roads");
-        if (options.terrainBuildings && topography) {
-          drawTopography(ctx, topography, center, w, h, new Set(["walls", "buildings"]));
-          this.markSmallBuildings(ctx, bounds, fit, 1);
-        }
-      }
-    });
-    return layer;
-  }
-
-  // At whole-map scales, keep contours and building symbols in the same cached
-  // image. Closer views select and draw contours at the current scale.
-  paintOverview(view, width, height, dpr, exact, roads) {
-    const {mapConfig, mapImage, options, assetsReady} = this.scene;
-    const bounds = mapConfig?.bounds;
-    if (this.gpu?.compositor.lost) throw new Error("GPU terrain context lost");
-    const leaveFittedMap = () => {
-      if (!this.fittedPainted && this.canvas.style.visibility !== "hidden") return;
-      this.fittedPainted = false;
-      this.canvas.style.visibility = "";
-      this.groundCamera = null;
-      this.paintGround(view, width, height, dpr, this.frameImages(), exact);
-      if (this.gpu) this.gpu.key = null;
-      if (this.overview) this.overview.cameraKey = null;
-    };
-    if (!bounds) { leaveFittedMap(); return false; }
-    const [left, bottom, right, top] = bounds;
-    const maxDensity = overviewPixels / Math.max(right - left, top - bottom);
-    const margin = Math.min(24, Math.min(width, height) * .05);
-    const fit = Math.min((width - 2 * margin) / (right - left), (height - 2 * margin) / (top - bottom));
-    const fitted = view.scale <= fit * 1.35 &&
-      contourIntervalForScale(view.scale) === contourIntervalForScale(fit);
-    const density = fitted ? Math.min(maxDensity, fit * 1.35 * dpr) : maxDensity;
-    if (!assetsReady || exact || !mapImage || this.worker || this.roadLoad ||
-        this.gpu?.worker || (!fitted && view.scale * dpr > density)) {
-      leaveFittedMap();
-      if (this.overview) this.overview.cameraKey = null;
-      return false;
-    }
-    const images = this.detailImages();
-    if (fitted && this.groundCamera === "world") {
-      this.paintFittedMap(bounds, fit, density, images, view, width, height, dpr);
-      return true;
-    }
-    leaveFittedMap();
-    const geometry = this.gpu?.query ?? this.buildings;
-    const liveContours = Boolean(this.gpu ? this.gpu.hasContours : this.contours);
-    const overviewOptions = {...options, terrainContours: fitted && options.terrainContours};
-    const settings = JSON.stringify([overviewOptions, fitted ? fit : null, density]);
-    let cache = this.overview;
-    if (!cache || cache.settings !== settings || cache.geometry !== geometry ||
-        cache.revision !== this.assetRevision || cache.topography !== this.scene.topography) {
-      const w = Math.max(1, Math.round((right - left) * density));
-      const h = Math.max(1, Math.round((top - bottom) * density));
-      const center = {x: (left + right) / 2, z: (bottom + top) / 2, scale: fitted ? fit : density};
-      const ratio = density / center.scale;
-      const markBuildings = fitted && options.terrainBuildings && this.scene.topography?.length;
-      let image;
-      if (this.gpu) {
-        this.gpu.paint(bounds, images, overviewOptions, center, w / ratio, h / ratio, ratio, true);
-        if (markBuildings) {
-          const marks = document.createElement("canvas");
-          const markRatio = Math.min(ratio, dpr);
-          marks.width = Math.ceil((right - left) * center.scale * markRatio);
-          marks.height = Math.ceil((top - bottom) * center.scale * markRatio);
-          this.markSmallBuildings(marks.getContext("2d"), bounds, center.scale, markRatio);
-          const render = this.gpu.compositor;
-          render.resume();
-          render.drawImage(marks, 0, 0, marks.width, marks.height, 0, 0, marks.width / markRatio, marks.height / markRatio);
-        }
-        image = this.gpu.compositor.captureFrame(w, h);
-        this.gpu.overviewImage = image;
-      } else {
-        image = document.createElement("canvas");
-        image.width = w;
-        image.height = h;
-        const ctx = image.getContext("2d", {alpha: Boolean(this.groundContext)});
-        ctx.scale(ratio, ratio);
-        drawTerrainFrame(ctx, bounds, images, overviewOptions, center, w / ratio, h / ratio, roads, this.buildings,
-          {separateGround: Boolean(this.groundContext), contours: this.contours ?
-            () => this.drawContours(ctx, center, w / ratio, h / ratio, this.overviewContours) : null});
-        if (markBuildings) {
-          ctx.resetTransform();
-          this.markSmallBuildings(ctx, bounds, center.scale, ratio);
-        }
-      }
-      cache = this.overview = {image, settings, geometry, topography: this.scene.topography, revision: this.assetRevision};
-    }
-    const cameraKey = JSON.stringify([view.x, view.z, view.scale, width, height, dpr, options.terrainContours]);
-    if (cache.cameraKey === cameraKey) return true;
-    const image = cache.image;
-    const render = this.gpu?.compositor ?? this.ctx;
-    if (this.gpu) {
-      render.begin(width, height, dpr, new Set([...Object.values(images), image]));
-      // The next detail frame must redraw even if it returns to the last close camera.
-      this.gpu.key = null;
-    } else {
-      if (this.canvas.width !== Math.round(width * dpr)) this.canvas.width = Math.round(width * dpr);
-      if (this.canvas.height !== Math.round(height * dpr)) this.canvas.height = Math.round(height * dpr);
-      render.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0);
-    }
-    render.fillStyle = "#192017";
-    if (this.groundContext && !this.gpu) render.clearRect(0, 0, width, height);
-    else render.fillRect(0, 0, width, height);
-    const x = width / 2 + (left - view.x) * view.scale, y = height / 2 - (top - view.z) * view.scale;
-    const w = (right - left) * view.scale, h = (top - bottom) * view.scale;
-    const uploads = render.textureRevision;
-    render.drawImage(image, 0, 0, image.width, image.height, x, y, w, h);
-    if (!fitted && options.terrainContours) {
-      if (liveContours) this.paintOverviewContours(render, cache, bounds, density, view, width, height, dpr);
-      else {
-        const contour = images["contours" + contourIntervalForScale(view.scale)] ?? images.contours10 ?? images.contours20 ?? images.contours5;
-        if (contour) {
-          render.globalAlpha = contour.naturalWidth ? .55 : 1;
-          render.drawImage(contour, 0, 0, contour.naturalWidth ?? contour.width,
-            contour.naturalHeight ?? contour.height, x, y, w, h);
-          render.globalAlpha = 1;
-        }
-      }
-    }
-    if (this.gpu && render.textureRevision !== uploads && render.gl.getError() !== render.gl.NO_ERROR)
-      throw new Error("GPU overview texture upload failed");
-    cache.cameraKey = cameraKey;
-    if (this.gpu) this.gpu.labelStyle = options.terrainContours && this.gpu.hasContours && contourIntervalForScale(view.scale) === 5
-      ? contourStyle(view.scale, Boolean(options.terrainRelief && images.relief)) : null;
-    return true;
-  }
-
-  paintOverviewContours(render, cache, bounds, density, view, width, height, dpr) {
-    const [left, bottom, right, top] = bounds;
-    const contourDensity = 2 * view.scale * dpr;
-    // During a fixed-scale pan, reuse the same linework at twice the screen
-    // density. While zooming, stroke the paths for the current camera instead.
-    if (!this.gpu && cache.lastDensity === contourDensity && contourDensity <= density * 4 / 3) {
-      if (!cache.lines || cache.lineScale !== view.scale || cache.lineDensity !== contourDensity) {
-        const lines = document.createElement("canvas");
-        lines.width = Math.ceil((right - left) * contourDensity);
-        lines.height = Math.ceil((top - bottom) * contourDensity);
-        const lineCtx = lines.getContext("2d");
-        const ratio = contourDensity / view.scale;
-        lineCtx.scale(ratio, ratio);
-        this.drawContours(lineCtx, {x: (left + right) / 2, z: (bottom + top) / 2, scale: view.scale},
-          lines.width / ratio, lines.height / ratio, this.overviewContours);
-        cache.lines = lines;
-        cache.lineScale = view.scale;
-        cache.lineDensity = contourDensity;
-      }
-      const lines = cache.lines;
-      const w = lines.width * view.scale / contourDensity, h = lines.height * view.scale / contourDensity;
-      render.drawImage(lines, width / 2 + ((left + right) / 2 - view.x) * view.scale - w / 2,
-        height / 2 - ((bottom + top) / 2 - view.z) * view.scale - h / 2, w, h);
-    } else {
-      this.drawContours(render, view, width, height, this.overviewContours);
-    }
-    cache.lastDensity = contourDensity;
   }
 
   position(x, y, scale) {
@@ -707,7 +444,6 @@ export class BakedTerrain {
           ctx.drawImage(image, 0, 0, w, h);
         }
         ctx.globalAlpha = 1;
-        this.fittedPainted = false;
         this.groundCamera = "world";
       }
       const [left, bottom, right, top] = bounds;

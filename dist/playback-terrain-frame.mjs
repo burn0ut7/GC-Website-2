@@ -50,7 +50,7 @@ export function drawTerrainFrame(ctx, bounds, images, options, view, width, heig
   const dx = width / (2 * scale), dz = height / (2 * scale);
   const visible = [x - dx, z - dz, x + dx, z + dz];
   if (options.terrainRoads && !geometry?.roads) {
-    if (scale >= 1.5 && roads) drawTopography(ctx, roads(visible), view, width, height, roadLayer);
+    if (roads) drawTopography(ctx, roads(visible), view, width, height, roadLayer);
     else raster(images.roads);
   }
   if (options.terrainBuildings && buildings)
