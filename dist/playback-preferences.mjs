@@ -78,9 +78,7 @@ export function playbackPreferences(doc = document, storage = null) {
   return {
     markerFaction:()=>markerFaction,
     factionEnabled:key=>state.factions?.[key] !== false,
-    factionColor:key=>/^#[0-9a-f]{6}$/i.test(state.colors?.[key] || '')?state.colors[key]:null,
     setFaction(key,enabled) { state.factions={...state.factions,[key]:enabled};save(); },
-    setColor(key,color) { state.colors={...state.colors,[key]:color};save(); },
     loadUnits(recording) {
       units={recording,default:true,exceptions:{}};
       try { const saved=JSON.parse(storage.getItem(unitKey));if(saved?.recording===recording&&typeof saved.default==='boolean'&&saved.exceptions&&typeof saved.exceptions==='object') units=saved; } catch {}

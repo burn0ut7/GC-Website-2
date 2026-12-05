@@ -375,13 +375,11 @@ pre {
   flex: 1;
   overflow-wrap: anywhere;
 }
-.faction-row input[type="color"] {
-  width: 32px;
-  height: 25px;
-  padding: 0;
-  border: 1px solid #535b44;
-  background: none;
-  cursor: pointer;
+.faction-swatch {
+  display: inline-block;
+  width: 1.5rem;
+  height: 0.8rem;
+  border-radius: 2px;
 }
 .actor-faction {
   display: block;

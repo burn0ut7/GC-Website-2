@@ -210,7 +210,7 @@ internal static class SiteOperations
             sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry });
     }
 
-    private static async Task<IResult> CheckPlayback(Guid server, Guid recording, NpgsqlDataSource db,
+    private static async Task<IResult> CheckPlayback(Guid server, Guid recording, bool? viewer, NpgsqlDataSource db,
         IConfiguration configuration, IWebHostEnvironment environment, AccountRoles roles, CancellationToken ct)
     {
         var summary = await Recordings.Summary(db, server, recording, ct);
@@ -220,6 +220,19 @@ internal static class SiteOperations
         if (string.IsNullOrWhiteSpace(archive) || !Path.IsPathFullyQualified(archive))
             return Results.Problem("Recording archive is unconfigured.", statusCode: 503);
         PrivatePath.EnsureOutsideWebRoot(archive, environment.WebRootPath);
+        if(viewer==true)
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromMinutes(4));
+            try
+            {
+                var report=await AarReplayRenderer.Render(db,configuration,server,recording,deadline.Token,viewerCheck:true);
+                return Results.Ok(new {viewer=JsonSerializer.Deserialize<JsonElement>(report),expected=info.GetProperty("recordCount"),
+                    memberRole=await roles.CheckMemberRole(ct)});
+            }
+            catch(Exception e) when(!ct.IsCancellationRequested)
+            { return Results.Ok(new {error=e.GetType().Name,detail=e.Message}); }
+        }
         var sampledRecords = 0;
         if (info.GetProperty("fromMs").ValueKind == JsonValueKind.Number)
         {

@@ -14,7 +14,7 @@ public static class Recordings
             """);
         query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(recording);query.Parameters.AddWithValue(revision);
         await using var row=await query.ExecuteReaderAsync(ct);
-        if(!await row.ReadAsync(ct))throw new InvalidDataException("Missing replay batch.");
+        if(!await row.ReadAsync(ct))throw new FileNotFoundException("Missing replay batch.");
         using var batch=TelemetryBatch.Read(await TelemetryProjection.ReadVerified(archive,row.GetString(0),row.GetInt32(1),row.GetString(2),ct));
         return batch.RootElement.GetProperty("records").Clone();
     }

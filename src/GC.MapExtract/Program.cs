@@ -17,6 +17,40 @@ foreach (var root in args.Skip(2).Select(Path.GetFullPath).Distinct(StringCompar
         entries.AddRange(PakArchive.Catalogue(input, root, Path.GetRelativePath(root, archive).Replace('\\', '/'), default).Select(e => (archive, e)));
     }
 }
+if (args[0] == "--faction-colors")
+{
+    // Resource roots are supplied in game load order. Child configs inherit missing fields.
+    var configs = new Dictionary<string, (string? Parent, string? Key, string? Color)>(StringComparer.OrdinalIgnoreCase);
+    foreach (var (archive, entry) in entries.Where(e => e.Entry.Path.StartsWith("Configs/Factions/", StringComparison.OrdinalIgnoreCase)
+        && e.Entry.Extension == ".conf"))
+    {
+        using var input = File.OpenRead(archive);
+        var source = Encoding.UTF8.GetString(PakArchive.Read(input, entry, default));
+        var header = Regex.Match(source, """^\s*SCR_Faction(?:\s*:\s*"\{[0-9A-Fa-f]{16}\}([^"]+)")?\s*\{""");
+        if (!header.Success) continue;
+        string? Field(string pattern) => Regex.Match(source, pattern, RegexOptions.Multiline) is { Success: true } m ? m.Groups[1].Value : null;
+        configs.TryGetValue(entry.Path, out var prior);
+        configs[entry.Path] = (header.Groups[1].Success ? header.Groups[1].Value : prior.Parent,
+            Field("""^ FactionKey "([^"]+)""") ?? prior.Key,
+            Field(@"^ FactionColor ([^\r\n]+)") ?? prior.Color);
+    }
+    var colors = new SortedDictionary<string, string>(StringComparer.Ordinal);
+    foreach (var (path, config) in configs)
+    {
+        if (config.Key is null) continue;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {path};
+        var resolved = config;
+        while (resolved.Color is null && resolved.Parent is { } parent && seen.Add(parent) && configs.TryGetValue(parent, out var inherited))
+            resolved = inherited;
+        if (resolved.Color is null) continue;
+        var rgb = resolved.Color.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(3)
+            .Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        if (rgb.Length != 3 || rgb.Any(v => !double.IsFinite(v) || v < 0 || v > 1)) continue;
+        colors[config.Key] = "#" + string.Concat(rgb.Select(v => ((int)Math.Round(v * 255)).ToString("x2")));
+    }
+    Console.WriteLine(JsonSerializer.Serialize(colors, new JsonSerializerOptions { WriteIndented = true }));
+    return;
+}
 if (args[0] == "--list")
 {
     Console.WriteLine(JsonSerializer.Serialize(entries.Where(e => e.Entry.Extension == ".topo").Select(e => new { e.Archive, e.Entry.Path })));

@@ -18,7 +18,7 @@ internal static class AarReplayRenderer
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Microsoft","Edge","Application","msedge.exe")}
         .FirstOrDefault(path=>!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) && File.Exists(path));
 
-    internal static async Task<byte[]> Render(NpgsqlDataSource db,IConfiguration config,Guid server,Guid recording,CancellationToken ct,int? diagnosticRevision=null)
+    internal static async Task<byte[]> Render(NpgsqlDataSource db,IConfiguration config,Guid server,Guid recording,CancellationToken ct,int? diagnosticRevision=null,bool viewerCheck=false)
     {
         var browser=EncoderBrowser(config)??throw new FileNotFoundException("Install Edge or configure Replay:BrowserPath on the website host.");
         var archive=config["Ingest:ArchivePath"]??throw new InvalidOperationException("Missing recording archive.");
@@ -67,12 +67,24 @@ internal static class AarReplayRenderer
         });
         using var files=new PhysicalFileProvider(webRoot);
         host.UseStaticFiles(new StaticFileOptions{FileProvider=files});
-        host.MapGet("/playback",()=>Results.Content(template.Replace("<body ","<body data-aar-render ",StringComparison.Ordinal),"text/html"));
+        host.MapGet("/playback",()=>Results.Content(template.Replace("<body ",viewerCheck?"<body data-viewer-check ":"<body data-aar-render ",StringComparison.Ordinal),"text/html"));
         host.MapGet("/api/session-data/recordings",()=>Results.Ok(new {recordings=Array.Empty<object>()}));
         host.MapGet($"/api/session-data/recordings/{server}/{recording}",()=>Results.Ok(summary));
         host.MapGet("/api/playback/maps",()=>Results.Json(maps.AvailableMaps(webRoot)));
         host.MapGet("/map-packages/{id}/{revision}/{**asset}",maps.ReadAsset);
         host.MapGet("/render/batches/{revision:int}",async(int revision)=>Results.Json(sample??await Recordings.ExportBatch(db,archive,server,recording,revision,token)));
+        if(viewerCheck)
+        {
+            host.MapGet($"/api/session-data/recordings/{server}/{recording}/batches/{{revision:int}}",
+                async(int revision)=>Results.Json(await Recordings.ExportBatch(db,archive,server,recording,revision,token)));
+            host.MapPost("/render/check",async (HttpContext h)=>{
+                if(h.Request.ContentLength is not (>0 and <=8192))return Results.BadRequest();
+                using var report=new MemoryStream();
+                await h.Request.Body.CopyToAsync(report,token);
+                complete.TrySetResult(report.ToArray());
+                return Results.NoContent();
+            });
+        }
         host.MapPost("/render/error",async(HttpContext h)=>{
             using var reader=new StreamReader(h.Request.Body);
             var buffer=new char[512];var size=await reader.ReadBlockAsync(buffer,token);

@@ -90,8 +90,20 @@ public static class AdminData
         {
             var database = context.RequestServices.GetService<NpgsqlDataSource>();
             if (database is null) return Results.StatusCode(503);
-            var summary = await Recordings.Summary(database, server, recording, context.RequestAborted);
+            var summary = await Recordings.Summary(database, server, recording, context.RequestAborted, includeRevisions:true);
             return summary is null ? Results.NotFound() : Results.Ok(summary);
+        });
+        routes.MapGet("/recordings/{server:guid}/{recording:guid}/batches/{revision:int:min(0)}", async Task<IResult>
+            (HttpContext context, Guid server, Guid recording, int revision) =>
+        {
+            var db=context.RequestServices.GetService<NpgsqlDataSource>();
+            var archive=app.Configuration["Ingest:ArchivePath"];
+            if(db is null || !Path.IsPathFullyQualified(archive ?? "")) return Results.StatusCode(503);
+            PrivatePath.EnsureOutsideWebRoot(archive!,app.Environment.WebRootPath);
+            try { return Results.Json(await Recordings.ExportBatch(db,archive!,server,recording,revision,context.RequestAborted)); }
+            catch(FileNotFoundException) { return Results.NotFound(); }
+            catch(InvalidDataException) { return Results.Json(new {error="invalid_batch"},statusCode:503); }
+            catch(IOException) { return Results.StatusCode(503); }
         });
         routes.MapGet("/recordings/{server:guid}/{recording:guid}/records", async (HttpContext context, Guid server, Guid recording,
             double fromMs, double untilMs, int? afterSequence, int? limit, string? type) =>

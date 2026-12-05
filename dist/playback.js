@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=incremental-history-1";
+} from "./playback-model.mjs?v=archive-playback-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -38,7 +38,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingWindows } from "./playback-loader.mjs?v=incremental-history-1";
+import { recordingBatches } from "./playback-loader.mjs?v=archive-playback-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -71,7 +71,7 @@ let view = { x: 0, z: 0, scale: 1 },
   mapImage = null,
   mapConfig = null;
 let factions = new Set();
-const factionColors = new Map();
+let resourceColors = {};
 const iconImages = new Map();
 const mapGlyphs = new Map();
 const unconsciousIcon = { url: "/icons/reforger/lobby-spectator-wounded.png" };
@@ -152,13 +152,13 @@ async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
     ]),
   });
   if (!response.ok)
-    throw new Error(
+    throw Object.assign(new Error(
       response.status === 401
         ? "Sign in to view playback."
         : response.status === 403
           ? "Playback requires the Member role in the Global Conflicts Discord."
           : `Could not load data (${response.status}).`,
-    );
+    ), {status: response.status});
   const text = await response.text();
   if (text.length > maxBytes)
     throw new Error("Response exceeded the playback limit.");
@@ -324,6 +324,11 @@ async function load(recording, selectedSummary) {
     const automatic = document.body.hasAttribute("data-aar-render");
     summary = info;
     const mapReady = loadMap(info, recording, signal);
+    resourceColors = {};
+    if (!info.metadata?.factionColors) {
+      resourceColors = await get("/faction-colors.json", signal).catch(() => ({}));
+      if (signal.aborted) return;
+    }
     if (automatic) {
       const rows = [];
       for (const revision of info.revisions) {
@@ -359,20 +364,25 @@ async function load(recording, selectedSummary) {
       `Recording event counts\n${JSON.stringify(info.recordTypes, null, 2)}`;
     setTimelineBounds(info.fromMs, info.untilMs);
     eventLimit = 100;
-    for await (const part of recordingWindows(info, base, get, signal)) {
+    let nextPanelUpdate = 0;
+    let loadedCount = 0;
+    for await (const part of recordingBatches(info, base, get, signal)) {
       if (signal.aborted) return;
       const first = !model;
       const previousActors = new Set(model?.actors.keys() ?? []);
       if (first) model = buildModel([]);
       appendRecords(model, part.rows);
       loadedUntil = part.until;
+      loadedCount = part.count;
       for (const id of model.actors.keys())
         if (!previousActors.has(id) && preferences.unitEnabled(id)) enabled.add(id);
+      $("timeline").style.setProperty("--buffered", part.complete ? "100%" : timelinePercent(loadedUntil));
+      if (!first && !part.complete && performance.now() < nextPanelUpdate) continue;
+      nextPanelUpdate = performance.now() + 500;
       renderMapFactions();
       renderFactions(!first);
       renderActors();
       renderEvents();
-      $("timeline").style.setProperty("--buffered", part.complete ? "100%" : timelinePercent(loadedUntil));
       renderCheckpoints();
       if (first) fit();
       controls(true);
@@ -397,12 +407,20 @@ async function load(recording, selectedSummary) {
         ? `Partial recording · ${info.recordCount.toLocaleString()} saved events loaded.${changed ? " Updates are available. Press Refresh to load them." : ""}`
         : `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`,
     );
+    if (document.body.hasAttribute("data-viewer-check")) {
+      seek(info.untilMs);
+      await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
+        loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
+      })});
+      return;
+    }
     // Statistics are supplemental and must never hold playback hostage.
     void loadPlayers(recording, signal);
     void mapReady.then(() => { if (!signal.aborted) $("openExport").disabled = !model; });
   } catch (e) {
     if (signal.aborted) return;
-    if (document.body.hasAttribute("data-aar-render")) await fetch("/render/error",{method:"POST",body:e.message});
+    if (document.body.matches("[data-aar-render],[data-viewer-check]")) await fetch("/render/error",{method:"POST",body:e.message});
     pause();
     message(
       (e.name === "TimeoutError"
@@ -790,7 +808,7 @@ function visible(actor) {
   );
 }
 function colorFor(key) {
-  return factionColors.get(key) ?? preferences.factionColor(key) ?? factionColor(key);
+  return factionColor(key, summary?.metadata?.factionColors, resourceColors) ?? "#a0a0a0";
 }
 function renderFactions(preserve = false) {
   const previous = factions;
@@ -821,16 +839,11 @@ function renderFactions(preserve = false) {
       update();
     };
     label.append(check, document.createTextNode(` ${key}`));
-    const color = document.createElement("input");
-    color.type = "color";
-    color.value = colorFor(key);
-    color.setAttribute("aria-label", `${key} faction color`);
-    color.oninput = () => {
-      factionColors.set(key, color.value);
-      preferences.setColor(key, color.value);
-      renderCheckpoints();
-      update();
-    };
+    const color = document.createElement("span");
+    color.className = "faction-swatch";
+    color.style.backgroundColor = colorFor(key);
+    color.title = Number.isInteger(summary?.metadata?.factionColors?.[key]) ? "Recorded game color"
+      : Object.hasOwn(resourceColors, key) ? "Game resource color" : "Faction color unavailable";
     row.append(label, color);
     $("factions").append(row);
   }
@@ -1719,7 +1732,6 @@ $("none").onclick = () => {
 $("resetFilters").onclick = () => {
   preferences.reset();
   draw();
-  factionColors.clear();
   renderCheckpoints();
   if (model) {
     enabled = new Set(model.actors.keys());

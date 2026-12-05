@@ -109,30 +109,10 @@ function aiRole(data) {
 }
 
 export const factionKey = (data) => data.faction?.trim() || "Unknown";
-// Viewer defaults, not inferred alliances or engine faction colors.
-export function factionColor(key) {
-  const defaults = {
-    US: "#79b8ff",
-    USSR: "#f08080",
-    FIA: "#94cf82",
-    CIV: "#c7a4e8",
-  };
-  const normalized = key.toUpperCase();
-  if (Object.hasOwn(defaults, normalized)) return defaults[normalized];
-  if (normalized === "UNKNOWN") return "#c7cbbb";
-
-  // Keep custom faction colors stable as more recording windows load.
-  let hash = 2166136261;
-  for (const character of normalized)
-    hash = Math.imul(hash ^ character.codePointAt(0), 16777619);
-  const hue = (hash >>> 0) % 360;
-  // Convert HSL (64% saturation, 70% lightness) for the native color picker.
-  const channel = (offset) => {
-    const sector = (offset + hue / 30) % 12;
-    const brightness = 0.7 - 0.192 * Math.max(-1, Math.min(sector - 3, 9 - sector, 1));
-    return Math.round(255 * brightness).toString(16).padStart(2, "0");
-  };
-  return `#${channel(0)}${channel(8)}${channel(4)}`;
+export function factionColor(key, recorded, resources) {
+  const packed = recorded?.[key];
+  if (Number.isInteger(packed)) return "#" + (packed >>> 0).toString(16).padStart(8, "0").slice(2);
+  return Object.hasOwn(resources, key) ? resources[key] : null;
 }
 export function latest(rows, time) {
   let lo = 0,

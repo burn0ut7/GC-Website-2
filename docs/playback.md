@@ -15,16 +15,10 @@ lower bitrates. If the recording still exceeds the limit, choose a faster speed.
 
 ## Progressive loading
 
-The first complete 10-second window enables Play. Remaining 30-second windows
-load in the background, using pages of up to 500 records. The timeline shows the full recording duration from the start. Its buffered
-segment grows as windows arrive, and playback waits at the loaded boundary. Loaded state
-is indexed once as each window arrives so actor baselines and backward seeking remain available. Filters,
-colors, selection and playhead survive window updates. This is progressive
-loading. Browser memory usage grows with indexed history.
+The interactive viewer enables Play with the first validated archive batch and loads up to three further batches concurrently. It applies them in revision order and advances the buffered timeline as they arrive. Transient network failures retry the affected batch twice. Completion requires the loaded event count to match the recording summary. Archives remain subject to member authorization and integrity verification.
 
-Each request has a 15-second deadline. Failures show an error and Reload action;
-partially loaded data remains usable. Map imagery and supplemental player
-statistics do not block Play. Final completeness is checked against the summary.
+Faction colors come from the runtime palette captured by GC Lobby. Older recordings use a palette extracted from installed game and addon faction resources, including inherited faction colors. The offline extractor accepts game roots in load order with `--faction-colors`. An unresolved faction appears neutral. The same palette is used for labels, timeline checkpoints, and new video exports.
+
 Discord role checks use the bounded server cache described in discord-identity.md.
 Regression checks cover cancellation, pagination failures and role-cache expiry.
 A delayed browser test enabled Play at 7 / 1,241 records and then completed all
@@ -85,7 +79,7 @@ Final verification (2026-11-02): Release build passed with no warnings/errors; t
 
 ## Factions and shot-evidence follow-up
 
-Faction filters are populated from recorded spawn and appearance states. US defaults to blue, USSR to red, FIA to green, and CIV to purple. Custom factions receive a consistent viewer color based on their recorded key. Actors without a recorded faction use neutral gray. The color pickers override these defaults in the viewer. Player names in the unit list and on the map use the faction color at the playhead. Shot evidence retains firing-time affiliation. Circles, triangles and rectangles distinguish players, AI and vehicles.
+Faction filters use recorded spawn and appearance states. Switches follow the actor's recorded affiliation when playing or seeking.
 
 Producer investigation: GC_StatsCharacterTracker.c registers OnProjectileShot and passes the projectile to GC_TelemetryRecorder.RecordShot. That method reads projectile.GetOrigin() and movement velocity, without a muzzle position argument. RecordDamage reads damage.hitPosition and attempts ProjectileId(damage.damageSource,false); this capture has unset zero positions and empty projectile references. No exact firing-to-impact evidence can be reconstructed from those fields.
 
