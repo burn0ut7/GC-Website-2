@@ -55,6 +55,7 @@ internal static class PrivateWebSettings
             saved.AddJsonFile(snapshot!, optional: false, reloadOnChange: false);
             using var settings = new ConfigurationManager();
             settings.AddJsonFile(Path.Combine(root.FullName, "appsettings.json"), optional: true, reloadOnChange: false);
+            settings["Maintenance:DeployMarker"] = Path.Combine(root.FullName,"artifacts","maintenance-state","active");
             // Old slot snapshots may contain credentials. Only inherit launcher-provisioned fields.
             foreach (var key in new[] { "ConnectionStrings:Gc", "Storage:DataDirectory",
                 "Storage:BackupDirectory", "Auth:KeysPath", "Maps:StoragePath", "Ingest:ArchivePath" })

@@ -120,6 +120,7 @@ builder.Services.AddHttpLogging(options =>
 
 var app = builder.Build();
 app.UseExceptionHandler();
+WebsitePageErrors.UseMaintenancePages(app);
 app.UseStatusCodePages(async status =>
 {
     var http = status.HttpContext;
