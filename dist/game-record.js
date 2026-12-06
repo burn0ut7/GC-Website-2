@@ -75,7 +75,7 @@ async function showPlayers(){
   search.value=params.get('search')||'';
   const kilometres=n=>n==null?'—':number(n/1000);
   const fields=[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
-    ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['kills','Kills'],['deaths','Deaths'],
+    ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
     ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
     ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
     ['lastSeen','Last played',p=>p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]];
@@ -85,7 +85,9 @@ async function showPlayers(){
   const direction=params.get('direction')==='asc'?'asc':'desc';
   panel.append(form);
   const body=table(panel,fields.map(([,label])=>label));
-  body.closest('table').tHead.rows[0].cells[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
+  const heads=body.closest('table').tHead.rows[0].cells;
+  heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
+  heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
   const pager=$('playerPager').content.firstElementChild.cloneNode(true);
   const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
   const [previous,next]=pager.querySelectorAll('button');
