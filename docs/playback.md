@@ -3,7 +3,7 @@
 ## Exporting a recording
 
 Once the full recording and map have loaded, choose **Export video**, set the
-speed (10× by default), then choose **Create MP4** and **Download MP4**.
+speed (8× by default, so a 90-minute mission produces an 11-minute 15-second video), then choose **Create MP4** and **Download MP4**.
 The video fits the recording bounds into a 16:9 frame and uses the current
 unit, marker, and terrain filters. Exporting or canceling restores the camera
 and playback position.

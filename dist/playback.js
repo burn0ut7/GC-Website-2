@@ -1602,7 +1602,7 @@ async function renderVideo(automatic) {
   const signal = AbortSignal.any([exportJob.signal, abort.signal]);
   const saved = { clock, view, playing, recording: current };
   const start = summary.fromMs;
-  const speed = automatic ? 10 : $("exportSpeed").valueAsNumber;
+  const speed = $("exportSpeed").valueAsNumber;
   const progress = text => { $("exportStatus").textContent = text; };
   clearDownload();
   pause();

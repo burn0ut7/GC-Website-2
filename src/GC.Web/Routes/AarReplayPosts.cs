@@ -100,8 +100,8 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
         using var client=clients.CreateClient("discord-aar");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
         client.Timeout=TimeSpan.FromMinutes(2);
-        var filename=$"replay-{recording:N}-10x.mp4";
-        var message=firstUpload.HasValue?await FindUpload(client,thread,filename,firstUpload.Value,ct):null;
+        var filename=$"replay-{recording:N}-8x.mp4";
+        var message=firstUpload.HasValue?await FindUpload(client,thread,recording,firstUpload.Value,ct):null;
         if(message==null)
         {
             byte[] video;
@@ -132,7 +132,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             if(await sending.ExecuteNonQueryAsync(ct)!=1)return;
             using var body=new MultipartFormDataContent();
             body.Add(new StringContent(JsonSerializer.Serialize(new {
-                content=$"**{title}** · 10× replay\n[View session](https://new.globalconflicts.net/sessions/{server}/{session}) · [Interactive replay](https://new.globalconflicts.net/playback?server={server}&recording={recording})",
+                content=$"**{title}** · 8× replay\n[View session](https://new.globalconflicts.net/sessions/{server}/{session}) · [Interactive replay](https://new.globalconflicts.net/playback?server={server}&recording={recording})",
                 nonce=Convert.ToBase64String(nonce.ToByteArray()),enforce_nonce=true,allowed_mentions=new {parse=Array.Empty<string>()},
                 attachments=new[]{new {id=0,filename}}
             }),System.Text.Encoding.UTF8,"application/json"),"payload_json");
@@ -149,7 +149,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
         await ack.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task<string?> FindUpload(HttpClient client,string thread,string filename,DateTime since,CancellationToken ct)
+    private static async Task<string?> FindUpload(HttpClient client,string thread,Guid recording,DateTime since,CancellationToken ct)
     {
         var me=await client.GetFromJsonAsync<JsonElement>("users/@me",ct);
         var author=me.GetProperty("id").GetString();
@@ -160,7 +160,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             foreach(var item in page.EnumerateArray())
             {
                 if(item.GetProperty("author").GetProperty("id").GetString()==author &&
-                   item.GetProperty("attachments").EnumerateArray().Any(a=>a.GetProperty("filename").GetString()==filename))
+                   item.GetProperty("attachments").EnumerateArray().Any(a=>a.GetProperty("filename").GetString() is string name && (name==$"replay-{recording:N}-8x.mp4" || name==$"replay-{recording:N}-10x.mp4")))
                     return item.GetProperty("id").GetString();
             }
             if(page.GetArrayLength()<100 || page[99].GetProperty("timestamp").GetDateTimeOffset()<since.AddMinutes(-1))return null;
