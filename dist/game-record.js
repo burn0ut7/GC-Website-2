@@ -316,9 +316,30 @@ function canDeleteSessions(){
   return fetch('/api/session-management/access',{cache:'no-store'}).then(r=>r.status===204).catch(()=>false);
 }
 function deleteControl(server,id,name,startedAt,done){
-  const button=el('button','Delete session');button.className='delete-session';
+  const button=el('button','Delete session');
+  button.type='button';button.className='delete-session';
+  const session=name+' ('+date(startedAt)+')';
+  let confirming=false;
+  function reset(){
+    confirming=false;
+    button.textContent='Delete session';
+    button.setAttribute('aria-label','Delete session '+session);
+    button.title='';
+  }
+  reset();
+  button.onblur=reset;
+  button.onkeydown=e=>{if(e.key==='Escape')reset();};
   button.onclick=async()=>{
-    if(!confirm('Delete '+name+' ('+date(startedAt)+')? This removes its timeline, player statistics and playback from the website. The private source archive is retained.'))return;
+    if(button.disabled)return;
+    if(!confirming){
+      button.focus({preventScroll:true});
+      confirming=true;
+      button.textContent='Confirm delete';
+      button.setAttribute('aria-label','Confirm delete '+session);
+      button.title='Delete its timeline, player statistics and playback. The private source archive is retained.';
+      return;
+    }
+    reset();
     button.disabled=true;
     try{
       const csrf=await get('/api/auth/csrf');
