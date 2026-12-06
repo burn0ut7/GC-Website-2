@@ -71,54 +71,44 @@ async function showPlayers(){
   heading('Player stats','Compare recorded totals across sessions. Select a player to review their career and individual sessions.');
   const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
-  const {search,sort,period}=form.elements;
+  const search=form.elements.search;
   search.value=params.get('search')||'';
-  if(params.get('sort')==='aiKills')sort.value='kills';
-  for(const select of [sort,period]){
-    if([...select.options].some(o=>o.value===params.get(select.name)))select.value=params.get(select.name);
-  }
-  const labels=new Map([...sort.options].map(o=>[o.value,o.text]));
+  const fields=[['name','Player'],['playSeconds','Play time'],['kills','Kills'],['shots','Shots fired'],
+    ['sessions','Sessions played'],['bandagesOthers','Teammates bandaged'],['lastSeen','Last played']];
+  const keys=fields.map(([key])=>key);
+  const requested=params.get('sort')==='aiKills'?'kills':params.get('sort');
+  const sort=keys.includes(requested)?requested:'playSeconds';
+  const direction=params.get('direction')==='asc'?'asc':'desc';
   const notice=el('p');notice.className='muted';notice.setAttribute('role','status');
   const more=el('button','Show more');
   panel.append(form,notice);
-  const body=table(panel,[]),head=body.closest('table').tHead;
+  const body=table(panel,fields.map(([,label])=>label));
+  const state=GCTables.controls(body.closest('table'),{keys,input:search,state:{sort,direction},change:()=>load(true)});
   panel.append(more);
-  let offset=0,version=0,timer;
+  let offset=0,version=0;
   async function load(reset){
-    clearTimeout(timer);
-    const request=++version,key=sort.value;
-    const format=(metric,value)=>metric==='playSeconds'?duration(value):number(value);
+    const request=++version;
     const address=new URLSearchParams();
     if(search.value.trim())address.set('search',search.value.trim());
-    if(key!=='playSeconds')address.set('sort',key);
-    if(period.value)address.set('period',period.value);
+    if(state.sort!=='playSeconds')address.set('sort',state.sort);
+    if(state.direction!=='desc')address.set('direction',state.direction);
     window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
-    if(reset){
-      offset=0;body.replaceChildren();head.replaceChildren();
-      row(head,['Player',...labels.values(),'Last played'],'th');
-    }
-    const query=new URLSearchParams({search:search.value.trim(),sort:key,direction:'desc',offset});
-    if(period.value){
-      const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-Number(period.value)+1);
-      query.set('since',start.getTime()/1000);
-    }
+    if(reset){offset=0;body.replaceChildren();}
+    const query=new URLSearchParams({search:search.value.trim(),sort:state.sort,direction:state.direction,offset});
+    more.textContent='Show more';
     more.hidden=true;notice.textContent='Loading players…';
     try{
       const data=await get(api+'/players?'+query);
       if(request!==version)return;
       for(const p of data.players){
-        row(body,[link(p.name||p.identity,playerUrl(p.identity)),...Array.from(labels.keys(),k=>format(k,p[k])),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
+        row(body,[link(p.name||p.identity,playerUrl(p.identity)),duration(p.playSeconds),number(p.kills),number(p.shots),number(p.sessions),number(p.bandagesOthers),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
       }
       offset=data.nextOffset;more.hidden=offset==null;
       notice.textContent=data.total?number(body.rows.length)+' of '+number(data.total)+' players · A dash means unrecorded.':'No players match these filters.';
     }catch(e){if(request===version){notice.textContent=e.message;more.hidden=false;more.textContent='Retry';}}
   }
-  function refresh(){more.textContent='Show more';void load(true);}
-  more.onclick=()=>{more.textContent='Show more';void load(false);};
-  sort.onchange=period.onchange=refresh;
-  search.oninput=()=>{++version;more.hidden=true;clearTimeout(timer);timer=setTimeout(refresh,180);};
-  form.onsubmit=e=>{e.preventDefault();refresh();};
-  form.onreset=e=>{e.preventDefault();search.value=period.value='';sort.value='playSeconds';refresh();search.focus();};
+  more.onclick=()=>load(false);
+  form.onreset=e=>{e.preventDefault();search.value='';void load(true);search.focus();};
   await load(true);
 }
 function sessionOutcome(meta,status){

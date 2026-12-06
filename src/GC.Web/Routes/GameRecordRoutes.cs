@@ -45,7 +45,7 @@ public static class GameRecordRoutes
         });
         MapSessions(app,routes);
         routes.MapGet("/players",async(string? search,int? offset,string? sort,string? direction,long? since,HttpContext context,CancellationToken ct)=>
-            search?.Length>200 || offset is <0 or >100000 || since is <0 || sort is not (null or "name" or "sessions" or "playSeconds" or "kills" or "shots" or "bandagesOthers")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc" || (direction is null && sort!="name"),since)));
+            search?.Length>200 || offset is <0 or >100000 || since is <0 || sort is not (null or "name" or "sessions" or "playSeconds" or "lastSeen" or "kills" or "shots" or "bandagesOthers")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc" || (direction is null && sort!="name"),since)));
         PlayerProfileRoutes.Map(app, routes);
     }
 

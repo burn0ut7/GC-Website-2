@@ -68,7 +68,7 @@ public static class GameRecords
         var metric = sort switch
         {
             "sessions" => "sessions", "playSeconds" => "play_seconds", "kills" => "kills",
-            "shots" => "shots", "bandagesOthers" => "bandages", "name" => "lower(name)", _ => "play_seconds"
+            "lastSeen" => "last_seen", "shots" => "shots", "bandagesOthers" => "bandages", "name" => "lower(name)", _ => "play_seconds"
         };
         await using var q=db.CreateCommand($"""
             WITH appearances AS (
