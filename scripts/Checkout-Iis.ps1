@@ -209,6 +209,7 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
         $settings['Maps:StoragePath'] = $env:Maps__StoragePath
         $settings['Ingest:ArchivePath'] = $env:Ingest__ArchivePath
         Grant-WebsiteFolderAccess $env:Auth__KeysPath $identity Modify
+        Grant-WebsiteFolderAccess $env:Storage__BackupDirectory $identity ReadAndExecute
         Grant-WebsiteFolderAccess $env:Maps__StoragePath $identity Modify
         Grant-WebsiteFolderAccess $env:Ingest__ArchivePath $identity ReadAndExecute
     }

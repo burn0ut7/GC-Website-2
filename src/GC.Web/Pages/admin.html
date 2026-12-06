@@ -18,6 +18,8 @@
 
 <section aria-labelledby="storageTitle"><h2 id="storageTitle">Storage and backups</h2>
 <p id="storageStatus" role="status">Checking database connection…</p><dl id="storageLocations"></dl>
+<p><a href="/api/admin/storage/download" download>Download backups (ZIP)</a></p>
+<p>Includes database dumps, snapshot manifests, and the shared replay archive.</p>
 <details><summary>How to back up and restore</summary><p>For a local launcher database, run <code>Backup-Database.cmd</code> on the website host. Copy the resulting dump, capture archive, uploaded maps, sign-in keys and private settings to protected off-host storage.</p>
 <a href="/api/admin/storage/guide">Setup, backup and restore instructions →</a></details></section>
 <section id="maps"><h2>Playback maps</h2><a href="/admin/maps">Manage map packages →</a></section>

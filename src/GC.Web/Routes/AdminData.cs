@@ -22,6 +22,7 @@ public static class AdminData
         DatabaseBrowser.Map(routes);
         app.MapGet("/admin/database", () => Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","database.html"),"text/html"))
             .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
+        routes.MapGet("/storage/download", BackupDownload.Download);
         routes.MapGet("/storage/guide", () => Results.File(Path.Combine(AppContext.BaseDirectory,"docs","database.md"),"text/plain; charset=utf-8"));
         routes.MapGet("/storage", async (CancellationToken ct) =>
         {
@@ -44,7 +45,7 @@ public static class AdminData
             var localRoot=Environment.GetEnvironmentVariable("ConnectionStrings__Gc") is null?config["LocalPostgresRoot"]:null;
             return Results.Ok(new { status,host=target?.Host,port=target?.Port,database=target?.Database,
                 directory=directory??config["Storage:DataDirectory"]??(localRoot is null?null:Path.Combine(localRoot,"data")),
-                backups=config["Storage:BackupDirectory"]??(localRoot is null?null:Path.Combine(localRoot,"backups")),archive=Location("Ingest:ArchivePath"),keys=Location("Auth:KeysPath"),
+                backups=BackupDownload.DirectoryPath(config),archive=Location("Ingest:ArchivePath"),keys=Location("Auth:KeysPath"),
                 maps=MapPackages.StorageDirectory(config) });
             string? Location(string key) => config[key] is { Length: >0 } path?Path.GetFullPath(path):null;
         });
