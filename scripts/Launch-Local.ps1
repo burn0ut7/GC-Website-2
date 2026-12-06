@@ -64,8 +64,8 @@ try {
         if ($ReleasePackage) {
             $gameRunning = @(Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue).Count -gt 0
             Write-Host "Game server running before website database setup: $gameRunning"
-            foreach ($name in 'postgres.log','postgres-diagnostic.log') {
-                $path = Join-Path $storage $name
+            foreach ($path in (Get-ManagedPostgresLog $storage),(Join-Path $storage 'postgres-diagnostic.log')) {
+                $name = [IO.Path]::GetFileName($path)
                 if (Test-Path -LiteralPath $path) {
                     $tail = Get-Content -LiteralPath $path -Tail 80 -ErrorAction Continue
                     $signals = @($tail | Select-String -AllMatches -Pattern 'FATAL|PANIC|recovery|shut down|ready to accept connections|access violation|failed' |

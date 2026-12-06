@@ -6,7 +6,7 @@ $data = Join-Path $DataRoot 'postgres-data'
 if (!(Test-Path -LiteralPath (Join-Path $data 'PG_VERSION'))) { throw "Missing managed cluster at $data." }
 $ctl = Join-Path $Bin 'pg_ctl.exe'
 $postgres = [IO.Path]::GetFullPath((Join-Path $Bin 'postgres.exe'))
-$serverLog = Join-Path $DataRoot 'postgres.log'
+. (Join-Path $PSScriptRoot 'ManagedPostgresLog.ps1')
 $pidFile = Join-Path $data 'postmaster.pid'
 function Get-ClusterStatus {
     $ErrorActionPreference = 'Continue'
@@ -136,6 +136,7 @@ try {
             Start-Sleep -Seconds 1
         }
     } until ($guard)
+    $serverLog = Get-ManagedPostgresLog $DataRoot
     for ($attempt=0; $attempt -le 2; $attempt++) {
         $status = Get-ClusterStatus
         if ($status -eq 0) {
@@ -164,7 +165,16 @@ try {
         try {
             if (!$start.WaitForExit(65000)) { throw "pg_ctl did not return within 65 seconds. See $controlLog and $serverLog." }
             if ((Get-ClusterStatus) -eq 3) {
-                Write-Warning ("Website PostgreSQL exited during startup. " + ((Get-Content -LiteralPath $controlLog -Tail 4) -join ' '))
+                $detail = (Get-Content -LiteralPath $controlLog -Tail 4) -join ' '
+                Write-Warning "Website PostgreSQL exited during startup. $detail"
+                if ($attempt -eq 0 -and $detail -match 'could not open log file') {
+                    # A stale handle or file ACL can prevent pg_ctl from opening the previous log.
+                    # Use the cluster's private log directory and retain the old file for diagnostics.
+                    $folder = [IO.Directory]::CreateDirectory((Join-Path $data 'log'))
+                    $name = 'gc-startup-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fffffff') + '.log'
+                    $serverLog = Join-Path $folder.FullName $name
+                    Write-Host "Retrying with PostgreSQL log $serverLog"
+                }
                 Start-Sleep -Seconds 2
             }
         } finally { $start.Dispose() }

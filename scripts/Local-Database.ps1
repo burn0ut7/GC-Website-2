@@ -1,4 +1,5 @@
 # Private, per-Windows-user installation used by Launch.cmd.
+. (Join-Path $PSScriptRoot 'ManagedPostgresLog.ps1')
 function Get-WebsiteDataRoot {
     $checkout = Split-Path $PSScriptRoot -Parent
     if ($env:GC_WEBSITE_DATA) {
@@ -170,7 +171,7 @@ function Test-IsolatedPostgres($bin, $root) {
     }
 }
 function Write-PostgresCrashDiagnostic($bin, $root) {
-    $logFile = Join-Path $root 'postgres.log'
+    $logFile = Get-ManagedPostgresLog $root
     $lastCrash = Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue |
         Select-String -Pattern 'process(?: \(PID \d+\))? was terminated by exception 0x[0-9A-Fa-f]+' | Select-Object -Last 1
     if ($lastCrash) {
@@ -199,7 +200,7 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 8) {
             if (!$PrivateOutput) { Write-Host $result.Text }
 
-            throw "$step failed. See $(Join-Path $root 'postgres.log')."
+            throw "$step failed. See $(Get-ManagedPostgresLog $root)."
         }
         if ($attempt -eq 0) {
             Write-Host "PostgreSQL connection interrupted during $step. Checking the managed cluster..."
@@ -274,7 +275,7 @@ function Initialize-LocalDatabase($root, $dll, $settings) {
         } finally { $env:PGPASSWORD=$oldPg; $env:PGCONNECT_TIMEOUT=$oldTimeout; $env:ConnectionStrings__Gc=$oldConnection }
         return @{Web="$base;Username=gc_web;Password=$(Read-LocalSecret $settings.gc_web)";Worker="$base;Username=gc_worker;Password=$(Read-LocalSecret $settings.gc_worker)"}
     } catch {
-        if ($bin -and (Test-Path -LiteralPath (Join-Path $root 'postgres.log'))) {
+        if ($bin -and (Test-Path -LiteralPath (Get-ManagedPostgresLog $root))) {
             $diagnostic = Join-Path $PSScriptRoot 'Test-ManagedPostgres.ps1'
             try {
                 Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Bin "{1}" -DataRoot "{2}"' -f $diagnostic,$bin,$root)
