@@ -94,10 +94,10 @@ function sessionOutcome(meta,status){
     const name=meta.factions?.find(faction=>faction.key===key)?.name;
     return factionName(name,key);
   });
-  if(winners.length)return winners.join(' & ')+' won';
-  if(status==='running'||meta.status==='running'||meta.status==='pregame')return 'Pending';
+  if(winners.length)return [winners.length===1?'Winning team':'Winning teams',winners.join(' & ')];
+  if(status==='running'||meta.status==='running'||meta.status==='pregame')return ['Outcome','Pending'];
   const labels={draw:'Draw',failed:'Mission failed',failure:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory (winner unrecorded)',unknown:'Outcome unrecorded'};
-  return labels[meta.outcome]||meta.outcome||'Outcome unrecorded';
+  return ['Outcome',labels[meta.outcome]||meta.outcome||'Outcome unrecorded'];
 }
 async function showSessions(){
   heading('Sessions','');$('subtitle').hidden=true;
@@ -181,7 +181,11 @@ async function showSessions(){
       const start=new Date(s.startedAt*1000),today=start.toDateString()===new Date().toDateString();
       played=(today?'Today':start.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+' · '+start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
     }
-    const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),sessionOutcome(m,s.status),play]);
+    const [outcomeLabel,outcomeValue]=sessionOutcome(m,s.status);
+    const result=el('div');
+    if(outcomeLabel==='Outcome')result.textContent=outcomeValue;
+    else result.append(el('small',outcomeLabel),el('strong',outcomeValue));
+    const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),result,play]);
     sessionRows.set(key,tr);
     if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
   }
@@ -373,7 +377,7 @@ async function showSession(server,id){
   const profiles=new Set(s.profileIdentities||[]);
   const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
   const name=s.missionName||meta.missionName||'Recorded session';
-  heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,sessionOutcome(meta)].filter(Boolean).join(' · '));
+  heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName].filter(Boolean).join(' · '));
   record.classList.add('session-detail');
   const actions=el('div');actions.id='playback';record.append(actions);
   const recordings=summary.recordingIds||[];
@@ -389,7 +393,7 @@ async function showSession(server,id){
   if(s.catalogId)actions.append(link('View mission',missionUrl(s.catalogId)));
   if(s.aarThreadUrl)actions.append(link('Open Discord AAR thread',s.aarThreadUrl));
   void access.then(allowed=>{if(allowed)actions.append(deleteControl(server,id,name,s.startedAt,()=>location.assign('/sessions')));});
-  cards(record,[['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);
+  cards(record,[sessionOutcome(meta),['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);
   const inspect=sessionInspector();
   const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
   const panels=[];
