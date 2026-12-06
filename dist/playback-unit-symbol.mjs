@@ -1,6 +1,8 @@
 import { drawVehicle } from "./playback-vehicles.mjs";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
 
+export const deadUnitOpacity = 0.75;
+
 export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedBadge, sizing, facing, selected) {
   const r = sizing.baseRadius;
   ctx.save();
@@ -10,6 +12,8 @@ export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedB
   ctx.strokeStyle = "#10170f";
   ctx.lineWidth = 2;
 
+  const baseAlpha = ctx.globalAlpha;
+  if (state.dead) ctx.globalAlpha = baseAlpha * deadUnitOpacity;
   if (state.kind === "vehicle") {
     drawVehicle(ctx, [0, 0], state.heading, color, icon);
   } else {
@@ -33,6 +37,7 @@ export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedB
   }
 
   if (state.dead) {
+    ctx.globalAlpha = baseAlpha;
     ctx.strokeStyle = "#fff";
     ctx.beginPath();
     ctx.moveTo(-5, -5);

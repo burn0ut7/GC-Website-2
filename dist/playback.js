@@ -27,7 +27,7 @@ import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=world-labels-1";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { drawUnitSymbol } from "./playback-unit-symbol.mjs?v=round-units-1";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=casualty-opacity-1";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
@@ -1326,7 +1326,7 @@ function paintRecordingAtClock() {
       const gap = (showIcon ? radius : 0) + labelSize / 3;
       const placement = actorLabelPlacement(p, gap, ctx.measureText(state.name).width, labelSize);
       labels.push({...placement, vehicleModel:actor.vehicleModel, position:state.position,
-        size:labelSize, name:state.name, color, hit});
+        size:labelSize, name:state.name, dead:state.dead, color, hit});
     }
     if (!exportJob && (showIcon || labelSize)) hitActors.push(hit);
   }
@@ -1336,8 +1336,10 @@ function paintRecordingAtClock() {
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.strokeStyle = "#182016";
+  const labelAlpha = ctx.globalAlpha;
   for (const label of labels) {
     if (redundant.has(label)) continue;
+    ctx.globalAlpha = label.dead ? labelAlpha * deadUnitOpacity : labelAlpha;
     ctx.font = `${label.size}px system-ui`;
     ctx.lineWidth = label.size / 3;
     ctx.strokeText(label.name, label.x, label.y);
