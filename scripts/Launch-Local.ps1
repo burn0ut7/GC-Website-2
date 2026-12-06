@@ -87,14 +87,18 @@ try {
         }
         if ($ReleasePackage) {
             # The watchdog executes its installed copy even after the checkout has advanced.
-            $installed = Join-Path $env:ProgramFiles "GC Website Updates\$($iisTarget.Name)\Recover-ManagedPostgres.ps1"
-            $staged = "$installed.$([guid]::NewGuid()).tmp"
-            try {
-                [IO.File]::Copy((Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1'), $staged)
-                [IO.File]::Replace($staged, $installed, "$staged.previous")
-            } finally {
-                [IO.File]::Delete($staged)
-                [IO.File]::Delete("$staged.previous")
+            $dir = Join-Path $env:ProgramFiles "GC Website Updates\$($iisTarget.Name)"
+            foreach ($file in 'PostgresMapping.cs','Recover-ManagedPostgres.ps1') {
+                $installed = Join-Path $dir $file
+                $staged = "$installed.$([guid]::NewGuid()).tmp"
+                try {
+                    [IO.File]::Copy((Join-Path $PSScriptRoot $file), $staged)
+                    if ([IO.File]::Exists($installed)) { [IO.File]::Replace($staged,$installed,"$staged.previous") }
+                    else { [IO.File]::Move($staged,$installed) }
+                } finally {
+                    [IO.File]::Delete($staged)
+                    [IO.File]::Delete("$staged.previous")
+                }
             }
         }
         $databaseTask = if ($ReleasePackage -or $updatesInstalled) { "GC Website Database - $($iisTarget.Name)" }

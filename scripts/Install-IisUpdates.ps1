@@ -36,6 +36,7 @@ try {
     }
     if ($ManagedRoot) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ManagedPostgresLog.ps1') -Destination $dir -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PostgresMapping.cs') -Destination $dir -Force
         $helper = Join-Path $dir 'Recover-ManagedPostgres.ps1'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Destination $helper -Force
         $taskName = "GC Website Database - $SiteName"

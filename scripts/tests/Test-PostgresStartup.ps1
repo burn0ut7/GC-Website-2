@@ -41,8 +41,6 @@ try {
     try {
         & $ctl -D $data -m fast -w stop
         if ($LASTEXITCODE) { throw 'Test shutdown with retained mapping failed.' }
-        try { Start-WebsiteDatabase; throw 'Started while a previous mapping was in use.' }
-        catch { if ($_.Exception.Message -notlike '*pg_ctl start exited*pre-existing shared memory block is still in use*') { throw } }
         $attempts = @(Get-ChildItem "$root/postgres-logs/*.log").Count
         try { Start-WebsiteDatabase; throw 'Retried while the mapping was still held.' }
         catch { if ($_.Exception.Message -notlike 'Waiting for the previous PostgreSQL instance*') { throw } }
@@ -63,7 +61,62 @@ try {
     if ($legacy.ExitCode) { throw 'Legacy test setup failed.' }
     Start-WebsiteDatabase
     if ((Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'Legacy handoff failed.' }
-    Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, retained shared memory, occupied port and live legacy handoff.'
+    # Reproduce the production failure in this disposable cluster. Hold its own
+    # bgwriter still while the postmaster exits, leaving the real section open.
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class StartupTestThreads {
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenThread(uint access, bool inherit, uint id);
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern uint SuspendThread(IntPtr thread);
+    [DllImport("kernel32.dll")] public static extern uint ResumeThread(IntPtr thread);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+}
+"@
+    $marker = @(Get-Content "$data/postmaster.pid" -TotalCount 4)
+    if ([IO.Path]::GetFullPath($marker[1]) -ne $data -or $marker[3] -ne "$port") { throw 'Unexpected test cluster.' }
+    $parent = Get-Process -Id ([int]$marker[0])
+    $null = $parent.Handle
+    $writer = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($parent.Id) AND Name='postgres.exe'" |
+        Where-Object { $_.CommandLine -match '--forkchild="bgwriter"' })
+    if ($writer.Count -ne 1) { throw 'Disposable cluster has no unique bgwriter.' }
+    $child = Get-Process -Id $writer[0].ProcessId
+    $null = $child.Handle
+    $threads = @()
+    try {
+        foreach ($thread in $child.Threads) {
+            $handle = [StartupTestThreads]::OpenThread(2,$false,$thread.Id)
+            if ($handle -eq [IntPtr]::Zero) { throw 'Cannot open fixture thread.' }
+            $threads += $handle
+            if ([StartupTestThreads]::SuspendThread($handle) -eq [uint32]::MaxValue) { throw 'Cannot suspend fixture writer.' }
+        }
+        $parent.Kill()
+        if (!$parent.WaitForExit(5000)) { throw 'Fixture supervisor did not exit.' }
+        $parent.Dispose()
+        Start-Sleep -Seconds 2
+        # A second cluster using the same binary has an unrelated retained section.
+        # Its recovery check must leave the first cluster's orphan alone.
+        $otherRoot = Join-Path $root 'other'
+        $otherData = [IO.Directory]::CreateDirectory((Join-Path $otherRoot 'postgres-data')).FullName
+        Set-Content -LiteralPath (Join-Path $otherData 'PG_VERSION') -Value '17'
+        $unrelated = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew(('Global/PostgreSQL:' + $otherData.Replace('\','/')),4096)
+        try {
+            try { & "$PSScriptRoot/../Recover-ManagedPostgres.ps1" -DataRoot $otherRoot -Bin $Bin -Port (Get-FreePort); throw 'Unexpected startup.' }
+            catch { if ($_.Exception.Message -notlike 'Waiting for the previous PostgreSQL instance*') { throw } }
+            if ($child.HasExited) { throw 'Recovery terminated a different cluster writer.' }
+        } finally { $unrelated.Dispose() }
+        Start-WebsiteDatabase
+        if (!$child.HasExited -or (Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'Orphan recovery failed.' }
+        if (!(Select-String -LiteralPath "$root/postgres-recovery.log" -SimpleMatch "writer $($child.Id) " -Quiet)) { throw 'Recovery audit missing.' }
+    } finally {
+        foreach ($handle in $threads) {
+            [void][StartupTestThreads]::ResumeThread($handle)
+            [void][StartupTestThreads]::CloseHandle($handle)
+        }
+        $child.Dispose()
+        $parent.Dispose()
+    }
+    Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, retained shared memory, occupied port, live legacy handoff, orphan recovery and foreign-cluster protection.'
 } finally {
     $ErrorActionPreference = 'Continue'
     & $ctl -D $data status *> $null

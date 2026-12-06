@@ -27,21 +27,82 @@ function Get-Postmaster {
     return [pscustomobject]@{ Port = [int]$marker[3]; Ready = $marker.Count -ge 8 -and $marker[7].Trim() -eq 'ready' }
 }
 
-function Start-ManagedCluster {
-    # A retained PG17 mapping is keyed by PGDATA. After PostgreSQL reports it,
-    # let the watchdog observe its release without launching another postmaster.
-    $previous = Get-Content -LiteralPath $failureLog -Raw -ErrorAction SilentlyContinue
-    if ($previous -like '*pre-existing shared memory block is still in use*' -and
-        (Get-Content -LiteralPath (Join-Path $data 'PG_VERSION') -TotalCount 1) -eq '17') {
-        $name = 'Global/PostgreSQL:' + [IO.Path]::GetFullPath($data).Replace('\','/')
+function Test-ClusterMapping($name) {
+    try {
+        $mapping = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting($name,
+            [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+        $mapping.Dispose()
+        return $true
+    } catch [IO.FileNotFoundException] { return $false }
+}
+
+function Test-ProcessAbsent([int]$processId) {
+    try {
+        $existing = [Diagnostics.Process]::GetProcessById($processId)
+        $existing.Dispose()
+        return $false
+    } catch [ArgumentException] { return $true }
+}
+
+function Test-ClusterOffline([int]$parentId) {
+    if ((Get-ClusterStatus) -ne 3) { return $false }
+    $marker = $null
+    if (Test-Path -LiteralPath $pidFile) {
+        $marker = @(Get-Content -LiteralPath $pidFile -TotalCount 4)
+        if ($marker.Count -lt 4 -or [IO.Path]::GetFullPath($marker[1]) -ne [IO.Path]::GetFullPath($data) -or
+            [int]$marker[0] -le 0 -or !(Test-ProcessAbsent ([int]$marker[0]))) { return $false }
+    }
+    $ports = @($Port)
+    if (Test-Path -LiteralPath $legacyPortFile) { $ports += [int](Get-Content -LiteralPath $legacyPortFile -Raw) }
+    # Windows can retain an inherited socket under the dead supervisor's PID.
+    # Accept it only when the PID file independently identifies the same parent.
+    $listeners = Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object {
+        $_.LocalPort -in $ports -and $_.LocalAddress -in '0.0.0.0','127.0.0.1','::'
+    }
+    foreach ($listener in $listeners) {
+        if (!$marker -or $marker[0] -ne "$parentId" -or $listener.OwningProcess -ne $parentId -or
+            $listener.LocalAddress -ne '127.0.0.1' -or $listener.LocalPort -ne [int]$marker[3]) { return $false }
+    }
+    return $true
+}
+
+function Repair-ClusterMapping($name) {
+    if (!(Test-ClusterMapping $name)) { return }
+    $exe = [IO.Path]::GetFullPath((Join-Path $Bin 'postgres.exe'))
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $writers = Get-CimInstance Win32_Process -Filter "Name='postgres.exe' AND SessionId=$session" |
+        Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '\s--forkchild="bgwriter"\s+\d+\s*$' }
+
+    foreach ($writer in $writers) {
+        if ($writer.ParentProcessId -le 0 -or !(Test-ProcessAbsent $writer.ParentProcessId)) { continue }
+        $child = Get-Process -Id $writer.ProcessId -ErrorAction SilentlyContinue
+        if (!$child) { continue }
         try {
-            $mapping = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting($name,
-                [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
-            $mapping.Dispose()
-            throw "Waiting for the previous PostgreSQL instance to release $data (pre-existing shared memory block is still in use). See $controlLog and the last startup log."
-        } catch [IO.FileNotFoundException] {
-            # The old mapping has gone. PostgreSQL makes the authoritative check on start.
-        }
+            # Pin the process object so a recycled PID can never receive termination.
+            $handle = $child.Handle
+            if ($child.HasExited -or $child.Path -ne $exe -or
+                [Math]::Abs(($child.StartTime - $writer.CreationDate).TotalMilliseconds) -gt 2) { continue }
+            if (!('GcPostgresMapping' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'PostgresMapping.cs') }
+            if (![GcPostgresMapping]::HoldsClusterSection($handle, $name, $session)) { continue }
+            if (!(Test-ClusterOffline $writer.ParentProcessId) -or !(Test-ProcessAbsent $writer.ParentProcessId) -or $child.HasExited) { continue }
+            $message = "Stopping verified orphan PostgreSQL background writer $($child.Id) from exited parent $($writer.ParentProcessId) for $data."
+            Write-Host $message
+            Add-Content -LiteralPath (Join-Path $DataRoot 'postgres-recovery.log') -Value ("{0:o} {1}" -f [DateTimeOffset]::Now,$message)
+            $child.Kill()
+            if (!$child.WaitForExit(10000)) { throw "Windows did not confirm exit of orphan writer $($child.Id)." }
+        } catch {
+            # The writer may exit naturally while we inspect its section.
+            if (!$child.HasExited) { throw }
+        } finally { $child.Dispose() }
+    }
+    if (Test-ClusterMapping $name) {
+        throw "Waiting for the previous PostgreSQL instance to release $data (pre-existing shared memory block is still in use). See $controlLog and the last startup log."
+    }
+}
+
+function Start-ManagedCluster {
+    if ((Get-Content -LiteralPath (Join-Path $data 'PG_VERSION') -TotalCount 1) -eq '17') {
+        Repair-ClusterMapping ('Global/PostgreSQL:' + [IO.Path]::GetFullPath($data).Replace('\','/'))
     }
     $folder = [IO.Directory]::CreateDirectory((Join-Path $DataRoot 'postgres-logs'))
     # pg_ctl starts cmd.exe with a restricted token. Grant the individual cluster
