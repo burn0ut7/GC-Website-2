@@ -4,6 +4,7 @@ import names from './faction-names.en.json' with {type:'json'};
 export function factionName(name, key) {
   if (typeof name === 'string' && name && !name.startsWith('#')) return name;
   if (Object.hasOwn(names, name)) return names[name];
+  if (Object.hasOwn(names, key)) return names[key];
   if (key && !key.startsWith('#')) return key;
   return 'Unknown faction';
 }

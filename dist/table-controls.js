@@ -51,7 +51,7 @@ window.GCTables = (() => {
     }});
     return query;
   }
-  function local(table,{input,toolbar,label,prepare,keys,searchable=true}={}) {
+  function local(table,{input,toolbar,label,prepare,keys,matches,searchable=true}={}) {
     const body=table.tBodies[0];
     const headings=[...table.tHead.rows[0].cells];
     keys ||= headings.map((h,i)=>h.textContent.trim()?String(i):null);
@@ -77,6 +77,7 @@ window.GCTables = (() => {
         if(prepare){message.textContent='Loading records…';message.hidden=false;pending ||= Promise.resolve().then(prepare).finally(()=>{pending=null;});await pending;}
         if(version!==revision || !table.isConnected)return;
         const rows=[...body.rows],term=q.search.toLocaleLowerCase();
+        const terms=term.split(/\s+/).filter(Boolean);
         const col=keys.indexOf(q.sort);
         if(col>=0)rows.sort((a,b)=>{
           const left=value(a.cells[col]),right=value(b.cells[col]);
@@ -86,7 +87,7 @@ window.GCTables = (() => {
         });
         let visible=0;
         for(const row of rows){
-          row.hidden=!Array.from(row.cells,c=>c.textContent).join(' ').toLocaleLowerCase().includes(term);
+          row.hidden=matches?!matches(row,terms):!Array.from(row.cells,c=>c.textContent).join(' ').toLocaleLowerCase().includes(term);
           if(!row.hidden)visible++;
         }
         if(col>=0){const fragment=document.createDocumentFragment();for(const row of rows)fragment.append(row);body.append(fragment);}

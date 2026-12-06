@@ -46,7 +46,7 @@ function playerStats(d,counters,details){
     for(const role of details.roles)row(body,[slotLabel(role),duration(role.seconds),number(role.selections)]).cells[1].dataset.sort=role.seconds;
     GCTables.local(body.closest("table"),{label:"roles"});}
 }
-async function paginate(parent,load,render,empty){
+async function paginate(parent,load,render,empty,options={}){
   const table=parent.querySelector('table'),more=el('button','Show more');
   parent.append(more);
   let cursor=null,pending=null,finished=false;
@@ -62,9 +62,10 @@ async function paginate(parent,load,render,empty){
     return pending;
   }
   more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});
-  GCTables.local(table,{label:parent.closest('section')?.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
+  const controls=GCTables.local(table,{...options,label:parent.closest('section')?.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
     prepare:async()=>{while(!finished && table.isConnected)await page();}});
   await page();
+  if(options.input?.value && table.isConnected)await controls.refresh();
 }
 async function showPlayers(){
   heading('Players','Game profiles from recorded sessions.');
@@ -87,6 +88,16 @@ async function showPlayers(){
     finally{if(request===version)more.disabled=false;}
   }
   more.onclick=()=>load(false);await load(true);
+}
+function sessionOutcome(meta,status){
+  const winners=(meta.winningFactions||[]).map(key=>{
+    const name=meta.factions?.find(faction=>faction.key===key)?.name;
+    return factionName(name,key);
+  });
+  if(winners.length)return winners.join(' & ')+' won';
+  if(status==='running'||meta.status==='running'||meta.status==='pregame')return 'Pending';
+  const labels={draw:'Draw',failed:'Mission failed',failure:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory (winner unrecorded)',unknown:'Outcome unrecorded'};
+  return labels[meta.outcome]||meta.outcome||'Outcome unrecorded';
 }
 async function showSessions(){
   heading('Sessions','');$('subtitle').hidden=true;
@@ -127,7 +138,6 @@ async function showSessions(){
     reload();input.focus();
   };
   const more=el('button','Show more');more.hidden=true;panel.append(more);
-  const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
   const statusLabels={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
   const sessionRows=new Map(), deletedSessions=new Set();
   function updateCount(){
@@ -171,7 +181,7 @@ async function showSessions(){
       const start=new Date(s.startedAt*1000),today=start.toDateString()===new Date().toDateString();
       played=(today?'Today':start.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+' · '+start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
     }
-    const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),outcomes[m.outcome]||m.outcome||'—',play]);
+    const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),sessionOutcome(m,s.status),play]);
     sessionRows.set(key,tr);
     if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
   }
@@ -363,7 +373,7 @@ async function showSession(server,id){
   const profiles=new Set(s.profileIdentities||[]);
   const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
   const name=s.missionName||meta.missionName||'Recorded session';
-  heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,meta.outcome||meta.status].filter(Boolean).join(' · '));
+  heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName,sessionOutcome(meta)].filter(Boolean).join(' · '));
   record.classList.add('session-detail');
   const actions=el('div');actions.id='playback';record.append(actions);
   const recordings=summary.recordingIds||[];
@@ -404,6 +414,14 @@ async function showSession(server,id){
         view.append(el('p',adminOnly?'No admin actions recorded.':'No events recorded.'));return;
       }
       const list=el('div');
+      const search=el('input');search.type='search';search.placeholder='Player, action, weapon or event detail';
+      const label=el('label','Search events');label.append(search);view.append(label);
+      const type=el('select');
+      if(!adminOnly){
+        type.add(new Option('All event types',''));
+        for(const key of Object.keys(summary.eventTypes||{}).sort())type.add(new Option(eventSummary({type:key}).label,key));
+        const label=el('label','Event type');label.append(type);view.append(label);
+      }
       const all=el('input');all.type='checkbox';
       if(summary.eventTypes?.admin){
         const label=el('label');label.append(all,' Show routine admin events');view.append(label);
@@ -411,17 +429,17 @@ async function showSession(server,id){
       view.append(list);
       const refresh=()=>{
         const page=el('div');list.replaceChildren(page);
-        return renderEvents(page,adminOnly,all.checked);
+        return renderEvents(page,adminOnly?'admin':type.value,all.checked,search);
       };
-      all.onchange=()=>refresh().catch(error=>{$('status').textContent=error.message;});
+      type.onchange=all.onchange=()=>refresh().catch(error=>{$('status').textContent=error.message;});
       await refresh();
     };
   }
-  async function renderEvents(view,adminOnly,showRoutine){
+  async function renderEvents(view,type,showRoutine,search){
     const rows=table(view,['Elapsed','Event','Participants']);
     await paginate(view,async cursor=>{
       const query=new URLSearchParams({afterSequence:String(cursor??0)});
-      if(adminOnly)query.set('type','admin');
+      if(type)query.set('type',type);
       if(!showRoutine)query.set('significantAdminOnly','true');
       const page=await get(path+'/events?'+query);
       return {items:page.events,next:page.nextAfterSequence};
@@ -442,10 +460,24 @@ async function showSession(server,id){
         const identity=event[key],participant=event[key+'Name']||event[key+'Kind'];
         if(identity||participant){const line=el('div');line.append(role+' · ',person(identity,participant));people.append(line);}
       }
-      row(rows,[elapsed(event.sessionSeconds),cell,people]).cells[0].dataset.sort=event.sessionSeconds;
-    },adminOnly&&!showRoutine?'No significant admin actions recorded.':'No events recorded.');
+      const tr=row(rows,[elapsed(event.sessionSeconds),cell,people]);
+      tr.cells[0].dataset.sort=event.sessionSeconds;
+      tr.dataset.search=[elapsed(event.sessionSeconds),label,context,...Object.values(event)].join(' ').toLocaleLowerCase();
+    },type==='admin'&&!showRoutine?'No significant admin actions recorded.':'No events recorded.',{input:search,
+      matches:(tr,terms)=>terms.every(term=>tr.dataset.search.includes(term))});
   }
-  const first=panel('Timeline',timeline(false));
+  const first=panel('Session details',view=>{
+    if(meta.description)view.append(el('p',meta.description));
+    if(meta.status&&meta.outcome)view.append(el('p','Status · '+meta.status));
+    if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});view.append(leaders);}
+    view.append(el('h3','Session totals'));stats(view,s.totals);
+    if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);
+      for(const phase of meta.phases)row(rows,[phase.phase,elapsed(phase.sessionSeconds),date(phase.at)]);
+    }
+    view.append(el('h3','Recording coverage'));
+    for(const [key,v] of Object.entries(summary.streams||{}))view.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
+  });
+  panel('Timeline',timeline(false));
   panel('Admin actions',timeline(true));
   panel('Players',async view=>{
     const body=table(view,['Player','Play time']);
@@ -458,18 +490,6 @@ async function showSession(server,id){
       button.onclick=()=>inspect(name,p=>{p.append(link('View player profile',playerUrl(player.identity)));playerStats(p,player.counters,player.details);});
       row(body,[button,duration(player.counters?.playSeconds)]).cells[1].dataset.sort=player.counters?.playSeconds??'';
     },'No players recorded.');
-  });
-  panel('Session details',view=>{
-    if(meta.description)view.append(el('p',meta.description));
-    if(meta.status&&meta.outcome)view.append(el('p','Status · '+meta.status));
-    if(meta.winningFactions?.length)view.append(el('p','Winning factions · '+meta.winningFactions.map(key=>factionName(meta.factions?.find(f=>f.key===key)?.name,key)).join(', ')));
-    if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});view.append(leaders);}
-    view.append(el('h3','Session totals'));stats(view,s.totals);
-    if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);
-      for(const phase of meta.phases)row(rows,[phase.phase,elapsed(phase.sessionSeconds),date(phase.at)]);
-    }
-    view.append(el('h3','Recording coverage'));
-    for(const [key,v] of Object.entries(summary.streams||{}))view.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
   });
   await first.onclick();
 }
