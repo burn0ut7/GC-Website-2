@@ -44,8 +44,8 @@ public static class GameRecordRoutes
             return await next(context);
         });
         MapSessions(app,routes);
-        routes.MapGet("/players",async(string? search,int? offset,string? sort,string? direction,long? since,HttpContext context,CancellationToken ct)=>
-            search?.Length>200 || offset is <0 or >100000 || since is <0 || sort is not (null or "name" or "sessions" or "playSeconds" or "lastSeen" or "kills" or "shots" or "bandagesOthers")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc" || (direction is null && sort!="name"),since)));
+        routes.MapGet("/players",async(string? search,int? offset,int? pageSize,string? sort,string? direction,long? since,HttpContext context,CancellationToken ct)=>
+            search?.Length>200 || offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200) || since is <0 || sort is not (null or "name" or "sessions" or "playSeconds" or "lastSeen" or "kills" or "shots" or "bandagesOthers")?Results.BadRequest():Results.Ok(await GameRecords.Players(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),search??"",offset??0,ct,sort,direction=="desc" || (direction is null && sort!="name"),since,pageSize??50)));
         PlayerProfileRoutes.Map(app, routes);
     }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game records · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=session-management-1">
+<html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game records · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=player-pagination-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
 <script src="/table-controls.js?v=event-search"></script>
@@ -8,11 +8,18 @@
 <main class="site-page mission-library"><h1 id="title">Game records</h1><p id="subtitle" class="muted"></p><div id="record"></div><p id="status" role="status">Loading…</p></main>
 <template id="playerFilters">
 <form id="filters" role="search" aria-label="Find players">
-  <div class="mission-search">
-    <label>Search players<input name="search" type="search" maxlength="200" placeholder="Player name, former name or game identity"></label>
-    <button type="reset">Clear search</button>
-  </div>
+  <input class="table-search" name="search" aria-label="Find players" type="search" maxlength="200" placeholder="Find a player">
 </form>
+</template>
+<template id="playerPager">
+<nav class="catalog-pagination player-pagination" aria-label="Player pages">
+  <span class="catalog-page-status" role="status"></span>
+  <div class="catalog-page-actions">
+    <label>Players per page <select><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select></label>
+    <button type="button" data-page-step="-1" disabled>Previous</button>
+    <button type="button" data-page-step="1" disabled>Next</button>
+  </div>
+</nav>
 </template>
 <template id="sessionFilters">
 <form id="filters" role="search" aria-label="Find sessions">
@@ -27,4 +34,4 @@
   </div>
 </form>
 </template>
-<script type="module" src="/game-record.js?v=player-stats-3"></script></body></html>
+<script type="module" src="/game-record.js?v=player-pagination-1"></script></body></html>

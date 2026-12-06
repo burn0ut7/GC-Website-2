@@ -68,8 +68,8 @@ async function paginate(parent,load,render,empty,options={}){
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
 async function showPlayers(){
-  heading('Player stats','Compare recorded totals across sessions. Select a player to review their career and individual sessions.');
-  const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
+  heading('Player stats','');
+  const panel=el('div');panel.id='player-directory';panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
   const search=form.elements.search;
   search.value=params.get('search')||'';
@@ -79,37 +79,48 @@ async function showPlayers(){
   const requested=params.get('sort')==='aiKills'?'kills':params.get('sort');
   const sort=keys.includes(requested)?requested:'playSeconds';
   const direction=params.get('direction')==='asc'?'asc':'desc';
-  const notice=el('p');notice.className='muted';notice.setAttribute('role','status');
-  const more=el('button','Show more');
-  panel.append(form,notice);
+  panel.append(form);
   const body=table(panel,fields.map(([,label])=>label));
-  const state=GCTables.controls(body.closest('table'),{keys,input:search,state:{sort,direction},change:()=>load(true)});
-  panel.append(more);
-  let offset=0,version=0;
-  async function load(reset){
-    const request=++version;
+  const pager=$('playerPager').content.firstElementChild.cloneNode(true);
+  const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
+  const [previous,next]=pager.querySelectorAll('button');
+  const retry=el('button','Retry');retry.hidden=true;
+  panel.append(pager,retry);
+  const state=GCTables.controls(body.closest('table'),{keys,input:search,state:{sort,direction},change:()=>load(0)});
+  let version=0,offset=0;
+  async function load(start){
+    const request=++version,pageSize=Number(size.value);
     const address=new URLSearchParams();
     if(search.value.trim())address.set('search',search.value.trim());
     if(state.sort!=='playSeconds')address.set('sort',state.sort);
     if(state.direction!=='desc')address.set('direction',state.direction);
     window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
-    if(reset){offset=0;body.replaceChildren();}
-    const query=new URLSearchParams({search:search.value.trim(),sort:state.sort,direction:state.direction,offset});
-    more.textContent='Show more';
-    more.hidden=true;notice.textContent='Loading players…';
+    const query=new URLSearchParams({search:search.value.trim(),sort:state.sort,direction:state.direction,offset:start,pageSize});
+    previous.disabled=next.disabled=true;retry.hidden=true;
+    range.textContent='Loadingâ€¦';
     try{
       const data=await get(api+'/players?'+query);
       if(request!==version)return;
+      if(start && start>=data.total)return load(Math.max(0,Math.ceil(data.total/pageSize)-1)*pageSize);
+      offset=start;
+      body.replaceChildren();
+      $('subtitle').textContent=number(data.playerCount)+(data.playerCount===1?' player':' players');
       for(const p of data.players){
-        row(body,[link(p.name||p.identity,playerUrl(p.identity)),duration(p.playSeconds),number(p.kills),number(p.shots),number(p.sessions),number(p.bandagesOthers),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
+        row(body,[link(p.name||p.identity,playerUrl(p.identity)),duration(p.playSeconds),number(p.kills),number(p.shots),number(p.sessions),number(p.bandagesOthers),p.lastSeen==null?'â€”':new Date(p.lastSeen*1000).toLocaleDateString()]);
       }
-      offset=data.nextOffset;more.hidden=offset==null;
-      notice.textContent=data.total?number(body.rows.length)+' of '+number(data.total)+' players · A dash means unrecorded.':'No players match these filters.';
-    }catch(e){if(request===version){notice.textContent=e.message;more.hidden=false;more.textContent='Retry';}}
+      const end=offset+data.players.length;
+      range.textContent=data.total?number(offset+1)+'â€“'+number(end)+' of '+number(data.total):'0 of 0';
+      if(!end)row(body,[search.value.trim()?'No matching players.':'No players recorded.']).cells[0].colSpan=fields.length;
+      previous.disabled=offset===0;next.disabled=data.nextOffset==null;
+    }catch(e){
+      if(request!==version)return;
+      body.replaceChildren();range.textContent=e.message;retry.hidden=false;retry.onclick=()=>load(start);
+    }
   }
-  more.onclick=()=>load(false);
-  form.onreset=e=>{e.preventDefault();search.value='';void load(true);search.focus();};
-  await load(true);
+  previous.onclick=()=>load(Math.max(0,offset-Number(size.value)));
+  next.onclick=()=>load(offset+Number(size.value));
+  size.onchange=()=>load(0);
+  await load(0);
 }
 function sessionOutcome(meta,status){
   const winners=(meta.winningFactions||[]).map(key=>{

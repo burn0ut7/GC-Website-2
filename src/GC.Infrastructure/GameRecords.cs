@@ -63,7 +63,7 @@ public static class GameRecords
         return new {sessions,nextOffset=(int?)null};
     }
 
-    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=true,long? since=null)
+    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=true,long? since=null,int pageSize=50)
     {
         var metric = sort switch
         {
@@ -86,26 +86,33 @@ public static class GameRecords
                        bool_or(strpos(lower(name),lower($1))>0) AS name_match
                 FROM appearances WHERE ($3::bigint IS NULL OR started >= $3)
                 GROUP BY identity
+            ), matches AS (
+                SELECT * FROM people WHERE name_match OR strpos(lower(identity),lower($1))>0 OR sessions::text=$1
+            ), page AS (
+                SELECT * FROM matches
+                ORDER BY {metric} {(descending?"DESC":"ASC")} NULLS LAST,lower(name),identity LIMIT $4 OFFSET $2
             )
-            SELECT identity,name,sessions,last_seen,play_seconds,kills,shots,bandages,count(*) OVER ()
-            FROM people WHERE name_match OR strpos(lower(identity),lower($1))>0 OR sessions::text=$1
-            ORDER BY {metric} {(descending?"DESC":"ASC")} NULLS LAST,lower(name),identity LIMIT 51 OFFSET $2
+            SELECT identity,name,sessions,last_seen,play_seconds,kills,shots,bandages,counts.matches,counts.players
+            FROM (SELECT (SELECT count(*) FROM matches) AS matches,(SELECT count(*) FROM people) AS players) counts
+            LEFT JOIN page ON true
+            ORDER BY {metric} {(descending?"DESC":"ASC")} NULLS LAST,lower(name),identity
             """);
         q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);
         q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Bigint,(object?)since??DBNull.Value);
+        q.Parameters.AddWithValue(pageSize);
         var players=new List<object>();
-        long total=0;
+        long total=0,playerCount=0;
         await using var r=await q.ExecuteReaderAsync(ct);
         decimal? Value(int index)=>r.IsDBNull(index)?null:r.GetDecimal(index);
         while(await r.ReadAsync(ct))
         {
-            if(players.Count==50)return new {players,total,nextOffset=(int?)(offset+50)};
-            total=r.GetInt64(8);
+            total=r.GetInt64(8);playerCount=r.GetInt64(9);
+            if(r.IsDBNull(0))continue;
             players.Add(new {identity=r.GetString(0),name=r.GetString(1),sessions=r.GetInt64(2),
                 lastSeen=r.IsDBNull(3)?(long?)null:r.GetInt64(3),playSeconds=Value(4),kills=Value(5),
                 shots=Value(6),bandagesOthers=Value(7)});
         }
-        return new {players,total,nextOffset=(int?)null};
+        return new {players,total,playerCount,nextOffset=offset+players.Count<total?(int?)(offset+players.Count):null};
     }
 
     public static async Task<object?> Session(NpgsqlDataSource db,Guid server,Guid session,CancellationToken ct)
