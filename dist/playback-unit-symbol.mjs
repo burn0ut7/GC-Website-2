@@ -13,7 +13,7 @@ export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedB
   if (state.kind === "vehicle") {
     drawVehicle(ctx, [0, 0], state.heading, color, icon);
   } else {
-    // Only the facing arrow rotates. The player dot and role or voice symbol stay upright.
+    // Only the facing arrow rotates. The unit dot and role or voice symbol stay upright.
     if (facing && Number.isFinite(state.heading)) {
       ctx.save();
       ctx.rotate(state.heading * Math.PI / 180);
@@ -26,14 +26,7 @@ export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedB
       ctx.restore();
     }
     ctx.beginPath();
-    if (state.kind === "ai" && !role && !state.voice) {
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r, r * 0.8);
-      ctx.lineTo(-r, r * 0.8);
-      ctx.closePath();
-    } else {
-      ctx.arc(0, 0, r, 0, 2 * Math.PI);
-    }
+    ctx.arc(0, 0, r, 0, 2 * Math.PI);
     ctx.fill();
     if (state.voice) drawVoiceGlyph(ctx, [0, 0], state.voice);
     else if (role) ctx.drawImage(role, -13, -13, 26, 26);

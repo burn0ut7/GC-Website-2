@@ -11,6 +11,5 @@ export function unitSymbolSize(kind, icon, scale, worldScale) {
 }
 
 export function unitLabelSize(scale, worldScale) {
-  if (!worldScale) return 12;
-  return Math.max(8, Math.min(12, scale * 3));
+  return worldScale ? 3 * scale : 12;
 }

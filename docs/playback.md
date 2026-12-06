@@ -167,7 +167,7 @@ Voice does not add noise to the combat activity log. Start/refresh/stop records
 remain inspectable under Server data. These are client-reported capture signals,
 not audio or proof of reception. Old recordings have no voice indicators.
 The model reconstructs speech on seek and clears it on ownership changes/death.
-With World-scale units enabled, unit symbols grow from an 8-pixel overview diameter to their fixed screen size as you zoom in. The dot, facing arrow, role or speaking icon, and status badges scale together. Player names remain readable at overview zoom.
+With World-scale units enabled, unit symbols grow from an 8-pixel overview diameter to their fixed screen size as you zoom in. The dot, facing arrow, role or speaking icon, and status badges scale together. AI infantry and players use circular markers. Actor names scale at three world metres per font em. Playback skips names smaller than one screen pixel.
 
 ## Terrain rendering and performance
 

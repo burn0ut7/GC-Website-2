@@ -25,9 +25,9 @@ import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=bounded-units-1";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=world-labels-1";
 import { coveredMounts, placeActorLabels } from "./playback-labels.mjs?v=mounted-labels-1";
-import { drawUnitSymbol } from "./playback-unit-symbol.mjs";
+import { drawUnitSymbol } from "./playback-unit-symbol.mjs?v=round-units-1";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
@@ -1280,11 +1280,11 @@ function paintRecordingAtClock() {
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const showLabels = checked("labels");
   const labels = [];
-  const scaledLabel = unitLabelSize(view.scale, worldScale);
+  const fontSize = unitLabelSize(view.scale, worldScale);
+  const labelSize = showLabels && fontSize >= 1 ? fontSize : 0;
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
-    const labelSize = showLabels ? (state.data.playerIdentity ? Math.max(11, scaledLabel) : scaledLabel) : 0;
     const color = colorFor(state.faction);
     const p = screen(state.position);
     const icon = actorIcon(state.data);
@@ -1309,7 +1309,7 @@ function paintRecordingAtClock() {
     if (labelSize) {
       ctx.font = `${labelSize}px system-ui`;
       labels.push({p, vehicleModel:actor.vehicleModel, position:state.position, size:labelSize, name:state.name, color, hit,
-        gap:(showIcon ? radius : 0) + 4, textWidth:ctx.measureText(state.name).width,
+        gap:(showIcon ? radius : 0) + labelSize / 3, textWidth:ctx.measureText(state.name).width,
         priority:actor.id === selected ? 0 : state.kind === "vehicle" && state.name !== "Vehicle" ? 1 :
           state.data.playerIdentity ? 2 : 3});
     }
