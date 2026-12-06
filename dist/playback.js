@@ -27,7 +27,7 @@ import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=world-labels-1";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=casualty-opacity-1";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=casualty-hover-1";
 import { drawExplosions } from "./playback-explosions.mjs";
 import {
   prepareTopography,
@@ -1296,7 +1296,8 @@ function paintRecordingAtClock() {
   const showLabels = checked("labels");
   const labels = [];
   const fontSize = unitLabelSize(view.scale, worldScale);
-  const labelSize = showLabels && fontSize >= 1 ? fontSize : 0;
+  const livingLabelSize = showLabels && fontSize >= 1 ? fontSize : 0;
+  let hoveredDead = null, nearest = Infinity;
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
@@ -1306,6 +1307,10 @@ function paintRecordingAtClock() {
     const image = iconImage(icon);
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale);
     const radius = sizing.radius;
+    const hitRadius = Math.max(6, radius + 3);
+    const distance = state.dead && showLabels && showIcon && hoverPoint && !exportJob
+      ? Math.hypot(p[0] - hoverPoint.x, p[1] - hoverPoint.y) : Infinity;
+    const labelSize = state.dead ? (distance <= hitRadius ? 12 : 0) : livingLabelSize;
     // Include the rotated silhouette, facing pointer, selection ring and voice badge.
     const margin = Math.max(radius + 10, 30 * sizing.factor + 2, labelSize);
     if (p[1] < -margin || p[1] > height + margin || p[0] > width + margin) continue;
@@ -1320,7 +1325,11 @@ function paintRecordingAtClock() {
       drawUnitSymbol(ctx, p, state, color, icon, image && state.kind !== "vehicle" && !state.voice ? roleGlyph(image) : null,
         woundedBadge, sizing, checked("facing"), selected === actor.id);
     }
-    const hit = {id:actor.id, p, showIcon, hitRadius:Math.max(6, radius + 3)};
+    const hit = {id:actor.id, p, showIcon, hitRadius, dead:state.dead};
+    if (distance <= hitRadius && distance <= nearest) {
+      hoveredDead = hit;
+      nearest = distance;
+    }
     if (labelSize) {
       ctx.font = `${labelSize}px system-ui`;
       const gap = (showIcon ? radius : 0) + labelSize / 3;
@@ -1338,7 +1347,7 @@ function paintRecordingAtClock() {
   ctx.strokeStyle = "#182016";
   const labelAlpha = ctx.globalAlpha;
   for (const label of labels) {
-    if (redundant.has(label)) continue;
+    if (label.dead ? label.hit !== hoveredDead : redundant.has(label)) continue;
     ctx.globalAlpha = label.dead ? labelAlpha * deadUnitOpacity : labelAlpha;
     ctx.font = `${label.size}px system-ui`;
     ctx.lineWidth = label.size / 3;
@@ -1401,8 +1410,16 @@ function sizeMap() {
   draw();
 }
 new ResizeObserver(() => { if (!exportJob) sizeMap(); }).observe(canvas);
-let pointer = null;
+let pointer = null, hoverPoint = null;
+function updateHover(point) {
+  const previous = hoverPoint;
+  hoverPoint = point;
+  if (hitActors.some(hit => hit.dead && hit.showIcon && [previous, point].some(p =>
+    p && Math.hypot(hit.p[0] - p.x, hit.p[1] - p.y) <= hit.hitRadius))) draw();
+}
+canvas.onpointerleave = () => updateHover(null);
 canvas.onpointerdown = (e) => {
+  updateHover(null);
   wheelZoom = null;
   pointer = {
     x: e.offsetX,
@@ -1414,7 +1431,10 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove = (e) => {
-  if (!pointer) return;
+  if (!pointer) {
+    if (e.pointerType === "mouse") updateHover({x:e.offsetX, y:e.offsetY});
+    return;
+  }
   pointer.moved ||= Math.hypot(e.offsetX-pointer.startX, e.offsetY-pointer.startY) >= 5;
   if (pointer.moved) {
     keepRecordingFit = false;
@@ -1523,6 +1543,8 @@ canvas.onpointerup = (e) => {
     }
   }
   pointer = null;
+  if (e.pointerType === "mouse" && e.offsetX >= 0 && e.offsetX < width && e.offsetY >= 0 && e.offsetY < height)
+    updateHover({x:e.offsetX, y:e.offsetY});
 };
 canvas.onpointercancel = () => (pointer = null);
 function zoom(factor, x = width / 2, y = height / 2) {

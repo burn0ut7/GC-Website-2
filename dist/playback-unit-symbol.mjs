@@ -1,7 +1,7 @@
 import { drawVehicle } from "./playback-vehicles.mjs";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
 
-export const deadUnitOpacity = 0.75;
+export const deadUnitOpacity = 0.5;
 
 export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedBadge, sizing, facing, selected) {
   const r = sizing.baseRadius;
