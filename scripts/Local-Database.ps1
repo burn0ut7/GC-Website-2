@@ -214,7 +214,38 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         Start-Sleep -Seconds ([Math]::Min($attempt, 3))
     }
 }
-function Initialize-LocalDatabase($root, $dll, $settings) {
+function Start-WebsiteDatabase($bin, $root, $port, $databaseTask) {
+    if (!$databaseTask) {
+        & (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Bin $bin -DataRoot $root -Port $port | Out-Host
+        return
+    }
+    # Interactive launches and unattended updates both request the enrolled task.
+    # Only that task starts the postmaster in production after enrollment.
+    $task = Get-ScheduledTask -TaskName $databaseTask -TaskPath '\' -ErrorAction Stop
+    $before = ($task | Get-ScheduledTaskInfo).LastRunTime
+    $running = $task.State -eq 'Running'
+    if (!$running) {
+        # Task Scheduler reports last-run time with second precision.
+        if ($before -gt (Get-Date).AddSeconds(-1)) { Start-Sleep -Seconds 1 }
+        $task | Start-ScheduledTask -ErrorAction Stop
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 300
+        $task = Get-ScheduledTask -TaskName $databaseTask -TaskPath '\' -ErrorAction Stop
+        $info = $task | Get-ScheduledTaskInfo
+        if ($task.State -eq 'Running') { $running = $true }
+        if ($task.State -eq 'Ready' -and ($running -or $info.LastRunTime -ne $before)) {
+            if ($info.LastTaskResult -ne 0) {
+                $detail = Get-Content -LiteralPath (Join-Path $root 'postgres-recovery-error.log') -Raw -ErrorAction SilentlyContinue
+                throw "Website database task exited $($info.LastTaskResult). $detail"
+            }
+            return
+        }
+    } while ($timer.Elapsed.TotalMinutes -lt 9)
+    throw "Timed out waiting for $databaseTask. See $root\postgres-recovery-error.log."
+}
+function Initialize-LocalDatabase($root, $dll, $settings, $databaseTask) {
     $data = Join-Path $root 'postgres-data'
     $state = Join-Path $root 'setup.xml'
     New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -243,7 +274,7 @@ function Initialize-LocalDatabase($root, $dll, $settings) {
                 Invoke-PgTool initdb @('-D',$data,'-U','postgres','-A','scram-sha-256','-E','UTF8','--locale=C',"--pwfile=$pwfile")
             } finally { if(Test-Path $pwfile){Remove-Item -LiteralPath $pwfile} }
         }
-        & (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Bin $bin -DataRoot $root -Port $settings.Port | Out-Host
+        Start-WebsiteDatabase $bin $root $settings.Port $databaseTask
         $base="Host=127.0.0.1;Port=$($settings.Port);Database=gc_website2"
         $pgArgs=@('-X','-w','-h','127.0.0.1','-p',"$($settings.Port)",'-U','postgres','-v','ON_ERROR_STOP=1')
         $oldPg=$env:PGPASSWORD
@@ -255,7 +286,7 @@ function Initialize-LocalDatabase($root, $dll, $settings) {
             $recoverOnce = {
                 if (!$recovery.Attempted) {
                     $recovery.Attempted=$true
-                    & (Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1') -Bin $bin -DataRoot $root -Port $settings.Port | Out-Host
+                    Start-WebsiteDatabase $bin $root $settings.Port $databaseTask
                 }
             }
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres

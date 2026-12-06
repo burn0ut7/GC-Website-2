@@ -28,6 +28,21 @@ function Get-Postmaster {
 }
 
 function Start-ManagedCluster {
+    # A retained PG17 mapping is keyed by PGDATA. After PostgreSQL reports it,
+    # let the watchdog observe its release without launching another postmaster.
+    $previous = Get-Content -LiteralPath $failureLog -Raw -ErrorAction SilentlyContinue
+    if ($previous -like '*pre-existing shared memory block is still in use*' -and
+        (Get-Content -LiteralPath (Join-Path $data 'PG_VERSION') -TotalCount 1) -eq '17') {
+        $name = 'Global/PostgreSQL:' + [IO.Path]::GetFullPath($data).Replace('\','/')
+        try {
+            $mapping = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting($name,
+                [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+            $mapping.Dispose()
+            throw "Waiting for the previous PostgreSQL instance to release $data (pre-existing shared memory block is still in use). See $controlLog and the last startup log."
+        } catch [IO.FileNotFoundException] {
+            # The old mapping has gone. PostgreSQL makes the authoritative check on start.
+        }
+    }
     $folder = [IO.Directory]::CreateDirectory((Join-Path $DataRoot 'postgres-logs'))
     # pg_ctl starts cmd.exe with a restricted token. Grant the individual cluster
     # owner access even when its Administrators group is disabled in that token.

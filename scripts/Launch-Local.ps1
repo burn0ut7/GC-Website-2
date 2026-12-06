@@ -97,7 +97,8 @@ try {
                 [IO.File]::Delete("$staged.previous")
             }
         }
-        $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll') $DatabaseSettings
+        $databaseTask = if ($ReleasePackage -or $updatesInstalled) { "GC Website Database - $($iisTarget.Name)" }
+        $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll') $DatabaseSettings $databaseTask
     }
     if ($managed -and $iisTarget) {
         & (Join-Path $PSScriptRoot 'Install-DesktopMissionTask.ps1') -Checkout $root

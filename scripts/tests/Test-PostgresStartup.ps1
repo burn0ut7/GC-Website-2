@@ -34,6 +34,20 @@ try {
     if ((Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'WAL recovery lost the committed row.' }
     & $ctl -D $data -m fast -w stop
     if ($LASTEXITCODE) { throw 'Test shutdown failed.' }
+    # Keep the real PG17 mapping alive across shutdown, just like a surviving child.
+    Start-WebsiteDatabase
+    $mapping = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting(
+        ('Global/PostgreSQL:' + $data.Replace('\','/')), [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+    try {
+        & $ctl -D $data -m fast -w stop
+        if ($LASTEXITCODE) { throw 'Test shutdown with retained mapping failed.' }
+        try { Start-WebsiteDatabase; throw 'Started while a previous mapping was in use.' }
+        catch { if ($_.Exception.Message -notlike '*pg_ctl start exited*pre-existing shared memory block is still in use*') { throw } }
+        $attempts = @(Get-ChildItem "$root/postgres-logs/*.log").Count
+        try { Start-WebsiteDatabase; throw 'Retried while the mapping was still held.' }
+        catch { if ($_.Exception.Message -notlike 'Waiting for the previous PostgreSQL instance*') { throw } }
+        if (@(Get-ChildItem "$root/postgres-logs/*.log").Count -ne $attempts) { throw 'Unexpected PostgreSQL restart attempt.' }
+    } finally { $mapping.Dispose() }
     $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$port)
     $occupied.Server.ExclusiveAddressUse = $true
     $occupied.Start()
@@ -49,7 +63,7 @@ try {
     if ($legacy.ExitCode) { throw 'Legacy test setup failed.' }
     Start-WebsiteDatabase
     if ((Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'Legacy handoff failed.' }
-    Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, occupied port and live legacy handoff.'
+    Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, retained shared memory, occupied port and live legacy handoff.'
 } finally {
     $ErrorActionPreference = 'Continue'
     & $ctl -D $data status *> $null
