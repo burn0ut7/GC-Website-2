@@ -73,7 +73,7 @@ public static class StartupTestThreads {
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
 }
 "@
-    foreach ($role in 'bgwriter','startup') {
+    foreach ($role in 'bgwriter','startup','checkpointer','wal_writer') {
         if ($role -eq 'startup') {
             & $ctl -D $data -m fast -w stop
             if ($LASTEXITCODE) { throw 'Unable to prepare the disposable recovery target.' }
@@ -128,6 +128,34 @@ public static class StartupTestThreads {
             $parent.Dispose()
         }
     }
+    # An already-running supervisor with hot standby disabled becomes ready
+    # only after promotion. The fixture promotes it while the launcher waits.
+    & $ctl -D $data -m fast -w stop
+    if ($LASTEXITCODE) { throw 'Could not stop the readiness fixture.' }
+    [IO.File]::WriteAllText((Join-Path $data 'standby.signal'),'')
+    $standbyLog = Join-Path $root 'waiting.log'
+    $argsList = @('-D',('"'+$data+'"'),'-l',('"'+$standbyLog+'"'),'-o',('"-h 127.0.0.1 -p '+$port+' -c hot_standby=off"'),'-W','start')
+    $standby = Start-Process $ctl -ArgumentList $argsList -WindowStyle Hidden -PassThru
+    $null = $standby.Handle
+    if (!$standby.WaitForExit(5000) -or $standby.ExitCode) { throw 'Delayed readiness fixture failed to start.' }
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Select-String -LiteralPath $standbyLog -SimpleMatch 'entering standby mode' -Quiet -ErrorAction SilentlyContinue)) {
+        if ($wait.Elapsed.TotalSeconds -gt 20) { throw 'Fixture did not enter standby.' }
+        Start-Sleep -Milliseconds 200
+    }
+    $startingPid = Get-Content "$data/postmaster.pid" -TotalCount 1
+    $promotion = Start-Job -ArgumentList $ctl,$data -ScriptBlock {
+        param($control,$cluster)
+        Start-Sleep -Seconds 3
+        & $control -D $cluster -w -t 30 promote
+        if ($LASTEXITCODE) { throw 'Fixture promotion failed.' }
+    }
+    try {
+        Start-WebsiteDatabase
+        $null = Receive-Job $promotion -Wait -ErrorAction Stop
+        if ((Get-Content "$data/postmaster.pid" -TotalCount 1) -ne $startingPid -or
+            (Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'Launcher did not wait for the existing supervisor.' }
+    } finally { Remove-Job $promotion -Force }
     Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, retained shared memory, occupied port, live legacy handoff, orphan recovery and foreign-cluster protection.'
 } finally {
     $ErrorActionPreference = 'Continue'

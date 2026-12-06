@@ -17,7 +17,7 @@ function Get-ClusterStatus {
 
 function Get-Postmaster {
     $marker = @(Get-Content -LiteralPath $pidFile -TotalCount 8)
-    if ($marker.Count -lt 4) { throw 'PostgreSQL is writing its PID file. The next check will retry.' }
+    if ($marker.Count -lt 4) { return }
     $process = Get-Process -Id ([int]$marker[0]) -ErrorAction Stop
     if ([IO.Path]::GetFullPath($marker[1]) -ne [IO.Path]::GetFullPath($data) -or
         $process.Path -ne [IO.Path]::GetFullPath((Join-Path $Bin 'postgres.exe')) -or
@@ -25,6 +25,24 @@ function Get-Postmaster {
         throw "Cannot verify the PostgreSQL process for $data."
     }
     return [pscustomobject]@{ Port = [int]$marker[3]; Ready = $marker.Count -ge 8 -and $marker[7].Trim() -eq 'ready' }
+}
+
+# An existing postmaster can spend minutes replaying WAL. Observe that process
+# through readiness or exit before deciding whether another start is needed.
+function Wait-ManagedPostmaster {
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $status = Get-ClusterStatus
+        if ($status -eq 3) { return }
+        if ($status -ne 0) { throw "pg_ctl status exited $status for $data." }
+        try { $server = Get-Postmaster } catch {
+            if ((Get-ClusterStatus) -eq 3) { return }
+            throw
+        }
+        if ($server -and $server.Ready) { return $server }
+        Start-Sleep -Seconds 1
+    } while ($wait.Elapsed.TotalSeconds -lt 120)
+    throw "The postmaster for $data is still starting after 120 seconds. Recovery continues in place."
 }
 
 function Test-ClusterMapping($name) {
@@ -70,11 +88,14 @@ function Repair-ClusterMapping($name) {
     if (!(Test-ClusterMapping $name)) { return }
     $exe = [IO.Path]::GetFullPath((Join-Path $Bin 'postgres.exe'))
     $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    # PostgreSQL 17 creates every Windows postmaster child with the same command
+    # shape. Ownership comes from the named section and process checks below.
+    $grace = [Diagnostics.Stopwatch]::StartNew()
     $candidates = Get-CimInstance Win32_Process -Filter "Name='postgres.exe' AND SessionId=$session" |
         Where-Object { $_.ExecutablePath -eq $exe }
 
     foreach ($candidate in $candidates) {
-        if ($candidate.CommandLine -notmatch '\s--forkchild="(bgwriter|startup)"\s+\d+\s*$') { continue }
+        if ($candidate.CommandLine -notmatch '^"[^"]+"\s+--forkchild="([^"\r\n]+)"\s+\d+\s*$') { continue }
         $role = $Matches[1]
         if ($candidate.ParentProcessId -le 0 -or !(Test-ProcessAbsent $candidate.ParentProcessId)) { continue }
         $child = Get-Process -Id $candidate.ProcessId -ErrorAction SilentlyContinue
@@ -87,7 +108,8 @@ function Repair-ClusterMapping($name) {
             if (!('GcPostgresMapping' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'PostgresMapping.cs') }
             if (![GcPostgresMapping]::HoldsClusterSection($handle, $name, $session)) { continue }
             # Give a child already exiting after postmaster death time to finish on its own.
-            if ($child.WaitForExit(3000)) { continue }
+            $remaining = [Math]::Max([long]0, 3000 - $grace.ElapsedMilliseconds)
+            if ($child.WaitForExit([int]$remaining)) { continue }
             if (!(Test-ClusterOffline $candidate.ParentProcessId) -or !(Test-ProcessAbsent $candidate.ParentProcessId) -or $child.HasExited) { continue }
             $message = "Stopping verified orphan PostgreSQL $role child $($child.Id) from exited parent $($candidate.ParentProcessId) for $data."
             Write-Host $message
@@ -104,7 +126,7 @@ function Repair-ClusterMapping($name) {
     }
 }
 
-function Start-ManagedCluster {
+function Start-ManagedCluster([bool]$retryCrash) {
     if ((Get-Content -LiteralPath (Join-Path $data 'PG_VERSION') -TotalCount 1) -eq '17') {
         Repair-ClusterMapping ('Global/PostgreSQL:' + [IO.Path]::GetFullPath($data).Replace('\','/'))
     }
@@ -130,6 +152,15 @@ function Start-ManagedCluster {
         $detail += @(Get-Content -LiteralPath $log -Tail 25 -ErrorAction SilentlyContinue |
             Where-Object { $_ -match 'FATAL:|PANIC:|could not|terminated by exception|startup process' } | Select-Object -Last 4)
         $status = Get-ClusterStatus
+        if ($status -eq 0) {
+            Write-Warning "pg_ctl start exited $code with a live postmaster. Waiting for readiness. See $log."
+            return
+        }
+        if ($retryCrash -and $status -eq 3 -and ($detail -match 'terminated by exception|shutting down due to startup process failure|pre-existing shared memory block is still in use')) {
+            Write-Warning "PostgreSQL exited during recovery. Checking the cluster for one more start. See $log."
+            Start-ManagedCluster $false
+            return
+        }
         throw "pg_ctl start exited $code (cluster status $status). $($detail -join ' ') See $controlLog and $log."
     }
 }
@@ -145,25 +176,22 @@ try {
         }
     } until ($guard)
 
-    $status = Get-ClusterStatus
-    if ($status -eq 0) {
-        $server = Get-Postmaster
-        if ($server.Port -ne $Port) {
-            # Finish a handoff started by an older launcher only after WAL replay finishes.
-            if (!(Test-Path -LiteralPath $legacyPortFile) -or
-                (Get-Content -LiteralPath $legacyPortFile -Raw).Trim() -ne "$($server.Port)" -or !$server.Ready) {
-                throw "Cluster is on port $($server.Port) (configured $Port, ready=$($server.Ready)). See $pidFile."
-            }
-            & $ctl -D $data -m fast -w -t 60 stop | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw 'The legacy temporary-port cluster has not finished shutting down.' }
-            $status = Get-ClusterStatus
+    $server = Wait-ManagedPostmaster
+    if ($server -and $server.Port -ne $Port) {
+        # Finish an owned legacy handoff after recovery completes.
+        if (!(Test-Path -LiteralPath $legacyPortFile) -or
+            (Get-Content -LiteralPath $legacyPortFile -Raw).Trim() -ne "$($server.Port)") {
+            throw "Cluster is on port $($server.Port) (configured $Port). See $pidFile."
         }
+        & $ctl -D $data -m fast -w -t 60 stop | Out-Host
+        if ($LASTEXITCODE -ne 0 -or (Get-ClusterStatus) -ne 3) { throw 'The legacy temporary-port cluster has not finished shutting down.' }
+        $server = $null
     }
-    if ($status -eq 3) { Start-ManagedCluster }
-    elseif ($status -ne 0) { throw "pg_ctl status exited $status for $data." }
-
-    $server = Get-Postmaster
-    if ($server.Port -ne $Port -or !$server.Ready) { throw "PostgreSQL is not yet ready on the configured port $Port. See $pidFile." }
+    if (!$server) {
+        Start-ManagedCluster $true
+        $server = Wait-ManagedPostmaster
+    }
+    if (!$server -or $server.Port -ne $Port) { throw "PostgreSQL did not reach readiness on the configured port $Port. See $controlLog." }
     & (Join-Path $Bin 'pg_isready.exe') -q -h 127.0.0.1 -p $Port -U postgres -d postgres -t 3
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL readiness check on port $Port returned $LASTEXITCODE." }
     [IO.File]::Delete($legacyPortFile)
