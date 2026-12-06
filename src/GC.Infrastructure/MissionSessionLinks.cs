@@ -39,6 +39,7 @@ internal static class MissionSessionLinks
             CASE WHEN c.matches=1 THEN c.id END catalog_id,
             CASE WHEN c.matches=1 THEN c.reason WHEN c.matches>1 THEN 'ambiguous' ELSE 'unmatched' END link_status,
             CASE WHEN h.metadata->>'status' IN ('completed','interrupted','crashed') THEN h.metadata->>'status'
+                 WHEN h.metadata->>'connectedPlayers'='0' THEN 'idle'
                  WHEN coalesce(h.metadata->>'status','') IN ('running','pregame','') AND activity.last_received <= now()-interval '30 minutes' AND (h.metadata->>'status' IN ('running','pregame') OR
                      (NOT EXISTS (SELECT FROM gc.telemetry_batches t WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id AND t.closed)
                       AND NOT EXISTS (SELECT FROM gc.mission_batches b WHERE b.server_id=h.server_id AND b.mission_id=h.mission_id AND b.finished)))

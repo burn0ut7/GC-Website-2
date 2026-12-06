@@ -134,6 +134,7 @@ function sessionOutcome(meta,status){
     return factionName(name,key);
   });
   if(winners.length)return [winners.length===1?'Winning team':'Winning teams',winners.join(' & ')];
+  if(status==='idle' && (!meta.outcome||meta.outcome==='unknown'))return ['Outcome','Unrecorded'];
   if(status==='incomplete' && (!meta.outcome||meta.outcome==='unknown'))return ['Outcome','Incomplete'];
   if((!meta.outcome||meta.outcome==='unknown')&&(status==='running'||meta.status==='running'||meta.status==='pregame'))return ['Outcome','Pending'];
   const labels={draw:'Draw',failed:'Mission failed',failure:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory (winner unrecorded)',unknown:'Outcome unrecorded'};
@@ -178,7 +179,7 @@ async function showSessions(){
     reload();input.focus();
   };
   const more=el('button','Show more');more.hidden=true;panel.append(more);
-  const statusLabels={running:'In progress',completed:'Completed',incomplete:'Incomplete',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
+  const statusLabels={running:'In progress',completed:'Completed',idle:'Last seen empty',incomplete:'Incomplete',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
   const sessionRows=new Map(), deletedSessions=new Set();
   function updateCount(){
     const count=body.rows.length;
@@ -593,7 +594,7 @@ async function showSession(server,id){
   }
   const first=panel('Session details',view=>{
     if(meta.description)view.append(el('p',meta.description));
-    if(s.status||meta.status)view.append(el('p','Status · '+(s.status||meta.status)));
+    if(s.status||meta.status)view.append(el('p','Status · '+(s.status==='idle'?'Last seen empty':s.status||meta.status)));
     if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':' (Mission CO)');});view.append(leaders);}
     view.append(el('h3','Session totals'));stats(view,s.totals);
     if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);

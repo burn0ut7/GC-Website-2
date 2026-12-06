@@ -55,7 +55,7 @@ public static class GameRecordRoutes
             await GameRecords.Session(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server,session,ct) is {} record?Results.Ok(record):Results.NotFound());
         routes.MapGet("/sessions",async(int? offset,string? search,string? sort,string? direction,bool? mine,long? since,long? before,string? status,bool? replay,HttpContext context,CancellationToken ct)=>
         {
-            if (since >= before || status is not (null or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "recorded") || offset is <0 or >100000 || search?.Length>200 || sort is not (null or "time" or "mission" or "map" or "outcome" or "duration" or "players") || direction is not (null or "asc" or "desc")) return Results.BadRequest();
+            if (since >= before || status is not (null or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "idle" or "recorded") || offset is <0 or >100000 || search?.Length>200 || sort is not (null or "time" or "mission" or "map" or "outcome" or "duration" or "players") || direction is not (null or "asc" or "desc")) return Results.BadRequest();
             Guid? user=null;
             if (mine == true)
             {

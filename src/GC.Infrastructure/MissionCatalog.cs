@@ -364,7 +364,7 @@ public static class MissionCatalog
     public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct,
         string? status = null, long? since = null, bool includeLinks = false, string? search=null, string? sort=null, bool descending=true)
     {
-        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "recorded"))
+        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "idle" or "recorded"))
             throw new ArgumentException("Invalid play filter");
         if (search?.Length>200) throw new ArgumentException("Invalid search");
         var order = sort switch { null or "" or "date" => "started_at", "duration" => "seconds::double precision",
