@@ -432,40 +432,69 @@ export function eventActorAt(model, actor, row) {
   const time = shot?.data.entity === actor.id ? shot.timeMs : row.timeMs;
   return actorAt(model, actor, time, false, true);
 }
-export function bounds(model) {
-  let x = Infinity,
-    z = Infinity,
-    X = -Infinity,
-    Z = -Infinity;
-  for (const actor of model.actors.values())
-    for (const row of actor.positions) {
-      const p = position(row.data);
-      if (!p) continue;
-      x = Math.min(x, p[0]);
-      z = Math.min(z, p[2]);
-      X = Math.max(X, p[0]);
-      Z = Math.max(Z, p[2]);
-    }
-  for (const states of model.mapStates?.values() ?? []) {
-    for (const { data } of states) {
-      for (const shape of data.shapes) {
-        for (let i = 0; i < shape.points.length; i += 2) {
-          x = Math.min(x, shape.points[i]);
-          X = Math.max(X, shape.points[i]);
-          z = Math.min(z, shape.points[i + 1]);
-          Z = Math.max(Z, shape.points[i + 1]);
-        }
-      }
-      for (const marker of data.markers) {
-        x = Math.min(x, marker.position[0]);
-        X = Math.max(X, marker.position[0]);
-        z = Math.min(z, marker.position[2]);
-        Z = Math.max(Z, marker.position[2]);
-      }
+function includePoint(box, x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+  box[0] = Math.min(box[0], x);
+  box[1] = Math.min(box[1], z);
+  box[2] = Math.max(box[2], x);
+  box[3] = Math.max(box[3], z);
+}
+
+function emptyExtent() { return [Infinity, Infinity, -Infinity, -Infinity]; }
+
+function annotationExtent(model) {
+  const box = emptyExtent();
+  for (const states of model.mapStates.values()) {
+    for (const {data} of states) {
+      for (const shape of data.shapes)
+        for (let i = 0; i < shape.points.length; i += 2)
+          includePoint(box, shape.points[i], shape.points[i + 1]);
+      for (const marker of data.markers)
+        includePoint(box, marker.position[0], marker.position[2]);
     }
   }
-  return Number.isFinite(x)
-    ? [x - 30, z - 30, X + 30, Z + 30]
+  return box;
+}
+
+export function bounds(model, report) {
+  const tracks = emptyExtent();
+  const extremes = [], players = emptyExtent();
+  let origins = 0, nearest = Infinity, spectators = 0;
+  for (const actor of model.actors.values()) {
+    const spawn = actor.spawn.data;
+    if (actor.kind === "spectator" || /spectator.*camera|camera.*spectator/i.test(spawn.prefab ?? "")) {
+      spectators++;
+      continue;
+    }
+    for (const {data} of actor.positions) {
+      const p = position(data);
+      if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[2])) continue;
+      if (p[0] === 0 && p[2] === 0 && p[1] === 0) {
+        origins++;
+        continue;
+      }
+      nearest = Math.min(nearest, Math.max(Math.abs(p[0]), Math.abs(p[2])));
+      if (report) {
+        const prefab = spawn.prefab?.split("/").pop();
+        if (p[0] < tracks[0]) extremes[0] = prefab;
+        if (p[2] < tracks[1]) extremes[1] = prefab;
+        if (p[0] > tracks[2]) extremes[2] = prefab;
+        if (p[2] > tracks[3]) extremes[3] = prefab;
+        if (actor.states.at(-1)?.wasPlayer) includePoint(players, p[0], p[2]);
+      }
+      includePoint(tracks, p[0], p[2]);
+    }
+  }
+  // Preserve origin-only tracks and real activity within the normal fit padding.
+  if (origins && (!Number.isFinite(nearest) || nearest <= 30)) includePoint(tracks, 0, 0);
+  const hasTracks = Number.isFinite(tracks[0]);
+  const annotations = (!hasTracks || report) ? annotationExtent(model) : null;
+  if (report) Object.assign(report, {tracks:hasTracks ? tracks : null, extremes,
+    players:Number.isFinite(players[0]) ? players : null,
+    annotations:Number.isFinite(annotations[0]) ? annotations : null, origins, spectators});
+  const box = hasTracks ? tracks : annotations;
+  return Number.isFinite(box[0])
+    ? [box[0] - 30, box[1] - 30, box[2] + 30, box[3] + 30]
     : [0, 0, 1000, 1000];
 }
 

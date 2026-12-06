@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=mounted-labels-1";
+} from "./playback-model.mjs?v=recording-fit-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -64,6 +64,7 @@ let recordings = [],
   enabled = new Set(),
   eventLimit = 100,
   abort = null;
+let keepRecordingFit = true;
 let view = { x: 0, z: 0, scale: 1 },
   width = 1,
   height = 1,
@@ -259,6 +260,7 @@ async function load(recording, selectedSummary) {
   controls(false);
   model = null;
   summary = null;
+  keepRecordingFit = true;
   current = recording;
   $("recording").title = recordingTitle(recording);
   $("recordingDate").textContent = recordingDate(recording);
@@ -382,7 +384,7 @@ async function load(recording, selectedSummary) {
       renderActors();
       renderEvents();
       renderCheckpoints();
-      if (first) fit();
+      if ((first || part.complete) && keepRecordingFit) fit();
       controls(true);
       update();
       message(
@@ -442,8 +444,12 @@ async function load(recording, selectedSummary) {
           ruhaPreviews = {models:keys.length, images:images.length, width:photo.naturalWidth, height:photo.naturalHeight};
         }
       }
+      const recordingFit = {};
+      bounds(model, recordingFit);
+      $("fit").click();
+      Object.assign(recordingFit, {view:{...view}, overviewScale:minimumMapScale(), map:mapConfig?.bounds});
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
-        players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        recordingFit, players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
       return;
@@ -979,6 +985,7 @@ function renderEvents() {
           ? actor && actorAt(model, actor, clock, false)?.position
           : (position(row.data) ?? row.data.origin);
       if (p) {
+        keepRecordingFit = false;
         view.x = p[0];
         view.z = p[2];
       }
@@ -1047,6 +1054,7 @@ function renderCheckpoints() {
 }
 $("timelineCombat").onchange = renderCheckpoints;
 function selectEntity(id) {
+  keepRecordingFit = false;
   selected = following = id;
   closeBuilding();
   renderActors();
@@ -1152,8 +1160,8 @@ function setFittedView(b, minimumScale = 0.01) {
     x: (b[0] + b[2]) / 2,
     z: (b[1] + b[3]) / 2,
     scale: Math.min(
-      (width - 80) / (b[2] - b[0]),
-      (height - 170) / (b[3] - b[1]),
+      (width - Math.min(80, width * 0.15)) / (b[2] - b[0]),
+      (height - Math.min(170, height * 0.15)) / (b[3] - b[1]),
     ),
   };
   view.scale = Math.max(minimumScale, Math.min(20, view.scale));
@@ -1399,7 +1407,10 @@ canvas.onpointerdown = (e) => {
 canvas.onpointermove = (e) => {
   if (!pointer) return;
   pointer.moved ||= Math.hypot(e.offsetX-pointer.startX, e.offsetY-pointer.startY) >= 5;
-  if (pointer.moved) clearEntitySelection();
+  if (pointer.moved) {
+    keepRecordingFit = false;
+    clearEntitySelection();
+  }
   view.x -= (e.offsetX - pointer.x) / view.scale;
   view.z += (e.offsetY - pointer.y) / view.scale;
   pointer.x = e.offsetX;
@@ -1506,6 +1517,7 @@ canvas.onpointerup = (e) => {
 };
 canvas.onpointercancel = () => (pointer = null);
 function zoom(factor, x = width / 2, y = height / 2) {
+  keepRecordingFit = false;
   // Reuse nearby terrain detail during wheel bursts; restore exact detail on settle.
   zoomUntil = performance.now() + 120;
   zoomPending = true;
@@ -1537,8 +1549,8 @@ canvas.addEventListener(
 );
 $("zoomIn").onclick = () => { wheelZoom = null; zoom(1.5); };
 $("zoomOut").onclick = () => { wheelZoom = null; zoom(1 / 1.5); };
-$("fit").onclick = () => { wheelZoom = null; fit(); };
-$("whole").onclick = () => { wheelZoom = null; fit(mapConfig?.bounds); };
+$("fit").onclick = () => { wheelZoom = null; keepRecordingFit = true; fit(); };
+$("whole").onclick = () => { wheelZoom = null; keepRecordingFit = false; fit(mapConfig?.bounds); };
 let exportJob = null;
 const dialog = $("exportDialog");
 const download = $("downloadExport");
