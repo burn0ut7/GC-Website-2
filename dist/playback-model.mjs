@@ -184,6 +184,7 @@ export function appendRecords(model, rows) {
         kind: d.kind,
       });
     const actor = actors.get(d.entity);
+    const previousVehicle = row.type === "seat" && actor?.states.at(-1)?.data.vehicle;
     if (actor) {
       if (["voice-start", "voice-refresh", "voice-stop"].includes(row.type))
         actor.voice[d.channel]?.push(row);
@@ -254,19 +255,11 @@ export function appendRecords(model, rows) {
         pendingContacts.get(d.projectileId).push(row);
       }
     }
-    if (
-      [
-        "shot",
-        "grenade",
-        "damage",
-        "death",
-        "seat",
-        "impact",
-        "detonation",
-        "gap",
-      ].includes(row.type)
-    )
+    if (row.type === "seat") {
+      if (d.vehicle || previousVehicle) events.push({...row, previousVehicle:previousVehicle || ""});
+    } else if (["shot", "grenade", "damage", "death", "impact", "detonation", "gap"].includes(row.type)) {
       events.push(row);
+    }
     if (row.type === "gap") gaps.push(row);
   }
   model.previous = previous;
@@ -326,10 +319,13 @@ export function actorAt(
   }
   const kind =
     data.kind === "vehicle" ? "vehicle" : wasPlayer ? "player" : "ai";
+  const vehicle = data.vehicle && actor.kind !== "vehicle" ? model.actors.get(data.vehicle) : null;
+  const carrier = vehicle?.kind === "vehicle" ? actorAt(model, vehicle, time, interpolate) : null;
   return {
     id: actor.id,
+    carrier,
     data,
-    position: p,
+    position: carrier?.position ?? p,
     heading: facing,
     status,
     dead,
@@ -343,6 +339,17 @@ export function actorAt(
     lastTime: prev?.timeMs ?? actor.spawn.timeMs,
   };
 }
+export function vehicleOccupants(model, vehicleId, time) {
+  const occupants = [];
+  for (const actor of model.actors.values()) {
+    if (actor.kind === "vehicle") continue;
+    const state = actor.states[latest(actor.states, time)];
+    if (state?.data.vehicle === vehicleId && !state.despawn)
+      occupants.push(actorNameAt(model, actor, time));
+  }
+  return occupants.sort((a,b) => a.localeCompare(b));
+}
+
 export function voiceAt(actor, time) {
   for (const channel of ["radio", "local"]) {
     const rows = actor.voice?.[channel] ?? [];
@@ -425,7 +432,7 @@ export function shotAt(shot, time, ttl = 3000) {
 export function eventActors(row, model) {
   const d = row.data;
   const shooter = model?.shots.get(d.projectileId)?.shot.data.entity;
-  return [d.entity, d.attacker, d.killer, d.vehicle, d.target, shooter].filter(
+  return [d.entity, d.attacker, d.killer, d.vehicle, row.previousVehicle, d.target, shooter].filter(
     Boolean,
   );
 }

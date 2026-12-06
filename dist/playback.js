@@ -11,7 +11,7 @@ import {
   latest,
   visibleMapState, allMarkerFactions,
   actorAt,
-  actorNameAt,
+  actorNameAt, vehicleOccupants,
   shotAt,
   position,
   bounds,
@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=timeline-origin-1";
+} from "./playback-model.mjs?v=vehicle-crew-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -450,11 +450,26 @@ async function load(recording, selectedSummary) {
           ruhaPreviews = {models:keys.length, images:images.length, width:photo.naturalWidth, height:photo.naturalHeight};
         }
       }
+      const boardings = model.events.filter(row => row.type === "seat" && row.data.vehicle);
+      const crewCheck = {occupiedSeatEvents:boardings.length};
+      const boarding = boardings.find(row => model.actors.get(row.data.vehicle)?.kind === "vehicle");
+      if (boarding) {
+        seek(boarding.timeMs);
+        selectEntity(boarding.data.vehicle);
+        drawNow();
+        const occupants = vehicleOccupants(model, selected, clock);
+        Object.assign(crewCheck, {occupants:occupants.length, inspectorShowsRider:
+          $("selection").textContent.split("\n").includes(actorNameAt(model, model.actors.get(boarding.data.entity), clock)),
+          riderMarker:hitActors.some(hit => hit.id === boarding.data.entity),
+          vehicleMarker:hitActors.some(hit => hit.id === selected)});
+        seek(info.untilMs);
+      }
       const recordingFit = {};
       bounds(model, recordingFit);
       $("fit").click();
       Object.assign(recordingFit, {view:{...view}, overviewScale:minimumMapScale(), map:mapConfig?.bounds});
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
+        crewCheck, previewCaptionRemoved:!$("buildingInspector").textContent.includes("not this placed instance"),
         openingFrame, recordingFit, players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
@@ -944,6 +959,11 @@ function eventName(row) {
     };
   if (row.type === "shot" || row.type === "grenade")
     return `${name(d.entity)} · ${row.type}`;
+  if (row.type === "seat") {
+    if (!d.vehicle) return `${name(d.entity)} left ${name(row.previousVehicle)}`;
+    const action = row.previousVehicle === d.vehicle ? "changed seats in" : "boarded";
+    return `${name(d.entity)} ${action} ${name(d.vehicle)}`;
+  }
   if (row.type === "damage")
     return `${name(d.attacker)} → ${name(d.entity)} · ${Number(d.reportedDamage ?? 0).toFixed(1)} reported damage`;
   if (row.type === "death")
@@ -963,8 +983,8 @@ function renderEvents() {
   const events = [];
   for (let i = eventCursor; i >= 0 && events.length <= eventLimit; i--) {
     const r = model.events[i];
-    if (!["shot", "grenade", "damage", "death"].includes(r.type)) continue;
-    const category = ["shot", "grenade"].includes(r.type) ? "shots" : "combat";
+    if (!["shot", "grenade", "damage", "death", "seat"].includes(r.type)) continue;
+    const category = r.type === "seat" ? "seats" : ["shot", "grenade"].includes(r.type) ? "shots" : "combat";
     if (categories.has(category) && eventActors(r, model).some((id) => {
       const actor = model.actors.get(id);
       const state = actor && eventActorAt(model, actor, r);
@@ -988,7 +1008,7 @@ function renderEvents() {
       const actor = model.actors.get(row.data.entity);
       // Damage hitPosition is sometimes unset (0,0,0); focus its recorded actor.
       const p =
-        row.type === "damage"
+        (row.type === "damage" || row.type === "seat")
           ? actor && actorAt(model, actor, clock, false)?.position
           : (position(row.data) ?? row.data.origin);
       if (p) {
@@ -1120,12 +1140,14 @@ function update() {
   }
   const d = state.data,
     vehicle = model.actors.get(d.vehicle);
+  const crew = state.kind === "vehicle" ? vehicleOccupants(model, state.id, clock) : null;
   $("selection").textContent = [
     [state.name, characterStatusLabels[state.status]].filter(Boolean).join(" · "),
     d.slotId >= 0 ? [d.groupName, "Slot " + d.slotId, d.slotRole || (d.rolePrefab && label(d.rolePrefab))].filter(Boolean).join(" � ") : "",
     [d.stance != null ? (["Standing", "Crouched", "Prone"][d.stance] ?? "") : "",
       d.vehicle ? (vehicle?.name ?? "In vehicle") : "",
       d.weaponPrefab ? label(d.weaponPrefab) : ""].filter(Boolean).join(" · "),
+    crew ? (crew.length ? [`Occupants (${crew.length})`, ...crew].join("\n") : "No recorded occupants") : "",
     state.gap ? "Recording gap" : "",
   ].filter(Boolean).join("\n");
 }
@@ -1301,6 +1323,7 @@ function paintRecordingAtClock() {
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
+    if (state.carrier?.position && visible(state.carrier) && (showIcon || livingLabelSize)) continue;
     const color = colorFor(state.faction, state.dead);
     const p = screen(state.position);
     const icon = actorIcon(state.data);
