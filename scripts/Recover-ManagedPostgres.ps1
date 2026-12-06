@@ -80,51 +80,95 @@ function Clear-OrphanedListener {
         } finally { $process.Dispose() }
     }
 }
-$failureLog = Join-Path $DataRoot 'postgres-recovery-error.log'
-try {
-    $guard = [IO.File]::Open((Join-Path $DataRoot 'postgres-recovery.lock'),'OpenOrCreate','Write','None')
-    $status = Get-ClusterStatus
-    if ($status -eq 0) {
-        Assert-ClusterOwner
+function Test-CrashLoop {
+    $postmaster = Get-Content -LiteralPath $pidFile -TotalCount 1 -ErrorAction SilentlyContinue
+    if (!$postmaster) { return $false }
+    $crashes = @(Get-Content -LiteralPath $serverLog -Tail 100 -ErrorAction SilentlyContinue |
+        Where-Object { $_ -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*?\[(\d+)\].*?terminated by exception 0x' -and
+            $Matches[2] -eq $postmaster -and
+            [Math]::Abs(((Get-Date) - [datetime]::ParseExact($Matches[1],'yyyy-MM-dd HH:mm:ss',$null)).TotalSeconds) -lt 120 })
+    return $crashes.Count -ge 2
+}
+
+function Wait-ForCluster {
+    # An accepting listener can briefly reappear between two backend crashes.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $accepted = 0
+    do {
+        if ((Get-ClusterStatus) -ne 0) { return 'stopped' }
+        try { Assert-ClusterOwner } catch {
+            if ((Get-ClusterStatus) -eq 3) { return 'stopped' }
+            throw
+        }
+        if (Test-CrashLoop) { return 'crashing' }
         $response = Get-ListenerStatus
-        if ($response -eq 0) { return }
-        # Give ordinary crash recovery a chance to finish before considering a stop.
-        for ($i=0; $i -lt 3; $i++) {
-            Start-Sleep -Milliseconds 600
-            $status = Get-ClusterStatus
-            if ($status -ne 0) { break }
-            $response = Get-ListenerStatus
-            if ($response -eq 0) { return }
+        if ($response -eq 0) {
+            if (++$accepted -ge 3) { return 'ready' }
+        } else {
+            $accepted = 0
+            if ($response -notin 1,2) { throw "Invalid PostgreSQL readiness result ($response)." }
         }
-        if ($status -eq 0) {
-            if ($response -eq 1) {
-                $postmaster = Get-Content -LiteralPath $pidFile -TotalCount 1
-                $crashes = @(Get-Content -LiteralPath $serverLog -Tail 100 -ErrorAction SilentlyContinue |
-                    Where-Object { $_ -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*?\[(\d+)\].*?terminated by exception 0x' -and
-                        $Matches[2] -eq $postmaster -and
-                        [Math]::Abs(((Get-Date) - [datetime]::ParseExact($Matches[1],'yyyy-MM-dd HH:mm:ss',$null)).TotalSeconds) -lt 60 })
-                if ($crashes.Count -lt 2) { throw 'PostgreSQL is starting or recovering. Recovery continues in place.' }
-            } elseif ($response -ne 2) { throw "Invalid PostgreSQL readiness result ($response)." }
-            Assert-ClusterOwner
-            Write-Host 'Stopping the unresponsive website PostgreSQL cluster...'
-            & $ctl -D $data -m fast -t 5 -w stop
-            if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not confirm a clean stop within five seconds.' }
-            $status = Get-ClusterStatus
-        }
-    }
-    if ($status -ne 3) { throw "PostgreSQL did not confirm the cluster is stopped (status $status)." }
-    if (Test-PortOccupied) {
-        Clear-OrphanedListener
-        if (Test-PortOccupied) { throw "Port $Port is still occupied. The managed cluster was not started." }
-    }
-    Write-Host 'Starting the website PostgreSQL cluster...'
-    $argsList = @('-D',('"'+$data+'"'),'-l',('"'+$serverLog+'"'),'-o',('"-p '+$Port+' -h 127.0.0.1"'),'-t','8','-w','start')
-    $start = Start-Process $ctl -ArgumentList $argsList -WindowStyle Hidden -PassThru
-    try {
-        if (!$start.WaitForExit(10000) -or $start.ExitCode -ne 0) { throw 'PostgreSQL startup did not confirm readiness. See postgres.log.' }
-    } finally { $start.Dispose() }
+        Start-Sleep -Seconds 1
+    } while ($timer.Elapsed.TotalSeconds -lt 60)
+    if ($response -eq 1) { return 'recovering' }
+    return 'unresponsive'
+}
+
+function Stop-OwnedCluster {
     Assert-ClusterOwner
-    if ((Get-ListenerStatus) -ne 0) { throw 'PostgreSQL started but is not accepting connections.' }
+    Write-Host 'Stopping the unhealthy website PostgreSQL cluster...'
+    & $ctl -D $data -m fast -t 30 -w stop
+    if ((Get-ClusterStatus) -eq 3) { return }
+    Assert-ClusterOwner
+    Write-Host 'Fast shutdown did not finish. Requesting an immediate PostgreSQL shutdown...'
+    & $ctl -D $data -m immediate -t 15 -w stop
+    if ((Get-ClusterStatus) -ne 3) { throw 'PostgreSQL could not confirm shutdown of the website cluster.' }
+}
+
+$failureLog = Join-Path $DataRoot 'postgres-recovery-error.log'
+$controlLog = Join-Path $DataRoot 'postgres-control.log'
+try {
+    $lockTimer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try { $guard = [IO.File]::Open((Join-Path $DataRoot 'postgres-recovery.lock'),'OpenOrCreate','Write','None') }
+        catch [IO.IOException] {
+            if (($_.Exception.HResult -band 0xffff) -ne 32 -or $lockTimer.Elapsed.TotalSeconds -ge 300) { throw }
+            Start-Sleep -Seconds 1
+        }
+    } until ($guard)
+    for ($attempt=0; $attempt -le 2; $attempt++) {
+        $status = Get-ClusterStatus
+        if ($status -eq 0) {
+            $state = Wait-ForCluster
+            if ($state -eq 'ready') { return }
+            if ($state -eq 'recovering') { throw 'PostgreSQL is still performing crash recovery. The watchdog will check again.' }
+            if ($state -ne 'stopped' -and $attempt -lt 2) { Stop-OwnedCluster }
+            $status = Get-ClusterStatus
+        }
+        if ($attempt -eq 2) {
+            $reason = Get-Content -LiteralPath $controlLog -Tail 4 -ErrorAction SilentlyContinue
+            throw "Website PostgreSQL failed two startup attempts (status $status). $reason See $controlLog and $serverLog."
+        }
+        if ($status -ne 3) { throw "PostgreSQL did not confirm the cluster is stopped (status $status)." }
+        if (Test-PortOccupied) {
+            Clear-OrphanedListener
+            if (Test-PortOccupied) { throw "Port $Port is occupied. Check the listening process on the game host." }
+        }
+        Write-Host "Starting the website PostgreSQL cluster (attempt $($attempt+1) of 2)..."
+        # pg_ctl redirects the database server to its own log. Capture the controller's
+        # stderr separately, including errors that happen before postgres can log.
+        $argsList = @('-D',('"'+$data+'"'),'-l',('"'+$serverLog+'"'),'-o',('"-p '+$Port+' -h 127.0.0.1"'),'-t','60','-w','start')
+        # In Windows PowerShell 5.1 the returned ExitCode can be null even after
+        # pg_ctl succeeds. Decide by observing this cluster on the next pass.
+        $start = Start-Process $ctl -ArgumentList $argsList -WindowStyle Hidden -RedirectStandardError $controlLog -PassThru
+        try {
+            if (!$start.WaitForExit(65000)) { throw "pg_ctl did not return within 65 seconds. See $controlLog and $serverLog." }
+            if ((Get-ClusterStatus) -eq 3) {
+                Write-Warning ("Website PostgreSQL exited during startup. " + ((Get-Content -LiteralPath $controlLog -Tail 4) -join ' '))
+                Start-Sleep -Seconds 2
+            }
+        } finally { $start.Dispose() }
+    }
 } catch {
     ('{0:u} {1}' -f (Get-Date), $_.Exception.Message) | Set-Content -LiteralPath $failureLog -ErrorAction SilentlyContinue
     throw

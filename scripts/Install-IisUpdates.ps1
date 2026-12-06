@@ -46,7 +46,7 @@ try {
         $repair = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arguments
         $boot = New-ScheduledTaskTrigger -AtStartup
         $watch = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2)) -RepetitionInterval (New-TimeSpan -Minutes 2)
-        $databaseSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
+        $databaseSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
         Register-ScheduledTask -TaskName $taskName -Action $repair -Trigger @($boot, $watch) -Principal $identity -Settings $databaseSettings -Force | Out-Null
         $state.DatabaseTask = $taskName
         $state.Storage = (Resolve-Path -LiteralPath $ManagedRoot).Path

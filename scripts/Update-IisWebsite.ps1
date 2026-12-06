@@ -93,7 +93,7 @@ try {
                 if ($info.LastTaskResult -ne 0) { throw 'Managed PostgreSQL recovery failed before switching the website.' }
                 break
             }
-            if ($timer.Elapsed.TotalSeconds -ge 25) { throw 'Managed PostgreSQL recovery timed out before switching the website.' }
+            if ($timer.Elapsed.TotalMinutes -ge 10) { throw 'Managed PostgreSQL recovery timed out before switching the website.' }
         } while ($true)
     }
     Write-DeploymentStep 102 "Checking release"
