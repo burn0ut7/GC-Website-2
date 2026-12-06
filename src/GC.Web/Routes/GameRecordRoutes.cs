@@ -15,6 +15,19 @@ public static class GameRecordRoutes
 
         var management = app.MapGroup("/api/session-management").RequireAuthorization(SessionDeletionRequirement.Policy);
         management.MapGet("/access", (HttpContext h) => { h.Response.Headers.CacheControl="no-store"; return Results.NoContent(); });
+        management.MapPut("/{server:guid}/{session:guid}", async (HttpContext h, Guid server, Guid session, SessionEdits.Edit edit, IAntiforgery csrf, NpgsqlDataSource db) =>
+        {
+            try { await csrf.ValidateRequestAsync(h); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(new { error="Reload the page and try again." }); }
+            var user = Guid.Parse(h.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            return await SessionEdits.Save(db,server,session,user,edit,h.RequestAborted) switch
+            {
+                SessionEdits.Result.Saved => Results.NoContent(),
+                SessionEdits.Result.Missing => Results.NotFound(),
+                SessionEdits.Result.Conflict => Results.Conflict(new { error="Session data changed. Reload before editing again." }),
+                _ => Results.BadRequest(new { error="Check the outcome, winning teams and commander entries." })
+            };
+        });
         management.MapDelete("/{server:guid}/{session:guid}", async (HttpContext h, Guid server, Guid session, IAntiforgery csrf, NpgsqlDataSource db) =>
         {
             try { await csrf.ValidateRequestAsync(h); }

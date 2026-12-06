@@ -161,3 +161,12 @@
 .session-catalog :is(#status,.muted) {margin:12px;color:var(--muted);font-size:14px}
 .session-catalog>button {margin:12px}
 .session-catalog tbody tr:hover {background:var(--panel)}
+.session-edit-form,.session-edit-form fieldset,.session-edit-form label {display:grid;gap:.5rem}
+.session-edit-form {gap:1rem}
+.session-edit-form fieldset {min-width:0;border:1px solid var(--line);padding:.8rem}
+.session-edit-form fieldset[hidden] {display:none}
+.session-edit-form button {justify-self:start}
+.session-edit-form input,.session-edit-form select {min-width:0;width:100%;box-sizing:border-box;background:var(--panel);color:var(--ink);font:inherit;padding:.45rem}
+.session-edit-row {display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin:.4rem 0}
+.session-edit-row label {flex:1 1 10rem}
+.session-edit-form p:empty {display:none}

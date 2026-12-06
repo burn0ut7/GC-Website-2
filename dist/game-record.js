@@ -95,7 +95,7 @@ function sessionOutcome(meta,status){
     return factionName(name,key);
   });
   if(winners.length)return [winners.length===1?'Winning team':'Winning teams',winners.join(' & ')];
-  if(status==='running'||meta.status==='running'||meta.status==='pregame')return ['Outcome','Pending'];
+  if((!meta.outcome||meta.outcome==='unknown')&&(status==='running'||meta.status==='running'||meta.status==='pregame'))return ['Outcome','Pending'];
   const labels={draw:'Draw',failed:'Mission failed',failure:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory (winner unrecorded)',unknown:'Outcome unrecorded'};
   return ['Outcome',labels[meta.outcome]||meta.outcome||'Outcome unrecorded'];
 }
@@ -119,7 +119,7 @@ async function showSessions(){
     select.onchange=()=>reload();
   }
   const notice=el('p');notice.className='muted';notice.hidden=true;panel.append(notice,$('status'));
-  const manage=await canDeleteSessions();
+  const manage=await canManageSessions();
   let editing=false;
   const body=table(panel,[...fields.map(([,label])=>label),'Replay',...(manage?['Manage']:[])]);
   const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
@@ -187,7 +187,7 @@ async function showSessions(){
     else result.append(el('small',outcomeLabel),el('strong',outcomeValue));
     const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),result,play]);
     sessionRows.set(key,tr);
-    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
+    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(link('Edit session',sessionUrl({...s,sessionId:s.missionId})+'#edit'),' ',deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
   }
   async function load(reset=false){
     const request=++version;
@@ -326,7 +326,7 @@ async function playerRecords(panel,identity){
   }
   await refresh();
 }
-function canDeleteSessions(){
+function canManageSessions(){
   return fetch('/api/session-management/access',{cache:'no-store'}).then(r=>r.status===204).catch(()=>false);
 }
 function deleteControl(server,id,name,startedAt,done){
@@ -372,7 +372,7 @@ function sessionInspector(){
 }
 async function showSession(server,id){
   const path='/api/session-data/missions/'+enc(server)+'/'+enc(id);
-  const access=canDeleteSessions();
+  const access=canManageSessions();
   const s=await get(api+'/sessions/'+enc(server)+'/'+enc(id)),summary=s.summary||{},meta=s.metadata||summary.streams?.history?.metadata||{};
   const profiles=new Set(s.profileIdentities||[]);
   const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
@@ -392,9 +392,38 @@ async function showSession(server,id){
   }else actions.append(el('span','Playback unavailable'));
   if(s.catalogId)actions.append(link('View mission',missionUrl(s.catalogId)));
   if(s.aarThreadUrl)actions.append(link('Open Discord AAR thread',s.aarThreadUrl));
-  void access.then(allowed=>{if(allowed)actions.append(deleteControl(server,id,name,s.startedAt,()=>location.assign('/sessions')));});
+
   cards(record,[sessionOutcome(meta),['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);
   const inspect=sessionInspector();
+  void access.then(allowed=>{
+    if(!allowed)return;
+    const edit=el('button','Edit session');
+    edit.onclick=async()=>{
+      try{
+        const {sessionEditor}=await import('./session-editor.mjs?v=1');
+        inspect('Edit session',view=>sessionEditor(view,meta,s.editTag,{
+          players:async()=>{
+            const roster=[];let after=null;
+            do{
+              const page=await get(path+'/players'+(after?'?after='+enc(after):''));
+              roster.push(...page.players);after=page.nextAfter;
+            }while(after&&view.isConnected);
+            return roster;
+          },
+          save:async change=>{
+            const csrf=await get('/api/auth/csrf');
+            const r=await fetch('/api/session-management/'+enc(server)+'/'+enc(id),{method:'PUT',
+              headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.token},body:JSON.stringify(change)});
+            if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||
+              (r.status===403?'You no longer have permission to edit this session.':'Could not save the session ('+r.status+').'));
+          },
+          done:()=>{history.replaceState(null,'',location.pathname+location.search);location.reload();}
+        }));
+      }catch(error){$('status').textContent=error.message;}
+    };
+    actions.append(edit,deleteControl(server,id,name,s.startedAt,()=>location.assign('/sessions')));
+    if(location.hash==='#edit')edit.click();
+  });
   const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
   const panels=[];
   function panel(label,render){
@@ -473,7 +502,7 @@ async function showSession(server,id){
   const first=panel('Session details',view=>{
     if(meta.description)view.append(el('p',meta.description));
     if(meta.status&&meta.outcome)view.append(el('p','Status · '+meta.status));
-    if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':'');});view.append(leaders);}
+    if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':' (Mission CO)');});view.append(leaders);}
     view.append(el('h3','Session totals'));stats(view,s.totals);
     if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);
       for(const phase of meta.phases)row(rows,[phase.phase,elapsed(phase.sessionSeconds),date(phase.at)]);

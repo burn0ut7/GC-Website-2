@@ -46,3 +46,5 @@ GRANT SELECT,INSERT,UPDATE ON gc.admin_action_posts,gc.admin_action_channel TO g
 GRANT INSERT ON gc.admin_action_posts TO gc_worker;
 GRANT SELECT,INSERT,UPDATE ON gc.aar_replay_posts TO gc_web;
 GRANT UPDATE(aar_capture_server) ON gc.mission_launch_requests TO gc_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON gc.session_edits TO gc_web;
+GRANT SELECT ON gc.session_edits TO gc_worker;

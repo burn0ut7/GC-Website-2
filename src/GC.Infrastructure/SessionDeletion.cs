@@ -30,7 +30,7 @@ public static class SessionDeletion
         mark.Parameters.AddWithValue(mission);
         mark.Parameters.AddWithValue(user);
         if (await mark.ExecuteNonQueryAsync(token) == 0) return false;
-        foreach (var table in new[] {"session_events", "mission_players", "mission_batches", "telemetry_batches"})
+        foreach (var table in new[] {"session_edits", "session_events", "mission_players", "mission_batches", "telemetry_batches"})
         {
             await using var remove = new NpgsqlCommand($"DELETE FROM gc.{table} WHERE server_id=$1 AND mission_id=$2", connection, transaction);
             remove.Parameters.AddWithValue(server);

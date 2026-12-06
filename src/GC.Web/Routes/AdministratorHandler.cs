@@ -50,7 +50,7 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         }
         if (requirement is SessionDeletionRequirement)
         {
-            var refresh = context.Resource is HttpContext request && HttpMethods.IsDelete(request.Request.Method);
+            var refresh = context.Resource is HttpContext request && (HttpMethods.IsDelete(request.Request.Method) || HttpMethods.IsPut(request.Request.Method));
             var ids = await services.GetRequiredService<AccountRoles>().SessionDeletionIds(refresh, cancellation);
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;

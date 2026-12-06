@@ -376,12 +376,12 @@ public static class MissionCatalog
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
-                (SELECT jsonb_agg(jsonb_build_object('team',coalesce($6::jsonb->>f.name,nullif(f.name,''),$6::jsonb->>w.key,'Unknown faction'),'commander',c.name))
+                (SELECT jsonb_agg(jsonb_build_object('team',coalesce($6::jsonb->>f.name,nullif(f.name,''),$6::jsonb->>w.key,w.key,'Unknown faction'),'commander',c.name))
                  FROM jsonb_array_elements_text(s.metadata->'winningFactions') w(key)
                  LEFT JOIN LATERAL (SELECT CASE WHEN value->>'name' LIKE '#%' THEN $6::jsonb->>(value->>'name') ELSE value->>'name' END AS name FROM jsonb_array_elements(s.metadata->'factions')
                      WHERE value->>'key'=w.key LIMIT 1) f ON true
                  LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
-                     WHERE value->>'faction'=w.key AND (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision
+                     WHERE value->>'faction'=w.key AND (value->>'untilSeconds' IS NULL OR (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision)
                      ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners
             FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND play_status IS NOT NULL
                 AND ($3='' OR play_status=$3) AND ($4::bigint IS NULL OR started_at >= $4)

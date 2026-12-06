@@ -15,9 +15,9 @@ internal static class MissionSessionLinks
                 SELECT 1 FROM gc.mission_batches b WHERE b.server_id=t.server_id AND b.mission_id=t.mission_id)
             GROUP BY t.server_id,t.mission_id
         ), headers AS (
-            SELECT s.*,b.header::jsonb metadata, coalesce(nullif(b.world,''),t.header::jsonb->>'world') world_resource,
+            SELECT s.*,CASE WHEN e.fields IS NULL THEN b.header::jsonb ELSE coalesce(b.header::jsonb,'{}'::jsonb) || e.fields END metadata, coalesce(nullif(b.world,''),t.header::jsonb->>'world') world_resource,
                 coalesce(nullif(b.header::jsonb->>'scenarioResource',''),b.header::jsonb->>'scenarioPath') scenario
-            FROM sessions s LEFT JOIN LATERAL (
+            FROM sessions s LEFT JOIN gc.session_edits e USING(server_id,mission_id) LEFT JOIN LATERAL (
                 SELECT header,world FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id
                 ORDER BY (stream='history') DESC,(stream='stats') DESC,revision DESC LIMIT 1
             ) b ON true
