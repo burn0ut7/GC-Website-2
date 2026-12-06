@@ -260,14 +260,40 @@ async function showSessions(){
   all.onclick=()=>{mine=false;reload();};my.onclick=()=>{mine=true;reload();};
   more.onclick=()=>void load();await load(true);
 }
+function profileTable(parent,columns,label,keys){
+  const panel=el('div');panel.className='mission-catalog-panel profile-table';parent.append(panel);
+  const body=table(panel,columns),pager=$('playerPager').content.firstElementChild.cloneNode(true);
+  pager.setAttribute('aria-label',label+' pages');
+  pager.querySelector('label').firstChild.textContent='Rows per page ';
+  panel.append(pager);
+  const controls=GCTables.local(body.closest('table'),{label,keys,pager});
+  return {body,panel,refresh:controls.refresh};
+}
+
+async function loadProfileRows(container,columns,label,load,render,empty,keys){
+  const status=el('p','Loading…');status.setAttribute('role','status');container.append(status);
+  const grid=profileTable(container,columns,label,keys);grid.panel.hidden=true;
+  let cursor=null;
+  do{
+    const page=await load(cursor);
+    for(const item of page.items)render(grid.body,item);
+    cursor=page.next;
+  }while(cursor!=null);
+  status.textContent=grid.body.rows.length?'':empty;
+  status.hidden=!!grid.body.rows.length;
+  await grid.refresh();grid.panel.hidden=false;
+}
+
 async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));
   heading(p.name||identity,'');$('subtitle').hidden=true;
   record.classList.add('player-profile');
   if(!ownProfile)record.append(link('All player stats','/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account · '+p.accountName));record.append(tags);}
-  cards(record,[['Sessions played',number(p.sessions)],['Player kills',number(p.totals.kills)],['AI kills',number(p.totals.aiKills)],['Deaths',number(p.totals.deaths)],['Play time',duration(p.totals.playSeconds)]]);
-  const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
+  const {kills,aiKills,deaths,playSeconds}=p.totals;
+  const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);
+  cards(record,[['Sessions played',number(p.sessions)],['Time played',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
+  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Player profile');record.append(tabs);
   const panels=[];
   function panel(label){
     const button=el('button',label),content=section(label);
@@ -284,23 +310,34 @@ async function showPlayer(identity){
   }
   const roles=panel('Discord roles'),roleList=el('p','Loading roles…'),changed=el('small');
   roles.append(roleList,changed);
-  let loadingRoles=false;
+  let loadingRoles=false,roleGrid=null,roleSnapshot=null;
+  const roleTable=el('div');roles.append(roleTable);
   async function refreshRoles(){
     if(loadingRoles||roles.hidden||document.hidden)return;
     loadingRoles=true;
     try{
       const data=await get(api+'/player/roles?identity='+enc(identity));
       const statuses={unlinked:'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:data.detail||'Discord roles are temporarily unavailable.'};
-      roleList.textContent=statuses[data.status]??(data.roles.map(role=>role.name).join(' · ')||'No assigned roles.');
+      const assigned=data.roles||[],message=statuses[data.status]??(assigned.length?'':'No assigned roles.');
+      roleList.textContent=message;roleList.hidden=!message;roleTable.hidden=!!message;
+      if(!message){
+        roleGrid??=profileTable(roleTable,['Role'],'roles');
+        const names=JSON.stringify(assigned.map(role=>role.name));
+        if(names!==roleSnapshot){
+          roleGrid.body.replaceChildren();
+          for(const role of assigned)row(roleGrid.body,[role.name]);
+          await roleGrid.refresh();roleSnapshot=names;
+        }
+      }
       changed.textContent=data.changedAt?'Last observed change · '+new Date(data.changedAt).toLocaleString():'';
-    }catch(error){roleList.textContent=error.message;changed.textContent='';}
+    }catch(error){roleList.hidden=false;roleList.textContent=error.message;roleTable.hidden=true;changed.textContent='';}
     finally{loadingRoles=false;}
   }
   panels.at(-1)[0].addEventListener('click',refreshRoles);
   document.addEventListener('visibilitychange',refreshRoles);
   setInterval(refreshRoles,20000);
-  panels[location.hash==='#sessions'?1:0][0].click();
-  const totals=table(overall,['Statistic','Category','Total']);
+  const statsGrid=profileTable(overall,['Statistic','Category','Total'],'statistics');
+  const totals=statsGrid.body;
   for(const [group,fields] of groups){
     for(const [key,label] of Object.entries(fields)){
       const value=p.totals[key];if(value==null)continue;
@@ -308,12 +345,27 @@ async function showPlayer(identity){
       tr.cells[2].dataset.sort=value;
     }
   }
-  GCTables.local(totals.closest('table'),{label:'statistics'});
+  await statsGrid.refresh();
   if(!totals.rows.length)overall.append(el('p','No recorded statistics.'));
-  const body=table(history,['Session','Mission','Player kills','AI kills','Deaths','Play time','Performance']);
-  const sessions=paginate(history,async cursor=>{const p=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:cursor??0}));return {items:p.sessions,next:p.nextOffset};},
-    s=>{const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.aiKills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[5].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
-  await Promise.all([sessions,playerRecords(records,identity)]);
+  async function sessions(view){
+    await loadProfileRows(view,['Session','Mission','Player kills','AI kills','Deaths','Play time','Performance'],'sessions',
+      async offset=>{const data=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:offset??0}));return {items:data.sessions,next:data.nextOffset};},
+      (body,s)=>{
+        const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.aiKills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);
+        tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[5].dataset.sort=s.counters.playSeconds??'';
+      },'No recorded sessions.',['date','mission','kills','aiKills','deaths','playSeconds',null]);
+  }
+  for(const [index,load] of [[1,sessions],[2,view=>playerRecords(view,identity)]]){
+    const [button,view]=panels[index];let started=false;
+    button.addEventListener('click',async()=>{
+      if(started)return;
+      started=true;
+      const container=el('div');view.append(container);
+      try{await load(container);}
+      catch(error){container.remove();started=false;$('status').textContent=error.message;}
+    });
+  }
+  panels[location.hash==='#sessions'?1:0][0].click();
 }
 
 async function playerRecords(panel,identity){
@@ -321,8 +373,7 @@ async function playerRecords(panel,identity){
   const list=el('div');panel.append(list);
   async function refresh(){
     list.replaceChildren();
-    const body=table(list,['Date','Type','Record','Added by']);
-    await paginate(list,async cursor=>get(endpoint+(cursor?'&before='+cursor:'')),item=>{
+    await loadProfileRows(list,['Date','Type','Record','Added by'],'records',async cursor=>get(endpoint+(cursor?'&before='+cursor:'')),(body,item)=>{
       const stamp=new Date(item.createdAt);
       const labels={warning:'Warning',ban:'Ban record',note:'Note'};
       const tr=row(body,[stamp.toLocaleString(),item.adminOnly?'Admin-only note':labels[item.kind],item.message,item.author]);
