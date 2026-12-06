@@ -112,8 +112,9 @@ async function showSessions(){
   let editing=false;
   const body=table(panel,[...fields.map(([,label])=>label),'Replay',...(manage?['Manage']:[])]);
   const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
+  const toggle=el('button','Manage sessions');
   if(manage){
-    const toggle=el('button','Manage sessions');toggle.setAttribute('aria-pressed','false');controls.append(toggle);manageHead.hidden=true;
+    toggle.setAttribute('aria-pressed','false');controls.append(toggle);manageHead.hidden=true;
     toggle.onclick=()=>{editing=!editing;toggle.setAttribute('aria-pressed',String(editing));manageHead.hidden=!editing;
       for(const tr of body.rows)tr.lastElementChild.hidden=!editing;};
   }
@@ -128,7 +129,30 @@ async function showSessions(){
   const more=el('button','Show more');more.hidden=true;panel.append(more);
   const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
   const statusLabels={running:'In progress',completed:'Completed',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
+  const sessionRows=new Map(), deletedSessions=new Set();
+  function updateCount(){
+    const count=body.rows.length;
+    $('status').textContent=count||cursor!=null?count+' session'+(count===1?'':'s')+(cursor!=null?' shown':''):
+      (mine?'No matching sessions for your linked game account.':'No matching sessions.');
+  }
+  function removeSession(key){
+    deletedSessions.add(key);
+    const tr=sessionRows.get(key);
+    if(!tr)return;
+    const focused=tr.contains(document.activeElement);
+    const next=tr.nextElementSibling||tr.previousElementSibling;
+    tr.remove();sessionRows.delete(key);
+    if(focused)(next?.querySelector('.delete-session')||toggle)?.focus({preventScroll:true});
+    if(cursor!=null){
+      cursor=body.rows.length;
+      // An outstanding page used the offset from before this deletion.
+      if(more.disabled){void load();return;}
+    }
+    updateCount();
+  }
   function draw(s){
+    const key=s.serverId+'/'+s.missionId;
+    if(deletedSessions.has(key)||sessionRows.has(key))return;
     const m=s.metadata||{},name=s.missionName||m.missionName||'Untitled session',ids=s.recordingIds||[];
     let play;
     if(ids.length===1)play=link('▶','/playback?'+new URLSearchParams({server:s.serverId,recording:ids[0]}));
@@ -148,11 +172,12 @@ async function showSessions(){
       played=(today?'Today':start.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))+' · '+start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
     }
     const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),outcomes[m.outcome]||m.outcome||'—',play]);
-    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,reload));}
+    sessionRows.set(key,tr);
+    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
   }
   async function load(reset=false){
     const request=++version;
-    if(reset){cursor=null;body.replaceChildren();}
+    if(reset){cursor=null;sessionRows.clear();body.replaceChildren();}
     more.disabled=true;more.hidden=true;$('status').textContent='Loading…';
     const address=new URLSearchParams();
     if(mine)address.set('mine','true');
@@ -175,10 +200,8 @@ async function showSessions(){
     try{
       const [data,steam]=await Promise.all([get(api+'/sessions?'+query),mine?get('/api/account/steam'):Promise.resolve(null)]);
       if(request!==version)return;
-      data.sessions.forEach(draw);cursor=data.nextOffset;more.hidden=cursor==null;
-      const count=body.rows.length;
-      $('status').textContent=count?(cursor==null?count+' session'+(count===1?'':'s'):count+' sessions shown'):
-        (mine?'No matching sessions for your linked game account.':'No matching sessions.');
+      data.sessions.forEach(draw);cursor=data.nextOffset==null?null:body.rows.length;more.hidden=cursor==null;
+      updateCount();
       if(steam && steam.connection.status!=='matched'){
         const messages={not_linked:'Link your Steam account to find your sessions.',awaiting_server:'Your Steam account is linked. Sessions will appear once a server confirms your game identity.',conflict:'Your game identity could not be matched uniquely. Check your linked account.'};
         notice.replaceChildren(document.createTextNode(messages[steam.connection.status]||'Your game identity is not matched yet.'),document.createTextNode(' '),link('Connected accounts','/account.html#connections'));notice.hidden=false;
