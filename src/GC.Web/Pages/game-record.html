@@ -6,6 +6,18 @@
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
 <main class="site-page mission-library"><h1 id="title">Game records</h1><p id="subtitle" class="muted"></p><div id="record"></div><p id="status" role="status">Loading…</p></main>
+<template id="playerFilters">
+<form id="filters" role="search" aria-label="Find players">
+  <div class="mission-search">
+    <label>Search players<input name="search" type="search" maxlength="200" placeholder="Player name, former name or game identity"></label>
+    <button type="reset">Clear filters</button>
+  </div>
+  <div class="mission-filter-grid">
+    <label>Rank players by<select name="sort"><option value="playSeconds">Play time</option><option value="kills">Player kills</option><option value="aiKills">AI kills</option><option value="sessions">Sessions played</option><option value="bandagesOthers">Teammates bandaged</option></select></label>
+    <label>Sessions started<select name="period"><option value="">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
+  </div>
+</form>
+</template>
 <template id="sessionFilters">
 <form id="filters" role="search" aria-label="Find sessions">
   <div class="mission-search">
@@ -19,4 +31,4 @@
   </div>
 </form>
 </template>
-<script type="module" src="/game-record.js?v=session-management-1"></script></body></html>
+<script type="module" src="/game-record.js?v=player-standings-1"></script></body></html>

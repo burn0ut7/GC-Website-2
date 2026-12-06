@@ -68,26 +68,58 @@ async function paginate(parent,load,render,empty,options={}){
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
 async function showPlayers(){
-  heading('Players','Game profiles from recorded sessions.');
-  const body=table(record,['Player','Recorded sessions']);
-  const more=el('button','Show more'),notice=el('p');record.append(notice,more);
-  let offset=0,version=0;
-  const input=el('input');input.type='search';input.placeholder='Find a player';input.setAttribute('aria-label',input.placeholder);
-  input.value=params.get('search')||'';record.prepend(input);
-  const state=GCTables.controls(body.closest('table'),{keys:['name','sessions'],input,state:{sort:'name'},change:()=>load(true)});
-  async function load(reset){
-    const request=++version;
-    if(reset){offset=0;body.replaceChildren();}
-    more.disabled=true;
-    try{
-      const data=await get(api+'/players?'+new URLSearchParams({...state,offset}));
-      if(request!==version)return;
-      for(const p of data.players)row(body,[link(p.name||p.identity,playerUrl(p.identity)),number(p.sessions)]);
-      offset=data.nextOffset;more.hidden=offset==null;notice.textContent=body.children.length?'':'No players found.';
-    }catch(e){if(request===version)notice.textContent=e.message;}
-    finally{if(request===version)more.disabled=false;}
+  heading('Player leaderboard','Compare recorded totals across sessions. Select a player to review their career and individual sessions.');
+  const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
+  const form=$('playerFilters').content.firstElementChild.cloneNode(true);
+  const {search,sort,period}=form.elements;
+  search.value=params.get('search')||'';
+  for(const select of [sort,period]){
+    if([...select.options].some(o=>o.value===params.get(select.name)))select.value=params.get(select.name);
   }
-  more.onclick=()=>load(false);await load(true);
+  const labels=new Map([...sort.options].map(o=>[o.value,o.text]));
+  const notice=el('p');notice.className='muted';notice.setAttribute('role','status');
+  const more=el('button','Show more');
+  panel.append(form,notice);
+  const body=table(panel,[]),head=body.closest('table').tHead;
+  panel.append(more);
+  let offset=0,version=0,timer;
+  async function load(reset){
+    clearTimeout(timer);
+    const request=++version,key=sort.value,others=[...labels.keys()].filter(k=>k!==key);
+    const format=(metric,value)=>metric==='playSeconds'?duration(value):number(value);
+    const address=new URLSearchParams();
+    if(search.value.trim())address.set('search',search.value.trim());
+    if(key!=='playSeconds')address.set('sort',key);
+    if(period.value)address.set('period',period.value);
+    window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
+    if(reset){
+      offset=0;body.replaceChildren();head.replaceChildren();
+      row(head,['Player','Rank',labels.get(key),'Behind leader',...others.map(k=>labels.get(k)),'Last played'],'th');
+    }
+    const query=new URLSearchParams({search:search.value.trim(),sort:key,direction:'desc',offset});
+    if(period.value){
+      const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-Number(period.value)+1);
+      query.set('since',start.getTime()/1000);
+    }
+    more.hidden=true;notice.textContent='Loading players…';
+    try{
+      const data=await get(api+'/players?'+query);
+      if(request!==version)return;
+      for(const p of data.players){
+        row(body,[link(p.name||p.identity,playerUrl(p.identity)),p.rank==null?'—':'#'+number(p.rank),
+          format(key,p[key]),format(key,p.gap),...others.map(k=>format(k,p[k])),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
+      }
+      offset=data.nextOffset;more.hidden=offset==null;
+      notice.textContent=data.total?number(body.rows.length)+' of '+number(data.total)+' players · Equal totals share a rank. A dash means unrecorded.':'No players match these filters.';
+    }catch(e){if(request===version){notice.textContent=e.message;more.hidden=false;more.textContent='Retry';}}
+  }
+  function refresh(){more.textContent='Show more';void load(true);}
+  more.onclick=()=>{more.textContent='Show more';void load(false);};
+  sort.onchange=period.onchange=refresh;
+  search.oninput=()=>{++version;more.hidden=true;clearTimeout(timer);timer=setTimeout(refresh,180);};
+  form.onsubmit=e=>{e.preventDefault();refresh();};
+  form.onreset=e=>{e.preventDefault();search.value=period.value='';sort.value='playSeconds';refresh();search.focus();};
+  await load(true);
 }
 function sessionOutcome(meta,status){
   const winners=(meta.winningFactions||[]).map(key=>{
@@ -231,8 +263,9 @@ async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));
   heading(p.name||identity,'');$('subtitle').hidden=true;
   record.classList.add('player-profile');
+  if(!ownProfile)record.append(link('All player standings','/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account Â· '+p.accountName));record.append(tags);}
-  cards(record,[['Sessions played',number(p.sessions)],['Player kills',number(p.totals.kills)],['Deaths',number(p.totals.deaths)],['Play time',duration(p.totals.playSeconds)]]);
+  cards(record,[['Sessions played',number(p.sessions)],['Player kills',number(p.totals.kills)],['AI kills',number(p.totals.aiKills)],['Deaths',number(p.totals.deaths)],['Play time',duration(p.totals.playSeconds)]]);
   const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
   const panels=[];
   function panel(label){
@@ -276,9 +309,9 @@ async function showPlayer(identity){
   }
   GCTables.local(totals.closest('table'),{label:'statistics'});
   if(!totals.rows.length)overall.append(el('p','No recorded statistics.'));
-  const body=table(history,['Session','Mission','Player kills','Deaths','Play time','Performance']);
+  const body=table(history,['Session','Mission','Player kills','AI kills','Deaths','Play time','Performance']);
   const sessions=paginate(history,async cursor=>{const p=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:cursor??0}));return {items:p.sessions,next:p.nextOffset};},
-    s=>{const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[4].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
+    s=>{const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.aiKills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[5].dataset.sort=s.counters.playSeconds??'';},'No recorded sessions.');
   await Promise.all([sessions,playerRecords(records,identity)]);
 }
 

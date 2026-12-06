@@ -63,25 +63,53 @@ public static class GameRecords
         return new {sessions,nextOffset=(int?)null};
     }
 
-    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=false)
+    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=false,long? since=null)
     {
+        var metric = sort switch
+        {
+            "sessions" => "sessions", "playSeconds" => "play_seconds", "kills" => "kills",
+            "aiKills" => "ai_kills", "bandagesOthers" => "bandages", _ => "lower(name)"
+        };
+        var ranked = sort is not (null or "name");
         await using var q=db.CreateCommand($"""
-            WITH people AS (
-                SELECT DISTINCT ON (p.identity) p.identity,p.name,count(*) OVER (PARTITION BY p.identity) AS sessions
+            WITH appearances AS (
+                SELECT p.identity,p.name,p.server_id,p.mission_id,p.counters::jsonb AS stats,
+                       coalesce(s.started_at,b.started_at) AS started
                 FROM gc.mission_players p {SessionDates}
-                ORDER BY p.identity,coalesce(s.started_at,b.started_at) DESC NULLS LAST,p.server_id,p.mission_id)
-            SELECT identity,name,sessions FROM people WHERE strpos(lower(name),lower($1))>0 OR identity=$1 OR sessions::text=$1
-            ORDER BY {(sort=="sessions"?"sessions":"lower(name)")} {(descending?"DESC":"ASC")},identity LIMIT 51 OFFSET $2
+            ), people AS (
+                SELECT identity,(array_agg(name ORDER BY started DESC NULLS LAST,server_id,mission_id))[1] AS name,
+                       count(*) AS sessions,max(started) AS last_seen,
+                       sum((stats->>'playSeconds')::numeric) AS play_seconds,
+                       sum((stats->>'kills')::numeric) AS kills,sum((stats->>'aiKills')::numeric) AS ai_kills,
+                       sum((stats->>'bandagesOthers')::numeric) AS bandages,
+                       bool_or(strpos(lower(name),lower($1))>0) AS name_match
+                FROM appearances WHERE ($3::bigint IS NULL OR started >= $3)
+                GROUP BY identity
+            ), standings AS (
+                SELECT *,rank() OVER (ORDER BY {metric} DESC NULLS LAST) AS position,
+                       {(ranked?$"max({metric}) OVER () - {metric}":"NULL::numeric")} AS gap
+                FROM people
+            )
+            SELECT identity,name,sessions,last_seen,play_seconds,kills,ai_kills,bandages,
+                   CASE WHEN {metric} IS NOT NULL THEN position END,gap,count(*) OVER ()
+            FROM standings WHERE name_match OR strpos(lower(identity),lower($1))>0 OR sessions::text=$1
+            ORDER BY {metric} {(descending?"DESC":"ASC")} NULLS LAST,lower(name),identity LIMIT 51 OFFSET $2
             """);
         q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);
+        q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Bigint,(object?)since??DBNull.Value);
         var players=new List<object>();
+        long total=0;
         await using var r=await q.ExecuteReaderAsync(ct);
+        decimal? Value(int index)=>r.IsDBNull(index)?null:r.GetDecimal(index);
         while(await r.ReadAsync(ct))
         {
-            if(players.Count==50)return new {players,nextOffset=(int?)(offset+50)};
-            players.Add(new {identity=r.GetString(0),name=r.GetString(1),sessions=r.GetInt64(2)});
+            if(players.Count==50)return new {players,total,nextOffset=(int?)(offset+50)};
+            total=r.GetInt64(10);
+            players.Add(new {identity=r.GetString(0),name=r.GetString(1),sessions=r.GetInt64(2),
+                lastSeen=r.IsDBNull(3)?(long?)null:r.GetInt64(3),playSeconds=Value(4),kills=Value(5),
+                aiKills=Value(6),bandagesOthers=Value(7),rank=ranked&&!r.IsDBNull(8)?r.GetInt64(8):(long?)null,gap=Value(9)});
         }
-        return new {players,nextOffset=(int?)null};
+        return new {players,total,nextOffset=(int?)null};
     }
 
     public static async Task<object?> Session(NpgsqlDataSource db,Guid server,Guid session,CancellationToken ct)
