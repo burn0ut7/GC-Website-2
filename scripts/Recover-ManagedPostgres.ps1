@@ -70,28 +70,32 @@ function Repair-ClusterMapping($name) {
     if (!(Test-ClusterMapping $name)) { return }
     $exe = [IO.Path]::GetFullPath((Join-Path $Bin 'postgres.exe'))
     $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-    $writers = Get-CimInstance Win32_Process -Filter "Name='postgres.exe' AND SessionId=$session" |
-        Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '\s--forkchild="bgwriter"\s+\d+\s*$' }
+    $candidates = Get-CimInstance Win32_Process -Filter "Name='postgres.exe' AND SessionId=$session" |
+        Where-Object { $_.ExecutablePath -eq $exe }
 
-    foreach ($writer in $writers) {
-        if ($writer.ParentProcessId -le 0 -or !(Test-ProcessAbsent $writer.ParentProcessId)) { continue }
-        $child = Get-Process -Id $writer.ProcessId -ErrorAction SilentlyContinue
+    foreach ($candidate in $candidates) {
+        if ($candidate.CommandLine -notmatch '\s--forkchild="(bgwriter|startup)"\s+\d+\s*$') { continue }
+        $role = $Matches[1]
+        if ($candidate.ParentProcessId -le 0 -or !(Test-ProcessAbsent $candidate.ParentProcessId)) { continue }
+        $child = Get-Process -Id $candidate.ProcessId -ErrorAction SilentlyContinue
         if (!$child) { continue }
         try {
             # Pin the process object so a recycled PID can never receive termination.
             $handle = $child.Handle
             if ($child.HasExited -or $child.Path -ne $exe -or
-                [Math]::Abs(($child.StartTime - $writer.CreationDate).TotalMilliseconds) -gt 2) { continue }
+                [Math]::Abs(($child.StartTime - $candidate.CreationDate).TotalMilliseconds) -gt 2) { continue }
             if (!('GcPostgresMapping' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'PostgresMapping.cs') }
             if (![GcPostgresMapping]::HoldsClusterSection($handle, $name, $session)) { continue }
-            if (!(Test-ClusterOffline $writer.ParentProcessId) -or !(Test-ProcessAbsent $writer.ParentProcessId) -or $child.HasExited) { continue }
-            $message = "Stopping verified orphan PostgreSQL background writer $($child.Id) from exited parent $($writer.ParentProcessId) for $data."
+            # Give a child already exiting after postmaster death time to finish on its own.
+            if ($child.WaitForExit(3000)) { continue }
+            if (!(Test-ClusterOffline $candidate.ParentProcessId) -or !(Test-ProcessAbsent $candidate.ParentProcessId) -or $child.HasExited) { continue }
+            $message = "Stopping verified orphan PostgreSQL $role child $($child.Id) from exited parent $($candidate.ParentProcessId) for $data."
             Write-Host $message
             Add-Content -LiteralPath (Join-Path $DataRoot 'postgres-recovery.log') -Value ("{0:o} {1}" -f [DateTimeOffset]::Now,$message)
             $child.Kill()
-            if (!$child.WaitForExit(10000)) { throw "Windows did not confirm exit of orphan writer $($child.Id)." }
+            if (!$child.WaitForExit(10000)) { throw "Windows did not confirm exit of orphan $role child $($child.Id)." }
         } catch {
-            # The writer may exit naturally while we inspect its section.
+            # The child may exit naturally while we inspect its section.
             if (!$child.HasExited) { throw }
         } finally { $child.Dispose() }
     }
