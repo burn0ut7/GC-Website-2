@@ -63,14 +63,13 @@ public static class GameRecords
         return new {sessions,nextOffset=(int?)null};
     }
 
-    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=false,long? since=null)
+    public static async Task<object> Players(NpgsqlDataSource db,string search,int offset,CancellationToken ct,string? sort=null,bool descending=true,long? since=null)
     {
         var metric = sort switch
         {
             "sessions" => "sessions", "playSeconds" => "play_seconds", "kills" => "kills",
-            "aiKills" => "ai_kills", "bandagesOthers" => "bandages", _ => "lower(name)"
+            "shots" => "shots", "bandagesOthers" => "bandages", "name" => "lower(name)", _ => "play_seconds"
         };
-        var ranked = sort is not (null or "name");
         await using var q=db.CreateCommand($"""
             WITH appearances AS (
                 SELECT p.identity,p.name,p.server_id,p.mission_id,p.counters::jsonb AS stats,
@@ -80,19 +79,16 @@ public static class GameRecords
                 SELECT identity,(array_agg(name ORDER BY started DESC NULLS LAST,server_id,mission_id))[1] AS name,
                        count(*) AS sessions,max(started) AS last_seen,
                        sum((stats->>'playSeconds')::numeric) AS play_seconds,
-                       sum((stats->>'kills')::numeric) AS kills,sum((stats->>'aiKills')::numeric) AS ai_kills,
+                       sum(coalesce((stats->>'kills')::numeric,0) + coalesce((stats->>'aiKills')::numeric,0))
+                           FILTER (WHERE stats->>'kills' IS NOT NULL OR stats->>'aiKills' IS NOT NULL) AS kills,
+                       sum((stats->>'shots')::numeric) AS shots,
                        sum((stats->>'bandagesOthers')::numeric) AS bandages,
                        bool_or(strpos(lower(name),lower($1))>0) AS name_match
                 FROM appearances WHERE ($3::bigint IS NULL OR started >= $3)
                 GROUP BY identity
-            ), standings AS (
-                SELECT *,rank() OVER (ORDER BY {metric} DESC NULLS LAST) AS position,
-                       {(ranked?$"max({metric}) OVER () - {metric}":"NULL::numeric")} AS gap
-                FROM people
             )
-            SELECT identity,name,sessions,last_seen,play_seconds,kills,ai_kills,bandages,
-                   CASE WHEN {metric} IS NOT NULL THEN position END,gap,count(*) OVER ()
-            FROM standings WHERE name_match OR strpos(lower(identity),lower($1))>0 OR sessions::text=$1
+            SELECT identity,name,sessions,last_seen,play_seconds,kills,shots,bandages,count(*) OVER ()
+            FROM people WHERE name_match OR strpos(lower(identity),lower($1))>0 OR sessions::text=$1
             ORDER BY {metric} {(descending?"DESC":"ASC")} NULLS LAST,lower(name),identity LIMIT 51 OFFSET $2
             """);
         q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);
@@ -104,10 +100,10 @@ public static class GameRecords
         while(await r.ReadAsync(ct))
         {
             if(players.Count==50)return new {players,total,nextOffset=(int?)(offset+50)};
-            total=r.GetInt64(10);
+            total=r.GetInt64(8);
             players.Add(new {identity=r.GetString(0),name=r.GetString(1),sessions=r.GetInt64(2),
                 lastSeen=r.IsDBNull(3)?(long?)null:r.GetInt64(3),playSeconds=Value(4),kills=Value(5),
-                aiKills=Value(6),bandagesOthers=Value(7),rank=ranked&&!r.IsDBNull(8)?r.GetInt64(8):(long?)null,gap=Value(9)});
+                shots=Value(6),bandagesOthers=Value(7)});
         }
         return new {players,total,nextOffset=(int?)null};
     }

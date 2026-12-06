@@ -68,11 +68,12 @@ async function paginate(parent,load,render,empty,options={}){
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
 async function showPlayers(){
-  heading('Player leaderboard','Compare recorded totals across sessions. Select a player to review their career and individual sessions.');
+  heading('Player stats','Compare recorded totals across sessions. Select a player to review their career and individual sessions.');
   const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
   const {search,sort,period}=form.elements;
   search.value=params.get('search')||'';
+  if(params.get('sort')==='aiKills')sort.value='kills';
   for(const select of [sort,period]){
     if([...select.options].some(o=>o.value===params.get(select.name)))select.value=params.get(select.name);
   }
@@ -85,7 +86,7 @@ async function showPlayers(){
   let offset=0,version=0,timer;
   async function load(reset){
     clearTimeout(timer);
-    const request=++version,key=sort.value,others=[...labels.keys()].filter(k=>k!==key);
+    const request=++version,key=sort.value;
     const format=(metric,value)=>metric==='playSeconds'?duration(value):number(value);
     const address=new URLSearchParams();
     if(search.value.trim())address.set('search',search.value.trim());
@@ -94,7 +95,7 @@ async function showPlayers(){
     window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
     if(reset){
       offset=0;body.replaceChildren();head.replaceChildren();
-      row(head,['Player','Rank',labels.get(key),'Behind leader',...others.map(k=>labels.get(k)),'Last played'],'th');
+      row(head,['Player',...labels.values(),'Last played'],'th');
     }
     const query=new URLSearchParams({search:search.value.trim(),sort:key,direction:'desc',offset});
     if(period.value){
@@ -106,11 +107,10 @@ async function showPlayers(){
       const data=await get(api+'/players?'+query);
       if(request!==version)return;
       for(const p of data.players){
-        row(body,[link(p.name||p.identity,playerUrl(p.identity)),p.rank==null?'—':'#'+number(p.rank),
-          format(key,p[key]),format(key,p.gap),...others.map(k=>format(k,p[k])),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
+        row(body,[link(p.name||p.identity,playerUrl(p.identity)),...Array.from(labels.keys(),k=>format(k,p[k])),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
       }
       offset=data.nextOffset;more.hidden=offset==null;
-      notice.textContent=data.total?number(body.rows.length)+' of '+number(data.total)+' players · Equal totals share a rank. A dash means unrecorded.':'No players match these filters.';
+      notice.textContent=data.total?number(body.rows.length)+' of '+number(data.total)+' players · A dash means unrecorded.':'No players match these filters.';
     }catch(e){if(request===version){notice.textContent=e.message;more.hidden=false;more.textContent='Retry';}}
   }
   function refresh(){more.textContent='Show more';void load(true);}
@@ -263,7 +263,7 @@ async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));
   heading(p.name||identity,'');$('subtitle').hidden=true;
   record.classList.add('player-profile');
-  if(!ownProfile)record.append(link('All player standings','/players'));
+  if(!ownProfile)record.append(link('All player stats','/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account Â· '+p.accountName));record.append(tags);}
   cards(record,[['Sessions played',number(p.sessions)],['Player kills',number(p.totals.kills)],['AI kills',number(p.totals.aiKills)],['Deaths',number(p.totals.deaths)],['Play time',duration(p.totals.playSeconds)]]);
   const tabs=el('div');tabs.className='session-tabs';record.append(tabs);
