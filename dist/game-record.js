@@ -68,13 +68,17 @@ async function paginate(parent,load,render,empty,options={}){
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
 async function showPlayers(){
-  heading('Player stats','');
+  heading('Player stats','');$('subtitle').hidden=true;
   const panel=el('div');panel.id='player-directory';panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
   const search=form.elements.search;
   search.value=params.get('search')||'';
-  const fields=[['name','Player'],['playSeconds','Play time'],['kills','Kills'],['shots','Shots fired'],
-    ['sessions','Sessions played'],['bandagesOthers','Teammates bandaged'],['lastSeen','Last played']];
+  const kilometres=n=>n==null?'—':number(n/1000);
+  const fields=[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
+    ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['kills','Kills'],['deaths','Deaths'],
+    ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Teammates bandaged'],
+    ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
+    ['lastSeen','Last played',p=>p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]];
   const keys=fields.map(([key])=>key);
   const requested=params.get('sort')==='aiKills'?'kills':params.get('sort');
   const sort=keys.includes(requested)?requested:'playSeconds';
@@ -104,9 +108,8 @@ async function showPlayers(){
       if(start && start>=data.total)return load(Math.max(0,Math.ceil(data.total/pageSize)-1)*pageSize);
       offset=start;
       body.replaceChildren();
-      $('subtitle').textContent=number(data.playerCount)+(data.playerCount===1?' player':' players');
       for(const p of data.players){
-        row(body,[link(p.name||p.identity,playerUrl(p.identity)),duration(p.playSeconds),number(p.kills),number(p.shots),number(p.sessions),number(p.bandagesOthers),p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]);
+        row(body,fields.map(([key,,render])=>render?render(p):number(p[key])));
       }
       const end=offset+data.players.length;
       range.textContent=data.total?number(offset+1)+'–'+number(end)+' of '+number(data.total):'0 of 0';
