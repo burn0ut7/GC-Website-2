@@ -852,8 +852,9 @@ function visible(actor) {
     (!actor.dead || checked("dead"))
   );
 }
-function colorFor(key) {
-  return factionColor(key, recordedColors) ?? "#a0a0a0";
+function colorFor(key, dead = false) {
+  const color = factionColor(key, recordedColors) ?? "#a0a0a0";
+  return dead ? `color-mix(in srgb, ${color} 55%, #808080)` : color;
 }
 function renderFactions(preserve = false) {
   const previous = factions;
@@ -1299,7 +1300,7 @@ function paintRecordingAtClock() {
   for (const actor of model.actors.values()) {
     const state = actorAt(model, actor, clock, checked("interpolate"));
     if (!state?.position || !visible(state)) continue;
-    const color = colorFor(state.faction);
+    const color = colorFor(state.faction, state.dead);
     const p = screen(state.position);
     const icon = actorIcon(state.data);
     const image = iconImage(icon);
