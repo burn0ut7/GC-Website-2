@@ -22,6 +22,17 @@ if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost &&
 }
 var connection = builder.Configuration.GetConnectionString("Gc")
     ?? throw new InvalidOperationException("ConnectionStrings__Gc is required. The worker never falls back to an in-memory database.");
+if (args is ["--reconcile-backup", var manifest])
+{
+    if (!builder.Configuration.GetValue<bool>("Delivery:Enabled")) { Console.WriteLine("Profile delivery disabled."); return; }
+    await using var database = Database.Open(connection);
+    var configuredId = builder.Configuration["Ingest:ServerId"];
+    var removed = await CaptureCleanup.Run(database, builder.Configuration["Delivery:ProfilePath"]!,
+        builder.Configuration["Ingest:ArchivePath"]!, string.IsNullOrEmpty(configuredId) ? null : Guid.Parse(configuredId),
+        manifest, CancellationToken.None);
+    Console.WriteLine($"Reconciled {removed} backed-up profile payloads.");
+    return;
+}
 builder.Services.AddWindowsService(options => options.ServiceName = "GC Worker");
 builder.Services.AddSingleton(_ => Database.Open(connection));
 var telemetryEnabled = builder.Configuration.GetValue<bool>("Telemetry:Enabled");

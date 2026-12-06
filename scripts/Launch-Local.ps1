@@ -160,6 +160,20 @@ try {
             & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
         }
         if ($workerName) { Start-ScheduledTask -TaskName $workerName }
+        if ($managed) {
+            $installation = Join-Path $env:ProgramFiles "GC Website Updates\$($iisTarget.Name)"
+            $backupName = "GC Website Capture Backup - $($iisTarget.Name)"
+            $previous = Get-ScheduledTask -TaskName $backupName -ErrorAction SilentlyContinue
+            $backupAction = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\Start-ManagedBackup.ps1" -SiteDirectory "{1}"' -f $PSScriptRoot,$installation)
+            if (!$previous -or $previous.Actions.Arguments -ne $backupAction.Arguments) {
+                $principal = (Get-ScheduledTask -TaskName "GC Website Database - $($iisTarget.Name)").Principal
+                $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6)
+                Register-ScheduledTask -TaskName $backupName -Principal $principal -Action $backupAction -Trigger (New-ScheduledTaskTrigger -Daily -At '03:00') -Settings $settings -Force | Out-Null
+                Start-ScheduledTask -TaskName $backupName
+            } elseif ($previous.State -ne 'Running' -and (Get-ScheduledTaskInfo -TaskName $backupName).LastTaskResult -ne 0) {
+                Start-ScheduledTask -TaskName $backupName
+            }
+        }
         if ($worker -and $worker.HasExited) { throw "The website worker exited. See .local\worker-error.log." }
         Write-Host 'Website updates are available from Diagnostics > Refresh from GitHub.'
         exit 0

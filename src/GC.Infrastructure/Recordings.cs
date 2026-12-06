@@ -23,12 +23,17 @@ public static class Recordings
     {
         await using var connection = await database.OpenConnectionAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+        var recent = false;
         var receipts = new Dictionary<string, long>();
-        await using (var query = new NpgsqlCommand("SELECT status,count(*) FROM gc.ingest_receipts WHERE server_id=$1 AND recording_id=$2 AND stream='telemetry' GROUP BY status", connection, transaction))
+        await using (var query = new NpgsqlCommand("SELECT status,count(*),max(received_at)>now()-interval '30 minutes' FROM gc.ingest_receipts WHERE server_id=$1 AND recording_id=$2 AND stream='telemetry' GROUP BY status", connection, transaction))
         {
             query.Parameters.AddWithValue(server); query.Parameters.AddWithValue(recording);
             await using var reader = await query.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token)) receipts.Add(reader.GetString(0), reader.GetInt64(1));
+            while (await reader.ReadAsync(token))
+            {
+                receipts.Add(reader.GetString(0), reader.GetInt64(1));
+                recent |= reader.GetBoolean(2);
+            }
         }
         if (receipts.Count == 0) return null;
         int[]? revisions = null;
@@ -108,7 +113,7 @@ public static class Recordings
         var pending = receipts.GetValueOrDefault("received_unvalidated");
         var rejected = receipts.GetValueOrDefault("rejected") + receipts.GetValueOrDefault("failed");
         return new { recordingId = recording, allBatchesPresent = allPresent, closed, droppedRecords = drops,
-            status = pending > 0 ? "pending" : rejected > 0 || drops > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
+            status = pending > 0 ? (recent ? "pending" : "incomplete") : rejected > 0 || drops > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
             validatedBatches = count, revisions, receipts, fromMs = from, untilMs = until, durationMs = until - from,
             recordCount = records, spawnedEntityCount = entityCount, recordTypes = types, playerNames, metadata };
     }

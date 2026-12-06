@@ -66,7 +66,7 @@
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
       <div class="play-filters"><input type="search" maxlength="200" id="playSearch" aria-label="Search plays" placeholder="Search plays">
         <select id="playDates" aria-label="Filter plays by date"><option value="">All dates</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option></select>
-        <select id="playStatus" aria-label="Filter plays by status"><option value="">All statuses</option><option value="completed">Completed</option><option value="running">In progress</option><option value="interrupted">Interrupted</option><option value="crashed">Crashed</option><option value="recorded">Recorded</option></select>
+        <select id="playStatus" aria-label="Filter plays by status"><option value="">All statuses</option><option value="completed">Completed</option><option value="running">In progress</option><option value="interrupted">Interrupted</option><option value="incomplete">Incomplete</option><option value="crashed">Crashed</option><option value="recorded">Recorded</option></select>
       </div>
     </header>
     <table id="playsTable" aria-labelledby="playsHeading"><thead><tr><th scope="col">Date</th><th scope="col">Duration</th><th scope="col">Players</th><th scope="col">Status</th><th scope="col">Outcome</th></tr></thead><tbody id="sessions"></tbody></table>

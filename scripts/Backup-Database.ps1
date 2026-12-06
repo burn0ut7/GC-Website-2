@@ -1,4 +1,4 @@
-param([string]$Destination, [switch]$External)
+param([string]$Destination, [switch]$External, [string]$ArchivePath)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Local-Database.ps1')
 $root=Get-WebsiteDataRoot
@@ -41,6 +41,12 @@ try {
     & (Join-Path $bin 'pg_restore.exe') --list $temp | Out-Null
     if($LASTEXITCODE -ne 0){throw 'Backup archive could not be read.'}
     [IO.File]::Move($temp,$file)
+    if (!$ArchivePath) { $ArchivePath = $env:Ingest__ArchivePath }
+    if (!$ArchivePath -and $config.Ingest.ArchivePath) { $ArchivePath = $config.Ingest.ArchivePath }
+    if (!$ArchivePath -and !$External -and !$legacy) { $ArchivePath = Join-Path $root 'archive' }
+    if ($ArchivePath) {
+        & (Join-Path $PSScriptRoot 'Backup-CaptureArchive.ps1') -Dump $file -ArchivePath $ArchivePath -BackupRoot $Destination -Bin $bin
+    }
     Write-Host "Database backup: $file"
     Write-Host 'Copy this file off-host with the archive, maps, key ring and private configuration listed in Administration > Storage and backups.'
 } finally {

@@ -1,6 +1,8 @@
 # Four-stream mission pipeline
 
-The website worker owns private delivery and projection; the public website never reads a game profile. Lobby2 publishes closed files followed by literal `.ready` markers. The worker archives the original bytes and commits a PostgreSQL receipt before removing a marker. It retains every source payload. The game holds no SQL credentials and clients make no integration calls.
+The website worker owns private delivery and projection; the public website never reads a game profile. Lobby2 publishes closed files followed by literal `.ready` markers. The worker archives the original bytes and commits a PostgreSQL receipt before removing a marker. It retains source payloads until the managed backup job verifies coverage and reconciles acknowledged files. The game holds no SQL credentials and clients make no integration calls.
+
+Sessions reporting running or pregame become incomplete after 30 minutes without a new receipt from a linked stream. This is a capture status based on website receipt time. A fresh upload can reopen the session and a terminal history report supersedes the timeout. An interrupted, crashed or completed history report keeps its recorded state. Recording receipts awaiting validation also stop displaying pending after 30 minutes of silence. The worker continues processing late data.
 
 ## Enable on a test profile
 

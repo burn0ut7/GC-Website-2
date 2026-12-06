@@ -38,10 +38,24 @@ internal static class MissionSessionLinks
         SELECT h.server_id,h.mission_id,h.started_at,h.metadata,h.world_resource,
             CASE WHEN c.matches=1 THEN c.id END catalog_id,
             CASE WHEN c.matches=1 THEN c.reason WHEN c.matches>1 THEN 'ambiguous' ELSE 'unmatched' END link_status,
-            CASE WHEN h.metadata->>'status' IN ('running','completed','interrupted','crashed') THEN h.metadata->>'status'
+            CASE WHEN h.metadata->>'status' IN ('completed','interrupted','crashed') THEN h.metadata->>'status'
+                 WHEN coalesce(h.metadata->>'status','') IN ('running','pregame','') AND activity.last_received <= now()-interval '30 minutes' AND (h.metadata->>'status' IN ('running','pregame') OR
+                     (NOT EXISTS (SELECT FROM gc.telemetry_batches t WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id AND t.closed)
+                      AND NOT EXISTS (SELECT FROM gc.mission_batches b WHERE b.server_id=h.server_id AND b.mission_id=h.mission_id AND b.finished)))
+                 THEN 'incomplete'
+                 WHEN h.metadata->>'status' IN ('running','pregame') THEN 'running'
                  WHEN EXISTS (SELECT 1 FROM gc.telemetry_batches t WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id AND t.record_count>0)
                  THEN 'recorded' END play_status
         FROM keys h LEFT JOIN LATERAL (
+            SELECT max(last_received) last_received FROM (
+                SELECT max(received_at) last_received FROM gc.ingest_receipts
+                WHERE server_id=h.server_id AND stream IN ('history','stats','session') AND recording_id=h.mission_id
+                UNION ALL
+                SELECT max(r.received_at) FROM gc.ingest_receipts r
+                WHERE r.server_id=h.server_id AND r.stream='telemetry' AND r.recording_id IN
+                    (SELECT t.recording_id FROM gc.telemetry_batches t WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id)
+            ) receipts
+        ) activity ON true LEFT JOIN LATERAL (
             SELECT id,reason,count(*) OVER (PARTITION BY priority,listed) matches FROM (
                 SELECT m.id,m.listed,match.priority,match.reason
                 FROM catalog m CROSS JOIN LATERAL (

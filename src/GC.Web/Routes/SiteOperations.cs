@@ -32,6 +32,16 @@ internal static class SiteOperations
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/capture", async (NpgsqlDataSource db,CancellationToken ct) =>
+        {
+            var page = JsonSerializer.SerializeToElement(await MissionCatalog.Sessions(db,null,null,0,ct,status:"incomplete"));
+            var sessions = page.GetProperty("sessions");
+            if (sessions.GetArrayLength()==0) return Results.Ok(new { incompleteOnPage=0 });
+            var sample = sessions[0];
+            var detail = JsonSerializer.SerializeToElement(await GameRecords.Session(db,sample.GetProperty("serverId").GetGuid(),
+                sample.GetProperty("missionId").GetGuid(),ct));
+            return Results.Ok(new { incompleteOnPage=sessions.GetArrayLength(),detailStatus=detail.GetProperty("status") });
+        });
         group.MapGet("/diagnostics/admin-audit", CheckAdminAudit);
         group.MapGet("/diagnostics/aar-replay", CheckAarReplay);
         group.MapGet("/diagnostics/playback/{server:guid}/{recording:guid}", CheckPlayback);

@@ -146,7 +146,7 @@ internal static class Diagnostics
     {
         var rows = new List<Activity>();
         var query = new EventLogQuery("Application", PathType.LogName,
-            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 112]]") { ReverseDirection = true };
+            $"*[System[Provider[@Name='{source}'] and EventID >= 100 and EventID <= 114]]") { ReverseDirection = true };
         using var reader = new EventLogReader(query);
         while (rows.Count < 30)
         {
@@ -175,6 +175,9 @@ internal static class Diagnostics
             101 => "Update failed",
             110 => "Website update requested",
             111 => "Website restart requested",
+            113 when System.Text.RegularExpressions.Regex.IsMatch(value, @"^Capture snapshot verified\. Reconciled \d+ backed-up profile payloads\.$") => value,
+            113 => "Capture snapshot verified",
+            114 => "Capture backup or profile reconciliation failed",
             112 => "Full checkout launch completed" + revision,
             102 => "Updater started",
             103 => "Switching website release" + revision,
