@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=recording-fit-1";
+} from "./playback-model.mjs?v=opening-scene-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -377,6 +377,7 @@ async function load(recording, selectedSummary) {
       for (const id of model.actors.keys())
         if (!previousActors.has(id) && preferences.unitEnabled(id)) enabled.add(id);
       $("timeline").style.setProperty("--buffered", part.complete ? "100%" : timelinePercent(loadedUntil));
+      draw();
       if (!first && !part.complete && performance.now() < nextPanelUpdate) continue;
       nextPanelUpdate = performance.now() + 500;
       renderMapFactions();
@@ -408,6 +409,11 @@ async function load(recording, selectedSummary) {
         : `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`,
     );
     if (document.body.hasAttribute("data-viewer-check")) {
+      drawNow();
+      const openingMap = visibleMapState(model, $("mapFaction").value, clock);
+      const openingFrame = {elapsedMs:clock - info.fromMs, playing, units:hitActors.length,
+        markers:openingMap?.markers.length ?? 0, shapes:openingMap?.shapes.length ?? 0,
+        firstLayerOffsetsMs:[...model.mapStates.values()].map(rows => rows[0].timeMs - info.fromMs)};
       seek(info.untilMs);
       const identities = new Set(), named = new Set();
       for (const actor of model.actors.values()) for (const {data} of actor.states) {
@@ -449,7 +455,7 @@ async function load(recording, selectedSummary) {
       $("fit").click();
       Object.assign(recordingFit, {view:{...view}, overviewScale:minimumMapScale(), map:mapConfig?.bounds});
       await fetch("/render/check", {method:"POST", signal, body:JSON.stringify({
-        recordingFit, players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
+        openingFrame, recordingFit, players:{recorded:identities.size,named:named.size}, vehicleLabels, mapLayers, ruhaPreviews, loadedCount, playheadMs:clock - info.fromMs, durationMs:info.durationMs,
         colors:Object.fromEntries([...model.factions].map(key => [key, colorFor(key)]))
       })});
       return;

@@ -155,6 +155,7 @@ export function buildModel(records, players = []) {
 export function appendRecords(model, rows) {
   const { actors, mapStates, shots, events, explosions, gaps, pendingContacts } = model;
   let previous = model.previous;
+  if (rows.length) model.startMs ??= rows[0].timeMs;
   for (const row of rows) {
     if (previous && row.sequence > previous.sequence + 1) {
       const gap = { type: "gap", sequence: previous.sequence + 1, timeMs: previous.timeMs,
@@ -277,7 +278,10 @@ export function actorAt(
   interpolate = true,
   includeDespawn = false,
 ) {
-  if (time < actor.spawn.timeMs) return null;
+  if (time < actor.spawn.timeMs) {
+    if (!openingObservation(model, actor.spawn, time)) return null;
+    time = actor.spawn.timeMs;
+  }
   const { data, status, despawn, wasPlayer } =
     actor.states[latest(actor.states, time)];
   const dead = status === "dead";
@@ -498,10 +502,18 @@ export function bounds(model, report) {
     : [0, 0, 1000, 1000];
 }
 
+// The server samples the opening scene over several ticks. Use only the
+// first observation in its opening second, and never backfill across a gap.
+function openingObservation(model, row, time) {
+  return time >= model.startMs && row.timeMs <= model.startMs + 1000 &&
+    !model.gaps.some(g => g.data.fromMs < row.timeMs && g.data.untilMs > time);
+}
+
 export function mapStateAt(model, faction, time) {
   const states = model.mapStates.get(faction) ?? [];
   const index = latest(states, time);
-  return index < 0 ? null : states[index].data;
+  if (index >= 0) return states[index].data;
+  return states.length && openingObservation(model, states[0], time) ? states[0].data : null;
 }
 
 
