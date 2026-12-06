@@ -98,7 +98,7 @@ jobs:
             exit 0
           fi
           if [[ "$OPERATION" == check-aar-replay ]]; then
-            curl -sS --max-time 110 -H "Authorization: Bearer $token" "$audience/diagnostics/aar-replay" | jq -e '. as $r | $r, ($r.videoBytes > 0 and $r.videoBytes <= 10000000)'
+            curl -sS --max-time 110 -H "Authorization: Bearer $token" "$audience/diagnostics/aar-replay" | jq -e '. as $r | $r, ($r.videoBytes > 0 and $r.videoBytes <= 20000000)'
             exit 0
           fi
           if [[ "$OPERATION" == diagnostics ]]; then report; exit 0; fi

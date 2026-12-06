@@ -1615,7 +1615,6 @@ async function renderVideo(automatic) {
     const { exportVideo } = await import("./playback-video.mjs");
     const blob = await exportVideo({
       durationMs: summary.untilMs - start, speed, signal, progress,
-      byteLimit: automatic ? 10_000_000 : undefined,
       async prepare(w, h) {
         width = canvas.width = background.width = output.width = w;
         height = canvas.height = background.height = output.height = h;

@@ -9,9 +9,11 @@ unit, marker, and terrain filters. Exporting or canceling restores the camera
 and playback position.
 
 Encoding runs locally in a browser with WebCodecs H.264 support. The exporter
-adjusts resolution, frame rate, and bitrate to the video duration, checks the
-finished MP4 against a 20,000,000-byte limit, and retries oversized encodes at
-lower bitrates. If the recording still exceeds the limit, choose a faster speed.
+uses the same 20,000,000-byte ceiling for downloads and automatic Discord
+replays. It measures the finished MP4 and tries higher detail and frame rates
+when there is room, up to 1080p at 60 fps on supported encoders. If the next
+pass exceeds the ceiling, it keeps the last version that fit. Each pass uses
+the selected playback speed.
 
 ## Progressive loading
 

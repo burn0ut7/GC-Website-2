@@ -11,7 +11,7 @@ namespace GC.Web;
 
 internal static class AarReplayRenderer
 {
-    private const int UploadBytes=10_000_000;
+    private const int UploadBytes=20_000_000;
 
     internal static string? EncoderBrowser(IConfiguration config) =>
         new[]{config["Replay:BrowserPath"],Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Google","Chrome","Application","chrome.exe"),
