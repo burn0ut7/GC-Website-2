@@ -61,10 +61,11 @@ try {
     if ($managed) {
         if (!$config.Storage.Managed -and (Test-Path $workerConfig) -and (Get-Content -LiteralPath $workerConfig -Raw | ConvertFrom-Json).ConnectionStrings.Gc) { throw 'An existing worker database connection was found. Set the matching website connection or clear both to use the managed database.' }
         $storage = Get-WebsiteDataRoot
-        if ($ReleasePackage) {
+        if ($iisTarget) {
             $gameRunning = @(Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue).Count -gt 0
             Write-Host "Game server running before website database setup: $gameRunning"
-            foreach ($path in (Get-ManagedPostgresLog $storage),(Join-Path $storage 'postgres-diagnostic.log')) {
+            $logPaths = @((Get-ManagedPostgresLog $storage),(Join-Path $storage 'postgres.log'),(Join-Path $storage 'postgres-diagnostic.log'))
+            foreach ($path in ($logPaths | Select-Object -Unique)) {
                 $name = [IO.Path]::GetFileName($path)
                 if (Test-Path -LiteralPath $path) {
                     $tail = Get-Content -LiteralPath $path -Tail 80 -ErrorAction Continue
@@ -83,6 +84,18 @@ try {
             $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port}
             & (Join-Path $PSScriptRoot 'Install-IisUpdates.ps1') -SiteName $iisTarget.Name -PublicOrigin 'https://new.globalconflicts.net' -Checkout $root @updateOptions
             $updatesInstalled = $true
+        }
+        if ($ReleasePackage) {
+            # The watchdog executes its installed copy even after the checkout has advanced.
+            $installed = Join-Path $env:ProgramFiles "GC Website Updates\$($iisTarget.Name)\Recover-ManagedPostgres.ps1"
+            $staged = "$installed.$([guid]::NewGuid()).tmp"
+            try {
+                [IO.File]::Copy((Join-Path $PSScriptRoot 'Recover-ManagedPostgres.ps1'), $staged)
+                [IO.File]::Replace($staged, $installed, "$staged.previous")
+            } finally {
+                [IO.File]::Delete($staged)
+                [IO.File]::Delete("$staged.previous")
+            }
         }
         $connections = Initialize-LocalDatabase $storage (Join-Path $setupBuild 'GC.Web.dll') $DatabaseSettings
     }

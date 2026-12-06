@@ -170,7 +170,9 @@ function Test-IsolatedPostgres($bin, $root) {
         } else { Write-Warning "Retained the isolated test directory at $probe." }
     }
 }
-function Write-PostgresCrashDiagnostic($bin, $root) {
+function Write-PostgresCrashDiagnostic($bin, $root, [switch]$IsolationTest) {
+    Write-Host "Game server running during diagnostic: $([bool](Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue))"
+    Get-Content -LiteralPath (Join-Path $root 'postgres-recovery-error.log') -ErrorAction SilentlyContinue
     $logFile = Get-ManagedPostgresLog $root
     $lastCrash = Get-Content -LiteralPath $logFile -Tail 120 -ErrorAction SilentlyContinue |
         Select-String -Pattern 'process(?: \(PID \d+\))? was terminated by exception 0x[0-9A-Fa-f]+' | Select-Object -Last 1
@@ -181,6 +183,8 @@ function Write-PostgresCrashDiagnostic($bin, $root) {
             Where-Object { $_.Message -and $_.Message.IndexOf($exe, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
             Select-Object -First 1
         if ($event) { Write-Host $event.Message }
+    }
+    if ($IsolationTest) {
         try { Test-PostgresRuntime $bin $root } catch { Write-Warning "PostgreSQL runtime check: $($_.Exception.Message)" }
         try { Test-IsolatedPostgres $bin $root } catch { Write-Warning "Isolation result: $($_.Exception.Message)" }
     }
