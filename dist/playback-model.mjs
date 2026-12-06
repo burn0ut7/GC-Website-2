@@ -143,8 +143,8 @@ export function latest(rows, time) {
   }
   return lo - 1;
 }
-export function buildModel(records, players = []) {
-  const model = { actors: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
+export function buildModel(records, players = [], startMs) {
+  const model = { startMs, actors: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
     explosions: [], events: [], gaps: [], factions: new Set(), previous: null,
     names: new Map(players.map(p => [p.identity, p.name])) };
   appendRecords(model, [...records].sort((a,b) => a.sequence - b.sequence));

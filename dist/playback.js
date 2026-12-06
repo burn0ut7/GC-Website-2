@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=opening-scene-1";
+} from "./playback-model.mjs?v=timeline-origin-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -336,7 +336,7 @@ async function load(recording, selectedSummary) {
         for (const event of batch) rows.push(event);
       }
       if (rows.length !== info.recordCount) throw new Error("Incomplete replay data.");
-      model = buildModel(rows, players);
+      model = buildModel(rows, players, info.fromMs);
       enabled = new Set(model.actors.keys());
       renderFactions();
       renderMapFactions();
@@ -370,7 +370,7 @@ async function load(recording, selectedSummary) {
       if (signal.aborted) return;
       const first = !model;
       const previousActors = new Set(model?.actors.keys() ?? []);
-      if (first) model = buildModel([], players);
+      if (first) model = buildModel([], players, info.fromMs);
       appendRecords(model, part.rows);
       loadedUntil = part.until;
       loadedCount = part.count;
