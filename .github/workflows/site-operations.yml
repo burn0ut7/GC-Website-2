@@ -167,8 +167,10 @@ jobs:
               fi
               if [[ "$OPERATION" == update ]]; then
                 failure=$(report | jq -r --arg since "$request_time" --arg revision "${GITHUB_SHA:0:8}" '
+                  ([.events[] | select(.id == 103 and .timeUtc >= $since and (.description | endswith($revision)))] | first) as $started |
                   [.events[] | select(.timeUtc >= $since and
-                    ((.id == 105 and (.description | endswith($revision))) or
+                    ((.id == 101 and $started != null and .timeUtc >= $started.timeUtc) or
+                     (.id == 105 and (.description | endswith($revision))) or
                      (.id == 101 and (.description | startswith("Managed PostgreSQL recovery")))))]
                   | first | .description // empty' || true)
                 if [[ -n "$failure" ]]; then echo "::error::$failure"; exit 1; fi

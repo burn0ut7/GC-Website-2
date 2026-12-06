@@ -125,6 +125,61 @@ function Stop-OwnedCluster {
     if ((Get-ClusterStatus) -ne 3) { throw 'PostgreSQL could not confirm shutdown of the website cluster.' }
 }
 
+function Start-ClusterProcess([int]$StartPort) {
+    $options = "-p $StartPort -h 127.0.0.1"
+    $argsList = @('-D',('"'+$data+'"'),'-l',('"'+$serverLog+'"'),'-o',('"'+$options+'"'),'-t','60','-w','start')
+    $start = Start-Process $ctl -ArgumentList $argsList -WindowStyle Hidden -RedirectStandardError $controlLog -PassThru
+    try {
+        if (!$start.WaitForExit(65000)) { throw "pg_ctl did not return within 65 seconds. See $controlLog and $serverLog." }
+    } finally { $start.Dispose() }
+}
+
+function New-StartupLog {
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $DataRoot 'postgres-logs'))
+    return Join-Path $folder.FullName ('gc-startup-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fffffff') + '.log')
+}
+
+function Test-FailedStartup {
+    $tail = @(Get-Content -LiteralPath $serverLog -Tail 120 -ErrorAction SilentlyContinue)
+    # Ignore old failures once a later startup has succeeded.
+    $lastStart = ($tail | Select-String 'LOG:  starting PostgreSQL ' | Select-Object -Last 1).LineNumber
+    if (!$lastStart) { $lastStart = 1 }
+    $lastRun = $tail | Select-Object -Skip ($lastStart-1)
+    return ($lastRun -match 'terminated by exception 0xC0000005') -and ($lastRun -match 'shutting down due to startup process failure')
+}
+
+function Complete-IsolatedRecovery([int]$Port) {
+    # The local Port parameter makes the ownership checks validate the temporary
+    # endpoint as well as the data directory, executable and process start time.
+    $status = Get-ClusterStatus
+    if ($status -eq 3) {
+        Write-Host "Recovering the existing website database on isolated loopback port $Port. Log: $serverLog"
+        Start-ClusterProcess $Port
+        if ((Get-ClusterStatus) -eq 3 -and (Select-String -LiteralPath $controlLog -Quiet -Pattern 'could not open log file')) {
+            $serverLog = New-StartupLog
+            Write-Host "Retrying isolated recovery with log $serverLog"
+            Start-ClusterProcess $Port
+        }
+        $status = Get-ClusterStatus
+    }
+    if ($status -ne 0) { throw "Isolated PostgreSQL recovery failed (status $status). See $controlLog and $serverLog." }
+    Assert-ClusterOwner
+    # Observe the postmaster's startup status without creating client backends.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $marker = @(Get-Content -LiteralPath $pidFile -TotalCount 8 -ErrorAction SilentlyContinue)
+        if ($marker.Count -ge 8 -and $marker[7].Trim() -eq 'ready') {
+            Assert-ClusterOwner
+            & $ctl -D $data -m fast -t 60 -w stop
+            if ($LASTEXITCODE -ne 0 -or (Get-ClusterStatus) -ne 3) { throw 'Isolated recovery did not confirm a clean shutdown.' }
+            Write-Host 'PostgreSQL completed isolated recovery and a clean shutdown.'
+            return
+        }
+        if ((Get-ClusterStatus) -ne 0) { throw "PostgreSQL exited during isolated recovery. See $serverLog." }
+        Start-Sleep -Seconds 1
+    } while ($timer.Elapsed.TotalSeconds -lt 60)
+    throw 'PostgreSQL is still recovering on its isolated port. The watchdog will check again.'
+}
 $failureLog = Join-Path $DataRoot 'postgres-recovery-error.log'
 $controlLog = Join-Path $DataRoot 'postgres-control.log'
 try {
@@ -137,6 +192,25 @@ try {
         }
     } until ($guard)
     $serverLog = Get-ManagedPostgresLog $DataRoot
+    $recoveryPortFile = Join-Path $DataRoot 'postgres-isolated.port'
+    $status = Get-ClusterStatus
+    if ($status -eq 3 -and (Test-FailedStartup) -and !(Test-Path -LiteralPath $recoveryPortFile)) {
+        $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        try { $socket.Start(); $freePort = $socket.LocalEndpoint.Port } finally { $socket.Stop() }
+        if ($freePort -eq $Port) { throw 'The isolated port matched the website port. Retry recovery.' }
+        [IO.File]::WriteAllText($recoveryPortFile,"$freePort")
+    }
+    if (Test-Path -LiteralPath $recoveryPortFile) {
+        $isolatedPort = [int](Get-Content -LiteralPath $recoveryPortFile -Raw)
+        if ($isolatedPort -lt 1 -or $isolatedPort -gt 65535 -or $isolatedPort -eq $Port) { throw 'Invalid isolated recovery port.' }
+        if ($status -eq 3 -and [IO.Path]::GetDirectoryName($serverLog) -ne (Join-Path $DataRoot 'postgres-logs')) {
+            $serverLog = New-StartupLog
+        }
+        # A previous launcher may have finished the handoff before this run.
+        $runningPort = if ($status -eq 0) { (Get-Content -LiteralPath $pidFile -TotalCount 4)[3] }
+        if ($runningPort -eq "$Port") { Assert-ClusterOwner } else { Complete-IsolatedRecovery $isolatedPort }
+        [IO.File]::Delete($recoveryPortFile)
+    }
     for ($attempt=0; $attempt -le 2; $attempt++) {
         $status = Get-ClusterStatus
         if ($status -eq 0) {
@@ -155,29 +229,25 @@ try {
             Clear-OrphanedListener
             if (Test-PortOccupied) { throw "Port $Port is occupied. Check the listening process on the game host." }
         }
+        if ([IO.Path]::GetDirectoryName($serverLog) -eq (Join-Path $data 'log')) {
+            $serverLog = New-StartupLog
+        }
         Write-Host "Starting the website PostgreSQL cluster (attempt $($attempt+1) of 2)..."
         # pg_ctl redirects the database server to its own log. Capture the controller's
         # stderr separately, including errors that happen before postgres can log.
-        $argsList = @('-D',('"'+$data+'"'),'-l',('"'+$serverLog+'"'),'-o',('"-p '+$Port+' -h 127.0.0.1"'),'-t','60','-w','start')
-        # In Windows PowerShell 5.1 the returned ExitCode can be null even after
-        # pg_ctl succeeds. Decide by observing this cluster on the next pass.
-        $start = Start-Process $ctl -ArgumentList $argsList -WindowStyle Hidden -RedirectStandardError $controlLog -PassThru
-        try {
-            if (!$start.WaitForExit(65000)) { throw "pg_ctl did not return within 65 seconds. See $controlLog and $serverLog." }
-            if ((Get-ClusterStatus) -eq 3) {
-                $detail = (Get-Content -LiteralPath $controlLog -Tail 4) -join ' '
-                Write-Warning "Website PostgreSQL exited during startup. $detail"
-                if ($attempt -eq 0 -and $detail -match 'could not open log file') {
-                    # A stale handle or file ACL can prevent pg_ctl from opening the previous log.
-                    # Use the cluster's private log directory and retain the old file for diagnostics.
-                    $folder = [IO.Directory]::CreateDirectory((Join-Path $data 'log'))
-                    $name = 'gc-startup-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fffffff') + '.log'
-                    $serverLog = Join-Path $folder.FullName $name
-                    Write-Host "Retrying with PostgreSQL log $serverLog"
-                }
-                Start-Sleep -Seconds 2
+        Start-ClusterProcess $Port
+        if ((Get-ClusterStatus) -eq 3) {
+            $detail = (Get-Content -LiteralPath $controlLog -Tail 4) -join ' '
+            Write-Warning "Website PostgreSQL exited during startup. $detail"
+            if ($attempt -eq 0 -and $detail -match 'could not open log file') {
+                # A stale handle or file ACL can prevent pg_ctl from opening the previous log.
+                # Keep writable logs outside PGDATA, which crash recovery opens for fsync.
+                $serverLog = New-StartupLog
+                Write-Host "Retrying with PostgreSQL log $serverLog"
             }
-        } finally { $start.Dispose() }
+            Start-Sleep -Seconds 2
+        }
+
     }
 } catch {
     ('{0:u} {1}' -f (Get-Date), $_.Exception.Message) | Set-Content -LiteralPath $failureLog -ErrorAction SilentlyContinue
