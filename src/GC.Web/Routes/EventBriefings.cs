@@ -137,7 +137,7 @@ internal static class EventBriefings
                 or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsShared.imageset"
             && m.Size is >=1 and <=2048 && m.MinSize is >=0 and <=512 && m.Rotation is >=-360 and <=360 && Color(m.Color))
             && e.Shapes is {Length:<=384} && e.Shapes.All(s=>s!=null && s.Source=="tilw" && s.Points is {Length:>=4 and <=8192}
-            && s.Points.Length%2==0 && (!s.Closed || s.Points.Length>=6) && s.Points.All(Coordinate) && s.Width is >=1 and <=100 && Color(s.LineColor) && Color(s.FillColor));
+            && s.Points.Length%2==0 && (!s.Closed || s.Points.Length>=6) && s.Points.All(Coordinate) && s.Width is >=0 and <=112.5 && Color(s.LineColor) && Color(s.FillColor));
     }
 
     private static async Task<IResult> Save(HttpContext http,Guid id,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf,Edit? edit,Assignment? assignment)

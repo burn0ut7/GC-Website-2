@@ -19,7 +19,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
     data=await response.json();
   } catch(error) {status.textContent=error.message;return;}
-  let dirty=false,busy=false,gesture=null;
+  let dirty=false,busy=false,gesture=null,draft=null,hover=null;
   const picker=byId('briefingFaction'), tool=byId('briefingTool'), symbols=byId('briefingSymbol');
   const list=byId('placedItems');
   byId('briefingMission').textContent=data.title;
@@ -35,7 +35,8 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   status.textContent=initialText+(data.canEdit?'':' · View only');
   function preview() {
     setState({markers:[...data.initialMarkers,...data.markers],
-      shapes:[...data.initialShapes,...data.shapes,...(gesture?.stroke?[gesture.stroke]:[])],
+      shapes:[...data.initialShapes,...data.shapes,...(draft?[{...draft,points:hover?[...draft.points,...hover]:draft.points,
+        lineColor:draft.closed?draft.fillColor:draft.lineColor,width:draft.closed?2:draft.width}]:[])],
       markersAvailable:true,drawingsAvailable:true});
   }
   function changed() {
@@ -70,7 +71,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     for(const slot of data.slots) commander.add(new Option(slotTitle(slot),slot.index,false,slot.index===data.commander));
     byId('commandTools').hidden=false;
     byId('setCommander').onclick=async()=>{
-      if(!commander.value || busy || dirty) {status.textContent='Select a command slot and save any edits first.';return;}
+      if(!commander.value || busy || dirty || draft) {status.textContent='Select a command slot and save any edits first.';return;}
       lock(true);
       try {await write('/commander',{slot:Number(commander.value)});location.reload();}
       catch(error) {status.textContent=error.message;lock(false);}
@@ -83,7 +84,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   void loadTerrain({metadata:{world:data.world},terrain:data.terrain});
   if(!data.canEdit) return;
   tools.hidden=false;
-  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(dirty || draft){e.preventDefault();e.returnValue='';}});
   for(const [title,resource,names] of [['Reforger',nativeSet,nativeMarkers],["Woody’s USSR tactical graphics",woodySet,woodyMarkers],
     ...Object.entries(groupMarkers).map(([side,names])=>[side+' group symbols','UI/Textures/GroupManagement/FlagIcons/GroupFlags'+side+'.imageset',names])]) {
     const group=document.createElement('optgroup');
@@ -103,8 +104,10 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     const placing=tool.value==='marker',drawing=['line','area'].includes(tool.value);
     byId('markerOptions').hidden=!placing;
     byId('strokeOptions').hidden=!drawing;
-    byId('colorField').hidden=!(placing||drawing);
-    byId('toolHint').textContent=placing?'Click the map to place a marker.':drawing?'Drag on the map to draw. Release to finish.':'';
+    byId('colorField').hidden=!placing;
+    byId('strokeWidthField').hidden=tool.value!=='line';
+    resetDraft();
+    byId('toolHint').textContent=placing?'Click the map to place a marker.':drawing?'Click each vertex. Press Enter to finish or Escape to cancel.':'';
     canvas.style.cursor=tool.value==='pan'?'grab':'crosshair';
   };
   for(const slot of data.slots.filter(s=>s.index!==data.commander)) {
@@ -119,7 +122,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     changed();
   };
   save.onclick=async()=>{
-    if(busy || gesture) return;
+    if(busy || gesture!==null || draft) return;
     lock(true);
     try {
       await write('',{markers:data.markers,shapes:data.shapes,grants:data.grants});
@@ -137,37 +140,61 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
       if(!busy && e.isPrimary) callback(e);
     },true);
   }
-  capture('pointerdown',e=>{
-    if(e.button!==0) return;
-    if([...tools.querySelectorAll('input[type="number"]')].some(el=>!el.reportValidity())) return;
-    canvas.setPointerCapture(e.pointerId);
-    gesture={id:e.pointerId};
-    if(tool.value!=='marker') gesture.stroke={source:'tilw',points:point(e),width:byId('strokeWidth').valueAsNumber,
-      closed:tool.value==='area',inverted:false,worldWidth:false,lineColor:color(255),fillColor:tool.value==='area'?color(64):0};
-  });
-  function sample(e) {
-    const stroke=gesture?.stroke;
-    if(!stroke || stroke.points.length>=8192) return;
-    const [x,z]=point(e),p=stroke.points;
-    if(x!==p.at(-2)||z!==p.at(-1)) p.push(x,z);
+  function draftControls() {
+    byId('undoPoint').disabled=!draft?.points.length;
+    byId('finishStroke').disabled=!draft || draft.points.length<(draft.closed?6:4);
+    save.disabled=!dirty || Boolean(draft);
   }
-  capture('pointermove',e=>{if(gesture?.id===e.pointerId && gesture.stroke){sample(e);preview();}});
+  function resetDraft() {
+    draft=null;hover=null;gesture=null;
+    draftControls();preview();
+  }
+  function finish() {
+    if(byId('finishStroke').disabled) return;
+    data.shapes.push(draft);
+    resetDraft();changed();
+  }
+  function undoPoint() {
+    if(!draft) return;
+    draft.points.splice(-2);
+    if(!draft.points.length) resetDraft();
+    else {draftControls();preview();}
+  }
+  byId('finishStroke').onclick=finish;
+  byId('undoPoint').onclick=undoPoint;
+  canvas.addEventListener('keydown',e=>{
+    if(!draft) return;
+    if(e.key==='Escape') resetDraft();
+    else if(e.key==='Enter') finish();
+    else if(e.key==='Backspace') undoPoint();
+    else return;
+    e.preventDefault();
+  });
+  capture('pointerdown',e=>{
+    if(e.button!==0 || [...tools.querySelectorAll('input[type="number"]')].some(el=>!el.reportValidity())) return;
+    canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(e.pointerId);
+    gesture=e.pointerId;
+  });
+  capture('pointermove',e=>{if(draft){hover=point(e);preview();}});
   capture('pointerup',e=>{
-    if(gesture?.id!==e.pointerId) return;
-    if(gesture.stroke) {
-      sample(e);
-      const stroke=gesture.stroke;
-      gesture=null;
-      if(stroke.points.length<(stroke.closed?6:4)){preview();return;}
-      data.shapes.push(stroke);
-    } else {
-      gesture=null;
+    if(gesture!==e.pointerId) return;
+    gesture=null;
+    if(tool.value==='marker'){
       data.markers.push({...symbol(),position:locationAt(e),label:byId('markerLabel').value,
         rotation:byId('markerRotation').valueAsNumber,size:byId('markerSize').valueAsNumber,minSize:0,
         worldScale:byId('worldSize').checked,color:color(255)});
+      changed();return;
     }
-    changed();
+    const closed=tool.value==='area';
+    const tint=Number(byId('strokeAlpha').value)*0x1000000+Number(byId('strokeColor').value);
+    draft??={source:'tilw',points:[],closed,inverted:false,worldWidth:!closed,
+      width:closed?0:0.5*byId('strokeWidth').valueAsNumber**2,lineColor:closed?0:tint,fillColor:closed?tint:0};
+    const [x,z]=point(e);
+    if(x!==draft.points.at(-2)||z!==draft.points.at(-1)) draft.points.push(x,z);
+    hover=null;draftControls();preview();
+    if(draft.points.length>=256) finish();
   });
-  capture('pointercancel',()=>{gesture=null;preview();});
+  capture('pointercancel',()=>{gesture=null;});
   refreshItems();
 }
