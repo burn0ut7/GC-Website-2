@@ -2,7 +2,7 @@
 // unit selections stay in browser storage so every request need not carry them.
 export function playbackPreferences(doc = document, storage = null) {
   if (!storage) try { storage = localStorage; } catch {}
-  const cookieName = 'gc_playback_filters_v1';
+  const cookieName = doc.getElementById('briefingTools') ? 'gc_briefing_filters_v1' : 'gc_playback_filters_v1';
   let state = {};
   try { state = JSON.parse(decodeURIComponent(doc.cookie.split('; ').find(x => x.startsWith(cookieName+'='))?.slice(cookieName.length+1) || '{}')); } catch {}
   if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
@@ -22,6 +22,7 @@ export function playbackPreferences(doc = document, storage = null) {
   }
   // Start the new edge controls with both panels open; remember subsequent choices.
   if (state.panelControlsVersion !== 2) { state.panels = {}; state.panelControlsVersion = 2; }
+  if (doc.getElementById('briefingTools')) state.panels = {...state.panels, filters:false};
   const workspace = doc.querySelector('.workspace');
   const panelButtons = [...doc.querySelectorAll('[data-panel-toggle]')];
   function applyPanels() {

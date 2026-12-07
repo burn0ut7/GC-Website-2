@@ -196,5 +196,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     if(draft.points.length>=256) finish();
   });
   capture('pointercancel',()=>{gesture=null;});
+  tool.value='marker';
+  tool.onchange();
   refreshItems();
 }

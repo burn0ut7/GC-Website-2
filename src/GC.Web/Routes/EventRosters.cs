@@ -86,6 +86,8 @@ internal static class EventRosters
             return Results.Ok(missions);
         }).RequireAuthorization(EventManagementRequirement.Policy);
         app.MapGet("/api/events/{id:guid}/roster", Read);
+        app.MapGet("/api/events/{id:guid}/roster/changes", (Guid id, CancellationToken ct) =>
+            Results.ServerSentEvents(EventRosterChanges.Subscribe(id,ct)));
         app.MapPut("/api/events/{id:guid}/roster/{slot:int}/lock", SetLock)
             .RequireAuthorization(EventManagementRequirement.Policy);
         app.MapPost("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,
@@ -124,8 +126,8 @@ internal static class EventRosters
         var roster=RosterMetadata.Resolve(rows.GetString(2), rows.GetString(9), rows.GetString(10),rows.GetString(11), rows.IsDBNull(12) ? null : rows.GetString(12));
         using var claims=JsonDocument.Parse(rows.GetString(8));
         var mine=claims.RootElement.EnumerateObject().Where(p=>p.Value.GetProperty("mine").GetBoolean()).Select(p=>int.Parse(p.Name)).FirstOrDefault(-1);
-        var briefingFactions=EventBriefings.VisibleFactions(roster,rows.GetString(13),mine,canManage);
-        return Results.Ok(new {briefingFactions,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
+        var (briefingFactions,editBriefingFaction)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage);
+        return Results.Ok(new {briefingFactions,editBriefingFaction,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
             open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
     }
@@ -160,6 +162,7 @@ internal static class EventRosters
         update.Parameters.AddWithValue(NpgsqlDbType.Jsonb,roster.ToJsonString());
         await update.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
+        EventRosterChanges.Publish(id);
         return Results.NoContent();
     }
 
@@ -191,6 +194,7 @@ internal static class EventRosters
         if(await change.ExecuteNonQueryAsync(ct)==0 && !leave)
             return Results.Conflict(new {error="That slot is taken or you already hold a slot in this event."});
         await tx.CommitAsync(ct);
+        EventRosterChanges.Publish(id);
         return Results.NoContent();
     }
 }

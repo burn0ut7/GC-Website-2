@@ -49,7 +49,7 @@ internal static class EventBriefings
         await using var query=new NpgsqlCommand("""
             SELECT e.roster_mission,e.roster_title,e.revision,e.roster::text,e.briefings::text,
                 m.metadata #>> '{data,world}',m.metadata #>> '{repositoryFacts,terrain,name}',
-                m.metadata #>> '{snapshot,briefingLayers}',coalesce(r.slot_no,-1),coalesce(m.world_guid,'')
+                m.metadata #>> '{snapshot,briefingLayers}',coalesce(r.slot_no,-1),coalesce(m.world_guid,''),(m.metadata #> '{data,generated,playerSlots}')::text
             FROM gc.community_events e JOIN gc.catalog_missions m ON m.id=e.roster_mission
             LEFT JOIN gc.event_reservations r ON r.event_id=e.id AND r.user_id=$2 WHERE e.id=$1
             """+(tx is null ? "" : " FOR UPDATE OF e"),conn,tx);
@@ -57,19 +57,19 @@ internal static class EventBriefings
         query.Parameters.AddWithValue(user);
         await using var row=await query.ExecuteReaderAsync(http.RequestAborted);
         if(!await row.ReadAsync(http.RequestAborted)) return null;
-        var roster=RosterMetadata.Resolve(row.GetString(3),row.GetString(9),"{}","{}");
+        var roster=RosterMetadata.Resolve(row.GetString(3),row.GetString(9),"{}","{}",row.IsDBNull(10)?null:row.GetString(10));
         var slots=ReadSlots(roster);
         return new(row.GetGuid(0),row.GetString(1),row.GetInt32(2),row.IsDBNull(5)?"":row.GetString(5),
             row.IsDBNull(6)?"":row.GetString(6),slots,row.GetInt32(8),staff,JsonNode.Parse(row.GetString(4))!.AsObject(),
             row.IsDBNull(7)?null:JsonNode.Parse(row.GetString(7)) as JsonArray);
     }
 
-    internal static string[] VisibleFactions(JsonArray roster,string boards,int mine,bool staff)
+    internal static (string[] Visible,string? Editable) Access(JsonArray roster,string boards,int mine,bool staff)
     {
-        if(!staff && mine<0) return [];
+        if(!staff && mine<0) return ([],null);
         var slots=ReadSlots(roster);
         var c=new Context(Guid.Empty,"",0,"","",slots,mine,staff,JsonNode.Parse(boards)!.AsObject(),null);
-        return c.Factions.Where(c.CanRead).ToArray();
+        return (c.Factions.Where(c.CanRead).ToArray(),c.Factions.FirstOrDefault(c.CanEdit));
     }
 
     private static List<Slot> ReadSlots(JsonArray roster) => roster.Select((s,i)=>
@@ -103,7 +103,7 @@ internal static class EventBriefings
             var context=await Load(http,id,conn,null,staff);
             if(context==null) return Results.NotFound();
             var factions=context.Factions.Where(context.CanRead).ToArray();
-            faction??=factions.FirstOrDefault();
+            faction??=factions.FirstOrDefault(context.CanEdit) ?? factions.FirstOrDefault();
             if(faction==null || !factions.Contains(faction)) return Results.Forbid();
             var board=context.Get(faction);
             var seed=context.Initial?.OfType<JsonObject>().Where(x=>x["factions"] is JsonArray keys &&

@@ -12,6 +12,12 @@ function node(tag, text) {
   return el;
 }
 let selectedFaction;
+function briefingLink(faction,editable) {
+  const link=node('a',editable?'Edit briefing markers':'View faction briefing');
+  link.className='briefing-action';
+  link.href='/events/'+section.dataset.event+'/briefing?faction='+encodeURIComponent(faction);
+  return link;
+}
 const loadoutSet = 'UI/Textures/DeployMenu/LoadoutIcons/LoadoutIcons.imageset';
 const roleSymbols = {
   'Squad Leader':'Leader_Squad', 'Section Commander':'Leader_Squad', 'Section 2IC':'Leader_Team',
@@ -67,6 +73,8 @@ function slotRow(slot, index, mine) {
     button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
     row.append(button);
   }
+  if (claim?.mine && state.editBriefingFaction && (slot.faction || slot.loadoutFaction)===state.editBriefingFaction)
+    detail.append(briefingLink(state.editBriefingFaction,true));
   if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
   return row;
 }
@@ -158,14 +166,17 @@ function render() {
     login.href='/login?returnUrl='+encodeURIComponent(location.pathname);
     header.append(login);
   }
-  if (state.briefingFactions?.includes(selectedFaction)) {
-    const briefing=node('a','Open faction briefing');
-    briefing.href=location.pathname+'/briefing?faction='+encodeURIComponent(selectedFaction);
-    choices.append(briefing);
-  }
+  const visible=state.briefingFactions || [];
+  const target=state.editBriefingFaction || (visible.includes(selectedFaction)?selectedFaction:visible[0]);
+  const action=document.getElementById('briefing-action');
+  action.replaceChildren();
+  if(target) action.append(briefingLink(target,target===state.editBriefingFaction));
   content.replaceChildren(header,choices,cards);
 }
+let loading=false,queued=false,live;
 async function refresh() {
+  if (loading) {queued=true;return;}
+  loading=true;
   clearTimeout(refreshTimer);
   try {
     const response = await fetch(endpoint,{cache:'no-store'});
@@ -180,10 +191,13 @@ async function refresh() {
     message.textContent='Roster unavailable. Retrying…';
     message.dataset.retry='1';
   } finally {
-    let delay=30000;
+    loading=false;
+    const followup=queued;
+    queued=false;
+    let delay=live?.readyState===1 ? 30000 : 4000;
     if (state?.gate === 'scheduled' && !state.ended && !state.open && Date.parse(state.unlockAt)>Date.now())
       delay=Math.min(delay,Date.parse(state.unlockAt)-Date.now()+100);
-    refreshTimer=setTimeout(refresh,delay);
+    refreshTimer=setTimeout(refresh,followup?0:delay);
   }
 }
 async function change(slot, method, suffix='', params='') {
@@ -201,4 +215,9 @@ async function change(slot, method, suffix='', params='') {
   } catch (error) {message.textContent=error.message;}
   finally {await refresh(); pending=false;}
 }
+if (typeof EventSource==='function') {
+  live=new EventSource(endpoint+'/changes');
+  live.onmessage=refresh;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh();});
 refresh();
