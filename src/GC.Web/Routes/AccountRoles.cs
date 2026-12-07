@@ -138,6 +138,12 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     {
         var ids = new List<string?>();
         var names = new List<string>();
+        AddEventStaffRoles(ids, names);
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token, knownRoles);
+    }
+
+    private void AddEventStaffRoles(List<string?> ids, List<string> names)
+    {
         void AddRole(string setting, params string[] aliases)
         {
             if (configuration[setting] is { Length: > 0 } id) ids.Add(id);
@@ -147,14 +153,18 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
         AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
-        return ResolveRoleIds(ids, names.ToArray(), fresh, token, knownRoles);
     }
 
-    internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
+    internal Task<string[]> MissionLaunchIds(bool fresh, CancellationToken token)
     {
-        var ids=new List<string?> { configuration["Discord:DeveloperRoleId"], configuration["MissionLaunch:RoleId"] };
+        var ids = new List<string?> { configuration["MissionLaunch:RoleId"] };
         ids.AddRange(configuration.GetSection("MissionLaunch:RoleIds").Get<string[]>() ?? []);
-        return ResolveRoleIds(ids,["Developer","Admin","Game Master","Game Masters","Arma GM"],fresh,token);
+        // Existing launch grants by name also apply when staff roles are pinned by ID.
+        var names = new List<string> { "Developer", "Admin", "Game Master", "Game Masters", "Arma GM" };
+        AddEventStaffRoles(ids, names);
+        if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staffId) ids.Add(staffId);
+        else names.Add("Staff");
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
     }
 
     private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token,Role[]? knownRoles=null)
