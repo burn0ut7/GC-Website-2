@@ -25,7 +25,7 @@ internal static class EventBriefings
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
     internal sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
-        int Mine,bool Staff,JsonObject Boards,JsonArray? Initial)
+        int Mine,bool Staff,JsonObject Boards,JsonArray? Initial,JsonArray? Roster=null)
     {
         internal IEnumerable<string> Factions => Slots.Select(s=>s.Faction).Where(f=>f.Length>0).Distinct();
         internal IEnumerable<JsonObject> Seed(string faction) =>
@@ -81,7 +81,7 @@ internal static class EventBriefings
         var slots=ReadSlots(roster);
         return new(row.GetGuid(0),row.GetString(1),row.GetInt32(2),row.IsDBNull(5)?"":row.GetString(5),
             row.IsDBNull(6)?"":row.GetString(6),slots,row.GetInt32(8),staff,JsonNode.Parse(row.GetString(4))!.AsObject(),
-            row.IsDBNull(7)?null:JsonNode.Parse(row.GetString(7)) as JsonArray);
+            row.IsDBNull(7)?null:JsonNode.Parse(row.GetString(7)) as JsonArray,roster);
     }
 
     internal static (string[] Visible,string? Editable,int[] Grants) Access(JsonArray roster,string boards,int mine,bool staff)

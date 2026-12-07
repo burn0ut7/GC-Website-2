@@ -91,6 +91,11 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .group-controls {margin:.75rem 0 1rem;}
 .group-controls :is(button,input),.mission-roster select {background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.45rem .65rem;max-width:100%;}
 .group-controls button[aria-pressed=true] {background:var(--ink);color:var(--bg);}
-.group-restore {border:1px dashed var(--line);padding:.6rem;}
-.mission-roster li[draggable=true] {cursor:grab;}
-.custom-group {overflow-wrap:anywhere;}
+.formation-section {grid-column:1/-1;border-left:2px solid var(--line);padding-left:.8rem;}
+.formation-section>.event-heading {justify-content:flex-start;gap:.75rem;}
+.formation-section>.event-heading h3 {margin:0;}
+.event-heading[draggable=true],.formation-handle {cursor:grab;}
+.event-heading .formation-handle,.formation-drop {background:var(--panel);color:var(--ink);padding:.35rem .6rem;border:1px solid var(--line);}
+.formation-drop {display:none;border-style:dashed;}
+.moving-formation .formation-drop {display:block;}
+.formation-drop.over,.formation-drop:focus-visible {outline:2px solid currentColor;}

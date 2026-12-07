@@ -1,4 +1,3 @@
-import {organizeSquads} from './roster-organization.mjs';
 import {factionColor} from './playback-model.mjs';
 import {actorIcon} from './playback-icons.mjs';
 const section = document.getElementById('event-roster');
@@ -16,23 +15,84 @@ let drag=null;
 function editableGroups() {
   return organizing && (state.canManage || state.editBriefingFaction===selectedFaction);
 }
-function factionGroups() { return (state.groups || []).filter(group=>group.faction===selectedFaction); }
-function moveSlot(slot,from,group) {
-  return change('groups','POST','','',{action:'move',slot,from,group,faction:selectedFaction});
+function tree() { return state.formations[selectedFaction]; }
+function editGroup(action,fields={}) {
+  return change('groups','POST','','',{action,faction:selectedFaction,version:tree().version,...fields});
 }
-function dropZone(element,target) {
-  element.ondragover=e=>{
-    if(!drag || drag.faction!==selectedFaction || drag.from===target) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect='move';
+let picked=null;
+function canDrop(id,parent,before) {
+  if(!id || id===before) return false;
+  for(let current=parent;current;current=tree().nodes.find(n=>n.id===current)?.parent) {
+    if(current===id) return false;
+  }
+  return true;
+}
+function place(id,parent,before) {
+  if(!editableGroups() || !canDrop(id,parent,before)) return;
+  picked=null;drag=null;
+  void editGroup('move',{source:id,parent,before});
+  render();
+}
+function dropButton(label,parent,before=null) {
+  const button=node('button',label);
+  button.type='button';button.className='formation-drop';
+  button.disabled=Boolean(picked && !canDrop(picked,parent,before));
+  button.onclick=()=>place(picked,parent,before);
+  button.ondragover=e=>{
+    if(!canDrop(drag,parent,before)) return;
+    e.preventDefault();button.classList.add('over');e.dataTransfer.dropEffect='move';
   };
-  element.ondrop=e=>{
-    if(!drag || drag.faction!==selectedFaction || drag.revision!==state.revision) return;
-    e.preventDefault();
-    const {slot,from}=drag;
-    drag=null;
-    if(from!==target) void moveSlot(slot,from,target);
-  };
+  button.ondragleave=()=>button.classList.remove('over');
+  button.ondrop=e=>{e.preventDefault();button.classList.remove('over');place(drag,parent,before);};
+  return button;
+}
+function renderFormation(unit,children,mine) {
+  const card=node('section','');
+  card.className=unit.kind==='squad'?'roster-group':'roster-formation formation-section';
+  const heading=node('div','');heading.className='event-heading';
+  const title=node('h3',unit.name);
+  heading.append(title);
+  if(editableGroups()) {
+    const handle=node('button',picked===unit.id?'Cancel move':'Move');
+    handle.type='button';handle.className='formation-handle';
+    handle.setAttribute('aria-label','Move '+unit.name);
+    handle.setAttribute('aria-pressed',String(picked===unit.id));
+    handle.onclick=()=>{picked=picked===unit.id?null:unit.id;render();};
+    // Drag only the heading. Descendant formations and slot controls have their own interactions.
+    heading.draggable=true;
+    heading.ondragstart=e=>{
+      drag=unit.id;picked=null;
+      content.classList.add('moving-formation');
+      content.querySelectorAll('.formation-drop:disabled').forEach(button=>button.disabled=false);
+      e.dataTransfer.setData('text/plain',unit.id);e.dataTransfer.effectAllowed='move';
+    };
+    heading.ondragend=()=>{drag=null;content.classList.remove('moving-formation');render();};
+    heading.append(handle);
+    card.append(dropButton('Place before '+unit.name,unit.parent,unit.id));
+    if(unit.kind==='group' && !unit.slots.length && !children.has(unit.id)) {
+      const remove=node('button','Remove group');remove.type='button';
+      remove.onclick=()=>editGroup('remove',{source:unit.id});heading.append(remove);
+    }
+  }
+  card.append(heading);
+  const first=state.slots[unit.slots[0]];
+  if(first && unit.kind==='squad') {
+    if(state.canManage) heading.append(lockButton('squad',unit.slots[0],first.squadLocked,unit.name));
+    else if(first.squadLocked) heading.append(node('small','Squad locked'));
+    if(first.groupDescription) card.append(node('p',first.groupDescription));
+  }
+  if(unit.slots.length) {
+    const list=node('ul','');list.className='mission-roster';
+    for(const index of unit.slots) list.append(slotRow(state.slots[index],index,mine));
+    card.append(list);
+  }
+  if(children.has(unit.id)) {
+    const grid=node('div','');grid.className='roster-groups';
+    for(const child of children.get(unit.id)) grid.append(renderFormation(child,children,mine));
+    card.append(grid);
+  }
+  if(editableGroups() && unit.kind!=='squad') card.append(dropButton('Place inside '+unit.name,unit.id));
+  return card;
 }
 function groupControls() {
   const controls=node('div','');
@@ -40,7 +100,7 @@ function groupControls() {
   const toggle=node('button',organizing?'Done organizing':'Organize groups');
   toggle.type='button';
   toggle.setAttribute('aria-pressed',String(organizing));
-  toggle.onclick=()=>{ organizing=!organizing; render(); content.querySelector('.group-controls button').focus(); };
+  toggle.onclick=()=>{ organizing=!organizing;picked=null;drag=null;render(); content.querySelector('.group-controls button').focus(); };
   controls.append(toggle);
   if(!organizing) return controls;
   const form=document.createElement('form');
@@ -51,36 +111,13 @@ function groupControls() {
   form.append(input,node('button','Create group'));
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(await change('groups','POST','','',{action:'create',faction:selectedFaction,name:input.value})) {
+    if(await editGroup('create',{name:input.value})) {
       groupName=''; const field=content.querySelector('.group-controls input');
       if(field) field.value='';
     }
   };
-  const restore=node('span','Drop here to restore mission grouping');
-  restore.className='group-restore';
-  dropZone(restore,null);
-  controls.append(form,restore);
+  controls.append(form,node('small',picked?'Choose where to place the selected formation.':'Drag a heading or choose Move to place a formation.'));
   return controls;
-}
-function customCard(group,mine) {
-  const card=node('section','');
-  card.className='roster-group custom-group';
-  const header=node('div','');header.className='event-heading';
-  header.append(node('h3',group.name));
-  if(editableGroups()) {
-    dropZone(card,group.id);
-    if(!group.slots.length) {
-      const remove=node('button','Remove group');remove.type='button';
-      remove.onclick=()=>change('groups','POST','','',{action:'remove',group:group.id,faction:selectedFaction});
-      header.append(remove);
-    }
-  }
-  card.append(header);
-  const list=node('ul','');list.className='mission-roster';
-  for(const index of group.slots) list.append(slotRow(state.slots[index],index,mine,group.id));
-  card.append(list);
-  if(!group.slots.length) card.append(node('p',editableGroups()?'Drag a slot here':'No slots assigned'));
-  return card;
 }
 function briefingLink(faction) {
   const link=node('a','Open faction briefing');
@@ -110,7 +147,7 @@ function lockButton(scope,index,locked,label) {
   return button;
 }
 
-function slotRow(slot, index, mine, group=null) {
+function slotRow(slot, index, mine) {
   const row = document.createElement('li');
   const symbol = roleSymbols[slot.name];
   const icon = actorIcon(slot) || (symbol && actorIcon({
@@ -155,55 +192,16 @@ function slotRow(slot, index, mine, group=null) {
     };
     detail.append(button);
   }
-  if(editableGroups()) {
-    row.draggable=true;
-    row.ondragstart=e=>{
-      drag={slot:index,from:group,faction:selectedFaction,revision:state.revision};
-      e.dataTransfer.effectAllowed='move';
-      e.dataTransfer.setData('text/plain',String(index));
-    };
-    row.ondragend=()=>{drag=null;};
-    const select=document.createElement('select');
-    select.setAttribute('aria-label','Move '+slot.name+' to group');
-    select.add(new Option('Mission grouping',''));
-    for(const target of factionGroups()) select.add(new Option(target.name,target.id));
-    select.value=group || '';
-    select.onchange=async()=>{ if(!await moveSlot(index,group,select.value || null)) select.value=group || ''; };
-    detail.append(select);
-  }
   if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
   return row;
-}
-
-function squadCard(members, mine, sectionTitle) {
-  const {slot} = members[0];
-  const card = document.createElement('section');
-  card.className = 'roster-group';
-  const heading = document.createElement('div');
-  heading.className = 'event-heading';
-  const name = slot.callsign || slot.group || 'Ungrouped slots';
-  heading.append(node(sectionTitle ? 'h4' : 'h3',name));
-  if (state.canManage) heading.append(lockButton('squad',members[0].index,slot.squadLocked,name));
-  else if (slot.squadLocked) heading.append(node('small','Squad locked'));
-  card.append(heading);
-  if (slot.groupDescription && slot.groupDescription !== sectionTitle) card.append(node('p',slot.groupDescription));
-  const list = document.createElement('ul');
-  list.className = 'mission-roster';
-  for (const {slot,index} of members) list.append(slotRow(slot,index,mine));
-  card.append(list);
-  return card;
 }
 
 function render() {
   if (!state.editBriefingFaction) managingAccess=false;
   const factions = new Map();
-  state.slots.forEach((slot, index) => {
+  state.slots.forEach(slot => {
     const key = slot.faction || slot.loadoutFaction || '';
-    if (!factions.has(key)) factions.set(key, {name:slot.factionName, color:factionColor(key,{[key]:slot.factionColor}), groups:new Map()});
-    const groups = factions.get(key).groups;
-    const id = slot.squadId ?? JSON.stringify([slot.group,slot.callsign]);
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push({slot,index});
+    if (!factions.has(key)) factions.set(key, {name:slot.factionName, color:factionColor(key,{[key]:slot.factionColor})});
   });
   if (!factions.has(selectedFaction)) {
     const ownIndex=Object.keys(state.claims).find(index=>state.claims[index].mine);
@@ -222,7 +220,7 @@ function render() {
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
       if(key!==state.editBriefingFaction) managingAccess=false;
-      if(key!==selectedFaction){organizing=false;groupName='';drag=null;}
+      if(key!==selectedFaction){organizing=false;groupName='';drag=null;picked=null;}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -242,25 +240,16 @@ function render() {
   const selectedColor = factions.get(selectedFaction)?.color;
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
-  const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
-  const custom=factionGroups();
-  const assigned=new Set(custom.flatMap(group=>group.slots));
-  if(custom.length) {
-    const grid=node('div','');grid.className='roster-groups';
-    for(const group of custom) grid.append(customCard(group,mine));
-    cards.append(grid);
+  const children=new Map();
+  for(const unit of tree()?.nodes || []) {
+    if(!children.has(unit.parent)) children.set(unit.parent,[]);
+    children.get(unit.parent).push(unit);
   }
-  const sections = organizeSquads(squads.map(members=>members.filter(({index})=>!assigned.has(index))).filter(members=>members.length));
-  for (const {title, squads: groups} of sections) {
-    const section = document.createElement('section');
-    section.className = 'roster-formation';
-    if (title) section.append(node('h3',title));
-    const grid = document.createElement('div');
-    grid.className = 'roster-groups';
-    for (const members of groups) grid.append(squadCard(members,mine,title));
-    section.append(grid);
-    cards.append(section);
-  }
+  const roots=node('div','');roots.className='roster-groups';
+  for(const unit of children.get(null) || []) roots.append(renderFormation(unit,children,mine));
+  cards.append(roots);
+  if(editableGroups()) cards.append(dropButton('Place last at faction level',null));
+  content.classList.toggle('moving-formation',Boolean(editableGroups() && (picked || drag)));
   const header = document.createElement('div');
   header.className = 'event-heading';
   const mission = node('a',state.mission);
@@ -311,7 +300,7 @@ async function refresh() {
     const latest = await response.json();
     const json = JSON.stringify(latest);
     state = latest;
-    if (json !== signature) { render(); signature=json; }
+    if (json !== signature) { picked=null;drag=null;render(); signature=json; }
     if (message.dataset.retry) { message.textContent=''; delete message.dataset.retry; }
   } catch {
     message.textContent='Roster unavailable. Retrying…';
