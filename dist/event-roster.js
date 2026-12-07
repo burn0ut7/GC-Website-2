@@ -109,7 +109,10 @@ function render() {
   const selectedColor = factions.get(selectedFaction)?.color;
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
-  for (const members of factions.get(selectedFaction)?.groups.values() || []) {
+  const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
+  if (squads.every(members => Number.isInteger(members[0].slot.squadOrder)))
+    squads.sort((a,b) => a[0].slot.squadOrder - b[0].slot.squadOrder);
+  for (const members of squads) {
     const {slot} = members[0];
     const card = document.createElement('section');
     card.className = 'roster-group';

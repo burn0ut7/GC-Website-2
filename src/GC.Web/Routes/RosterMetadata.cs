@@ -61,7 +61,12 @@ internal static class RosterMetadata
                 }
                 slot["name"] = Label(slot["name"], "Unspecified role");
                 slot["roleDescription"] = Label(slot["roleDescription"]);
-                slot["callsign"] = Label(slot["callsign"], Text(info?["callsign"]));
+                var callsign = Label(slot["callsign"], Text(info?["callsign"]));
+                if (info?["previousCallsign"] is JsonValue previous && callsign == Text(previous))
+                    callsign = Text(info["callsign"]);
+                slot["callsign"] = callsign;
+                if (slot["squadOrder"] is null && info?["squadOrder"] is JsonValue order)
+                    slot["squadOrder"] = order.DeepClone();
                 slot["groupDescription"] = Label(slot["groupDescription"], Text(info?["description"]));
             }
         }
