@@ -111,8 +111,8 @@ internal static class EventRosters
         Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user);
         await using var cmd=db.CreateCommand($$"""
             SELECT roster_mission,roster_title,roster::text,slot_gate,unlock_at,e.revision,{{GateOpen}},ends_at<=clock_timestamp(),
-                   (SELECT coalesce(jsonb_object_agg(r.slot_no,jsonb_build_object('name',CASE WHEN $3 OR r.user_id=$2 THEN coalesce(i.display_name,'Member') ELSE 'Reserved' END,'mine',r.user_id=$2)),jsonb_build_object())::text
-                    FROM gc.event_reservations r LEFT JOIN gc.external_identities i ON i.user_id=r.user_id AND i.provider='discord' WHERE r.event_id=e.id),
+                   (SELECT coalesce(jsonb_object_agg(r.slot_no,jsonb_build_object('name',coalesce(p.display_name,gc.member_name(r.user_id)),'mine',r.user_id=$2)),jsonb_build_object())::text
+                    FROM gc.event_reservations r LEFT JOIN gc.account_preferences p ON p.user_id=r.user_id WHERE r.event_id=e.id),
                    coalesce(m.world_guid,''),coalesce(m.metadata #> '{data,factionNames}', '{}')::text,coalesce(m.metadata #> '{data,factionColors}','{}')::text,({{CatalogSlots}})::text,
                    (SELECT coalesce(jsonb_object_agg(key,jsonb_build_object('commander',value->'commander','grants',value->'grants')),'{}')::text
                     FROM jsonb_each(e.briefings) WHERE $3 OR EXISTS(SELECT FROM gc.event_reservations mine WHERE mine.event_id=e.id AND mine.user_id=$2)),e.roster_groups::text
