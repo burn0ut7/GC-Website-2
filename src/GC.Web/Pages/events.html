@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Events — Global Conflicts</title><link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/events.css">
+</head>
+<body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
+<main class="site-page">
+<div class="event-heading"><h1>Events</h1><button class="btn" id="create" hidden>Create event</button></div>
+<section id="next" hidden aria-labelledby="next-title"><span class="event-label">Next event</span><h2 id="next-title"><a id="next-link"></a></h2><div id="countdown" role="timer" aria-label="Time until next event"></div></section>
+<p id="status" role="status">Loading schedule…</p>
+<section id="live" hidden><h2>Happening now</h2><div></div></section>
+<section id="upcoming" hidden><h2>Upcoming</h2><div></div></section>
+<details id="past" hidden><summary>Past events</summary><div></div></details>
+<dialog id="editor" aria-labelledby="editor-title"><form id="event-form">
+<h2 id="editor-title">Create event</h2>
+<label>Title<input name="title" required maxlength="120"></label>
+<label>Event type<input name="kind" required maxlength="48" list="kinds"></label>
+<datalist id="kinds"><option>Operation</option><option>Training</option><option>Community</option></datalist>
+<fieldset><legend id="zone"></legend>
+<label>Starts<input name="startsAt" type="datetime-local" required></label>
+<label>Ends<input name="endsAt" type="datetime-local" required></label></fieldset>
+<p id="error" role="alert"></p><div class="actions"><button type="button" id="remove" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button class="btn" type="submit">Save</button></div>
+</form></dialog>
+</main><script src="/schedule.js"></script><script type="module" src="/events.js"></script></body></html>

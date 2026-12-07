@@ -10,7 +10,7 @@
   // These public destinations ship with the header, so opening Explore needs no network round trip.
   const publicPages=[
     {label:'Home',href:'/'}, {label:'Account',href:'/account.html'},
-    {label:'After Action Report',href:'/aar'}, {label:'Donations',href:'/donations.html'},
+    {label:'Events',href:'/events'}, {label:'After Action Report',href:'/aar'}, {label:'Donations',href:'/donations.html'},
     {label:'Wiki',href:'https://github.com/Global-Conflicts-ArmA/gc-reforger-missions/wiki'}
   ];
   function render(pages){

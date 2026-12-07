@@ -26,6 +26,8 @@ public sealed class MapManagementRequirement : AdministratorRequirement
 
 public sealed class SessionDeletionRequirement : AdministratorRequirement { public const string Policy = "delete-sessions"; }
 
+public sealed class EventManagementRequirement : AdministratorRequirement { public const string Policy = "manage-events"; }
+
 public sealed class MissionLaunchRequirement : AdministratorRequirement { }
 
 // Resolve authority on every request; no privileged role is cached in the login cookie.
@@ -52,6 +54,13 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         {
             var refresh = context.Resource is HttpContext request && (HttpMethods.IsDelete(request.Request.Method) || HttpMethods.IsPut(request.Request.Method));
             var ids = await services.GetRequiredService<AccountRoles>().SessionDeletionIds(refresh, cancellation);
+            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
+            return;
+        }
+        if (requirement is EventManagementRequirement)
+        {
+            var refresh = context.Resource is HttpContext request && !HttpMethods.IsGet(request.Request.Method);
+            var ids = await services.GetRequiredService<AccountRoles>().EventManagerIds(refresh, cancellation);
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;
         }

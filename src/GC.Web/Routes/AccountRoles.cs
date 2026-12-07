@@ -132,6 +132,21 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         ids.Add(developer);
     }
 
+    internal Task<string[]> EventManagerIds(bool fresh, CancellationToken token)
+    {
+        var ids = new List<string?>();
+        var names = new List<string>();
+        void AddRole(string setting, params string[] aliases)
+        {
+            if (configuration[setting] is { Length: > 0 } id) ids.Add(id);
+            else names.AddRange(aliases);
+        }
+        AddRole("Discord:AdminRoleId", "Admin");
+        AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
+        AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
+    }
+
     internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)
     {
         var ids=new List<string?> { configuration["Discord:DeveloperRoleId"], configuration["MissionLaunch:RoleId"] };

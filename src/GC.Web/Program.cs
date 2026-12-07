@@ -173,6 +173,7 @@ app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
 app.UseDefaultFiles();
 app.UseStaticFiles();
 Identity.Map(app);
+CommunityEvents.Map(app);
 AdminData.Map(app);
 Diagnostics.Map(app);
 SiteOperations.Map(app);
