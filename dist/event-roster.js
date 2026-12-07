@@ -320,7 +320,8 @@ const roleSymbols = {
   'Light AT Rifleman':'Anti_Tank', 'Radio Operator':'Radio_Operator', 'Sharpshooter':'Sharpshooter',
   'Rifleman':'Rifleman', 'Senior Rifleman':'Rifleman', 'Grenadier':'Grenadier',
   'Rifleman, SRAAW(L)':'Anti_Tank', 'Rifleman, SRAAW(M)':'Anti_Tank', 'Rifleman, SRAAW(M) Asst.':'Ammo_Bearer',
-  'Crewman (Commander)':'Crew', 'Crewman (Gunner)':'Crew', 'Crewman (Driver)':'Driver'
+  'Crewman':'Crew', 'Naval Infantry Crewman':'Crew',
+  'Crewman (Commander)':'Leader_Team', 'Crewman (Gunner)':'Sharpshooter', 'Crewman (Driver)':'Driver'
 };
 
 function lockButton(scope,index,locked,label) {
