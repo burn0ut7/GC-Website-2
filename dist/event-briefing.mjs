@@ -187,7 +187,9 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   function panel(title,marker) {
     field('popupTitle').textContent=title;popup.hidden=false;
     field('markerOptions').hidden=!marker;field('strokeOptions').hidden=marker;
-    field('deleteMarker').hidden=!selected;field('placeMarker').hidden=!anchor;field('touchDrawing').hidden=true;
+    field('deleteSelection').hidden=!selected && !stroke;
+    field('deleteSelection').textContent=stroke?(stroke.closed?'Delete shape':'Delete line'):'Delete marker';
+    field('placeMarker').hidden=!anchor;field('touchDrawing').hidden=true;
     field('drawingActions').hidden=!draft;
     field('rotationOptions').hidden=Boolean(draft);
     field('geometrySizeField').hidden=!stroke;
@@ -306,16 +308,17 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       field('touchShape').onclick=()=>startStroke(anchor.position,true);
     }
   }
-  function deleteSelectedMarker() {
-    if(!selected || busy) return;
-    const markers=selected.sourceKey?data.initialMarkers:data.markers;
-    const index=markers.indexOf(selected);
+  function deleteSelection() {
+    const item=selected || stroke;
+    if(!item || busy) return;
+    const items=stroke?data.shapes:selected.sourceKey?data.initialMarkers:data.markers;
+    const index=items.indexOf(item);
     if(index<0) return;
-    if(selected.sourceKey) markerChanged({deleted:true});
-    markers.splice(index,1);
+    if(selected?.sourceKey) markerChanged({deleted:true});
+    items.splice(index,1);
     closePanel();changed();
   }
-  field('deleteMarker').onclick=deleteSelectedMarker;
+  field('deleteSelection').onclick=deleteSelection;
   field('placeMarker').onclick=()=>{
     if(!anchor || !field('markerSize').reportValidity() || !field('markerRotation').reportValidity()) return;
     selected=anchor;anchor=null;data.markers.push(selected);showMarker(selected);changed();
@@ -325,8 +328,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   window.addEventListener('blur',()=>{if(modifier) closePanel();});
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape' && !popup.hidden) closePanel();
-    else if(e.key==='Delete' && selected && !busy && !e.repeat && !e.isComposing &&
-      (e.target===canvas || e.target===list || e.target===document.body || e.target===field('deleteMarker'))) deleteSelectedMarker();
+    else if(e.key==='Delete' && (selected || stroke) && !busy && !e.repeat && !e.isComposing &&
+      (e.target===canvas || e.target===list || e.target===document.body || e.target===field('deleteSelection'))) deleteSelection();
     else if(e.target===canvas && draft && e.key==='Enter') finish();
     else if(e.target===canvas && draft && e.key==='Backspace') field('undoPoint').click();
     else return;
