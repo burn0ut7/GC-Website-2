@@ -237,6 +237,7 @@ async function start() {
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
     mapNames=maps;
     $('detail').hidden=false;
+    void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     await showMission(mission);
   } catch(e) {
     $('status').textContent=e.message;

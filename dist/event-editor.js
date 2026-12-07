@@ -2,14 +2,41 @@ export function eventEditor(afterSave) {
   const byId = id => document.getElementById(id);
   const form = byId('event-form');
   const editor = byId('editor');
-  const slotOption = byId('use-slots');
-  const slotNames = form.elements.reservedSlots;
-  function showSlotNames() {
-    byId('slot-names').hidden = !slotOption.checked;
-    slotNames.disabled = !slotOption.checked;
-    slotNames.required = slotOption.checked;
+  const mission = byId('roster-mission');
+  const gate = byId('slot-gate');
+  const unlock = byId('unlock-at');
+  let generation = 0;
+  function showGate() {
+    const selected = mission.value && mission.value !== 'none' && mission.value !== 'legacy';
+    byId('roster-access').hidden = !selected;
+    const scheduled = selected && gate.value === 'scheduled';
+    byId('unlock-field').hidden = !scheduled;
+    unlock.required = Boolean(scheduled);
   }
-  slotOption.onchange = showSlotNames;
+  mission.onchange = gate.onchange = showGate;
+  async function loadMissions(event) {
+    const request = ++generation;
+    const current = event?.slotSettings;
+    mission.replaceChildren(new Option('No mission slots', 'none'));
+    if (current?.missionId) mission.add(new Option(current.missionName, current.missionId));
+    else if (event?.reservedSlots?.length) mission.add(new Option('Keep existing slots', 'legacy'));
+    mission.value = current?.missionId || (event?.reservedSlots?.length ? 'legacy' : 'none');
+    gate.value = current?.gate || 'locked';
+    unlock.value = current?.unlockAt ? localInput(current.unlockAt) : '';
+    showGate();
+    try {
+      const response = await fetch('/api/events/roster-missions', {cache:'no-store'});
+      if (!response.ok) throw Error();
+      const rows = await response.json();
+      if (request !== generation) return;
+      for (const row of rows) {
+        if (row.id !== current?.missionId) mission.add(new Option(row.name + ' (' + row.slots + ' slots)', row.id));
+      }
+      if (!rows.length) byId('error').textContent = 'No published missions with slot metadata are available.';
+    } catch {
+      if (request === generation) byId('error').textContent = 'Mission list unavailable. Reopen the editor to retry.';
+    }
+  }
   let edited = null;
   let busy = false;
   function localInput(value) {
@@ -27,19 +54,23 @@ export function eventEditor(afterSave) {
       for (const key of ['title','kind','description']) form.elements[key].value = event[key] ?? '';
       for (const key of ['startsAt','endsAt']) form.elements[key].value = localInput(event[key]);
     }
-    slotOption.checked = Boolean(event?.reservedSlots?.length);
-    slotNames.value = (event?.reservedSlots ?? []).join('\n');
-    showSlotNames();
+    loadMissions(event);
     editor.showModal();
   }
   async function submit(method) {
     if (busy) return;
     const payload = Object.fromEntries(new FormData(form));
     if (method !== 'DELETE') {
-      payload.reservedSlots = slotOption.checked ? slotNames.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean) : [];
-      if (slotOption.checked && !payload.reservedSlots.length) {
-        byId('error').textContent = 'Enter at least one slot name.';
-        return;
+      if (mission.value !== 'legacy') {
+        const missionId = mission.value === 'none' ? null : mission.value;
+        const scheduled = missionId && gate.value === 'scheduled';
+        if (scheduled && (!unlock.value || localInput(new Date(unlock.value)) !== unlock.value)) {
+          byId('error').textContent = 'Choose a valid local unlock time.';
+          return;
+        }
+        payload.slotSettings = {missionId, gate:missionId ? gate.value : 'locked',
+          unlockAt:scheduled ? new Date(unlock.value).toISOString() : null};
+        payload.reservedSlots = [];
       }
       for (const key of ['startsAt','endsAt']) {
         const input = payload[key];
@@ -88,5 +119,5 @@ export function eventEditor(afterSave) {
   }
   byId('remove').onclick = () => deleteEvent(edited);
   form.onsubmit = event => { event.preventDefault(); submit(edited ? 'PUT' : 'POST'); };
-  return {openEditor, deleteEvent};
+  return {openEditor};
 }

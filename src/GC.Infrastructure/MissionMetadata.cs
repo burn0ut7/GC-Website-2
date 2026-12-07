@@ -238,7 +238,8 @@ public static class MissionMetadata
             slots.Add(new JsonObject {
                 ["group"] = row.Text("m_sGroup"), ["index"] = Integer(row, "m_iIndex"),
                 ["faction"] = row.Text("m_sFaction"), ["prefab"] = row.Text("m_sPrefab"),
-                ["name"] = row.Text("m_sName"), ["loadoutFaction"] = row.Text("m_sLoadoutFaction")
+                ["name"] = row.Text("m_sName"), ["loadoutFaction"] = row.Text("m_sLoadoutFaction"),
+                ["callsign"] = row.Text("m_sCallsign"), ["roleDescription"] = row.Text("m_sRoleDescription")
             });
         result["playerSlots"] = slots;
         var addons = new JsonArray();
@@ -367,6 +368,9 @@ public static class MissionMetadata
                 if (slot.ValueKind != JsonValueKind.Object || !slot.TryGetProperty("index", out var index) || index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out var n) || n < 0 || n >= 10000) throw new InvalidDataException("Invalid player slot index");
                 foreach (var key in new[] { "group", "faction", "prefab", "name", "loadoutFaction" })
                     if (!slot.TryGetProperty(key, out var text) || text.ValueKind != JsonValueKind.String || text.GetString()!.Length > 512 || text.GetString()!.Any(char.IsControl)) throw new InvalidDataException("Invalid player slot " + key);
+                foreach (var key in new[] { "callsign", "roleDescription" })
+                    if (slot.TryGetProperty(key, out var value) && (value.ValueKind != JsonValueKind.String || value.GetString()!.Length > 4000))
+                        throw new InvalidDataException("Invalid player slot " + key);
             }
         }
         var result = new JsonObject();

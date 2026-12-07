@@ -42,3 +42,11 @@ dialog textarea{font:inherit;resize:vertical}
 .event-slots{margin-top:2rem;border-top:1px solid var(--line);padding-top:1.25rem}
 .event-slots ol{padding-left:2rem}.event-slots li{padding:.4rem .25rem;overflow-wrap:anywhere}
 dialog .slot-option{display:flex;align-items:center;gap:.5rem}dialog .slot-option input{width:auto}
+dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid var(--line);padding:.6rem}
+.mission-roster{list-style:none;display:grid;gap:0;margin:1rem 0}
+.event-slots .mission-roster{padding:0}
+.mission-roster li{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem;padding:.75rem 0;border-top:1px solid var(--line)}
+.mission-roster li div{flex:1;min-width:min(16rem,100%)}
+.mission-roster li div>*{display:block}
+.mission-roster small,.mission-roster li div span{color:var(--muted)}
+.mission-roster button{background:var(--panel);color:var(--ink);padding:.5rem .8rem;border:1px solid var(--line)}

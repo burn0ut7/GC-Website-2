@@ -9,10 +9,11 @@ namespace GC.Web;
 
 internal static class CommunityEvents
 {
-    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision, string? Description = null, string[]? ReservedSlots = null);
+    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision, string? Description = null, string[]? ReservedSlots = null, EventRosters.Settings? SlotSettings = null);
 
     public static void Map(WebApplication app)
     {
+        EventRosters.Map(app);
         string Page(string name) => Path.Combine(AppContext.BaseDirectory, "Pages", name);
         var editor = File.ReadAllText(Page("event-editor.html"));
         var clock = File.ReadAllText(Page("event-clock.html"));
@@ -20,7 +21,7 @@ internal static class CommunityEvents
         app.MapGet("/events", () => Results.Content(schedulePage, "text/html"));
         app.MapGet("/events/{id:guid}", async (Guid id, HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {
-            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at, revision, description, reserved_slots FROM gc.community_events WHERE id=$1");
+            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at, revision, description, reserved_slots, roster_mission, roster_title, slot_gate, unlock_at FROM gc.community_events WHERE id=$1");
             cmd.Parameters.AddWithValue(id);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             if (!await rows.ReadAsync(ct)) return Results.NotFound();
@@ -31,14 +32,14 @@ internal static class CommunityEvents
             var description = rows.GetString(5);
             var slots = rows.GetFieldValue<string[]>(6);
             var data = new { id, title = rows.GetString(0), kind = rows.GetString(1), startsAt = start,
-                endsAt = end, revision = rows.GetInt32(4), description, reservedSlots = slots };
+                endsAt = end, revision = rows.GetInt32(4), description, reservedSlots = slots, slotSettings = EventRosters.ReadSettings(rows, 7) };
             await rows.CloseAsync();
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
             http.Response.Headers.CacheControl = "private, no-store";
             var endFormat = start.Date == end.Date ? "HH:mm" : "ddd, dd MMM yyyy HH:mm";
             var schedule = $"{start:ddd, dd MMM yyyy HH:mm} – {end.ToString(endFormat)} UTC";
             var actions = canManage
-                ? """<div class="actions"><button type="button" id="edit-event">Edit event</button><button type="button" id="delete-event">Delete event</button></div>"""
+                ? """<div class="actions"><button type="button" id="edit-event">Edit event</button></div>"""
                 : http.User.Identity?.IsAuthenticated == true
                     ? ""
                     : $"<a href=\"/login?returnUrl=/events/{id}\">Sign in to manage event</a>";
@@ -46,11 +47,11 @@ internal static class CommunityEvents
                 ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
                 : "";
             var template = await File.ReadAllTextAsync(Page("event.html"), ct);
-            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|actions|editor|start|end|clock|slots)\}\}", match =>
+            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|actions|editor|start|end|clock|slots|id)\}\}", match =>
                 match.Groups[1].Value switch {
                     "title" => title, "kind" => kind, "schedule" => schedule, "actions" => actions, "editor" => detailEditor,
-                    "start" => start.ToString("O"), "end" => end.ToString("O"), "clock" => clock,
-                    "slots" => slots.Length == 0 ? "<p>No reserved slots.</p>" :
+                    "start" => start.ToString("O"), "end" => end.ToString("O"), "clock" => clock, "id" => id.ToString(),
+                    "slots" => data.slotSettings.MissionId != null ? "<p>Loading roster…</p>" : slots.Length == 0 ? "<p>No reserved slots.</p>" :
                         "<ol>" + string.Concat(slots.Select(name => $"<li>{WebUtility.HtmlEncode(name)}</li>")) + "</ol>",
                     _ => description.Length == 0 ? "Event details coming soon." : WebUtility.HtmlEncode(description)
                 });
@@ -61,14 +62,14 @@ internal static class CommunityEvents
             http.Response.Headers.CacheControl = "no-store";
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
             await using var cmd = db.CreateCommand("""
-                SELECT id,title,kind,starts_at,ends_at,revision,description,reserved_slots FROM gc.community_events
+                SELECT id,title,kind,starts_at,ends_at,revision,description,reserved_slots,roster_mission,roster_title,slot_gate,unlock_at FROM gc.community_events
                 ORDER BY starts_at,id
                 """);
             var events = new List<object>();
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             while (await rows.ReadAsync(ct))
                 events.Add(new { id = rows.GetGuid(0), title = rows.GetString(1), kind = rows.GetString(2),
-                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5), description = rows.GetString(6), reservedSlots = rows.GetFieldValue<string[]>(7) });
+                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5), description = rows.GetString(6), reservedSlots = rows.GetFieldValue<string[]>(7), slotSettings = EventRosters.ReadSettings(rows, 8) });
             return Results.Ok(new { events, canManage });
         });
 
@@ -105,11 +106,14 @@ internal static class CommunityEvents
         var slots = entry.ReservedSlots?.Select(name => name?.Trim()).ToArray();
         if (slots is { Length: > 256 } || slots?.Any(name => name is not { Length: > 0 and <= 100 } || name.Contains('\n') || name.Contains('\r')) == true)
             return Results.BadRequest(new { error = "Use up to 256 slots, each with a name of 1–100 characters on one line." });
-        await using var cmd = db.CreateCommand(id.HasValue ? """
+        var eventId = id ?? Guid.NewGuid();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await using var cmd = new NpgsqlCommand(id.HasValue ? """
             UPDATE gc.community_events SET title=$2,kind=$3,starts_at=$4,ends_at=$5,description=coalesce($6,description),reserved_slots=coalesce($7,reserved_slots),revision=revision+1
             WHERE id=$1 AND revision=$8
-            """ : "INSERT INTO gc.community_events (id,title,kind,starts_at,ends_at,description,reserved_slots) VALUES ($1,$2,$3,$4,$5,coalesce($6,''),coalesce($7,'{}'::text[]))");
-        cmd.Parameters.AddWithValue(id ?? Guid.NewGuid());
+            """ : "INSERT INTO gc.community_events (id,title,kind,starts_at,ends_at,description,reserved_slots) VALUES ($1,$2,$3,$4,$5,coalesce($6,''),coalesce($7,'{}'::text[]))", conn, tx);
+        cmd.Parameters.AddWithValue(eventId);
         cmd.Parameters.AddWithValue(title);
         cmd.Parameters.AddWithValue(kind);
         cmd.Parameters.AddWithValue(entry.StartsAt.UtcDateTime);
@@ -117,6 +121,10 @@ internal static class CommunityEvents
         cmd.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)entry.Description?.Trim() ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, (object?)slots ?? DBNull.Value);
         if (id.HasValue) cmd.Parameters.AddWithValue(entry.Revision);
-        return await cmd.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Conflict();
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) return Conflict();
+        if (entry.SlotSettings is {} settings &&
+            await EventRosters.Configure(conn, tx, eventId, settings, ct) is {} error) return error;
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 }

@@ -7,7 +7,10 @@
 <fieldset><legend id="zone"></legend>
 <label>Starts<input name="startsAt" type="datetime-local" required></label>
 <label>Ends<input name="endsAt" type="datetime-local" required></label></fieldset>
-<label class="slot-option"><input type="checkbox" id="use-slots"> Use reserved slots</label>
-<label id="slot-names" hidden>Slot names (one per line)<textarea name="reservedSlots" rows="4" disabled></textarea></label>
+<label>Mission<select id="roster-mission" required><option value="">Loading missions…</option></select></label>
+<fieldset id="roster-access" hidden><legend>Slot reservations</legend>
+<label>Status<select id="slot-gate"><option value="locked">Locked</option><option value="open">Open</option><option value="scheduled">Scheduled unlock</option></select></label>
+<label id="unlock-field" hidden>Unlock at<input id="unlock-at" type="datetime-local"></label>
+</fieldset>
 <p id="error" role="alert"></p><div class="actions"><button type="button" id="remove" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button class="btn" type="submit">Save</button></div>
 </form></dialog>
