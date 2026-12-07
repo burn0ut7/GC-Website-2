@@ -68,7 +68,18 @@ function editName(unit) {
 window.addEventListener('beforeunload',e=>{
   if(drafts.size || editing) {e.preventDefault();e.returnValue='';}
 });
-let picked=null;
+let indicator=null;
+function indicate(element,edge) {
+  if(indicator && indicator!==element) delete indicator.dataset.drop;
+  indicator=element;
+  if(element) element.dataset.drop=edge;
+}
+function endDrag() {
+  indicate(null);
+  drag=null;
+  content.classList.remove('moving-formation');
+  content.querySelector('.drag-source')?.classList.remove('drag-source');
+}
 function canDrop(id,parent,before) {
   if(!id || id===before) return false;
   for(let current=parent;current;current=tree().nodes.find(n=>n.id===current)?.parent) {
@@ -78,23 +89,87 @@ function canDrop(id,parent,before) {
 }
 function place(id,parent,before) {
   if(!editableGroups() || !canDrop(id,parent,before)) return;
-  picked=null;drag=null;
+  endDrag();
   if(!finishName()) return;
+  const siblings=tree().nodes.filter(n=>n.parent===parent);
+  const index=siblings.findIndex(n=>n.id===id);
+  if(index>=0 && (siblings[index+1]?.id ?? null)===before) return;
   stage({action:'move',source:id,parent,before});
   render();
 }
-function dropButton(label,parent,before=null) {
-  const button=node('button',label);
-  button.type='button';button.className='formation-drop';
-  button.disabled=Boolean(picked && !canDrop(picked,parent,before));
-  button.onclick=()=>place(picked,parent,before);
-  button.ondragover=e=>{
-    if(!canDrop(drag,parent,before)) return;
-    e.preventDefault();button.classList.add('over');e.dataTransfer.dropEffect='move';
+// The edge cue is painted over the existing card so dragging never changes its hit box.
+function destination(card,unit,e) {
+  const box=card.getBoundingClientRect();
+  const y=e.clientY-box.top;
+  const band=Math.min(14,box.height/4);
+  const siblings=tree().nodes.filter(n=>n.parent===unit.parent);
+  const after=siblings[siblings.findIndex(n=>n.id===unit.id)+1]?.id ?? null;
+  if(unit.kind==='squad') {
+    const grid=card.parentElement;
+    const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/);
+    const horizontal=columns.length>1;
+    const first=horizontal ? e.clientX-box.left < box.width/2 : y < box.height/2;
+    return {parent:unit.parent,before:first?unit.id:after,edge:horizontal?(first?'left':'right'):(first?'top':'bottom')};
+  }
+  const header=card.firstElementChild.getBoundingClientRect();
+  if(e.clientY>=header.top && e.clientY<=header.bottom && header.height>0) {
+    const fraction=(e.clientY-header.top)/header.height;
+    if(fraction<.25) return {parent:unit.parent,before:unit.id,edge:'top'};
+    if(fraction>.75) return {parent:unit.parent,before:after,edge:'bottom'};
+    return {parent:unit.id,before:null,edge:'inside'};
+  }
+  if(y<band) return {parent:unit.parent,before:unit.id,edge:'top'};
+  if(box.height-y<band) return {parent:unit.parent,before:after,edge:'bottom'};
+  return {parent:unit.id,before:null,edge:'inside'};
+}
+function dropSurface(element,getDestination) {
+  function target(e) {
+    if(!drag) return null;
+    e.stopPropagation();
+    const dest=getDestination(e);
+    if(!canDrop(drag,dest.parent,dest.before)) {indicate(null);return null;}
+    e.preventDefault();return dest;
+  }
+  element.ondragover=e=>{
+    const dest=target(e);
+    if(dest){e.dataTransfer.dropEffect='move';indicate(element,dest.edge);}
   };
-  button.ondragleave=()=>button.classList.remove('over');
-  button.ondrop=e=>{e.preventDefault();button.classList.remove('over');place(drag,parent,before);};
-  return button;
+  element.ondragleave=e=>{if(indicator===element && !element.contains(e.relatedTarget)) indicate(null);};
+  element.ondrop=e=>{
+    const dest=target(e);
+    if(dest) place(drag,dest.parent,dest.before);
+    endDrag();
+  };
+}
+// The grip also offers a keyboard and touch alternative in an overlay.
+function choosePosition(unit,trigger) {
+  const dialog=node('dialog','');dialog.className='formation-placement';
+  dialog.setAttribute('aria-label','Position '+unit.name);
+  dialog.append(node('strong',unit.name));
+  const select=node('select','');select.setAttribute('aria-label','Destination');
+  const options=[];
+  function option(label,parent,before=null) {
+    if(canDrop(unit.id,parent,before)) {
+      select.add(new Option(label,String(options.length)));
+      options.push({parent,before});
+    }
+  }
+  for(const n of tree().nodes) {
+    option('Before '+n.name,n.parent,n.id);
+    if(n.kind!=='squad') option('Inside '+n.name,n.id);
+  }
+  option('End of faction',null);
+  const apply=node('button','Place here'),cancel=node('button','Cancel');
+  const faction=selectedFaction,version=tree().version;
+  apply.onclick=()=>{
+    const dest=options[select.selectedIndex];
+    dialog.close();
+    if(dest && selectedFaction===faction && tree().version===version && tree().nodes.some(n=>n.id===unit.id))
+      place(unit.id,dest.parent,dest.before);
+  };
+  cancel.onclick=()=>dialog.close();
+  dialog.onclose=()=>{dialog.remove();if(trigger.isConnected) trigger.focus();};
+  dialog.append(select,apply,cancel);document.body.append(dialog);dialog.showModal();select.focus();
 }
 function renderFormation(unit,children,mine) {
   const card=node('section','');
@@ -103,22 +178,23 @@ function renderFormation(unit,children,mine) {
   const title=node('h3',unit.name);
   heading.append(title);
   if(editableGroups()) {
-    const handle=node('button',picked===unit.id?'Cancel move':'Move');
-    handle.type='button';handle.className='formation-handle';
-    handle.setAttribute('aria-label','Move '+unit.name);
-    handle.setAttribute('aria-pressed',String(picked===unit.id));
-    handle.onclick=()=>{picked=picked===unit.id?null:unit.id;render();};
-    // Drag only the heading. Descendant formations and slot controls have their own interactions.
+    card.dataset.unit=unit.id;
+    const grip=node('button','');grip.type='button';grip.className='formation-grip';
+    grip.setAttribute('aria-label','Reposition '+unit.name);
+    grip.title='Drag heading or choose a position';
+    grip.onclick=()=>choosePosition(unit,grip);
+    heading.prepend(grip);
     heading.draggable=true;
+    heading.onpointerdown=e=>{heading.draggable=!e.target.closest('input,form,button:not(.formation-grip)');};
     heading.ondragstart=e=>{
-      drag=unit.id;picked=null;
-      content.classList.add('moving-formation');
-      content.querySelectorAll('.formation-drop:disabled').forEach(button=>button.disabled=false);
+      if(!heading.draggable){e.preventDefault();return;}
+      drag=unit.id;
       e.dataTransfer.setData('text/plain',unit.id);e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setDragImage(heading,Math.min(24,heading.offsetWidth/2),heading.offsetHeight/2);
+      content.classList.add('moving-formation');card.classList.add('drag-source');
     };
-    heading.ondragend=()=>{drag=null;content.classList.remove('moving-formation');render();};
-    heading.append(handle);
-    card.append(dropButton('Place before '+unit.name,unit.parent,unit.id));
+    heading.ondragend=()=>{endDrag();if(JSON.stringify(state)!==signature){render();signature=JSON.stringify(state);}};
+    dropSurface(card,e=>destination(card,unit,e));
     if(editing?.id===unit.id) {
       const form=document.createElement('form');
       const input=document.createElement('input');
@@ -159,7 +235,6 @@ function renderFormation(unit,children,mine) {
     for(const child of children.get(unit.id)) grid.append(renderFormation(child,children,mine));
     card.append(grid);
   }
-  if(editableGroups() && unit.kind!=='squad') card.append(dropButton('Place inside '+unit.name,unit.id));
   return card;
 }
 function groupControls() {
@@ -196,7 +271,7 @@ function groupControls() {
   controls.append(save);
   if(draft || editing) {
     const discard=node('button','Discard changes');discard.type='button';discard.disabled=saving;
-    discard.onclick=()=>{drafts.delete(selectedFaction);editing=null;picked=null;drag=null;render();};
+    discard.onclick=()=>{drafts.delete(selectedFaction);editing=null;endDrag();render();};
     controls.append(discard,node('small',stale?'Someone changed the roster. Discard this draft to load the current version.':'Unsaved changes'));
   }
   return controls;
@@ -308,7 +383,7 @@ function render() {
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
       if(key!==state.editBriefingFaction) managingAccess=false;
-      if(key!==selectedFaction){if(!finishName()) return;drag=null;picked=null;}
+      if(key!==selectedFaction){if(!finishName()) return;endDrag();}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -336,8 +411,7 @@ function render() {
   const roots=node('div','');roots.className='roster-groups';
   for(const unit of children.get(null) || []) roots.append(renderFormation(unit,children,mine));
   cards.append(roots);
-  if(editableGroups()) cards.append(dropButton('Place last at faction level',null));
-  content.classList.toggle('moving-formation',Boolean(editableGroups() && (picked || drag)));
+  if(editableGroups()) dropSurface(cards,()=>({parent:null,before:null,edge:'bottom'}));
   const header = document.createElement('div');
   header.className = 'event-heading';
   const mission = node('a',state.mission);
@@ -390,8 +464,9 @@ async function refresh() {
     const json = JSON.stringify(latest);
     if(state && state.missionId!==latest.missionId){drafts.clear();editing=null;}
     for(const faction of drafts.keys()) if(!latest.canManage && latest.editBriefingFaction!==faction) drafts.delete(faction);
+    const previousVersion=state?.formations[selectedFaction]?.version,previousRevision=state?.revision;
     state = latest;
-    if (json !== signature) { picked=null;drag=null;render(); signature=json; }
+    if (json !== signature && (!drag || !editableGroups() || previousVersion!==latest.formations[selectedFaction]?.version || previousRevision!==latest.revision)) { endDrag();render();signature=json; }
     if (message.dataset.retry) { message.textContent=''; delete message.dataset.retry; }
   } catch {
     message.textContent='Roster unavailable. Retrying…';
