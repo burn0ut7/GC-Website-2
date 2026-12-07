@@ -27,7 +27,7 @@ internal static class RosterMetadata
     internal static (string Faction, string Group, string Callsign) SquadKey(JsonNode slot) =>
         (Side(slot), Text(slot["group"]), Text(slot["callsign"]));
 
-    public static JsonArray Resolve(string json, string world, string factionJson, string colorJson)
+    public static JsonArray Resolve(string json, string world, string factionJson, string colorJson, string? catalogJson = null)
     {
         var slots = JsonNode.Parse(json)!.AsArray();
         var factions = JsonNode.Parse(factionJson) as JsonObject;
@@ -39,6 +39,20 @@ internal static class RosterMetadata
             var key = SquadKey(slot);
             squadIds.TryAdd(key,i);
             slot["squadId"] = squadIds[key];
+        }
+        var catalog = catalogJson is null ? null : JsonNode.Parse(catalogJson) as JsonArray;
+        // Reservations address positions in the event snapshot. Refresh display data
+        // only when the catalog still describes precisely those slots in that order.
+        if (catalog?.Count == slots.Count && slots.Zip(catalog).All(pair =>
+            Side(pair.First!) == Side(pair.Second!) &&
+            Text(pair.First!["group"]) == Text(pair.Second!["group"]) &&
+            Text(pair.First["prefab"]) == Text(pair.Second["prefab"]) &&
+            JsonNode.DeepEquals(pair.First["index"],pair.Second["index"])))
+        {
+            foreach (var (slot, current) in slots.Zip(catalog))
+                foreach (var key in new[] {"callsignIndices", "callsign", "groupDescription"})
+                    if (current![key] is JsonNode value && value.ToString().Length > 0)
+                        slot![key] = value.DeepClone();
         }
         foreach (var group in slots.OfType<JsonObject>().GroupBy(slot => (Faction: Side(slot), Group: Text(slot["group"]))))
         {
@@ -61,14 +75,11 @@ internal static class RosterMetadata
                 }
                 slot["name"] = Label(slot["name"], "Unspecified role");
                 slot["roleDescription"] = Label(slot["roleDescription"]);
-                var callsign = Label(slot["callsign"], Text(info?["callsign"]));
-                if (info?["previousCallsign"] is JsonValue previous && callsign == Text(previous))
-                    callsign = Text(info["callsign"]);
-                slot["callsign"] = callsign;
-                if (slot["squadOrder"] is null && info?["squadOrder"] is JsonValue order)
-                    slot["squadOrder"] = order.DeepClone();
+                slot["callsign"] = Label(slot["callsign"], Text(info?["callsign"]));
                 if (slot["platoonName"] is null && info?["platoonName"] is JsonValue platoon)
                     slot["platoonName"] = platoon.DeepClone();
+                if (slot["callsignIndices"] is null && info?["callsignIndices"] is JsonObject indices)
+                    slot["callsignIndices"] = indices.DeepClone();
                 if (slot["commandLevel"] is null && info?["commandLevel"] is JsonValue level)
                     slot["commandLevel"] = level.DeepClone();
                 slot["groupDescription"] = Label(slot["groupDescription"], Text(info?["description"]));

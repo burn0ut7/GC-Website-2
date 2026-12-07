@@ -56,7 +56,8 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .roster-factions button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.55rem .9rem}
 .roster-factions button[aria-pressed=true]{background:var(--faction-accent,var(--muted));color:var(--faction-ink,var(--bg))}
 .roster-platoons{display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem;container:roster / inline-size}
-.roster-platoons>div>h3{margin:0 0 .75rem}
+.roster-formation{display:grid;gap:.75rem}
+.roster-formation>h3{margin:0}
 .roster-groups{display:grid;grid-template-columns:repeat(var(--roster-columns,1),minmax(0,26rem));grid-auto-flow:row;gap:1rem;align-items:start}
 /* Allow 22rem per card plus the 1rem gaps before adding a column. */
 @container roster (min-width:45rem){.roster-groups{--roster-columns:2}}

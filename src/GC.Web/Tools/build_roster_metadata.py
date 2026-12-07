@@ -1,6 +1,6 @@
 """Build slot display metadata from published companion catalogues, world layers and English game resources.
 
-The bundled index uses gc-reforger-missions dev at 9157c390 and gc-reforger-units dev at 639d381e.
+The bundled index uses gc-reforger-missions dev at cd573c07 and gc-reforger-units dev at 639d381e.
 Pass their Git checkouts and pinned revisions via --missions/--revision and --units/--units-revision.
 --english accepts the exported Language/localization.en_us.conf; --callsigns accepts the installed
 game Configs/Callsigns/*.conf files. Output is dist/roster-metadata.en.json. Game resources are
@@ -125,7 +125,6 @@ def build(args):
                         entries[m[2]] = field(item,"m_sCallsign") or entries.get(m[2],"")
         factions[key] = (fmt, [list(entries.values()) for entries in values.values()])
 
-    capture = json.loads(Path(__file__).with_name("roster-lobby-capture.json").read_text(encoding="utf-8"))
     published = {}
     icons = {}
     for path in missions.paths:
@@ -134,6 +133,7 @@ def build(args):
         world = field(catalog,"m_sWorld")
         if not world: continue
         slots = defaultdict(list)
+        slot_metadata = {}
         for _, slot in blocks(catalog,r'GC_MissionMetadataSlot "[^"]+"'):
             for prop in ("m_sName","m_sRoleDescription","m_sCallsign","m_sGroupDescription"):
                 token = field(slot,prop)
@@ -152,7 +152,9 @@ def build(args):
                     ancestor = re.search(r'^[^\n]+ : "([^"]+)"',source)
                     parent = resource_path(ancestor[1]) if ancestor else ""
                 icons[prefab] = {"iconName":symbol,"iconResource":image} if image else None
-            slots[(field(slot,"m_sFaction") or field(slot,"m_sLoadoutFaction"),field(slot,"m_sGroup"))].append(field(slot,"m_sPrefab"))
+            identity = (field(slot,"m_sFaction") or field(slot,"m_sLoadoutFaction"),field(slot,"m_sGroup"))
+            slots[identity].append(field(slot,"m_sPrefab"))
+            slot_metadata.setdefault(identity, slot)
         if not slots: continue
         prefix = resource_path(world).lower().removesuffix(".ent")+"_layers/"
         groups = []
@@ -190,7 +192,8 @@ def build(args):
                 if not description and ui: description = field(ui[1],"Name")
                 ancestor = re.search(r'^[^\n]+ : "([^"]+)"',source)
                 parent = resource_path(ancestor[1]) if ancestor else ""
-            callsign = field(data,"m_sGC_ManualCallsign")
+            metadata = slot_metadata[(faction,group)]
+            callsign = field(metadata,"m_sCallsign") or field(data,"m_sGC_ManualCallsign")
             if not callsign and faction in factions:
                 fmt, arrays = factions[faction]
                 nums = [field(data,"m_iGC_Callsign"+p) for p in ("Company","Platoon","Squad")]
@@ -209,7 +212,11 @@ def build(args):
             if platoon: detail["platoonName"] = platoon
             key = "\n".join([world.upper().split("}")[0].lstrip("{"),faction,group,*prefabs])
             fingerprint = hashlib.sha256(key.encode()).hexdigest()
-            detail.update(capture.get(fingerprint, {}))
+            indices = {}
+            for axis in ("Company","Platoon","Squad"):
+                value = field(metadata,"m_sCallsign"+axis+"Index") or field(data,"m_iGC_Callsign"+axis)
+                if value.isdecimal(): indices[axis.lower()] = int(value)
+            if indices: detail["callsignIndices"] = indices
             if detail: published[fingerprint] = detail
     args.output.write_text(json.dumps({"labels":labels,"factionColors":faction_colors(units,args.faction_configs),"groups":published,"icons":{k:v for k,v in icons.items() if v}},ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
     print(len(published),"matched groups;",len(labels),"English labels")

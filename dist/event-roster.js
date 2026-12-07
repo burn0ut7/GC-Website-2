@@ -1,3 +1,4 @@
+import {organizeSquads} from './roster-organization.mjs';
 import {factionColor} from './playback-model.mjs';
 import {actorIcon} from './playback-icons.mjs';
 const section = document.getElementById('event-roster');
@@ -79,6 +80,25 @@ function slotRow(slot, index, mine) {
   return row;
 }
 
+function squadCard(members, mine, sectionTitle) {
+  const {slot} = members[0];
+  const card = document.createElement('section');
+  card.className = 'roster-group';
+  const heading = document.createElement('div');
+  heading.className = 'event-heading';
+  const name = slot.callsign || slot.group || 'Ungrouped slots';
+  heading.append(node(sectionTitle ? 'h4' : 'h3',name));
+  if (state.canManage) heading.append(lockButton('squad',members[0].index,slot.squadLocked,name));
+  else if (slot.squadLocked) heading.append(node('small','Squad locked'));
+  card.append(heading);
+  if (slot.groupDescription && slot.groupDescription !== sectionTitle) card.append(node('p',slot.groupDescription));
+  const list = document.createElement('ul');
+  list.className = 'mission-roster';
+  for (const {slot,index} of members) list.append(slotRow(slot,index,mine));
+  card.append(list);
+  return card;
+}
+
 function render() {
   const factions = new Map();
   state.slots.forEach((slot, index) => {
@@ -119,39 +139,19 @@ function render() {
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
   const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
-  if (squads.every(members => Number.isInteger(members[0].slot.squadOrder)))
-    squads.sort((a,b) => a[0].slot.squadOrder - b[0].slot.squadOrder);
-  const levels = new Map(squads.map(members => [members,commandLevel(members)]));
-  squads.sort((a,b) => levels.get(a) - levels.get(b));
-  const grids = new Map();
-  const hasPlatoons = squads.some(members => members[0].slot.platoonName || levels.get(members) < 2);
-  for (const members of squads) {
-    const {slot} = members[0];
-    const platoon = ['Company HQ','Platoon HQs'][levels.get(members)] || slot.platoonName || '';
-    if (!grids.has(platoon)) {
-      const section = document.createElement('div');
-      if (hasPlatoons) section.append(node('h3',platoon || 'Other squads'));
+  const sections = organizeSquads(squads, commandLevel);
+  for (const {title, headquarters, units} of sections) {
+    const section = document.createElement('section');
+    section.className = 'roster-formation';
+    if (title) section.append(node('h3',title));
+    for (const row of [headquarters,units]) {
+      if (!row.length) continue;
       const grid = document.createElement('div');
       grid.className = 'roster-groups';
+      for (const members of row) grid.append(squadCard(members,mine,title));
       section.append(grid);
-      grids.set(platoon,grid);
-      cards.append(section);
     }
-    const card = document.createElement('section');
-    card.className = 'roster-group';
-    const heading = document.createElement('div');
-    heading.className = 'event-heading';
-    const name = slot.callsign || slot.group || 'Ungrouped slots';
-    heading.append(node(hasPlatoons ? 'h4' : 'h3',name));
-    if (state.canManage) heading.append(lockButton('squad',members[0].index,slot.squadLocked,name));
-    else if (slot.squadLocked) heading.append(node('small','Squad locked'));
-    card.append(heading);
-    if (slot.groupDescription) card.append(node('p',slot.groupDescription));
-    const list = document.createElement('ul');
-    list.className = 'mission-roster';
-    for (const {slot,index} of members) list.append(slotRow(slot,index,mine));
-    card.append(list);
-    grids.get(platoon).append(card);
+    cards.append(section);
   }
   const header = document.createElement('div');
   header.className = 'event-heading';
