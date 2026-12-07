@@ -24,11 +24,22 @@ internal static class RosterMetadata
 
     private static string Side(JsonNode slot) => Text(slot["faction"]) is { Length: > 0 } key ? key : Text(slot["loadoutFaction"]);
 
+    internal static (string Faction, string Group, string Callsign) SquadKey(JsonNode slot) =>
+        (Side(slot), Text(slot["group"]), Text(slot["callsign"]));
+
     public static JsonArray Resolve(string json, string world, string factionJson, string colorJson)
     {
         var slots = JsonNode.Parse(json)!.AsArray();
         var factions = JsonNode.Parse(factionJson) as JsonObject;
         var colors = JsonNode.Parse(colorJson) as JsonObject;
+        var squadIds = new Dictionary<(string, string, string), int>();
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i]!;
+            var key = SquadKey(slot);
+            squadIds.TryAdd(key,i);
+            slot["squadId"] = squadIds[key];
+        }
         foreach (var group in slots.OfType<JsonObject>().GroupBy(slot => (Faction: Side(slot), Group: Text(slot["group"]))))
         {
             var (faction, groupId) = group.Key;

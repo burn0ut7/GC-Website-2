@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GC.Infrastructure;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -85,6 +86,8 @@ internal static class EventRosters
             return Results.Ok(missions);
         }).RequireAuthorization(EventManagementRequirement.Policy);
         app.MapGet("/api/events/{id:guid}/roster", Read);
+        app.MapPut("/api/events/{id:guid}/roster/{slot:int}/lock", SetLock)
+            .RequireAuthorization(EventManagementRequirement.Policy);
         app.MapPost("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,
             [FromServices] NpgsqlDataSource db, IAuthorizationService auth, IAntiforgery csrf) => Change(http,id,slot,revision,false,db,auth,csrf)).RequireAuthorization();
         app.MapDelete("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,
@@ -99,7 +102,9 @@ internal static class EventRosters
     private static async Task<IResult> Read(HttpContext http, Guid id,[FromServices] NpgsqlDataSource db,IAuthorizationService auth,CancellationToken ct)
     {
         http.Response.Headers.CacheControl="private, no-store";
-        var mayJoin=await MayJoin(http,auth);
+        var canManage=(await auth.AuthorizeAsync(http.User,http,EventManagementRequirement.Policy)).Succeeded;
+        var mayJoin=http.User.Identity?.IsAuthenticated == true &&
+            (canManage || (await auth.AuthorizeAsync(http.User,http,SessionReadRequirement.Policy)).Succeeded);
         Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user);
         await using var cmd=db.CreateCommand($$"""
             SELECT roster_mission,roster_title,roster::text,slot_gate,unlock_at,e.revision,{{GateOpen}},ends_at<=clock_timestamp(),
@@ -118,7 +123,40 @@ internal static class EventRosters
         using var claims=JsonDocument.Parse(rows.GetString(8));
         return Results.Ok(new {missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
-            open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,signedIn=user!=Guid.Empty});
+            open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
+    }
+
+    private static async Task<IResult> SetLock(HttpContext http, Guid id, int slot, string scope, bool locked, int revision,
+        [FromServices] NpgsqlDataSource db, IAntiforgery csrf)
+    {
+        try { await csrf.ValidateRequestAsync(http); }
+        catch (AntiforgeryValidationException) { return Results.BadRequest(new { error="Refresh the page and try again." }); }
+        if (scope is not ("slot" or "squad")) return Results.BadRequest();
+        var ct=http.RequestAborted;
+        await using var conn=await db.OpenConnectionAsync(ct);
+        await using var tx=await conn.BeginTransactionAsync(ct);
+        await using var command=new NpgsqlCommand("SELECT revision,roster::text FROM gc.community_events WHERE id=$1 FOR UPDATE",conn,tx);
+        command.Parameters.AddWithValue(id);
+        await using var reader=await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.NotFound();
+        if (reader.GetInt32(0)!=revision) return Results.Conflict(new {error="The event changed. Review the updated roster."});
+        var roster=JsonNode.Parse(reader.GetString(1))!.AsArray();
+        await reader.CloseAsync();
+        if (slot<0 || slot>=roster.Count) return Results.NotFound();
+        var selected=roster[slot]!;
+        if (scope=="slot") selected["slotLocked"]=locked;
+        else
+        {
+            var squad=RosterMetadata.SquadKey(selected);
+            foreach (var member in roster.OfType<JsonObject>())
+                if (RosterMetadata.SquadKey(member)==squad) member["squadLocked"]=locked;
+        }
+        await using var update=new NpgsqlCommand("UPDATE gc.community_events SET roster=$2 WHERE id=$1",conn,tx);
+        update.Parameters.AddWithValue(id);
+        update.Parameters.AddWithValue(NpgsqlDbType.Jsonb,roster.ToJsonString());
+        await update.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Change(HttpContext http, Guid id,int slot,int revision,bool leave,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf)
@@ -130,13 +168,15 @@ internal static class EventRosters
         var ct=http.RequestAborted;
         await using var conn=await db.OpenConnectionAsync(ct);
         await using var tx=await conn.BeginTransactionAsync(ct);
-        await using var guard=new NpgsqlCommand($"SELECT revision,jsonb_array_length(roster),{GateOpen} FROM gc.community_events WHERE id=$1 FOR UPDATE",conn,tx);
+        await using var guard=new NpgsqlCommand($"SELECT revision,jsonb_array_length(roster),{GateOpen}, coalesce((roster->$2->>'slotLocked')::boolean,false) OR coalesce((roster->$2->>'squadLocked')::boolean,false) FROM gc.community_events WHERE id=$1 FOR UPDATE",conn,tx);
         guard.Parameters.AddWithValue(id);
+        guard.Parameters.AddWithValue(slot);
         await using var row=await guard.ExecuteReaderAsync(ct);
         if(!await row.ReadAsync(ct)) return Results.NotFound();
         if(row.GetInt32(0)!=revision) return Results.Conflict(new {error="The event changed. Review the updated roster."});
         if(slot<0 || slot>=row.GetInt32(1)) return Results.NotFound();
         if(!leave && !row.GetBoolean(2)) return Results.Conflict(new {error="Reservations are closed."});
+        if(!leave && row.GetBoolean(3)) return Results.Conflict(new {error="This slot is locked."});
         await row.CloseAsync();
         await using var change=new NpgsqlCommand(leave
             ? "DELETE FROM gc.event_reservations WHERE event_id=$1 AND slot_no=$2 AND user_id=$3"

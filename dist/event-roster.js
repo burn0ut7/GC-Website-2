@@ -25,6 +25,14 @@ const roleSymbols = {
   'Crewman (Commander)':'Crew', 'Crewman (Gunner)':'Crew', 'Crewman (Driver)':'Driver'
 };
 
+function lockButton(scope,index,locked,label) {
+  const button = node('button',(locked ? 'Unlock ' : 'Lock ') + scope);
+  button.type = 'button';
+  button.setAttribute('aria-label',button.textContent + ' · ' + label);
+  button.onclick = () => change(index,'PUT','/lock','&scope='+scope+'&locked='+!locked);
+  return button;
+}
+
 function slotRow(slot, index, mine) {
   const row = document.createElement('li');
   const symbol = roleSymbols[slot.name];
@@ -43,20 +51,22 @@ function slotRow(slot, index, mine) {
   row.append(detail);
   const claim = state.claims[index];
   if (claim) row.append(node('span',claim.name));
-  else if (!state.open) {
+  if (!state.open || slot.slotLocked || slot.squadLocked) {
     const lock = document.createElement('span');
     lock.className = 'roster-lock';
-    lock.setAttribute('aria-label','Reservations locked');
+    lock.title = slot.squadLocked ? 'Squad locked' : slot.slotLocked ? 'Slot locked' : 'Reservations locked';
+    lock.setAttribute('aria-label',lock.title);
     lock.setAttribute('role','img');
     row.append(lock);
   }
-  if (claim?.mine || (state.open && !claim && !mine && state.mayJoin)) {
+  if (claim?.mine || (state.open && !slot.slotLocked && !slot.squadLocked && !claim && !mine && state.mayJoin)) {
     const button = node('button',claim?.mine ? 'Release slot' : 'Join slot');
     button.type = 'button';
-    button.setAttribute('aria-label',button.textContent + ' � ' + slot.name);
+    button.setAttribute('aria-label',button.textContent + ' · ' + slot.name);
     button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
     row.append(button);
   }
+  if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
   return row;
 }
 
@@ -66,7 +76,7 @@ function render() {
     const key = slot.faction || slot.loadoutFaction || '';
     if (!factions.has(key)) factions.set(key, {name:slot.factionName, color:factionColor(key,{[key]:slot.factionColor}), groups:new Map()});
     const groups = factions.get(key).groups;
-    const id = JSON.stringify([slot.group,slot.callsign]);
+    const id = slot.squadId ?? JSON.stringify([slot.group,slot.callsign]);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push({slot,index});
   });
@@ -103,7 +113,13 @@ function render() {
     const {slot} = members[0];
     const card = document.createElement('section');
     card.className = 'roster-group';
-    card.append(node('h3',slot.callsign || slot.group || 'Ungrouped slots'));
+    const heading = document.createElement('div');
+    heading.className = 'event-heading';
+    const name = slot.callsign || slot.group || 'Ungrouped slots';
+    heading.append(node('h3',name));
+    if (state.canManage) heading.append(lockButton('squad',members[0].index,slot.squadLocked,name));
+    else if (slot.squadLocked) heading.append(node('small','Squad locked'));
+    card.append(heading);
     if (slot.groupDescription) card.append(node('p',slot.groupDescription));
     const list = document.createElement('ul');
     list.className = 'mission-roster';
@@ -147,7 +163,7 @@ async function refresh() {
     refreshTimer=setTimeout(refresh,delay);
   }
 }
-async function change(slot, method) {
+async function change(slot, method, suffix='', params='') {
   if (pending) return;
   pending=true;
   clearTimeout(refreshTimer);
@@ -156,7 +172,7 @@ async function change(slot, method) {
   try {
     const token=await fetch('/api/auth/csrf');
     if (!token.ok) throw Error('Sign in again to manage your slot.');
-    const response=await fetch(endpoint+'/'+slot+'?revision='+revision,{
+    const response=await fetch(endpoint+'/'+slot+suffix+'?revision='+revision+params,{
       method,headers:{'X-CSRF-TOKEN':(await token.json()).token}});
     if (!response.ok) throw Error((await response.json().catch(()=>({}))).error || 'Your account could not change this reservation.');
   } catch (error) {message.textContent=error.message;}
