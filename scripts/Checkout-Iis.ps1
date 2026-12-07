@@ -157,14 +157,7 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
         $health = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/health?launch=$([guid]::NewGuid())"
         if ($LASTEXITCODE -or ($health | ConvertFrom-Json).version -notlike "*+$sha") { return $false }
         $ready = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/ready?launch=$([guid]::NewGuid())"
-        if ($LASTEXITCODE -or ($ready | ConvertFrom-Json).status -ne 'ready') { return $false }
-        # The deployment marker is still held here. Check the visitor routes before releasing it.
-        $landingHtml = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/?launch=$sha"
-        if ($LASTEXITCODE -or !($landingHtml -match 'class="field page-home"')) { return $false }
-        $destination = & curl.exe --silent --max-time 5 --output NUL --write-out '%{http_code} %{redirect_url}' @curlOptions "$origin/aar?launch=$sha"
-        if ($LASTEXITCODE -or $destination -ne "302 $origin/maintenance") { return $false }
-        $notice = & curl.exe --silent --max-time 5 --write-out '\n%{http_code}' @curlOptions "$origin/maintenance?launch=$sha"
-        return ($LASTEXITCODE -eq 0 -and $notice[-1] -eq '503' -and ($notice -match '<h1>Under maintenance</h1>').Count -gt 0)
+        return ($LASTEXITCODE -eq 0 -and ($ready | ConvertFrom-Json).status -eq 'ready')
     } catch { return $false }
 }
 
@@ -216,23 +209,33 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
     $settingsPath = Join-Path $private 'launcher.json'
     $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding UTF8
     Set-CheckoutConfigPath $next $settingsPath
-    Set-CheckoutSitePath $target $target.Path $next
+    # Both IIS slots see this marker. Windows removes it even if the launcher exits unexpectedly.
+    $maintenanceDir = Join-Path $checkout 'artifacts\maintenance-state'
+    Grant-WebsiteFolderAccess $maintenanceDir $identity ReadAndExecute
+    $maintenance = [IO.FileStream]::new((Join-Path $maintenanceDir 'active'), [IO.FileMode]::Create,
+        [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 4096, [IO.FileOptions]::DeleteOnClose)
+    $switched = $false
     try {
+        Set-CheckoutSitePath $target $target.Path $next
+        $switched = $true
+        $origin = 'https://new.globalconflicts.net'
+        $direct = @('--noproxy','*','--resolve',"new.globalconflicts.net:443:$($target.Address)")
         for ($attempt = 0; $attempt -lt 15; $attempt++) {
-            $origin = 'https://new.globalconflicts.net'
-            $direct = @('--noproxy','*','--resolve',"new.globalconflicts.net:443:$($target.Address)")
-            if ((Test-CheckoutRelease $origin $sha $direct) -and (Test-CheckoutRelease $origin $sha @())) {
-                Write-Host "Verified IIS and the public website at revision $sha ($next)."
-                return
-            }
+            if ((Test-CheckoutRelease $origin $sha $direct) -and (Test-CheckoutRelease $origin $sha @())) { break }
             Start-Sleep -Seconds 1
         }
-        throw 'The IIS binding and public website did not both confirm the requested revision and database readiness.'
+        if ($attempt -eq 15) { throw 'The IIS binding and public website did not both confirm the requested revision and database readiness.' }
+        $maintenance.Dispose()
+        foreach ($page in @(@('/', 'class="field page-home"'), @('/events', '<title>Events'), @('/aar', '<title>After Action Report'))) {
+            $html = & curl.exe --silent --fail --max-time 5 "$origin$($page[0])?launch=$sha"
+            if ($LASTEXITCODE -or !($html -match $page[1])) { throw "Public page $($page[0]) failed release verification." }
+        }
+        Write-Host "Verified IIS and the public website at revision $sha ($next)."
     } catch {
-        if ($target.Path -ne $checkout) {
+        if ($switched -and $target.Path -ne $checkout) {
             Set-CheckoutSitePath $target $next $target.Path
             Write-Warning "Restored the previous IIS path: $($target.Path)"
         }
         throw
-    }
+    } finally { $maintenance.Dispose() }
 }

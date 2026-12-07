@@ -21,11 +21,6 @@ try {
         if (!$ReleaseLock) { $iisLock = [IO.File]::Open((Join-Path $locks.FullName 'iis-launch.lock'),'OpenOrCreate','Write','None') }
         $iisTarget = Get-CheckoutIisSite $root
         if (!$iisTarget) { throw 'The IIS site changed during startup.' }
-        # Both IIS slots see this marker. Windows removes it even if the launcher exits unexpectedly.
-        $maintenanceDir = Join-Path $root 'artifacts\maintenance-state'
-        Grant-WebsiteFolderAccess $maintenanceDir $iisTarget.Identity ReadAndExecute
-        $maintenance = [IO.FileStream]::new((Join-Path $maintenanceDir 'active'), [IO.FileMode]::Create,
-            [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 4096, [IO.FileOptions]::DeleteOnClose)
         Install-IisHostingBundle
     }
     Ensure-WebsiteDotnet
@@ -190,6 +185,5 @@ try {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
 } finally {
-    if ($maintenance) { $maintenance.Dispose() }
     if ($iisLock) { $iisLock.Dispose() }
 }

@@ -16,6 +16,11 @@ public sealed class WebsitePageErrors : IExceptionHandler
                 (path == "/maintenance" || path == "/maintenance/"))
             {
                 http.Response.Headers.CacheControl = "no-store";
+                if (!File.Exists(marker))
+                {
+                    http.Response.Redirect(http.Request.PathBase + "/");
+                    return;
+                }
                 http.Response.Headers.RetryAfter = "60";
                 await Results.Content("""
                     <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,8 +70,6 @@ public sealed class WebsitePageErrors : IExceptionHandler
         }
         else if (http.Request.Path == "/admin/maps")
             await Identity.Notice("Map packages unavailable", "Reload this page to retry.", StatusCodes.Status503ServiceUnavailable).ExecuteAsync(http);
-        else if (!IsHome(http.Request.Path))
-            RedirectToMaintenance(http);
         else
             await Page(http.Response.StatusCode).ExecuteAsync(http);
         return true;
