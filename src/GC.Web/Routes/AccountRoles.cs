@@ -143,6 +143,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             if (configuration[setting] is { Length: > 0 } id) ids.Add(id);
             else names.AddRange(aliases);
         }
+        AddRole("Discord:DeveloperRoleId", "Developer");
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
         AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");

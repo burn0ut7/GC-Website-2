@@ -40,7 +40,7 @@ internal static class CommunityEvents
             var actions = canManage
                 ? """<div class="actions"><button type="button" id="edit-event">Edit event</button><button type="button" id="delete-event">Delete event</button></div>"""
                 : http.User.Identity?.IsAuthenticated == true
-                    ? """<a href="/account.html#roles">Check editing access</a>"""
+                    ? ""
                     : $"<a href=\"/login?returnUrl=/events/{id}\">Sign in to manage event</a>";
             var detailEditor = canManage
                 ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
