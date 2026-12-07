@@ -22447,6 +22447,50 @@
   "{32D9DE998858D630}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/2025/PATRIOT/Character_PATRIOT_Spotter.et": {
    "iconName": "",
    "iconResource": "{9A61AD7EADB131FD}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Spotter.edds"
+  },
+  "{1EDA67C7BD47FD0B}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_Coy2IC_P.et": {
+   "iconName": "",
+   "iconResource": "{A26C465A6AE2AA17}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Leader.edds"
+  },
+  "{38C385EC3A68145B}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_AR_P.et": {
+   "iconName": "",
+   "iconResource": "{EF1F445746A3391A}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_MachineGunner.edds"
+  },
+  "{5236E62C3E8DA171}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_SR_P.et": {
+   "iconName": "",
+   "iconResource": "{DDAEEF112BEBCF94}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Grenadier.edds"
+  },
+  "{64C6EE1764F8130A}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_Sharpshooter_1_P.et": {
+   "iconName": "",
+   "iconResource": "{0A78405E73C36477}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Sharpshooter.edds"
+  },
+  "{74B421447ACD70AD}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_CoyCO_P.et": {
+   "iconName": "",
+   "iconResource": "{A26C465A6AE2AA17}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Leader.edds"
+  },
+  "{7DE3DF0CE4A6BBEC}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_RTO_P.et": {
+   "iconName": "",
+   "iconResource": "{B9F0BD39FF1881A3}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_RadioOperator.edds"
+  },
+  "{8513D76B45730845}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_AT_P.et": {
+   "iconName": "",
+   "iconResource": "{00B30C29FAF85E1C}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_AntiTank.edds"
+  },
+  "{97E36D2C583E53B6}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_PL_P.et": {
+   "iconName": "",
+   "iconResource": "{A26C465A6AE2AA17}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Leader.edds"
+  },
+  "{9C8B9873CCDE470E}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_Rifleman_P.et": {
+   "iconName": "",
+   "iconResource": "{AE53796BC5D21A08}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Rifleman.edds"
+  },
+  "{9D463D61EE2EA031}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_SL_P.et": {
+   "iconName": "",
+   "iconResource": "{A26C465A6AE2AA17}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Leader.edds"
+  },
+  "{A14EAF83342282FF}Prefabs/Characters/Factions/OPFOR/RHS_AFRF/1993/VDV/P/Character_RHS_RF_VDV_VSR_Medic_P.et": {
+   "iconName": "",
+   "iconResource": "{F3FCC3B9732551D9}UI/Textures/Editor/EditableEntities/Characters/EditableEntity_Character_Medic.edds"
   }
  }
 }

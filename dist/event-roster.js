@@ -231,6 +231,10 @@ function lockButton(scope,index,locked,label) {
 
 function slotRow(slot, index, mine) {
   const row = document.createElement('li');
+  const identity = node('div','');
+  identity.className = 'slot-identity';
+  const actions = node('div','');
+  actions.className = 'slot-actions';
   const symbol = roleSymbols[slot.name];
   const icon = actorIcon(slot) || (symbol && actorIcon({
     iconResource:loadoutSet, iconName:'EditableEntity_Character_' + symbol
@@ -239,28 +243,29 @@ function slotRow(slot, index, mine) {
     const img = document.createElement('img');
     img.src = icon.url;
     img.alt = '';
-    row.append(img);
+    identity.append(img);
   }
   const detail = document.createElement('div');
   detail.append(node('strong',slot.name));
   if (slot.roleDescription) detail.append(node('small',slot.roleDescription));
-  row.append(detail);
+  identity.append(detail);
+  row.append(identity);
   const claim = state.claims[index];
-  if (claim) row.append(node('span',claim.name));
+  if (claim) detail.append(node('small',claim.name));
   if (!state.open || slot.slotLocked || slot.squadLocked) {
     const lock = document.createElement('span');
     lock.className = 'roster-lock';
     lock.title = slot.squadLocked ? 'Squad locked' : slot.slotLocked ? 'Slot locked' : 'Reservations locked';
     lock.setAttribute('aria-label',lock.title);
     lock.setAttribute('role','img');
-    row.append(lock);
+    identity.append(lock);
   }
   if (claim?.mine || (state.open && !slot.slotLocked && !slot.squadLocked && !claim && !mine && state.mayJoin)) {
     const button = node('button',claim?.mine ? 'Release slot' : 'Join slot');
     button.type = 'button';
     button.setAttribute('aria-label',button.textContent + ' · ' + slot.name);
     button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
-    row.append(button);
+    actions.append(button);
   }
   if (managingAccess && !claim?.mine && selectedFaction===state.editBriefingFaction) {
     const granted=state.briefingGrants.includes(index);
@@ -272,9 +277,10 @@ function slotRow(slot, index, mine) {
       await change(index,'PUT','/briefing-access','&granted='+!granted);
       content.querySelector('[data-access-slot="'+index+'"]')?.focus({preventScroll:true});
     };
-    detail.append(button);
+    actions.append(button);
   }
-  if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
+  if (state.canManage) actions.append(lockButton('slot',index,slot.slotLocked,slot.name));
+  if (actions.childElementCount) row.append(actions);
   return row;
 }
 

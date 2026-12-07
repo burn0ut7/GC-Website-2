@@ -47,8 +47,10 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .mission-roster{list-style:none;display:grid;gap:0;margin:1rem 0}
 .event-slots .mission-roster{padding:0}
 .mission-roster li{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem;padding:.75rem 0;border-top:1px solid var(--line)}
-.mission-roster li div{flex:1;min-width:min(16rem,100%)}
-.mission-roster li div>*{display:block}
+.slot-identity {display:flex;align-items:center;gap:.65rem;flex:1 1 13rem;min-width:0;}
+.slot-identity>div {min-width:0;}
+.slot-identity :is(strong,small) {display:block;}
+.slot-actions {display:flex;flex-wrap:wrap;gap:.45rem;max-width:100%;margin-inline-start:auto;}
 .mission-roster small,.mission-roster li div span{color:var(--muted)}
 .mission-roster button{background:var(--panel);color:var(--ink);padding:.5rem .8rem;border:1px solid var(--line)}
 
@@ -68,16 +70,15 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .roster-group h4{font-size:1.17em}
 .roster-group p{color:var(--muted);margin-top:.2rem}
 .roster-group .mission-roster{margin:.75rem 0 0;border-top:2px solid var(--line)}
-.roster-group .mission-roster li{flex-wrap:nowrap;padding:.5rem .25rem}
-.roster-group .mission-roster li div{min-width:0}
-.roster-group li img{width:1.5rem;height:1.5rem;object-fit:contain}
+.roster-group .mission-roster li{gap:.5rem;padding:.5rem .25rem}
+.roster-group li img{flex:none;width:1.5rem;height:1.5rem;object-fit:contain}
 .roster-group li button{flex-shrink:0}
 
 .roster-lock{position:relative;width:.7rem;height:.6rem;border-radius:2px;background:currentColor;color:var(--muted);margin:.3rem .4rem 0}
 .roster-lock::before{content:"";position:absolute;left:.12rem;top:-.35rem;width:.46rem;height:.46rem;border:2px solid currentColor;border-radius:.4rem .4rem 0 0;box-sizing:border-box}
 
 .roster-group .event-heading button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.5rem .8rem}
-@media(max-width:600px){.roster-group .mission-roster li{flex-wrap:wrap}.roster-group .mission-roster li div{flex:1 1 45%}}
+
 
 #briefing-action {display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.85rem 1rem;margin:1rem 0;background:var(--panel);border:1px solid var(--line);}
 #briefing-action:empty {display:none;}

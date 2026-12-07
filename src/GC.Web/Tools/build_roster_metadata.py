@@ -26,6 +26,21 @@ class Tree:
         self.git = subprocess.Popen(git + ["cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.cache = {}
 
+    def prefab(self, resource):
+        path = resource_path(resource).lower()
+        if path in self.paths:
+            return self.read(path)
+        # Reforger follows resource GUIDs when a prefab moves but its references retain the old path.
+        if not hasattr(self, "prefabs_by_guid"):
+            self.prefabs_by_guid = {}
+            for meta in self.paths:
+                if meta.endswith(".et.meta"):
+                    match = re.search(r'^ *Name "\{([0-9a-fA-F]+)\}', self.read(meta), re.M)
+                    if match:
+                        self.prefabs_by_guid[match[1].lower()] = meta[:-5]
+        guid = resource.partition("}")[0].lstrip("{").lower()
+        return self.read(self.prefabs_by_guid.get(guid, ""))
+
     def read(self, path):
         key = path.lower()
         if key not in self.paths:
@@ -51,6 +66,20 @@ def blocks(text, pattern):
 
 def resource_path(resource):
     return resource.partition("}")[2]
+
+def prefab_icon(prefab, units, missions):
+    parent = prefab
+    visited = set()
+    symbol = image = ""
+    while parent and parent not in visited and not (image and symbol):
+        visited.add(parent)
+        source = units.prefab(parent) or missions.prefab(parent)
+        for _, info in blocks(source, r'm_UIInfo SCR_EditableEntityUIInfo "[^"]+"(?: : "[^"]+")?'):
+            symbol = symbol or field(info,"IconSetName")
+            image = image or field(info,"Icon")
+        ancestor = re.search(r'^[^\n]+ : "([^"]+)"',source)
+        parent = ancestor[1] if ancestor else ""
+    return {"iconName":symbol,"iconResource":image} if image else None
 
 def platoon_name(data):
     platoon = field(data, "m_iGC_CallsignPlatoon")
@@ -140,18 +169,7 @@ def build(args):
                 if token.startswith("#") and translate(token): labels[token] = translate(token)
             prefab = field(slot,"m_sPrefab")
             if prefab not in icons:
-                parent = resource_path(prefab)
-                visited = set()
-                symbol = image = ""
-                while parent and parent not in visited and not (image and symbol):
-                    visited.add(parent)
-                    source = units.read(parent) or missions.read(parent)
-                    for _, info in blocks(source, r'm_UIInfo SCR_EditableEntityUIInfo "[^"]+"(?: : "[^"]+")?'):
-                        symbol = symbol or field(info,"IconSetName")
-                        image = image or field(info,"Icon")
-                    ancestor = re.search(r'^[^\n]+ : "([^"]+)"',source)
-                    parent = resource_path(ancestor[1]) if ancestor else ""
-                icons[prefab] = {"iconName":symbol,"iconResource":image} if image else None
+                icons[prefab] = prefab_icon(prefab, units, missions)
             identity = (field(slot,"m_sFaction") or field(slot,"m_sLoadoutFaction"),field(slot,"m_sGroup"))
             slots[identity].append(field(slot,"m_sPrefab"))
             slot_metadata.setdefault(identity, slot)
