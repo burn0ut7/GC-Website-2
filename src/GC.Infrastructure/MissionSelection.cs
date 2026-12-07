@@ -87,7 +87,8 @@ public static class MissionSelection
         return await query.ExecuteScalarAsync(ct) as string;
     }
 
-    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false, bool? postToDiscord=null)
+    public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false, bool? postToDiscord=null,Guid? eventId=null,
+        Func<NpgsqlConnection,NpgsqlTransaction,Task<string>>? eventSnapshot=null)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -97,13 +98,14 @@ public static class MissionSelection
         // Serialize this server's queue and retries without cancelling an execution already claimed by a worker.
         await using (var gate = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
         { gate.Parameters.AddWithValue(server.ToString()); await gate.ExecuteNonQueryAsync(ct); }
-        await using (var prior = new NpgsqlCommand("SELECT server_id,catalog_id,requester_identity,status FROM gc.mission_launch_requests WHERE request_id=$1", connection, transaction))
+        await using (var prior = new NpgsqlCommand("SELECT server_id,catalog_id,requester_identity,status,briefing_snapshot->>'eventId' FROM gc.mission_launch_requests WHERE request_id=$1", connection, transaction))
         {
             prior.Parameters.AddWithValue(request.RequestId);
             await using var previous = await prior.ExecuteReaderAsync(ct);
             if (await previous.ReadAsync(ct))
             {
-                if (previous.GetGuid(0) != server || previous.GetGuid(1) != request.MissionId || previous.GetString(2) != request.RequesterIdentity)
+                if (previous.GetGuid(0) != server || previous.GetGuid(1) != request.MissionId || previous.GetString(2) != request.RequesterIdentity ||
+                    (previous.IsDBNull(4)?null:previous.GetString(4))!=eventId?.ToString())
                     throw new InvalidOperationException("Request identity conflict");
                 return previous.GetString(3);
             }
@@ -163,13 +165,23 @@ public static class MissionSelection
                 ? coverage.GetString() : "declared-only", metadata = parsed.RootElement,
             source = new { repository, sourceHash }, execution = "pending-worker"
         });
+        string? snapshot=null;
+        if(eventId.HasValue)
+        {
+            if(eventSnapshot==null) throw new ArgumentException("Event briefing unavailable.");
+            snapshot=await eventSnapshot(connection,transaction);
+            var json=System.Text.Json.Nodes.JsonNode.Parse(manifest)!.AsObject();
+            json["briefingLaunchId"]=request.RequestId.ToString();
+            manifest=json.ToJsonString();
+        }
         await using (var cancel = new NpgsqlCommand("UPDATE gc.mission_launch_requests SET status='cancelled' WHERE server_id=$1 AND status='queued'", connection, transaction))
         { cancel.Parameters.AddWithValue(server); await cancel.ExecuteNonQueryAsync(ct); }
-        await using (var insert = new NpgsqlCommand("INSERT INTO gc.mission_launch_requests(request_id,server_id,catalog_id,requester_identity,manifest) VALUES($1,$2,$3,$4,$5)", connection, transaction))
+        await using (var insert = new NpgsqlCommand("INSERT INTO gc.mission_launch_requests(request_id,server_id,catalog_id,requester_identity,manifest,briefing_snapshot) VALUES($1,$2,$3,$4,$5,$6)", connection, transaction))
         {
             insert.Parameters.AddWithValue(request.RequestId); insert.Parameters.AddWithValue(server);
             insert.Parameters.AddWithValue(request.MissionId); insert.Parameters.AddWithValue(request.RequesterIdentity);
-            insert.Parameters.AddWithValue(NpgsqlDbType.Jsonb, manifest); await insert.ExecuteNonQueryAsync(ct);
+            insert.Parameters.AddWithValue(NpgsqlDbType.Jsonb, manifest);
+            insert.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)snapshot ?? DBNull.Value); await insert.ExecuteNonQueryAsync(ct);
         }
         if (postToDiscord.HasValue)
         {

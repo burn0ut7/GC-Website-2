@@ -25,7 +25,7 @@ internal sealed class RepositoryWorlds
         this.read=read;
         var inputs=files.Where(f=>f.Key.EndsWith(".ent",StringComparison.OrdinalIgnoreCase) ||
             f.Key.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase) || MissionMapLayers.Candidate(f.Key) || f.Key=="addon.gproj").OrderBy(f=>f.Key,StringComparer.Ordinal);
-        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("3\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
+        Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("4\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
         identities=new(async ()=>{
             var byId=new ConcurrentBag<(string Id,string Path)>();
             await Parallel.ForEachAsync(files.Keys.Where(p=>p.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase)),
@@ -88,7 +88,7 @@ internal sealed class RepositoryWorlds
             var path=resource[(resource.IndexOf('}')+1)..];
             var prefix=path[..^4]+"_Layers/";
             var paths=files.Keys.Where(p=>p.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) && MissionMapLayers.Candidate(p)).Order().ToArray();
-            hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',paths.Select(p=>p+":"+files[p])))));
+            hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("marker-source-v2\n"+string.Join('\n',paths.Select(p=>p+":"+files[p])))));
             if(hash==mission.BriefingHash && mission.BriefingLayers!=null) return mission with {RepositoryFacts=facts};
             foreach(var file in paths)
             {

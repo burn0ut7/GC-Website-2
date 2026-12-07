@@ -106,8 +106,13 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                 await EnsureLauncher(batch,ct);
                 Directory.CreateDirectory(directory);
                 var parameters=new { Mission=scenario,WorkerDirectory=directory };
+                var assignment=new Dictionary<string,string> {["scenario"]=scenario};
+                if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
+                {
+                    if(binding.GetGuid()!=job.RequestId) throw new InvalidDataException("Invalid event briefing launch binding.");
+                    assignment["briefingLaunchId"]=job.RequestId.ToString();
+                }
                 await File.WriteAllTextAsync(FileInRun("parameters.json"),JsonSerializer.Serialize(parameters),ct);
-                var assignment=new { scenario };
                 await File.WriteAllTextAsync(FileInRun("assignment.json"),JsonSerializer.Serialize(assignment),ct);
                 if (IsDesktopSession())
                 {

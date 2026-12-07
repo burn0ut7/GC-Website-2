@@ -12,7 +12,7 @@ namespace GC.Web;
 internal static class EventBriefings
 {
     internal sealed record Slot(int Index, string Faction, string Name, string Callsign);
-    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position);
+    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position,long? Color=null,double? Size=null,bool? WorldScale=null,string? IconName=null,string? IconResource=null);
     internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes, MarkerEdit[]? MarkerEdits=null)
     {
         internal static readonly Board Empty = new(0,null,[],[],[]);
@@ -42,7 +42,13 @@ internal static class EventBriefings
                     System.Text.Encoding.UTF8.GetBytes(item.ToJsonString())));
                 var key=hash;
                 for(var duplicate=1;result.ContainsKey(key);duplicate++) key=hash+"-"+duplicate;
-                result.Add(key,item.DeepClone().AsObject());
+                var marker=item.DeepClone().AsObject();
+                marker["sourceName"]=(string?)entry["sourceName"] ?? "";
+                marker["textColor"]=(long?)entry["textColor"] ?? 0xff000000L;
+                marker["alignText"]=(bool?)entry["alignText"] ?? false;
+                var yaw=(double?)marker["rotation"] ?? 0;
+                marker["rotation"]=((yaw-90)%360+360)%360;
+                result.Add(key,marker);
             }
             return result;
         }
@@ -133,12 +139,10 @@ internal static class EventBriefings
             foreach(var edit in edits)
             {
                 var marker=markers[edit.Key];
-                marker["label"]=edit.Label;
-                marker["rotation"]=edit.Rotation;
-                marker["position"]=JsonSerializer.SerializeToNode(edit.Position);
+                ApplyMarkerEdit(marker,edit);
             }
             return Results.Ok(new {context.MissionId,context.Title,eventRevision=context.Revision,context.World,context.Terrain,
-                faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
+                faction,factionName=(string?)context.Roster?[context.Slots.First(s=>s.Faction==faction).Index]?["factionName"] ?? faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
                 slots=context.Slots.Where(s=>s.Faction==faction), board.Revision,board.Markers,board.Shapes,
                 initialAvailable=context.Initial!=null,
                 initialMarkers=markers.Values,markerEdits=context.CanEdit(faction)?edits:[],
@@ -154,18 +158,82 @@ internal static class EventBriefings
             IAuthorizationService auth,IAntiforgery csrf)=>Save(http,id,db,auth,csrf,null,assignment)).RequireAuthorization(EventManagementRequirement.Policy);
     }
 
+    private static void ApplyMarkerEdit(JsonObject marker,MarkerEdit edit)
+    {
+        marker["label"]=edit.Label;
+        marker["rotation"]=edit.Rotation;
+        marker["position"]=JsonSerializer.SerializeToNode(edit.Position);
+        if(edit.Color.HasValue) marker["color"]=edit.Color.Value;
+        if(edit.Size.HasValue) marker["size"]=edit.Size.Value;
+        if(edit.WorldScale.HasValue) marker["worldScale"]=edit.WorldScale.Value;
+        marker["textColor"]=marker["color"]?.DeepClone();
+        marker["alignText"]=false;
+        if(edit.IconResource!=null) {marker["iconName"]=edit.IconName;marker["iconResource"]=edit.IconResource;}
+    }
+
+    internal static async Task<string> LaunchSnapshot(HttpContext http,Guid eventId,Guid missionId,Guid launchId,NpgsqlConnection conn,NpgsqlTransaction tx)
+    {
+        var context=await Load(http,eventId,conn,tx,false);
+        if(context==null || context.MissionId!=missionId) throw new ArgumentException("The event no longer uses this mission.");
+        var factions=new JsonArray();
+        static JsonObject WireMarker(JsonObject m)
+        {
+            m["color"]=unchecked((int)(long)m["color"]!);
+            if(m["iconResource"] is {} resource)
+            {
+                var path=(string)resource!;
+                var guid=path switch {
+                    "UI/Textures/Icons/icons_mapMarkersUI.imageset"=>"E23427CAC80DA8B7",
+                    "imagesets/Soviet_Tactical_Graphics.imageset"=>"83B695FF662AC163",
+                    "UI/Textures/GroupManagement/FlagIcons/GroupFlagsBlufor.imageset"=>"1228936E5DB30403",
+                    "UI/Textures/GroupManagement/FlagIcons/GroupFlagsOpfor.imageset"=>"7CD99D22C7AE8195",
+                    "UI/Textures/GroupManagement/FlagIcons/GroupFlagsCivilian.imageset"=>"D7E06968B5F9FC92",
+                    "UI/Textures/GroupManagement/FlagIcons/GroupFlagsIndfor.imageset"=>"301FC1A2A46D3E0D",
+                    "UI/Textures/GroupManagement/FlagIcons/GroupFlagsShared.imageset"=>"F1C5FFB823624D44",
+                    _=>null};
+                if(guid!=null) m["iconResource"]="{"+guid+"}"+path;
+            }
+            m.Remove("sourceName");m.Remove("textColor");m.Remove("alignText");
+            return m;
+        }
+        foreach(var faction in context.Factions)
+        {
+            var board=context.Get(faction);
+            var seeds=context.SeedMarkers(faction);
+            var edits=new JsonArray();
+            foreach(var edit in board.MarkerEdits ?? [])
+            {
+                if(!seeds.TryGetValue(edit.Key,out var m)) continue;
+                var original=m["position"]!.DeepClone();
+                var sourceName=(string?)m["sourceName"] ?? "";
+                ApplyMarkerEdit(m,edit);
+                edits.Add(new JsonObject {["sourceName"]=sourceName,["originalPosition"]=original,["marker"]=WireMarker(m)});
+            }
+            var markers=new JsonArray();
+            foreach(var m in board.Markers) markers.Add(WireMarker(JsonSerializer.SerializeToNode(m,JsonSerializerOptions.Web)!.AsObject()));
+            factions.Add(JsonSerializer.SerializeToNode(new {faction,markers,markerEdits=edits,
+                shapes=board.Shapes.Select(s=>s with {LineColor=unchecked((int)s.LineColor),FillColor=unchecked((int)s.FillColor)})},JsonSerializerOptions.Web));
+        }
+        var snapshot=JsonSerializer.Serialize(new {schemaVersion=1,launchId,eventId,missionId,factions});
+        if(factions.Count>32 || System.Text.Encoding.UTF8.GetByteCount(snapshot)>4*1024*1024)
+            throw new ArgumentException("This event briefing exceeds the game limit of 32 factions or 4 MiB.");
+        return snapshot;
+    }
+
+    private static bool ValidSymbol(string? resource,string? name) => name is {Length:>0 and <=80} && name.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_')
+            && resource is "UI/Textures/Icons/icons_mapMarkersUI.imageset" or "imagesets/Soviet_Tactical_Graphics.imageset"
+                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsBlufor.imageset"
+                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsCivilian.imageset"
+                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsIndfor.imageset"
+                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsOpfor.imageset"
+                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsShared.imageset";
+
     private static bool Valid(Edit e)
     {
         bool Coordinate(double v)=>double.IsFinite(v) && Math.Abs(v)<=1_000_000;
         bool Color(long v)=>v>=int.MinValue && v<=uint.MaxValue;
         return e.Markers is {Length:<=512} && e.Markers.All(m=>m!=null && m.Position is {Length:3} && m.Position.All(Coordinate)
-            && m.Label is {Length:<=160} && m.IconName is {Length:>0 and <=80} && m.IconName.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_')
-            && m.IconResource is "UI/Textures/Icons/icons_mapMarkersUI.imageset" or "imagesets/Soviet_Tactical_Graphics.imageset"
-                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsBlufor.imageset"
-                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsCivilian.imageset"
-                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsIndfor.imageset"
-                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsOpfor.imageset"
-                or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsShared.imageset"
+            && m.Label is {Length:<=160} && ValidSymbol(m.IconResource,m.IconName)
             && m.Size is >=1 and <=2048 && m.MinSize is >=0 and <=512 && m.Rotation is >=-360 and <=360 && Color(m.Color))
             && e.Shapes is {Length:<=384} && e.Shapes.All(s=>s!=null && s.Source=="tilw" && s.Points is {Length:>=4 and <=8192}
             && s.Points.Length%2==0 && (!s.Closed || s.Points.Length>=6) && s.Points.All(Coordinate) && s.Width is >=0 and <=112.5 && Color(s.LineColor) && Color(s.FillColor));
@@ -196,6 +264,8 @@ internal static class EventBriefings
             {
                 var validKeys=c.SeedMarkers(faction).Keys.ToHashSet();
                 if(edits.Length>512 || edits.Any(m=>m==null || !validKeys.Remove(m.Key) ||
+                    m.Size is <1 or >2048 || m.Color is <int.MinValue or >uint.MaxValue ||
+                    ((m.IconName!=null || m.IconResource!=null) && !ValidSymbol(m.IconResource,m.IconName)) ||
                     m.Label is not {Length:<=160} || m.Rotation is < -360 or > 360 ||
                     m.Position is not {Length:3} || m.Position.Any(v=>!double.IsFinite(v)||Math.Abs(v)>1_000_000)))
                     return Results.BadRequest(new {error="Mission marker changed or is invalid. Reload and try again."});

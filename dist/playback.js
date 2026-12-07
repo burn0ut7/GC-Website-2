@@ -776,6 +776,22 @@ function renderMapFactions() {
 }
 let mapCoverageState;
 let briefingState = null;
+function markerBounds(marker) {
+  const [x,y]=screen(marker.position);
+  const w=Math.min(2048,Math.max(marker.minSize ?? 0,marker.size*(marker.worldScale?view.scale:1)));
+  const image=iconImage(markerIcon(marker) ?? actorIcon(marker));
+  return {x,y,w,h:image?w*image.naturalHeight/image.naturalWidth:w};
+}
+function revealBriefingMarker(marker,panel) {
+  const bounds=markerBounds(marker),map=canvas.getBoundingClientRect(),inspector=panel.getBoundingClientRect();
+  const radius=Math.hypot(bounds.w,bounds.h)/2+6;
+  const right=bounds.y+radius>=inspector.top-map.top && bounds.y-radius<=inspector.bottom-map.top
+    ? Math.min(map.width,inspector.left-map.left-6) : map.width;
+  const x=Math.max(Math.min(radius,right/2),Math.min(right-radius,bounds.x));
+  const y=Math.max(Math.min(radius,map.height/2),Math.min(map.height-radius,bounds.y));
+  view.x+=(bounds.x-x)/view.scale;view.z-=(bounds.y-y)/view.scale;
+  draw();
+}
 function drawRecordedMap() {
   const state = briefingState ?? visibleMapState(model, $("mapFaction").value, clock);
   const coverage = state ?? Boolean(model.mapStates.size);
@@ -792,14 +808,8 @@ function drawRecordedMap() {
     drawMapShapes(ctx, state.shapes, screen, view.scale, width, height);
   if (!checked("mapMarkers")) return;
   for (const marker of state.markers) {
-    const p = screen(marker.position);
-    const size = Math.min(
-      2048,
-      Math.max(
-        marker.minSize,
-        marker.size * (marker.worldScale ? view.scale : 1),
-      ),
-    );
+    const {x,y,w:size,h:markerHeight}=markerBounds(marker);
+    const p=[x,y];
     const icon = markerIcon(marker) ?? actorIcon(marker);
     const soviet = sovietMarker(marker);
     const image = iconImage(icon);
@@ -830,9 +840,9 @@ function drawRecordedMap() {
       ctx.drawImage(
         glyph,
         -size / 2,
-        -size / 2,
+        -markerHeight / 2,
         size,
-        (size * image.naturalHeight) / image.naturalWidth,
+        markerHeight,
       );
     } else {
       ctx.lineWidth = 2;
@@ -846,14 +856,15 @@ function drawRecordedMap() {
     }
     ctx.restore();
     if (marker.label) {
-      ctx.font = "13px system-ui";
+      ctx.save();
+      const fontSize=Math.max(1,Math.round(18*size/48));
+      ctx.font=fontSize+"px system-ui";
       ctx.textAlign = "center";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#182016";
-      ctx.fillStyle = mapColor(marker.color);
-      ctx.strokeText(marker.label, p[0], p[1] + size / 2 + 15);
-      ctx.fillText(marker.label, p[0], p[1] + size / 2 + 15);
-      ctx.textAlign = "start";
+      ctx.translate(...p);
+      if(marker.alignText) ctx.rotate(marker.rotation*Math.PI/180);
+      ctx.fillStyle = mapColor(marker.textColor ?? marker.color);
+      ctx.fillText(marker.label,0,markerHeight/2+fontSize,180*size/48);
+      ctx.restore();
     }
   }
 }
@@ -1897,7 +1908,7 @@ function tick(now) {
 requestAnimationFrame(tick);
 if (briefingPage) {
   const {openBriefing} = await import("./event-briefing.mjs");
-  await openBriefing({canvas, world, setState(state) { briefingState = state; draw(); },
+  await openBriefing({canvas, world, screen, markerBounds, revealMarker:revealBriefingMarker, mapScale:()=>view.scale, setState(state) { briefingState = state; draw(); },
     async loadTerrain(metadata) {
       model = buildModel([], [], 0);
       await loadMap(metadata, {}, new AbortController().signal);

@@ -415,7 +415,7 @@ function render() {
   const header = document.createElement('div');
   header.className = 'event-heading';
   const mission = node('a',state.mission);
-  mission.href = '/missions?id=' + encodeURIComponent(state.missionId);
+  mission.href = '/missions?id=' + encodeURIComponent(state.missionId)+'&event='+encodeURIComponent(section.dataset.event);
   let label = state.ended ? 'Event ended' : state.open ? 'Reservations open' : 'Reservations locked';
   if (!state.ended && !state.open && state.gate === 'scheduled')
     label = 'Opens ' + new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long'}).format(new Date(state.unlockAt));
@@ -426,7 +426,7 @@ function render() {
     header.append(login);
   }
   const visible=state.briefingFactions || [];
-  const target=state.editBriefingFaction || (visible.includes(selectedFaction)?selectedFaction:visible[0]);
+  const target=visible.includes(selectedFaction)?selectedFaction:(state.editBriefingFaction || visible[0]);
   const action=document.getElementById('briefing-action');
   action.replaceChildren();
   if(target) {

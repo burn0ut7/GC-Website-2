@@ -248,7 +248,8 @@ function playerRange(m){const min=m.minPlayers??m.metadata?.minPlayers,max=m.ran
 
 let access = {};
 const api = '/api/mission-launch/' + encodeURIComponent(missionId);
-const requestKey = 'mission-launch/' + missionId;
+const eventId=new URLSearchParams(location.search).get('event');
+const requestKey = 'mission-launch/' + missionId + (eventId?'/'+eventId:'');
 let requestId = null;
 let trackingLaunch = false;
 let resultPending = false;
@@ -260,7 +261,7 @@ function trackLaunch(active) {
 $('loadDialog').addEventListener('close', () => {
   if (resultPending) {
     resultPending = false;
-    $('loadAction').textContent = 'Load mission';
+    $('loadAction').textContent = eventId?'Load event mission':'Load mission';
   }
 });
 function showLaunchProgress() {
@@ -490,7 +491,7 @@ async function submitLaunch(postToDiscord){
     const {token}=await session.json();
     requestId ||= crypto.randomUUID();
     sessionStorage.setItem(requestKey,requestId);
-    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId,postToDiscord})});
+    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId,postToDiscord,eventId})});
     if(!r.ok)throw Error(r.status===403?'Launch permission denied.':(await r.json().catch(()=>({}))).error || 'Could not request launch.');
     if(requestId)monitor();
   } catch(e){ $('launchStatus').textContent=e.message; trackLaunch(false); }

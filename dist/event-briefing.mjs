@@ -4,7 +4,7 @@ const nativeSet='UI/Textures/Icons/icons_mapMarkersUI.imageset';
 const woodySet='imagesets/Soviet_Tactical_Graphics.imageset';
 const byId=id=>document.getElementById(id);
 
-export async function openBriefing({canvas,world,setState,loadTerrain}) {
+export async function openBriefing({canvas,world,screen,markerBounds,mapScale,revealMarker,setState,loadTerrain}) {
   const url=new URL(location.href);
   const eventPath=url.pathname.slice(0,-'/briefing'.length);
   const api='/api'+url.pathname;
@@ -19,22 +19,16 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
     data=await response.json();
   } catch(error) {status.textContent=error.message;return;}
-  let dirty=false,busy=false,draft=null,hover=null,anchor=null,moving=false;
-  const picker=byId('briefingFaction'), symbols=byId('briefingSymbol');
-  const list=byId('placedItems');
+  let dirty=false,busy=false,draft=null,hover=null,anchor=null,selected=null,stroke=null,modifier=null,geometry=null;
+  const list=byId('placedItems'),popup=byId('mapOptions');
   byId('briefingMission').textContent=data.title;
-  for(const faction of data.factions) picker.add(new Option(faction,faction,false,faction===data.faction));
-  picker.onchange=()=>{
-    url.searchParams.set('faction',picker.value);
-    picker.value=data.faction;
-    location.assign(url);
-  };
+  byId('briefingFaction').textContent=data.factionName || data.faction;
   const initialText=data.initialAvailable
     ? data.initialMarkers.length+' mission markers · '+data.initialShapes.length+' mission areas'
     : 'Mission marker metadata unavailable';
   status.textContent=initialText+(data.canEdit?'':' · View only');
   function preview() {
-    setState({markers:[...data.initialMarkers,...data.markers],
+    setState({markers:[...data.initialMarkers,...data.markers,...(anchor?[anchor]:[])],
       shapes:[...data.initialShapes,...data.shapes,...(draft?[{...draft,points:hover?[...draft.points,...hover]:draft.points,
         lineColor:draft.closed?draft.fillColor:draft.lineColor,width:draft.closed?2:draft.width}]:[])],
       markersAvailable:true,drawingsAvailable:true});
@@ -51,10 +45,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     data.markers.forEach((m,i)=>list.add(new Option(m.label||m.iconName,'m'+i)));
     data.shapes.forEach((s,i)=>list.add(new Option((s.closed?'Area ':'Line ')+(i+1),'s'+i)));
     byId('removeItem').disabled=!list.options.length;
-    const previous=editPicker.selectedIndex;
-    editPicker.replaceChildren(...editTargets().map(m=>new Option(m.label||m.iconName)));
-    if(previous>=0 && previous<editPicker.length) editPicker.selectedIndex=previous;
-    selectMarker();
+
   }
   function key() {return {missionId:data.missionId,eventRevision:data.eventRevision,revision:data.revision,faction:data.faction};}
   async function write(suffix,body) {
@@ -67,7 +58,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     data.revision=(await response.json()).revision;
   }
   function lock(value) {
-    busy=value; tools.inert=value; byId('commandTools').inert=value; picker.disabled=value;
+    busy=value; tools.inert=value; byId('commandTools').inert=value; popup.inert=value;
   }
   if(data.canAssign) {
     const commander=byId('commandSlot');
@@ -84,65 +75,65 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   function slotTitle(slot) {return [slot.callsign,slot.name,'#'+(slot.index+1)].filter(Boolean).join(' · ');}
   const annotations=byId('annotations');
   if(annotations) annotations.checked=true;
+  for(const id of ['mapMarkers','mapShapes']) if(byId(id)) byId(id).checked=true;
   preview();
   void loadTerrain({metadata:{world:data.world},terrain:data.terrain});
   if(!data.canEdit) return;
   tools.hidden=false;
   canvas.tabIndex=0;
-  const popup=byId('mapOptions');
-  document.body.append(popup);
+  canvas.parentElement.append(popup);
   const hint=byId('toolHint');
-  window.addEventListener('beforeunload',e=>{if(dirty || draft){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(dirty || draft || anchor){e.preventDefault();e.returnValue='';}});
+  const gallery=byId('symbolGallery');
+  let chosen={iconResource:nativeSet,iconName:'objective-marker'};
   for(const [title,resource,names] of [['Reforger',nativeSet,nativeMarkers],["Woody’s USSR tactical graphics",woodySet,woodyMarkers],
     ...Object.entries(groupMarkers).map(([side,names])=>[side+' group symbols','UI/Textures/GroupManagement/FlagIcons/GroupFlags'+side+'.imageset',names])]) {
-    const group=document.createElement('optgroup');
-    group.label=title;
+    const heading=document.createElement('strong');heading.textContent=title;gallery.append(heading);
+    const grid=document.createElement('div');grid.className='symbol-grid';gallery.append(grid);
     for(const name of names) {
-      const option=new Option(name.replaceAll('-',' ').replaceAll('_',' '),name);
-      option.dataset.resource=resource;
-      group.append(option);
+      const symbol={iconResource:resource,iconName:name};
+      const button=document.createElement('button');button.type='button';button.title=name;button.setAttribute('aria-label',title+' · '+name);
+      const image=document.createElement('img');image.src=markerIcon(symbol).url;image.loading='lazy';image.alt='';
+      button.append(image);button.onclick=()=>{
+        chosen=symbol;Object.assign(selected||anchor,symbol);displaySymbol(symbol);byId('symbolMenu').open=false;
+        if(selected) markerChanged(symbol);else preview();
+      };
+      grid.append(button);
     }
-    symbols.append(group);
   }
-  symbols.value='objective-marker';
-  function symbol() {return {iconResource:symbols.selectedOptions[0].dataset.resource,iconName:symbols.value};}
-  symbols.onchange=()=>{byId('symbolPreview').src=markerIcon(symbol()).url;};
-  symbols.onchange();
-  const editPicker=byId('editMarker'),editLabel=byId('editLabel'),editRotation=byId('editRotation');
-  function editTargets() {return [...data.initialMarkers,...data.markers];}
-  function selectMarker() {
-    const marker=editTargets()[editPicker.selectedIndex];
-    byId('moveMarker').disabled=editLabel.disabled=editRotation.disabled=!marker;
-    editLabel.value=marker?.label ?? '';
-    editRotation.value=marker?.rotation ?? 0;
+  function displaySymbol(m) {
+    const image=byId('symbolPreview'),url=markerIcon(m)?.url;
+    if(url) image.src=url;else image.removeAttribute('src');
+    image.hidden=!url;byId('symbolName').textContent=m.iconName || 'Mission marker';
   }
-  function updateMarker(position) {
-    const marker=editTargets()[editPicker.selectedIndex];
-    if(!marker || !editRotation.reportValidity() || !Number.isFinite(editRotation.valueAsNumber)) return;
-    marker.label=editLabel.value;marker.rotation=editRotation.valueAsNumber;
-    if(position) marker.position=position;
-    if(marker.sourceKey) {
-      const edit={key:marker.sourceKey,label:marker.label,rotation:marker.rotation,position:marker.position};
-      data.markerEdits=(data.markerEdits||[]).filter(item=>item.key!==edit.key).concat(edit);
+  function markerChanged(fields) {
+    if(selected.sourceKey) {
+      selected.textColor=selected.color;selected.alignText=false;
+      const edits=data.markerEdits ||= [];
+      let edit=edits.find(e=>e.key===selected.sourceKey);
+      if(!edit){edit={key:selected.sourceKey};edits.push(edit);}
+      Object.assign(edit,{label:selected.label,rotation:selected.rotation,position:selected.position},fields);
     }
-    editPicker.selectedOptions[0].textContent=marker.label || marker.iconName;
     changed();
   }
-  editPicker.onchange=selectMarker;
-  editLabel.oninput=editRotation.oninput=()=>updateMarker();
-  byId('moveMarker').onclick=()=>{
-    resetDraft();
-    moving=true;
-    hint.textContent='Click the new marker position. Escape cancels.';
-    canvas.focus({preventScroll:true});
+  list.onchange=()=>{
+    const item=list.value;if(!item || busy) return;
+    closePanel();
+    if(item[0]==='m'){selected=data.markers[Number(item.slice(1))];showMarker(selected);revealMarker?.(selected,popup);}
+    else {stroke=data.shapes[Number(item.slice(1))];showStroke(stroke);}
+    list.value=item;
   };
   byId('removeItem').onclick=()=>{
     if(!list.value) return;
+    closePanel();
     (list.value[0]==='m'?data.markers:data.shapes).splice(Number(list.value.slice(1)),1);
     changed();
   };
   save.onclick=async()=>{
     if(busy || anchor || draft) return;
+    if(selected && (!byId('markerSize').reportValidity() || !byId('markerRotation').reportValidity())) return;
+    if(stroke && (!byId('geometrySize').reportValidity() || !byId('markerRotation').reportValidity() ||
+      (!stroke.closed && !byId('strokeWidth').reportValidity()))) return;
     lock(true);
     try {
       await write('',{markers:data.markers,shapes:data.shapes,markerEdits:data.markerEdits||[]});
@@ -152,120 +143,227 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   };
   function locationAt(e) {return world(e.offsetX,e.offsetY).map(v=>Math.round(v*100)/100);}
   function point(e) {const [x,,z]=locationAt(e);return [x,z];}
-  function color(alpha) {return alpha*0x1000000+parseInt(byId('briefingColor').value.slice(1),16);}
+  const field=byId;
+  function tint() {
+    return Math.round(Number(field('alpha').value)*255/100)*0x1000000+parseInt(field('briefingColor').value.slice(1),16);
+  }
+  function readTint(color) {
+    const packed=color>>>0;
+    field('briefingColor').value='#'+(packed&0xffffff).toString(16).padStart(6,'0');
+    field('alpha').value=Math.round((packed>>>24)*100/255);
+    field('alphaValue').textContent=field('alpha').value+'%';
+  }
   function draftControls() {
-    byId('undoPoint').disabled=!draft?.points.length;
-    byId('finishStroke').disabled=!draft || draft.points.length<(draft.closed?6:4);
+    field('undoPoint').disabled=!draft?.points.length;
+    field('finishStroke').disabled=!draft || draft.points.length<(draft.closed?6:4);
     save.disabled=!dirty || Boolean(draft || anchor);
   }
-  function resetDraft() {
-    draft=null;hover=null;anchor=null;moving=false;
-    popup.hidden=true;hint.textContent='';
-    draftControls();preview();
+  function closePanel() {
+    selected=null;stroke=null;draft=null;anchor=null;hover=null;modifier=null;
+    popup.hidden=true;field('symbolMenu').open=false;hint.textContent='';draftControls();preview();
+  }
+  function panel(title,marker) {
+    field('popupTitle').textContent=title;popup.hidden=false;
+    field('markerOptions').hidden=!marker;field('strokeOptions').hidden=marker;
+    field('placeMarker').hidden=!anchor;field('touchDrawing').hidden=true;
+    field('drawingActions').hidden=!draft;
+    field('rotationOptions').hidden=Boolean(draft);
+    field('geometrySizeField').hidden=!stroke;
+  }
+  function showMarker(m) {
+    panel(anchor?'Place marker':'Edit marker',true);displaySymbol(m);
+    field('markerLabel').value=m.label || '';field('markerSize').value=m.size;
+    field('worldSize').checked=m.worldScale;field('markerRotation').value=m.rotation;
+    field('rotationDial').style.setProperty('--angle',m.rotation+'deg');readTint(m.color);draftControls();
+  }
+  function markerProperty(key,value) {
+    const m=selected || anchor;
+    if(!m) return;
+    m[key]=value;
+    if(selected) markerChanged({[key]:value});else preview();
+  }
+  field('markerLabel').oninput=e=>markerProperty('label',e.target.value);
+  field('markerSize').oninput=e=>{if(e.target.validity.valid) markerProperty('size',e.target.valueAsNumber);};
+  field('worldSize').onchange=e=>markerProperty('worldScale',e.target.checked);
+  function rotate(angle) {
+    field('markerRotation').value=angle;field('rotationDial').style.setProperty('--angle',angle+'deg');
+    if(stroke) transformStroke();else markerProperty('rotation',angle);
+  }
+  field('markerRotation').oninput=e=>{if(e.target.validity.valid) rotate(e.target.valueAsNumber);};
+  const dial=field('rotationDial');
+  function turn(e) {
+    const r=dial.getBoundingClientRect();
+    rotate((Math.round(Math.atan2(e.clientX-r.left-r.width/2,r.top+r.height/2-e.clientY)*180/Math.PI)+360)%360);
+  }
+  dial.onpointerdown=e=>{dial.setPointerCapture(e.pointerId);turn(e);};
+  dial.onpointermove=e=>{if(dial.hasPointerCapture(e.pointerId)) turn(e);};
+  dial.onkeydown=e=>{
+    const step={ArrowLeft:-1,ArrowDown:-1,ArrowUp:1,ArrowRight:1}[e.key];
+    if(step){e.preventDefault();rotate((Number(field('markerRotation').value)+step+360)%360);}
+  };
+  // TilW stores world-space vertices. Bake edits into those same vertices for the game.
+  function measureStroke(points) {
+    const count=points.length/2;
+    let x=0,z=0;
+    for(let i=0;i<points.length;i+=2){x+=points[i]/count;z+=points[i+1]/count;}
+    let radius=0,heading=0,foundDirection=false;
+    for(let i=0;i<points.length;i+=2){
+      radius=Math.max(radius,Math.hypot(points[i]-x,points[i+1]-z));
+      const dx=points[i]-points[0],dz=points[i+1]-points[1];
+      if(!foundDirection && (dx || dz)){heading=Math.atan2(dx,dz)*180/Math.PI;foundDirection=true;}
+    }
+    return {points:[...points],x,z,span:Math.max(.01,radius*2),heading};
+  }
+  function transformStroke() {
+    const span=field('geometrySize'),angle=field('markerRotation');
+    if(!stroke || !span.validity.valid || !angle.validity.valid)return;
+    const scale=span.valueAsNumber/geometry.span,delta=(angle.valueAsNumber-geometry.heading)*Math.PI/180;
+    const cos=Math.cos(delta),sin=Math.sin(delta),points=[];
+    for(let i=0;i<geometry.points.length;i+=2){
+      const dx=(geometry.points[i]-geometry.x)*scale,dz=(geometry.points[i+1]-geometry.z)*scale;
+      points.push(geometry.x+dx*cos+dz*sin,geometry.z-dx*sin+dz*cos);
+    }
+    styleStroke('points',points);
+  }
+  field('geometrySize').oninput=transformStroke;
+  function showStroke(item) {
+    panel(item.closed?'Area properties':'Line properties',false);
+    field('strokeWidthField').hidden=field('strokeScaleField').hidden=item.closed;
+    field('strokeWidth').value=item.width;field('strokeWorld').checked=item.worldWidth;
+    if(stroke) {
+      geometry=measureStroke(item.points);
+      field('geometrySize').value=geometry.span.toFixed(2);
+      field('markerRotation').value=geometry.heading.toFixed(2);
+      field('rotationDial').style.setProperty('--angle',geometry.heading+'deg');
+    }
+    readTint(item.closed?item.fillColor:item.lineColor);draftControls();
+  }
+  function styleStroke(key,value) {
+    const item=draft||stroke;if(!item)return;
+    item[key]=value;
+    if(draft) preview();else changed();
+  }
+  field('strokeWidth').oninput=e=>{if(e.target.validity.valid) styleStroke('width',e.target.valueAsNumber);};
+  field('strokeWorld').onchange=e=>styleStroke('worldWidth',e.target.checked);
+  function recolor() {
+    field('alphaValue').textContent=field('alpha').value+'%';
+    if(draft || stroke) styleStroke((draft||stroke).closed?'fillColor':'lineColor',tint());
+    else markerProperty('color',tint());
+  }
+  field('alpha').oninput=field('briefingColor').oninput=recolor;
+  function startStroke(p,area,key=null) {
+    closePanel();modifier=key;
+    draft={source:'tilw',points:[p[0],p[2]],closed:area,inverted:false,worldWidth:!area,width:area?0:4.5,
+      lineColor:area?0:tint(),fillColor:area?tint():0};
+    showStroke(draft);preview();
   }
   function finish() {
-    if(byId('finishStroke').disabled || (!draft.closed && !byId('strokeWidth').reportValidity())) return;
-    data.shapes.push(draft);
-    resetDraft();changed();
-  }
-  function undoPoint() {
     if(!draft) return;
-    draft.points.splice(-2);
-    if(!draft.points.length) resetDraft();
-    else {draftControls();preview();}
+    if(field('finishStroke').disabled){closePanel();return;}
+    stroke=draft;draft=null;hover=null;modifier=null;data.shapes.push(stroke);
+    showStroke(stroke);changed();
   }
-  byId('finishStroke').onclick=finish;
-  byId('undoPoint').onclick=undoPoint;
-  function showPopup(e,title) {
-    byId('popupTitle').textContent=title;
-    popup.hidden=false;
-    const {width,height}=popup.getBoundingClientRect();
-    const x=e.clientX+width+12<=window.innerWidth ? e.clientX+10 : e.clientX-width-10;
-    popup.style.left=Math.max(4,Math.min(window.innerWidth-width-4,x))+'px';
-    popup.style.top=Math.max(4,Math.min(window.innerHeight-height-4,e.clientY+10))+'px';
-  }
-  function begin(e,kind) {
-    resetDraft();
-    const marker=kind==='marker';
-    byId('markerOptions').hidden=byId('colorField').hidden=byId('placeMarker').hidden=!marker;
-    byId('strokeOptions').hidden=marker;
-    byId('strokeWidthField').hidden=kind!=='line';
-    if(marker) {
-      anchor=locationAt(e);
-      byId('touchDrawing').hidden=e.pointerType!=='touch';
-      for(const [id,type] of [['touchLine','line'],['touchShape','area']]) byId(id).onclick=()=>begin(e,type);
-    } else {
-      byId('touchDrawing').hidden=true;
-      draft={source:'tilw',points:point(e),closed:kind==='area',inverted:false,worldWidth:kind==='line'};
-      styleDraft();
-      hint.textContent='Click to add vertices. Enter finishes the drawing. Escape cancels.';
-    }
-    draftControls();
-    showPopup(e,marker?'Place marker':kind==='line'?'Draw line':'Draw shape');
-    (marker?symbols:canvas).focus({preventScroll:true});
-  }
-  function styleDraft() {
+  field('finishStroke').onclick=finish;
+  field('undoPoint').onclick=()=>{
     if(!draft) return;
-    const tint=Number(byId('strokeAlpha').value)*0x1000000+Number(byId('strokeColor').value);
-    if(draft.closed) draft.width=0;
-    else if(byId('strokeWidth').validity.valid) draft.width=0.5*byId('strokeWidth').valueAsNumber**2;
-    draft.lineColor=draft.closed?0:tint;
-    draft.fillColor=draft.closed?tint:0;
-    preview();
-  }
-  for(const id of ['strokeWidth','strokeAlpha','strokeColor']) byId(id).oninput=styleDraft;
-  byId('placeMarker').onclick=()=>{
-    if(!anchor || !byId('markerSize').reportValidity() || !byId('markerRotation').reportValidity()) return;
-    data.markers.push({...symbol(),position:anchor,label:byId('markerLabel').value,
-      rotation:byId('markerRotation').valueAsNumber,size:byId('markerSize').valueAsNumber,minSize:0,
-      worldScale:byId('worldSize').checked,color:color(255)});
-    resetDraft();changed();canvas.focus({preventScroll:true});
+    draft.points.splice(-2);if(!draft.points.length) closePanel();else {draftControls();preview();}
   };
-  byId('cancelGesture').onclick=()=>{resetDraft();canvas.focus({preventScroll:true});};
+  function startMarker(e) {
+    closePanel();
+    anchor={...chosen,position:locationAt(e),label:'',rotation:0,size:48,minSize:0,worldScale:false,color:tint()};
+    showMarker(anchor);preview();revealMarker?.(anchor,popup);
+    if(e.pointerType==='touch') {
+      field('touchDrawing').hidden=false;
+      field('touchLine').onclick=()=>startStroke(anchor.position,false);
+      field('touchShape').onclick=()=>startStroke(anchor.position,true);
+    }
+  }
+  field('placeMarker').onclick=()=>{
+    if(!anchor || !field('markerSize').reportValidity() || !field('markerRotation').reportValidity()) return;
+    selected=anchor;anchor=null;data.markers.push(selected);showMarker(selected);changed();
+  };
+  field('closeOptions').onclick=closePanel;
+  window.addEventListener('keyup',e=>{if(modifier && e.key===modifier) finish();});
+  window.addEventListener('blur',()=>{if(modifier) closePanel();});
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape' && (draft || anchor || moving)) resetDraft();
+    if(e.key==='Escape' && !popup.hidden) closePanel();
     else if(e.target===canvas && draft && e.key==='Enter') finish();
-    else if(e.target===canvas && draft && e.key==='Backspace') undoPoint();
+    else if(e.target===canvas && draft && e.key==='Backspace') field('undoPoint').click();
     else return;
     e.preventDefault();
   });
-  // Capture authoring gestures before playback's pan/inspect handlers.
-  let captured=null,touchStart=null;
+  function markerHit(x,y) {
+    for(const m of [...data.initialMarkers,...data.markers].reverse()) {
+      const b=markerBounds(m),dx=x-b.x,dy=y-b.y,a=m.rotation*Math.PI/180;
+      if(Math.abs(dx*Math.cos(a)+dy*Math.sin(a))<=Math.max(7,b.w/2) &&
+        Math.abs(dy*Math.cos(a)-dx*Math.sin(a))<=Math.max(7,b.h/2)) return m;
+    }
+  }
+  function shapeHit(x,y) {
+    for(const shape of [...data.shapes].reverse()) {
+      let inside=false,previous;
+      const pts=shape.points;
+      if(shape.closed) previous=screen([pts.at(-2),0,pts.at(-1)]);
+      for(let i=0;i<pts.length;i+=2) {
+        const next=screen([pts[i],0,pts[i+1]]);
+        if(previous) {
+          const [ax,ay]=previous,[bx,by]=next,dx=bx-ax,dy=by-ay;
+          const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));
+          if(Math.hypot(x-ax-t*dx,y-ay-t*dy)<=Math.max(5,shape.width*(shape.worldWidth?mapScale():1)/2)) return shape;
+          if((ay>y)!==(by>y) && x<ax+(y-ay)*dx/dy) inside=!inside;
+        }
+        previous=next;
+      }
+      if(shape.closed && inside) return shape;
+    }
+  }
+  let capture=null,touch=null,grab=null,drewWithPointer=false;
+  function addVertex(e) {
+    const [x,z]=point(e);
+    if(x!==draft.points.at(-2)||z!==draft.points.at(-1)) draft.points.push(x,z);
+    hover=null;draftControls();preview();if(draft.points.length>=8192) finish();
+  }
   canvas.addEventListener('pointerdown',e=>{
-    if(busy || e.isPrimary===false) return;
-    const kind=e.button===2?'marker':e.button!==0?null:e.ctrlKey?'area':e.shiftKey?'line':null;
-    if(!kind && !(e.button===0 && (draft || moving))) {
-      if(anchor) resetDraft();
-      if(e.pointerType==='touch') touchStart={id:e.pointerId,x:e.clientX,y:e.clientY};
+    if(busy || e.isPrimary===false || ![0,2].includes(e.button)) return;
+    const key=e.button===0 && (e.ctrlKey?'Control':e.shiftKey?'Shift':null);
+    const hit=!key && !draft && e.button===0 && markerHit(e.offsetX,e.offsetY);
+    const shape=!key && !hit && !draft && e.button===0 && shapeHit(e.offsetX,e.offsetY);
+    drewWithPointer=false;
+    if(e.button===2) startMarker(e);
+    else if(key && (!draft || draft.closed!==(key==='Control'))) startStroke(locationAt(e),key==='Control',key);
+    else if(draft) addVertex(e);
+    else if(hit) {
+      closePanel();selected=hit;showMarker(hit);
+      grab={at:locationAt(e),origin:[...hit.position],x:e.clientX,y:e.clientY};
+    } else if(shape){closePanel();stroke=shape;showStroke(stroke);}
+    else {
+      if(!popup.hidden) closePanel();
+      if(e.pointerType==='touch') touch={x:e.clientX,y:e.clientY,id:e.pointerId};
       return;
     }
-    e.stopImmediatePropagation();e.preventDefault();
-    captured=e.pointerId;
-    canvas.setPointerCapture(e.pointerId);
-    canvas.focus({preventScroll:true});
-    if(kind==='marker' || (kind && (!draft || draft.closed!==(kind==='area')))) begin(e,kind);
-    else if(moving){updateMarker(locationAt(e));resetDraft();}
-    else if(draft){
-      const [x,z]=point(e);
-      if(x!==draft.points.at(-2)||z!==draft.points.at(-1)) draft.points.push(x,z);
-      hover=null;draftControls();preview();
-      if(draft.points.length>=256) finish();
-    }
+    e.stopImmediatePropagation();e.preventDefault();capture=e.pointerId;canvas.setPointerCapture(capture);canvas.focus({preventScroll:true});
   },true);
   canvas.addEventListener('pointermove',e=>{
-    if(touchStart && Math.hypot(e.clientX-touchStart.x,e.clientY-touchStart.y)>6) touchStart=null;
-    if(draft){hover=point(e);preview();}
-    if(captured===e.pointerId) e.stopImmediatePropagation();
+    if(touch && Math.hypot(e.clientX-touch.x,e.clientY-touch.y)>6) touch=null;
+    if(grab && capture===e.pointerId && Math.hypot(e.clientX-grab.x,e.clientY-grab.y)>3) {
+      const p=locationAt(e);
+      markerProperty('position',[grab.origin[0]+p[0]-grab.at[0],grab.origin[1],grab.origin[2]+p[2]-grab.at[2]]);
+    }
+    if(draft) {
+      hover=point(e);
+      const p=screen([draft.points.at(-2),0,draft.points.at(-1)]);
+      if(capture===e.pointerId && e.buttons===1 && Math.hypot(e.offsetX-p[0],e.offsetY-p[1])>=8) {drewWithPointer=true;addVertex(e);}
+      else preview();
+    }
+    if(capture===e.pointerId)e.stopImmediatePropagation();
   },true);
   for(const type of ['pointerup','pointercancel']) canvas.addEventListener(type,e=>{
-    if(type==='pointerup' && touchStart?.id===e.pointerId && !anchor && !draft && !busy) begin(e,'marker');
-    touchStart=null;
-    if(captured===e.pointerId){captured=null;e.stopImmediatePropagation();}
+    if(type==='pointerup' && capture===e.pointerId && draft && drewWithPointer) addVertex(e);
+    if(type==='pointerup' && touch?.id===e.pointerId && !busy && !anchor) startMarker(e);
+    if(type==='pointerup' && grab && selected) revealMarker?.(selected,popup);
+    touch=null;grab=null;
+    if(capture===e.pointerId){capture=null;e.stopImmediatePropagation();}
   },true);
-  canvas.addEventListener('contextmenu',e=>{
-    e.preventDefault();
-    // Handle keyboard context menus and touch long-press without a right-button down.
-    if(!busy && !e.ctrlKey && !anchor && captured===null) begin(e,'marker');
-  });
+  canvas.addEventListener('contextmenu',e=>{e.preventDefault();if(!busy && !e.ctrlKey && !anchor && !draft) startMarker(e);});
   refreshItems();
 }

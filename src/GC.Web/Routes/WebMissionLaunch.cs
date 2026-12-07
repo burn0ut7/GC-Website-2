@@ -8,7 +8,7 @@ namespace GC.Web;
 
 public static class WebMissionLaunch
 {
-    public sealed record Submission(Guid RequestId, bool PostToDiscord=false);
+    public sealed record Submission(Guid RequestId, bool PostToDiscord=false,Guid? EventId=null);
 
     internal static Guid Server(IConfiguration config)
     {
@@ -50,7 +50,8 @@ public static class WebMissionLaunch
             try
             {
                 var request = new MissionSelection.Launch(input.RequestId, id, "website:" + user);
-                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher, postToDiscord:input.PostToDiscord) });
+                return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher, postToDiscord:input.PostToDiscord,eventId:input.EventId,
+                    eventSnapshot:input.EventId is {} eventId ? (conn,tx)=>EventBriefings.LaunchSnapshot(http,eventId,id,input.RequestId,conn,tx):null) });
             }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException) { return Results.Conflict(); }

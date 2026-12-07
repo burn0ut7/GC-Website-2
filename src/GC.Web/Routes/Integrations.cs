@@ -93,6 +93,14 @@ public static class Integrations
         var launchServer=WebMissionLaunch.Server(app.Configuration);
         var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
         var gameServer = launchServer == Guid.Empty && OperatingSystem.IsWindows() ? MissionLaunchQueue.LocalLobby : launchServer;
+        app.MapGet("/api/game/launch/{launchId:guid}/briefing",async (Guid launchId,HttpContext http,CancellationToken ct)=>{
+            http.Response.Headers.CacheControl="private, no-store";
+            if(AuthorizeGameControl(http) is {} denial) return denial;
+            if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            await using var cmd=db.CreateCommand("SELECT briefing_snapshot::text FROM gc.mission_launch_requests WHERE request_id=$1 AND server_id=$2 AND status IN ('running','completed')");
+            cmd.Parameters.AddWithValue(launchId);cmd.Parameters.AddWithValue(gameServer);
+            return await cmd.ExecuteScalarAsync(ct) is string json ? Results.Text(System.Text.Json.Nodes.JsonNode.Parse(json)!.ToJsonString(),"application/json"):Results.NoContent();
+        });
         var localGame = gameServer == MissionLaunchQueue.LocalLobby;
         var managedGameLauncher = localGame || !string.IsNullOrEmpty(workerKey);
         var voting = app.MapGroup("/api/v1/catalog/voting").RequireRateLimiting("intake");

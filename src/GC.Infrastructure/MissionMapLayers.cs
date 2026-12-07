@@ -48,7 +48,7 @@ internal static class MissionMapLayers
                     iconName=c.Find("m_sQuadName")==null ? "circle-2" : c.Text("m_sQuadName"),
                     iconResource=c.Find("m_sImageSetOrImage")==null ? "UI/Textures/Icons/icons_mapMarkersUI.imageset" : c.Text("m_sImageSetOrImage"),
                     size=Number(c,"m_fSize",48), minSize=Number(c,"m_fMinSize",0),
-                    rotation=heading, worldScale=c.Text("m_bWorldScale")=="1",color=Color(c,"m_Color",0xffffffff) });
+                    rotation=heading, worldScale=c.Text("m_bWorldScale")=="1",color=Color(c,"m_Color",0xffffffff) },entry.Values.Length>=4 && entry.Values[^2]==":" ? entry.Values[^3] : "", Color(c,"m_TextColor",0xff000000),c.Text("m_bAlignTextWithMarkerRotation")=="1");
             }
             else if ((prefab.StartsWith("{8F470B543A20D944}",StringComparison.OrdinalIgnoreCase) ||
                 prefab.StartsWith("{8F470B543A20D963}",StringComparison.OrdinalIgnoreCase)) &&
@@ -77,7 +77,7 @@ internal static class MissionMapLayers
                     inverted=shape.Text("m_bInvertFill")=="1"});
             }
         }
-        void Add(string kind,string[] factions,object item) =>
-            output.Add(System.Text.Json.JsonSerializer.SerializeToNode(new {kind,factions,item}));
+        void Add(string kind,string[] factions,object item,string? sourceName=null,uint? textColor=null,bool? alignText=null) =>
+            output.Add(System.Text.Json.JsonSerializer.SerializeToNode(new {kind,factions,item,sourceName,textColor,alignText}));
     }
 }
