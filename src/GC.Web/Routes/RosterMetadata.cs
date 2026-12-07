@@ -50,7 +50,7 @@ internal static class RosterMetadata
             JsonNode.DeepEquals(pair.First["index"],pair.Second["index"])))
         {
             foreach (var (slot, current) in slots.Zip(catalog))
-                foreach (var key in new[] {"callsignIndices", "callsign", "groupDescription"})
+                foreach (var key in new[] {"callsignIndices", "callsign", "groupDescription", "name", "roleDescription"})
                     if (current![key] is JsonNode value && value.ToString().Length > 0)
                         slot![key] = value.DeepClone();
         }
