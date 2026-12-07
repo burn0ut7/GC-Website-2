@@ -8,6 +8,12 @@
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
 <main class="site-page"><a class="back" href="/events">← Events</a>
 <div class="event-label">{{kind}}</div><div class="event-heading"><h1>{{title}}</h1>{{actions}}</div>
-<p>{{schedule}}</p><p class="event-description">{{description}}</p>
+<section class="event-timing" data-start="{{start}}" data-end="{{end}}">
+<div><h2 id="event-phase">Official time</h2><time datetime="{{start}}">{{schedule}}</time></div>
+<div id="event-timer" hidden>{{clock}}</div>
+</section>
+<p class="event-description">{{description}}</p>
+<section class="event-slots"><h2>Slots</h2>{{slots}}</section>
+<script src="/schedule.js"></script><script src="/event-timing.js" defer></script>
 <p id="status" role="status" hidden></p>{{editor}}</main>
 </body></html>

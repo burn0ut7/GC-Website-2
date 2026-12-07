@@ -36,3 +36,9 @@ dialog legend{margin-bottom:.5rem}
 dialog textarea{font:inherit;resize:vertical}
 .event-description{white-space:pre-wrap;overflow-wrap:anywhere}
 .event-heading{flex-wrap:wrap}
+.event-timing{margin:2rem 0 1.5rem;padding:clamp(1rem,3vw,2rem);background:var(--panel);border-left:3px solid var(--accent);display:flex;gap:1.5rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.event-timing h2,.event-slots h2{margin:0 0 .5rem}
+#event-timer{flex:0 1 32rem;min-width:0;max-width:100%}
+.event-slots{margin-top:2rem;border-top:1px solid var(--line);padding-top:1.25rem}
+.event-slots ol{padding-left:2rem}.event-slots li{padding:.4rem .25rem;overflow-wrap:anywhere}
+dialog .slot-option{display:flex;align-items:center;gap:.5rem}dialog .slot-option input{width:auto}

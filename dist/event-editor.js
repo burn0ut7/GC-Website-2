@@ -2,6 +2,14 @@ export function eventEditor(afterSave) {
   const byId = id => document.getElementById(id);
   const form = byId('event-form');
   const editor = byId('editor');
+  const slotOption = byId('use-slots');
+  const slotNames = form.elements.reservedSlots;
+  function showSlotNames() {
+    byId('slot-names').hidden = !slotOption.checked;
+    slotNames.disabled = !slotOption.checked;
+    slotNames.required = slotOption.checked;
+  }
+  slotOption.onchange = showSlotNames;
   let edited = null;
   let busy = false;
   function localInput(value) {
@@ -19,12 +27,20 @@ export function eventEditor(afterSave) {
       for (const key of ['title','kind','description']) form.elements[key].value = event[key] ?? '';
       for (const key of ['startsAt','endsAt']) form.elements[key].value = localInput(event[key]);
     }
+    slotOption.checked = Boolean(event?.reservedSlots?.length);
+    slotNames.value = (event?.reservedSlots ?? []).join('\n');
+    showSlotNames();
     editor.showModal();
   }
   async function submit(method) {
     if (busy) return;
     const payload = Object.fromEntries(new FormData(form));
     if (method !== 'DELETE') {
+      payload.reservedSlots = slotOption.checked ? slotNames.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean) : [];
+      if (slotOption.checked && !payload.reservedSlots.length) {
+        byId('error').textContent = 'Enter at least one slot name.';
+        return;
+      }
       for (const key of ['startsAt','endsAt']) {
         const input = payload[key];
         payload[key] = new Date(input).toISOString();

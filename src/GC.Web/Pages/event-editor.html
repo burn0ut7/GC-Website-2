@@ -7,5 +7,7 @@
 <fieldset><legend id="zone"></legend>
 <label>Starts<input name="startsAt" type="datetime-local" required></label>
 <label>Ends<input name="endsAt" type="datetime-local" required></label></fieldset>
+<label class="slot-option"><input type="checkbox" id="use-slots"> Use reserved slots</label>
+<label id="slot-names" hidden>Slot names (one per line)<textarea name="reservedSlots" rows="4" disabled></textarea></label>
 <p id="error" role="alert"></p><div class="actions"><button type="button" id="remove" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button class="btn" type="submit">Save</button></div>
 </form></dialog>
