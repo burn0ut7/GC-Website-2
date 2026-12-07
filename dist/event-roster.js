@@ -11,7 +11,77 @@ function node(tag, text) {
   el.textContent = text;
   return el;
 }
-let selectedFaction, managingAccess=false;
+let selectedFaction, managingAccess=false, organizing=false, groupName='';
+let drag=null;
+function editableGroups() {
+  return organizing && (state.canManage || state.editBriefingFaction===selectedFaction);
+}
+function factionGroups() { return (state.groups || []).filter(group=>group.faction===selectedFaction); }
+function moveSlot(slot,from,group) {
+  return change('groups','POST','','',{action:'move',slot,from,group,faction:selectedFaction});
+}
+function dropZone(element,target) {
+  element.ondragover=e=>{
+    if(!drag || drag.faction!==selectedFaction || drag.from===target) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect='move';
+  };
+  element.ondrop=e=>{
+    if(!drag || drag.faction!==selectedFaction || drag.revision!==state.revision) return;
+    e.preventDefault();
+    const {slot,from}=drag;
+    drag=null;
+    if(from!==target) void moveSlot(slot,from,target);
+  };
+}
+function groupControls() {
+  const controls=node('div','');
+  controls.className='group-controls';
+  const toggle=node('button',organizing?'Done organizing':'Organize groups');
+  toggle.type='button';
+  toggle.setAttribute('aria-pressed',String(organizing));
+  toggle.onclick=()=>{ organizing=!organizing; render(); content.querySelector('.group-controls button').focus(); };
+  controls.append(toggle);
+  if(!organizing) return controls;
+  const form=document.createElement('form');
+  const input=document.createElement('input');
+  input.placeholder='Group name';input.setAttribute('aria-label','Group name');
+  input.required=true;input.maxLength=80;input.value=groupName;
+  input.oninput=()=>{groupName=input.value;};
+  form.append(input,node('button','Create group'));
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(await change('groups','POST','','',{action:'create',faction:selectedFaction,name:input.value})) {
+      groupName=''; const field=content.querySelector('.group-controls input');
+      if(field) field.value='';
+    }
+  };
+  const restore=node('span','Drop here to restore mission grouping');
+  restore.className='group-restore';
+  dropZone(restore,null);
+  controls.append(form,restore);
+  return controls;
+}
+function customCard(group,mine) {
+  const card=node('section','');
+  card.className='roster-group custom-group';
+  const header=node('div','');header.className='event-heading';
+  header.append(node('h3',group.name));
+  if(editableGroups()) {
+    dropZone(card,group.id);
+    if(!group.slots.length) {
+      const remove=node('button','Remove group');remove.type='button';
+      remove.onclick=()=>change('groups','POST','','',{action:'remove',group:group.id,faction:selectedFaction});
+      header.append(remove);
+    }
+  }
+  card.append(header);
+  const list=node('ul','');list.className='mission-roster';
+  for(const index of group.slots) list.append(slotRow(state.slots[index],index,mine,group.id));
+  card.append(list);
+  if(!group.slots.length) card.append(node('p',editableGroups()?'Drag a slot here':'No slots assigned'));
+  return card;
+}
 function briefingLink(faction) {
   const link=node('a','Open faction briefing');
   link.className='briefing-action';
@@ -40,7 +110,7 @@ function lockButton(scope,index,locked,label) {
   return button;
 }
 
-function slotRow(slot, index, mine) {
+function slotRow(slot, index, mine, group=null) {
   const row = document.createElement('li');
   const symbol = roleSymbols[slot.name];
   const icon = actorIcon(slot) || (symbol && actorIcon({
@@ -85,6 +155,22 @@ function slotRow(slot, index, mine) {
     };
     detail.append(button);
   }
+  if(editableGroups()) {
+    row.draggable=true;
+    row.ondragstart=e=>{
+      drag={slot:index,from:group,faction:selectedFaction,revision:state.revision};
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain',String(index));
+    };
+    row.ondragend=()=>{drag=null;};
+    const select=document.createElement('select');
+    select.setAttribute('aria-label','Move '+slot.name+' to group');
+    select.add(new Option('Mission grouping',''));
+    for(const target of factionGroups()) select.add(new Option(target.name,target.id));
+    select.value=group || '';
+    select.onchange=async()=>{ if(!await moveSlot(index,group,select.value || null)) select.value=group || ''; };
+    detail.append(select);
+  }
   if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
   return row;
 }
@@ -124,6 +210,8 @@ function render() {
     const ownSlot=state.slots[ownIndex];
     selectedFaction=ownSlot?.faction || ownSlot?.loadoutFaction || factions.keys().next().value;
   }
+  const mayOrganize=state.canManage || selectedFaction===state.editBriefingFaction;
+  if(!mayOrganize) organizing=false;
   const choices = document.createElement('div');
   choices.className = 'roster-factions';
   choices.setAttribute('role','group');
@@ -134,6 +222,7 @@ function render() {
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
       if(key!==state.editBriefingFaction) managingAccess=false;
+      if(key!==selectedFaction){organizing=false;groupName='';drag=null;}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -154,7 +243,14 @@ function render() {
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
   const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
-  const sections = organizeSquads(squads);
+  const custom=factionGroups();
+  const assigned=new Set(custom.flatMap(group=>group.slots));
+  if(custom.length) {
+    const grid=node('div','');grid.className='roster-groups';
+    for(const group of custom) grid.append(customCard(group,mine));
+    cards.append(grid);
+  }
+  const sections = organizeSquads(squads.map(members=>members.filter(({index})=>!assigned.has(index))).filter(members=>members.length));
   for (const {title, squads: groups} of sections) {
     const section = document.createElement('section');
     section.className = 'roster-formation';
@@ -201,7 +297,7 @@ function render() {
       action.append(manage);
     }
   }
-  content.replaceChildren(header,choices,cards);
+  content.replaceChildren(header,choices,...(mayOrganize?[groupControls()]:[]),cards);
 }
 let loading=false,queued=false,live;
 async function refresh() {
@@ -230,7 +326,7 @@ async function refresh() {
     refreshTimer=setTimeout(refresh,followup?0:delay);
   }
 }
-async function change(slot, method, suffix='', params='') {
+async function change(slot, method, suffix='', params='', body=null) {
   if (pending) return;
   pending=true;
   clearTimeout(refreshTimer);
@@ -240,9 +336,11 @@ async function change(slot, method, suffix='', params='') {
     const token=await fetch('/api/auth/csrf');
     if (!token.ok) throw Error('Sign in again to manage your slot.');
     const response=await fetch(endpoint+'/'+slot+suffix+'?revision='+revision+params,{
-      method,headers:{'X-CSRF-TOKEN':(await token.json()).token}});
-    if (!response.ok) throw Error((await response.json().catch(()=>({}))).error || 'Your account could not change this reservation.');
-  } catch (error) {message.textContent=error.message;}
+      method,headers:{'X-CSRF-TOKEN':(await token.json()).token,...(body && {'Content-Type':'application/json'})},
+      body:body?JSON.stringify({...body,revision}):undefined});
+    if (!response.ok) throw Error((await response.json().catch(()=>({}))).error || 'The roster change could not be saved.');
+    return true;
+  } catch (error) {message.textContent=error.message;return false;}
   finally {await refresh(); pending=false;}
 }
 if (typeof EventSource==='function') {

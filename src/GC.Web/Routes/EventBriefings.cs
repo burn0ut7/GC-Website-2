@@ -24,7 +24,7 @@ internal static class EventBriefings
     internal sealed record SlotGrant(int Slot,int EventRevision,bool Granted);
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
-    private sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
+    internal sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
         int Mine,bool Staff,JsonObject Boards,JsonArray? Initial)
     {
         internal IEnumerable<string> Factions => Slots.Select(s=>s.Faction).Where(f=>f.Length>0).Distinct();
@@ -63,7 +63,7 @@ internal static class EventBriefings
             Slots[Mine].Faction==faction && Get(faction).Grants.Contains(Mine));
     }
 
-    private static async Task<Context?> Load(HttpContext http,Guid id,NpgsqlConnection conn,NpgsqlTransaction? tx,bool staff)
+    internal static async Task<Context?> Load(HttpContext http,Guid id,NpgsqlConnection conn,NpgsqlTransaction? tx,bool staff)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return null;
         await using var query=new NpgsqlCommand("""

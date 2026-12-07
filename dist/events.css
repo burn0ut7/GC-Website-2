@@ -86,3 +86,11 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 #briefing-action .briefing-action {background:#e4e6c5;color:#20251c;border-color:#e4e6c5;font-weight:650;text-decoration:none;}
 #briefing-action button {background:var(--bg);color:var(--ink);}
 #briefing-action :is(a,button):hover {text-decoration:underline;}
+
+.group-controls,.group-controls form {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;}
+.group-controls {margin:.75rem 0 1rem;}
+.group-controls :is(button,input),.mission-roster select {background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.45rem .65rem;max-width:100%;}
+.group-controls button[aria-pressed=true] {background:var(--ink);color:var(--bg);}
+.group-restore {border:1px dashed var(--line);padding:.6rem;}
+.mission-roster li[draggable=true] {cursor:grab;}
+.custom-group {overflow-wrap:anywhere;}

@@ -52,7 +52,7 @@ internal static class EventRosters
                 var slots=RosterMetadata.Resolve(catalog.GetString(2),catalog.GetString(1),catalog.GetString(3),catalog.GetString(4));
                 await catalog.CloseAsync();
                 await using var copy=new NpgsqlCommand("""
-                    UPDATE gc.community_events SET briefings='{}',roster_mission=$2,roster_title=$3,roster=$4,reserved_slots=ARRAY[]::text[] WHERE id=$1
+                    UPDATE gc.community_events SET roster_groups='[]',briefings='{}',roster_mission=$2,roster_title=$3,roster=$4,reserved_slots=ARRAY[]::text[] WHERE id=$1
                     """,conn,tx);
                 copy.Parameters.AddWithValue(id);
                 copy.Parameters.AddWithValue(mission);
@@ -62,7 +62,7 @@ internal static class EventRosters
             }
             else
             {
-                await using var clear=new NpgsqlCommand("UPDATE gc.community_events SET briefings='{}',roster_mission=null,roster_title='',roster='[]',reserved_slots='{}' WHERE id=$1",conn,tx);
+                await using var clear=new NpgsqlCommand("UPDATE gc.community_events SET roster_groups='[]',briefings='{}',roster_mission=null,roster_title='',roster='[]',reserved_slots='{}' WHERE id=$1",conn,tx);
                 clear.Parameters.AddWithValue(id);
                 await clear.ExecuteNonQueryAsync(ct);
             }
@@ -77,6 +77,7 @@ internal static class EventRosters
 
     public static void Map(WebApplication app)
     {
+        EventRosterGroups.Map(app);
         app.MapGet("/api/events/roster-missions", async ([FromServices] NpgsqlDataSource db,CancellationToken ct) =>
         {
             await using var cmd=db.CreateCommand($"SELECT m.id,m.name,jsonb_array_length({CatalogSlots}) FROM gc.catalog_missions m WHERE {Eligible} ORDER BY lower(m.name),m.id");
@@ -114,7 +115,7 @@ internal static class EventRosters
                     FROM gc.event_reservations r LEFT JOIN gc.external_identities i ON i.user_id=r.user_id AND i.provider='discord' WHERE r.event_id=e.id),
                    coalesce(m.world_guid,''),coalesce(m.metadata #> '{data,factionNames}', '{}')::text,coalesce(m.metadata #> '{data,factionColors}','{}')::text,({{CatalogSlots}})::text,
                    (SELECT coalesce(jsonb_object_agg(key,jsonb_build_object('commander',value->'commander','grants',value->'grants')),'{}')::text
-                    FROM jsonb_each(e.briefings) WHERE $3 OR EXISTS(SELECT FROM gc.event_reservations mine WHERE mine.event_id=e.id AND mine.user_id=$2))
+                    FROM jsonb_each(e.briefings) WHERE $3 OR EXISTS(SELECT FROM gc.event_reservations mine WHERE mine.event_id=e.id AND mine.user_id=$2)),e.roster_groups::text
             FROM gc.community_events e LEFT JOIN gc.catalog_missions m ON m.id=e.roster_mission WHERE e.id=$1
             """);
         cmd.Parameters.AddWithValue(id);
@@ -127,7 +128,7 @@ internal static class EventRosters
         using var claims=JsonDocument.Parse(rows.GetString(8));
         var mine=claims.RootElement.EnumerateObject().Where(p=>p.Value.GetProperty("mine").GetBoolean()).Select(p=>int.Parse(p.Name)).FirstOrDefault(-1);
         var (briefingFactions,editBriefingFaction,briefingGrants)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage);
-        return Results.Ok(new {briefingFactions,editBriefingFaction,briefingGrants,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
+        return Results.Ok(new {groups=JsonNode.Parse(rows.GetString(14)),briefingFactions,editBriefingFaction,briefingGrants,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
             open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
     }
