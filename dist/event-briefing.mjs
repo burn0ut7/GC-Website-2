@@ -113,7 +113,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       const edits=data.markerEdits ||= [];
       let edit=edits.find(e=>e.key===selected.sourceKey);
       if(!edit){edit={key:selected.sourceKey};edits.push(edit);}
-      Object.assign(edit,{label:selected.label,rotation:selected.rotation,position:selected.position},fields);
+      Object.assign(edit,{label:selected.label??'',rotation:selected.rotation,position:selected.position},fields);
     }
     changed("label" in fields || "iconName" in fields);
   }
@@ -288,13 +288,16 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       field('touchShape').onclick=()=>startStroke(anchor.position,true);
     }
   }
-  field('deleteMarker').onclick=()=>{
+  function deleteSelectedMarker() {
     if(!selected || busy) return;
-    if(selected.sourceKey) markerChanged({deleted:true});
     const markers=selected.sourceKey?data.initialMarkers:data.markers;
-    markers.splice(markers.indexOf(selected),1);
+    const index=markers.indexOf(selected);
+    if(index<0) return;
+    if(selected.sourceKey) markerChanged({deleted:true});
+    markers.splice(index,1);
     closePanel();changed();
-  };
+  }
+  field('deleteMarker').onclick=deleteSelectedMarker;
   field('placeMarker').onclick=()=>{
     if(!anchor || !field('markerSize').reportValidity() || !field('markerRotation').reportValidity()) return;
     selected=anchor;anchor=null;data.markers.push(selected);showMarker(selected);changed();
@@ -304,6 +307,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   window.addEventListener('blur',()=>{if(modifier) closePanel();});
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape' && !popup.hidden) closePanel();
+    else if(e.key==='Delete' && selected && !busy && !e.repeat && !e.isComposing &&
+      (e.target===canvas || e.target===list || e.target===document.body || e.target===field('deleteMarker'))) deleteSelectedMarker();
     else if(e.target===canvas && draft && e.key==='Enter') finish();
     else if(e.target===canvas && draft && e.key==='Backspace') field('undoPoint').click();
     else return;
