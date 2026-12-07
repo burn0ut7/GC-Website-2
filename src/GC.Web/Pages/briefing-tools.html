@@ -4,26 +4,34 @@
 <label>Faction <select id="briefingFaction"></select></label>
 <p id="briefingStatus" role="status">Loading briefing…</p>
 <div id="authorTools" hidden>
-<label>Map tool <select id="briefingTool"><option value="pan">Pan and inspect</option><option value="marker">Place marker</option><option value="edit">Edit existing marker</option><option value="line">Draw line</option><option value="area">Draw area</option></select></label>
-<div id="existingMarker" hidden>
+<p class="desktop-gestures">Right-click to place a marker. Shift-click to draw a line. Ctrl-click to draw a shape.</p>
+<p class="touch-gestures">Tap to place a marker or start a drawing. Drag to pan.</p>
+<details id="existingMarker"><summary>Edit existing markers</summary>
 <label>Marker <select id="editMarker"></select></label>
 <label>Label <input id="editLabel" maxlength="160"></label>
 <label>Rotation (°) <input id="editRotation" type="number" min="-360" max="360" step="any"></label>
-</div>
+<button id="moveMarker" type="button">Move selected marker</button>
+</details>
+<div id="mapOptions" class="briefing-popup" role="dialog" aria-labelledby="popupTitle" hidden>
+<strong id="popupTitle"></strong>
 <div id="markerOptions" hidden>
 <label>Symbol <select id="briefingSymbol"></select></label>
 <img id="symbolPreview" width="40" height="40" alt="">
 <label>Label <input id="markerLabel" maxlength="160"></label>
-<label>Rotation (°) <input id="markerRotation" type="number" value="0" min="-360" max="360"></label>
-<label>Size <input id="markerSize" type="number" value="48" min="1" max="2048"></label>
+<label>Rotation (°) <input id="markerRotation" type="number" required value="0" min="-360" max="360"></label>
+<label>Size <input id="markerSize" type="number" required value="48" min="1" max="2048"></label>
 <label><input type="checkbox" id="worldSize"> Scale size in metres</label>
 </div>
-<div id="strokeOptions" hidden><label id="strokeWidthField">Line width <input type="number" id="strokeWidth" min="1" max="15" value="3"></label>
+<div id="strokeOptions" hidden><label id="strokeWidthField">Line width <input type="number" id="strokeWidth" required min="1" max="15" value="3"></label>
 <label>Color <select id="strokeColor"><option value="0">Black</option><option value="191">Blue</option><option value="48896">Green</option><option value="49087">Cyan</option><option value="12517376" selected>Red</option><option value="12517567">Magenta</option><option value="12566272">Yellow</option><option value="12566463">Gray</option></select></label>
 <label>Opacity <select id="strokeAlpha"><option value="63">25%</option><option value="127">50%</option><option value="191">75%</option><option value="255" selected>100%</option></select></label>
 <div><button id="undoPoint" type="button" disabled>Undo point</button> <button id="finishStroke" type="button" disabled>Finish drawing</button></div></div>
 <label id="colorField" hidden>Color <input id="briefingColor" type="color" value="#e34432"></label>
-<p id="toolHint"></p>
+<button id="placeMarker" type="button">Place marker</button>
+<div id="touchDrawing" hidden><button id="touchLine" type="button">Start line here</button> <button id="touchShape" type="button">Start shape here</button></div>
+<button id="cancelGesture" type="button">Cancel</button>
+</div>
+<p id="toolHint" role="status"></p>
 <details><summary>Placed items</summary><select id="placedItems" size="4" aria-label="Placed items"></select><button id="removeItem" type="button">Remove item</button></details>
 <details><summary>Briefing access</summary><p>Grant read access to the members holding these slots.</p><div id="grantSlots"></div></details>
 <button id="saveBriefing" type="button" disabled>Save briefing</button>
