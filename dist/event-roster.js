@@ -10,15 +10,64 @@ function node(tag, text) {
   el.textContent = text;
   return el;
 }
-let selectedFaction, managingAccess=false, organizing=false, groupName='';
+let selectedFaction, managingAccess=false;
+const drafts=new Map();
+let editing=null,saving=false;
 let drag=null;
 function editableGroups() {
-  return organizing && (state.canManage || state.editBriefingFaction===selectedFaction);
+  return !saving && (state.canManage || state.editBriefingFaction===selectedFaction);
 }
-function tree() { return state.formations[selectedFaction]; }
-function editGroup(action,fields={}) {
-  return change('groups','POST','','',{action,faction:selectedFaction,version:tree().version,...fields});
+function tree() { return drafts.get(selectedFaction)?.tree || state.formations[selectedFaction]; }
+function currentDraft() {
+  let draft=drafts.get(selectedFaction);
+  if(!draft) {
+    draft={tree:structuredClone(state.formations[selectedFaction]),operations:[],revision:state.revision};
+    drafts.set(selectedFaction,draft);
+  }
+  return draft;
 }
+function stage(op) {
+  const draft=currentDraft();
+  const nodes=draft.tree.nodes;
+  const index=nodes.findIndex(n=>n.id===op.source);
+  switch(op.action) {
+    case 'create': nodes.push({id:op.source,name:op.name,kind:'group',parent:null,slots:[]});break;
+    case 'rename': nodes[index].name=op.name;break;
+    case 'remove': nodes.splice(index,1);break;
+    case 'move': {
+      const [unit]=nodes.splice(index,1);
+      unit.parent=op.parent;
+      nodes.splice(op.before?nodes.findIndex(n=>n.id===op.before):nodes.length,0,unit);
+      break;
+    }
+  }
+  draft.operations.push(op);
+}
+function finishName() {
+  if(!editing) return true;
+  const name=editing.value.trim();
+  const unit=tree().nodes.find(n=>n.id===editing.id);
+  if(!unit){editing=null;return true;}
+  if(!name || (unit.kind==='group' && tree().nodes.some(n=>n.id!==unit.id && n.kind==='group' && n.name.toLowerCase()===name.toLowerCase()))) {
+    message.textContent=name?'This faction already has a group with that name.':'Enter a group name.';
+    content.querySelector('.formation-name')?.focus();return false;
+  }
+  if(name!==unit.name) stage({action:'rename',source:unit.id,name});
+  editing=null;
+  if(!drafts.get(selectedFaction)?.operations.length) drafts.delete(selectedFaction);
+  return true;
+}
+function editName(unit) {
+  if(!finishName()) return;
+  currentDraft();
+  editing={id:unit.id,value:unit.name};
+  render();
+  const input=content.querySelector('.formation-name');
+  input?.focus();input?.select();
+}
+window.addEventListener('beforeunload',e=>{
+  if(drafts.size || editing) {e.preventDefault();e.returnValue='';}
+});
 let picked=null;
 function canDrop(id,parent,before) {
   if(!id || id===before) return false;
@@ -30,7 +79,8 @@ function canDrop(id,parent,before) {
 function place(id,parent,before) {
   if(!editableGroups() || !canDrop(id,parent,before)) return;
   picked=null;drag=null;
-  void editGroup('move',{source:id,parent,before});
+  if(!finishName()) return;
+  stage({action:'move',source:id,parent,before});
   render();
 }
 function dropButton(label,parent,before=null) {
@@ -69,9 +119,27 @@ function renderFormation(unit,children,mine) {
     heading.ondragend=()=>{drag=null;content.classList.remove('moving-formation');render();};
     heading.append(handle);
     card.append(dropButton('Place before '+unit.name,unit.parent,unit.id));
-    if(unit.kind==='group' && !unit.slots.length && !children.has(unit.id)) {
-      const remove=node('button','Remove group');remove.type='button';
-      remove.onclick=()=>editGroup('remove',{source:unit.id});heading.append(remove);
+    if(editing?.id===unit.id) {
+      const form=document.createElement('form');
+      const input=document.createElement('input');
+      input.className='formation-name';input.value=editing.value;input.maxLength=80;input.required=true;
+      input.setAttribute('aria-label','Formation name');
+      input.oninput=()=>{editing.value=input.value;};
+      input.onkeydown=e=>{if(e.key==='Escape'){editing=null;if(!drafts.get(selectedFaction)?.operations.length) drafts.delete(selectedFaction);render();}};
+      form.onsubmit=e=>{e.preventDefault();if(finishName()) render();};
+      form.append(input,node('button','Done'));
+      title.replaceWith(form);heading.draggable=false;
+    } else {
+      const rename=node('button','Edit name');rename.type='button';
+      rename.onclick=()=>editName(unit);heading.append(rename);
+    }
+    if(unit.kind!=='squad' && !unit.slots.length && !children.has(unit.id)) {
+      const remove=node('button','Delete group');remove.type='button';
+      remove.onclick=()=>{
+        if(editing?.id===unit.id) editing=null;
+        if(finishName()){stage({action:'remove',source:unit.id});render();}
+      };
+      heading.append(remove);
     }
   }
   card.append(heading);
@@ -97,26 +165,40 @@ function renderFormation(unit,children,mine) {
 function groupControls() {
   const controls=node('div','');
   controls.className='group-controls';
-  const toggle=node('button',organizing?'Done organizing':'Organize groups');
-  toggle.type='button';
-  toggle.setAttribute('aria-pressed',String(organizing));
-  toggle.onclick=()=>{ organizing=!organizing;picked=null;drag=null;render(); content.querySelector('.group-controls button').focus(); };
-  controls.append(toggle);
-  if(!organizing) return controls;
-  const form=document.createElement('form');
-  const input=document.createElement('input');
-  input.placeholder='Group name';input.setAttribute('aria-label','Group name');
-  input.required=true;input.maxLength=80;input.value=groupName;
-  input.oninput=()=>{groupName=input.value;};
-  form.append(input,node('button','Create group'));
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    if(await editGroup('create',{name:input.value})) {
-      groupName=''; const field=content.querySelector('.group-controls input');
-      if(field) field.value='';
-    }
+  const create=node('button','Create group');
+  create.type='button';create.disabled=saving;
+  create.onclick=()=>{
+    if(!finishName()) return;
+    const used=new Set(tree().nodes.map(n=>n.name.toLowerCase()));
+    let name='New group';
+    for(let i=2;used.has(name.toLowerCase());i++) name='New group '+i;
+    const id=crypto.randomUUID();
+    stage({action:'create',source:id,name});
+    editName(tree().nodes.find(n=>n.id===id));
   };
-  controls.append(form,node('small',picked?'Choose where to place the selected formation.':'Drag a heading or choose Move to place a formation.'));
+  controls.append(create);
+  const draft=drafts.get(selectedFaction);
+  const stale=draft && (draft.tree.version!==state.formations[selectedFaction].version || draft.revision!==state.revision);
+  const save=node('button',saving?'Saving…':'Save changes');
+  save.type='button';save.disabled=saving || stale || (!draft && !editing);
+  save.onclick=async()=>{
+    if(pending || saving || !finishName()) return;
+    const faction=selectedFaction;
+    const current=drafts.get(faction);
+    if(!current?.operations.length){drafts.delete(faction);render();return;}
+    saving=true;render();
+    try {
+      if(await change('groups','POST','','',{action:'save',faction,version:current.tree.version,operations:current.operations})) {
+        drafts.delete(faction);message.textContent='Roster groups saved.';
+      }
+    } finally {saving=false;render();}
+  };
+  controls.append(save);
+  if(draft || editing) {
+    const discard=node('button','Discard changes');discard.type='button';discard.disabled=saving;
+    discard.onclick=()=>{drafts.delete(selectedFaction);editing=null;picked=null;drag=null;render();};
+    controls.append(discard,node('small',stale?'Someone changed the roster. Discard this draft to load the current version.':'Unsaved changes'));
+  }
   return controls;
 }
 function briefingLink(faction) {
@@ -209,7 +291,7 @@ function render() {
     selectedFaction=ownSlot?.faction || ownSlot?.loadoutFaction || factions.keys().next().value;
   }
   const mayOrganize=state.canManage || selectedFaction===state.editBriefingFaction;
-  if(!mayOrganize) organizing=false;
+  if(!mayOrganize){drafts.delete(selectedFaction);editing=null;}
   const choices = document.createElement('div');
   choices.className = 'roster-factions';
   choices.setAttribute('role','group');
@@ -220,7 +302,7 @@ function render() {
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
       if(key!==state.editBriefingFaction) managingAccess=false;
-      if(key!==selectedFaction){organizing=false;groupName='';drag=null;picked=null;}
+      if(key!==selectedFaction){if(!finishName()) return;drag=null;picked=null;}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -274,6 +356,7 @@ function render() {
       manage.type='button';
       manage.setAttribute('aria-pressed',String(managingAccess));
       manage.onclick=()=>{
+        if(!finishName()) return;
         managingAccess=!managingAccess;
         selectedFaction=state.editBriefingFaction;
         render();
@@ -299,6 +382,8 @@ async function refresh() {
     if (!response.ok) throw Error();
     const latest = await response.json();
     const json = JSON.stringify(latest);
+    if(state && state.missionId!==latest.missionId){drafts.clear();editing=null;}
+    for(const faction of drafts.keys()) if(!latest.canManage && latest.editBriefingFaction!==faction) drafts.delete(faction);
     state = latest;
     if (json !== signature) { picked=null;drag=null;render(); signature=json; }
     if (message.dataset.retry) { message.textContent=''; delete message.dataset.retry; }
