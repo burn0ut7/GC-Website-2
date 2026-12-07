@@ -377,11 +377,12 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     else if(e.button===2) startMarker(e);
     else if(key && (!draft || draft.closed!==(key==='Control'))) startStroke(locationAt(e),key==='Control',key);
     else if(draft) addVertex(e);
-    else if(hit) {
-      closePanel();selected=hit;showMarker(hit);
-      grab={at:locationAt(e),origin:[...hit.position],x:e.clientX,y:e.clientY};
-    } else if(shape){closePanel();stroke=shape;showStroke(stroke);}
-    else {
+    else if(hit || shape) {
+      closePanel();
+      if(hit) {selected=hit;showMarker(hit);}
+      else {stroke=shape;showStroke(stroke);}
+      grab={at:locationAt(e),origin:hit?[...hit.position]:[...shape.points],x:e.clientX,y:e.clientY,moving:false};
+    } else {
       if(!popup.hidden) closePanel();
       if(e.pointerType==='touch') touch={x:e.clientX,y:e.clientY,id:e.pointerId};
       return;
@@ -398,9 +399,11 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       canvas.style.cursor=target?(target.kind==='resize'?'nwse-resize':'grab'):'';
     }
     if(touch && Math.hypot(e.clientX-touch.x,e.clientY-touch.y)>6) touch=null;
-    if(grab && capture===e.pointerId && Math.hypot(e.clientX-grab.x,e.clientY-grab.y)>3) {
-      const p=locationAt(e);
-      markerProperty('position',[grab.origin[0]+p[0]-grab.at[0],grab.origin[1],grab.origin[2]+p[2]-grab.at[2]]);
+    if(grab && capture===e.pointerId && (grab.moving || Math.hypot(e.clientX-grab.x,e.clientY-grab.y)>3)) {
+      const p=locationAt(e),dx=p[0]-grab.at[0],dz=p[2]-grab.at[2];
+      grab.moving=true;canvas.style.cursor='grabbing';
+      if(stroke) styleStroke('points',grab.origin.map((v,i)=>v+(i%2===0?dx:dz)));
+      else if(selected) markerProperty('position',[grab.origin[0]+dx,grab.origin[1],grab.origin[2]+dz]);
     }
     if(draft) {
       hover=point(e);
@@ -411,6 +414,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(capture===e.pointerId)e.stopImmediatePropagation();
   },true);
   for(const type of ['pointerup','pointercancel']) canvas.addEventListener(type,e=>{
+    if(capture!==null && capture!==e.pointerId) return;
+    if(grab?.moving && stroke) geometry=measureStroke(stroke.points);
     if(type==='pointerup' && capture===e.pointerId && draft && drewWithPointer) addVertex(e);
     if(type==='pointerup' && touch?.id===e.pointerId && !busy && !anchor) startMarker(e);
     if(type==='pointerup' && grab && selected) revealMarker?.(selected,popup);
