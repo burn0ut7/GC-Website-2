@@ -12,15 +12,14 @@ namespace GC.Web;
 internal static class EventBriefings
 {
     internal sealed record Slot(int Index, string Faction, string Name, string Callsign);
-    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position,long? Color=null,double? Size=null,bool? WorldScale=null,string? IconName=null,string? IconResource=null,bool Deleted=false);
-    internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes, MarkerEdit[]? MarkerEdits=null)
+    internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes)
     {
         internal static readonly Board Empty = new(0,null,[],[],[]);
     }
     internal sealed record Mark(string IconResource,string IconName,string Label,double[] Position,double Rotation,
         double Size,double MinSize,bool WorldScale,long Color);
     internal sealed record Stroke(string Source,double[] Points,double Width,bool WorldWidth,bool Closed,bool Inverted,long LineColor,long FillColor);
-    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,MarkerEdit[]? MarkerEdits=null);
+    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,JsonElement[]? MarkerEdits=null);
     internal sealed record SlotGrant(int Slot,int EventRevision,bool Granted);
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
@@ -32,25 +31,19 @@ internal static class EventBriefings
             Initial?.OfType<JsonObject>().Where(x=>x["factions"] is JsonArray keys &&
                 (keys.Count==0 || keys.Any(k=>(string?)k==faction))) ?? [];
 
-        internal Dictionary<string,JsonObject> SeedMarkers(string faction)
+        internal IEnumerable<JsonObject> SeedMarkers(string faction)
         {
-            var result=new Dictionary<string,JsonObject>();
             foreach(var entry in Seed(faction).Where(x=>(string?)x["kind"]=="marker"))
             {
                 if(entry["item"] is not JsonObject item) continue;
-                var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Encoding.UTF8.GetBytes(item.ToJsonString())));
-                var key=hash;
-                for(var duplicate=1;result.ContainsKey(key);duplicate++) key=hash+"-"+duplicate;
                 var marker=item.DeepClone().AsObject();
                 marker["sourceName"]=(string?)entry["sourceName"] ?? "";
                 marker["textColor"]=(long?)entry["textColor"] ?? 0xff000000L;
                 marker["alignText"]=(bool?)entry["alignText"] ?? false;
                 var yaw=(double?)marker["rotation"] ?? 0;
                 marker["rotation"]=((yaw-90)%360+360)%360;
-                result.Add(key,marker);
+                yield return marker;
             }
-            return result;
         }
         internal Board Get(string faction) => Boards[faction]?.Deserialize<Board>(JsonSerializerOptions.Web) ?? Board.Empty;
         internal int? Commander(string faction) => CatalogCommander(faction) ?? Get(faction).Commander;
@@ -133,19 +126,11 @@ internal static class EventBriefings
             faction??=factions.FirstOrDefault(context.CanEdit) ?? factions.FirstOrDefault();
             if(faction==null || !factions.Contains(faction)) return Results.Forbid();
             var board=context.Get(faction);
-            var markers=context.SeedMarkers(faction);
-            foreach(var (key,marker) in markers) marker["sourceKey"]=key;
-            var edits=(board.MarkerEdits??[]).Where(e=>markers.ContainsKey(e.Key)).ToArray();
-            foreach(var edit in edits)
-            {
-                if(edit.Deleted) markers.Remove(edit.Key);
-                else ApplyMarkerEdit(markers[edit.Key],edit);
-            }
             return Results.Ok(new {context.MissionId,context.Title,eventRevision=context.Revision,context.World,context.Terrain,
                 faction,factionName=(string?)context.Roster?[context.Slots.First(s=>s.Faction==faction).Index]?["factionName"] ?? faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
                 slots=context.Slots.Where(s=>s.Faction==faction), board.Revision,board.Markers,board.Shapes,
                 initialAvailable=context.Initial!=null,
-                initialMarkers=markers.Values,markerEdits=context.CanEdit(faction)?edits:[],
+                initialMarkers=context.SeedMarkers(faction),
                 initialShapes=context.Seed(faction).Where(x=>(string?)x["kind"]=="shape").Select(x=>x["item"])});
         }).RequireAuthorization();
         app.MapPut("/api/events/{id:guid}/briefing", (Guid id,Edit edit,HttpContext http,[FromServices] NpgsqlDataSource db,
@@ -156,19 +141,6 @@ internal static class EventBriefings
             Save(http,id,db,auth,csrf,null,null,new SlotGrant(slot,revision,granted))).RequireAuthorization();
         app.MapPut("/api/events/{id:guid}/briefing/commander",(Guid id,Assignment assignment,HttpContext http,[FromServices] NpgsqlDataSource db,
             IAuthorizationService auth,IAntiforgery csrf)=>Save(http,id,db,auth,csrf,null,assignment)).RequireAuthorization(EventManagementRequirement.Policy);
-    }
-
-    private static void ApplyMarkerEdit(JsonObject marker,MarkerEdit edit)
-    {
-        marker["label"]=edit.Label;
-        marker["rotation"]=edit.Rotation;
-        marker["position"]=JsonSerializer.SerializeToNode(edit.Position);
-        if(edit.Color.HasValue) marker["color"]=edit.Color.Value;
-        if(edit.Size.HasValue) marker["size"]=edit.Size.Value;
-        if(edit.WorldScale.HasValue) marker["worldScale"]=edit.WorldScale.Value;
-        marker["textColor"]=marker["color"]?.DeepClone();
-        marker["alignText"]=false;
-        if(edit.IconResource!=null) {marker["iconName"]=edit.IconName;marker["iconResource"]=edit.IconResource;}
     }
 
     internal static async Task<string> LaunchSnapshot(HttpContext http,Guid eventId,Guid missionId,Guid launchId,NpgsqlConnection conn,NpgsqlTransaction tx)
@@ -199,21 +171,9 @@ internal static class EventBriefings
         foreach(var faction in context.Factions)
         {
             var board=context.Get(faction);
-            var seeds=context.SeedMarkers(faction);
-            var edits=new JsonArray();
-            foreach(var edit in board.MarkerEdits ?? [])
-            {
-                if(!seeds.TryGetValue(edit.Key,out var m)) continue;
-                var original=m["position"]!.DeepClone();
-                var sourceName=(string?)m["sourceName"] ?? "";
-                // The v1 game reader replaces the original symbol. An empty transparent replacement suppresses it.
-                if(edit.Deleted) {m["label"]="";m["color"]=0L;}
-                else ApplyMarkerEdit(m,edit);
-                edits.Add(new JsonObject {["sourceName"]=sourceName,["originalPosition"]=original,["marker"]=WireMarker(m)});
-            }
             var markers=new JsonArray();
             foreach(var m in board.Markers) markers.Add(WireMarker(JsonSerializer.SerializeToNode(m,JsonSerializerOptions.Web)!.AsObject()));
-            factions.Add(JsonSerializer.SerializeToNode(new {faction,markers,markerEdits=edits,
+            factions.Add(JsonSerializer.SerializeToNode(new {faction,markers,markerEdits=Array.Empty<object>(),
                 shapes=board.Shapes.Select(s=>s with {LineColor=unchecked((int)s.LineColor),FillColor=unchecked((int)s.FillColor)})},JsonSerializerOptions.Web));
         }
         var snapshot=JsonSerializer.Serialize(new {schemaVersion=1,launchId,eventId,missionId,factions});
@@ -262,17 +222,7 @@ internal static class EventBriefings
         if(edit!=null)
         {
             if(!Valid(edit)) return Results.BadRequest(new {error="Invalid briefing."});
-            if(edit.MarkerEdits is {} edits)
-            {
-                var validKeys=c.SeedMarkers(faction).Keys.ToHashSet();
-                if(edits.Length>512 || edits.Any(m=>m==null || !validKeys.Remove(m.Key) ||
-                    m.Size is <1 or >2048 || m.Color is <int.MinValue or >uint.MaxValue ||
-                    ((m.IconName!=null || m.IconResource!=null) && !ValidSymbol(m.IconResource,m.IconName)) ||
-                    m.Label is not {Length:<=160} || m.Rotation is < -360 or > 360 ||
-                    m.Position is not {Length:3} || m.Position.Any(v=>!double.IsFinite(v)||Math.Abs(v)>1_000_000)))
-                    return Results.BadRequest(new {error="Mission marker changed or is invalid. Reload and try again."});
-                board=board with {MarkerEdits=edits};
-            }
+            if(edit.MarkerEdits is {Length:>0}) return Results.BadRequest(new {error="Mission-placed markers are read-only. Reload the briefing."});
             board=board with {Markers=edit.Markers,Shapes=edit.Shapes};
         }
         else if(grant!=null)

@@ -115,7 +115,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       const image=document.createElement('img');image.src=markerIcon(symbol).url;image.loading='lazy';image.alt='';
       button.append(image);button.onclick=()=>{
         chosen=symbol;Object.assign(selected||anchor,symbol);displaySymbol(symbol);byId('symbolMenu').open=false;
-        if(selected) markerChanged(symbol);else preview();
+        if(selected) changed();else preview();
       };
       grid.append(button);
     }
@@ -124,16 +124,6 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     const image=byId('symbolPreview'),url=markerIcon(m)?.url;
     if(url) image.src=url;else image.removeAttribute('src');
     image.hidden=!url;byId('symbolName').textContent=m.iconName || 'Mission marker';
-  }
-  function markerChanged(fields) {
-    if(selected.sourceKey) {
-      selected.textColor=selected.color;selected.alignText=false;
-      const edits=data.markerEdits ||= [];
-      let edit=edits.find(e=>e.key===selected.sourceKey);
-      if(!edit){edit={key:selected.sourceKey};edits.push(edit);}
-      Object.assign(edit,{label:selected.label??'',rotation:selected.rotation,position:selected.position},fields);
-    }
-    changed("label" in fields || "iconName" in fields);
   }
   list.onchange=()=>{
     const item=list.value;if(!item || busy) return;
@@ -155,7 +145,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       (!stroke.closed && !byId('strokeWidth').reportValidity()))) return;
     lock(true);
     try {
-      await write('',{markers:data.markers,shapes:data.shapes,markerEdits:data.markerEdits||[]});
+      await write('',{markers:data.markers,shapes:data.shapes});
       dirty=false;save.disabled=true;status.textContent='Briefing saved';
     } catch(error) {status.textContent=error.message;}
     finally {lock(false);}
@@ -203,7 +193,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     const m=selected || anchor;
     if(!m) return;
     m[key]=value;
-    if(selected) markerChanged({[key]:value});else preview();
+    if(selected) changed(key==='label');else preview();
   }
   field('markerLabel').oninput=e=>markerProperty('label',e.target.value);
   function sizeReadout(size,updateSlider=true) {
@@ -311,10 +301,9 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   function deleteSelection() {
     const item=selected || stroke;
     if(!item || busy) return;
-    const items=stroke?data.shapes:selected.sourceKey?data.initialMarkers:data.markers;
+    const items=stroke?data.shapes:data.markers;
     const index=items.indexOf(item);
     if(index<0) return;
-    if(selected?.sourceKey) markerChanged({deleted:true});
     items.splice(index,1);
     closePanel();changed();
   }
@@ -365,8 +354,9 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     }
     return null;
   }
-  function markerHit(x,y) {
-    for(const m of [...data.initialMarkers,...data.markers].reverse()) {
+  function markerHit(x,y,markers=data.markers) {
+    for(let i=markers.length-1;i>=0;i--) {
+      const m=markers[i];
       const b=markerBounds(m),dx=x-b.x,dy=y-b.y,a=m.rotation*Math.PI/180;
       if(Math.abs(dx*Math.cos(a)+dy*Math.sin(a))<=Math.max(7,b.w/2) &&
         Math.abs(dy*Math.cos(a)-dx*Math.sin(a))<=Math.max(7,b.h/2)) return m;
@@ -414,7 +404,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       grab={at:locationAt(e),origin:hit?[...hit.position]:[...shape.points],x:e.clientX,y:e.clientY,moving:false};
     } else {
       if(!popup.hidden) closePanel();
-      if(e.pointerType==='touch') touch={x:e.clientX,y:e.clientY,id:e.pointerId};
+      if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) touch={x:e.clientX,y:e.clientY,id:e.pointerId};
       return;
     }
     e.stopImmediatePropagation();e.preventDefault();capture=e.pointerId;canvas.setPointerCapture(capture);canvas.focus({preventScroll:true});

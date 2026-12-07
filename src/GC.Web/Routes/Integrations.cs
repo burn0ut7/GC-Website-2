@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using GC.Infrastructure;
 using Npgsql;
 using Microsoft.AspNetCore.Http.Features;
@@ -99,7 +100,13 @@ public static class Integrations
             if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
             await using var cmd=db.CreateCommand("SELECT briefing_snapshot::text FROM gc.mission_launch_requests WHERE request_id=$1 AND server_id=$2 AND status IN ('running','completed')");
             cmd.Parameters.AddWithValue(launchId);cmd.Parameters.AddWithValue(gameServer);
-            return await cmd.ExecuteScalarAsync(ct) is string json ? Results.Text(System.Text.Json.Nodes.JsonNode.Parse(json)!.ToJsonString(),"application/json"):Results.NoContent();
+            if(await cmd.ExecuteScalarAsync(ct) is not string json) return Results.NoContent();
+            var snapshot=JsonNode.Parse(json)!;
+            // Previously queued launches may still contain overrides for mission-owned markers.
+            if(snapshot["factions"] is JsonArray factions)
+                foreach(var faction in factions.OfType<JsonObject>())
+                    if(faction["markerEdits"] is JsonArray edits) edits.Clear();
+            return Results.Text(snapshot.ToJsonString(),"application/json");
         });
         var localGame = gameServer == MissionLaunchQueue.LocalLobby;
         var managedGameLauncher = localGame || !string.IsNullOrEmpty(workerKey);
