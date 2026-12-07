@@ -14,13 +14,26 @@ internal static class CommunityEvents
     {
         string Page(string name) => Path.Combine(AppContext.BaseDirectory, "Pages", name);
         app.MapGet("/events", () => Results.File(Page("events.html"), "text/html"));
-        app.MapGet("/events/{id:guid}", async (Guid id, [FromServices] NpgsqlDataSource db, CancellationToken ct) =>
+        app.MapGet("/events/{id:guid}", async (Guid id, HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {
-            await using var cmd = db.CreateCommand("SELECT title FROM gc.community_events WHERE id=$1");
+            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at FROM gc.community_events WHERE id=$1");
             cmd.Parameters.AddWithValue(id);
-            if (await cmd.ExecuteScalarAsync(ct) is not string title) return Results.NotFound();
+            await using var rows = await cmd.ExecuteReaderAsync(ct);
+            if (!await rows.ReadAsync(ct)) return Results.NotFound();
+            var title = WebUtility.HtmlEncode(rows.GetString(0));
+            var kind = WebUtility.HtmlEncode(rows.GetString(1));
+            var start = rows.GetDateTime(2);
+            var end = rows.GetDateTime(3);
+            await rows.CloseAsync();
+            var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
+            http.Response.Headers.CacheControl = "private, no-store";
+            var endFormat = start.Date == end.Date ? "HH:mm" : "ddd, dd MMM yyyy HH:mm";
+            var schedule = $"{start:ddd, dd MMM yyyy HH:mm} – {end.ToString(endFormat)} UTC";
+            var edit = canManage ? $"<a class=\"btn\" href=\"/events?edit={id}\">Edit event</a>" : "";
             var template = await File.ReadAllTextAsync(Page("event.html"), ct);
-            return Results.Content(template.Replace("{{title}}", WebUtility.HtmlEncode(title)), "text/html");
+            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|edit)\}\}", match =>
+                match.Groups[1].Value switch { "title" => title, "kind" => kind, "schedule" => schedule, _ => edit });
+            return Results.Content(html, "text/html");
         });
         app.MapGet("/api/events", async (HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {

@@ -55,6 +55,8 @@ function render(now) {
   next = groups.upcoming[0];
   byId('next').hidden = !next;
   if (next) {
+    byId('next-start').dateTime = next.startsAt;
+    byId('next-start').textContent = format.format(new Date(next.startsAt));
     byId('next-link').textContent = next.title;
     byId('next-link').href = '/events/' + next.id;
   }
@@ -65,7 +67,10 @@ function render(now) {
 function tick() {
   const now = new Date();
   if (now >= boundary) render(now);
-  if (next) byId('countdown').textContent = sessionCountdown(next.startsAt, now);
+  if (!next) return;
+  for (const [unit, value] of Object.entries(sessionCountdownParts(next.startsAt, now))) {
+    byId('clock-' + unit).textContent = String(value).padStart(2, '0');
+  }
 }
 async function load() {
   const response = await fetch('/api/events', {cache:'no-store'});
@@ -139,5 +144,10 @@ byId('create').onclick = () => openEditor();
 byId('cancel').onclick = () => editor.close();
 byId('remove').onclick = () => { if (confirm('Delete ' + edited.title + '?')) submit('DELETE'); };
 form.onsubmit = event => { event.preventDefault(); submit(edited ? 'PUT' : 'POST'); };
-load().catch(() => { byId('status').textContent = 'Schedule unavailable. Refresh to try again.'; });
+load().then(() => {
+  if (!canManage) return;
+  const id = new URLSearchParams(location.search).get('edit');
+  const selected = events.find(event => event.id === id);
+  if (selected) openEditor(selected);
+}).catch(() => { byId('status').textContent = 'Schedule unavailable. Refresh to try again.'; });
 setInterval(tick, 1000);
