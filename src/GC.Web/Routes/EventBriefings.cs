@@ -20,7 +20,8 @@ internal static class EventBriefings
     internal sealed record Mark(string IconResource,string IconName,string Label,double[] Position,double Rotation,
         double Size,double MinSize,bool WorldScale,long Color);
     internal sealed record Stroke(string Source,double[] Points,double Width,bool WorldWidth,bool Closed,bool Inverted,long LineColor,long FillColor);
-    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,int[] Grants,MarkerEdit[]? MarkerEdits=null);
+    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,MarkerEdit[]? MarkerEdits=null);
+    internal sealed record SlotGrant(int Slot,int EventRevision,bool Granted);
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
     private sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
@@ -83,12 +84,13 @@ internal static class EventBriefings
             row.IsDBNull(7)?null:JsonNode.Parse(row.GetString(7)) as JsonArray);
     }
 
-    internal static (string[] Visible,string? Editable) Access(JsonArray roster,string boards,int mine,bool staff)
+    internal static (string[] Visible,string? Editable,int[] Grants) Access(JsonArray roster,string boards,int mine,bool staff)
     {
-        if(!staff && mine<0) return ([],null);
+        if(!staff && mine<0) return ([],null,[]);
         var slots=ReadSlots(roster);
         var c=new Context(Guid.Empty,"",0,"","",slots,mine,staff,JsonNode.Parse(boards)!.AsObject(),null);
-        return (c.Factions.Where(c.CanRead).ToArray(),c.Factions.FirstOrDefault(c.CanEdit));
+        var editable=c.Factions.FirstOrDefault(c.CanEdit);
+        return (c.Factions.Where(c.CanRead).ToArray(),editable,editable==null?[]:c.Get(editable).Grants);
     }
 
     private static List<Slot> ReadSlots(JsonArray roster) => roster.Select((s,i)=>
@@ -138,23 +140,25 @@ internal static class EventBriefings
             return Results.Ok(new {context.MissionId,context.Title,eventRevision=context.Revision,context.World,context.Terrain,
                 faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
                 slots=context.Slots.Where(s=>s.Faction==faction), board.Revision,board.Markers,board.Shapes,
-                grants=context.CanEdit(faction)?board.Grants:[],initialAvailable=context.Initial!=null,
+                initialAvailable=context.Initial!=null,
                 initialMarkers=markers.Values,markerEdits=context.CanEdit(faction)?edits:[],
                 initialShapes=context.Seed(faction).Where(x=>(string?)x["kind"]=="shape").Select(x=>x["item"])});
         }).RequireAuthorization();
         app.MapPut("/api/events/{id:guid}/briefing", (Guid id,Edit edit,HttpContext http,[FromServices] NpgsqlDataSource db,
             IAuthorizationService auth,IAntiforgery csrf)=>Save(http,id,db,auth,csrf,edit,null)).RequireAuthorization()
             .WithMetadata(new RequestSizeLimitAttribute(512*1024));
+        app.MapPut("/api/events/{id:guid}/roster/{slot:int}/briefing-access",(Guid id,int slot,int revision,bool granted,HttpContext http,
+            [FromServices] NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf)=>
+            Save(http,id,db,auth,csrf,null,null,new SlotGrant(slot,revision,granted))).RequireAuthorization();
         app.MapPut("/api/events/{id:guid}/briefing/commander",(Guid id,Assignment assignment,HttpContext http,[FromServices] NpgsqlDataSource db,
             IAuthorizationService auth,IAntiforgery csrf)=>Save(http,id,db,auth,csrf,null,assignment)).RequireAuthorization(EventManagementRequirement.Policy);
     }
 
-    private static bool Valid(Edit e,Context c)
+    private static bool Valid(Edit e)
     {
         bool Coordinate(double v)=>double.IsFinite(v) && Math.Abs(v)<=1_000_000;
         bool Color(long v)=>v>=int.MinValue && v<=uint.MaxValue;
-        return e.Grants is {Length:<=10000} && e.Grants.All(i=>i>=0 && i<c.Slots.Count && c.Slots[i].Faction==e.Faction)
-            && e.Markers is {Length:<=512} && e.Markers.All(m=>m!=null && m.Position is {Length:3} && m.Position.All(Coordinate)
+        return e.Markers is {Length:<=512} && e.Markers.All(m=>m!=null && m.Position is {Length:3} && m.Position.All(Coordinate)
             && m.Label is {Length:<=160} && m.IconName is {Length:>0 and <=80} && m.IconName.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_')
             && m.IconResource is "UI/Textures/Icons/icons_mapMarkersUI.imageset" or "imagesets/Soviet_Tactical_Graphics.imageset"
                 or "UI/Textures/GroupManagement/FlagIcons/GroupFlagsBlufor.imageset"
@@ -167,7 +171,7 @@ internal static class EventBriefings
             && s.Points.Length%2==0 && (!s.Closed || s.Points.Length>=6) && s.Points.All(Coordinate) && s.Width is >=0 and <=112.5 && Color(s.LineColor) && Color(s.FillColor));
     }
 
-    private static async Task<IResult> Save(HttpContext http,Guid id,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf,Edit? edit,Assignment? assignment)
+    private static async Task<IResult> Save(HttpContext http,Guid id,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf,Edit? edit,Assignment? assignment,SlotGrant? grant=null)
     {
         try { await csrf.ValidateRequestAsync(http); }
         catch(AntiforgeryValidationException) { return Results.BadRequest(); }
@@ -179,14 +183,15 @@ internal static class EventBriefings
         await guard.ExecuteScalarAsync(http.RequestAborted);
         var c=await Load(http,id,conn,tx,staff);
         if(c==null) return Results.NotFound();
-        var faction=edit?.Faction ?? assignment?.Faction;
+        if(grant!=null && (grant.Slot<0 || grant.Slot>=c.Slots.Count)) return Results.BadRequest();
+        var faction=grant!=null ? c.Slots[grant.Slot].Faction : edit?.Faction ?? assignment?.Faction;
         if(faction==null || !c.Factions.Contains(faction) || (assignment!=null ? !staff : !c.CanEdit(faction))) return Results.Forbid();
         var board=c.Get(faction);
-        if((edit?.MissionId??assignment!.MissionId)!=c.MissionId || (edit?.EventRevision??assignment!.EventRevision)!=c.Revision ||
-            (edit?.Revision??assignment!.Revision)!=board.Revision) return Results.Conflict(new {error="The briefing or roster changed. Reload to review the current version."});
+        if((edit?.EventRevision ?? assignment?.EventRevision ?? grant!.EventRevision)!=c.Revision ||
+            (grant==null && ((edit?.MissionId??assignment!.MissionId)!=c.MissionId || (edit?.Revision??assignment!.Revision)!=board.Revision))) return Results.Conflict(new {error="The briefing or roster changed. Reload to review the current version."});
         if(edit!=null)
         {
-            if(!Valid(edit,c)) return Results.BadRequest(new {error="Invalid briefing or slot grant."});
+            if(!Valid(edit)) return Results.BadRequest(new {error="Invalid briefing."});
             if(edit.MarkerEdits is {} edits)
             {
                 var validKeys=c.SeedMarkers(faction).Keys.ToHashSet();
@@ -196,7 +201,12 @@ internal static class EventBriefings
                     return Results.BadRequest(new {error="Mission marker changed or is invalid. Reload and try again."});
                 board=board with {MarkerEdits=edits};
             }
-            board=board with {Markers=edit.Markers,Shapes=edit.Shapes,Grants=edit.Grants.Distinct().ToArray()};
+            board=board with {Markers=edit.Markers,Shapes=edit.Shapes};
+        }
+        else if(grant!=null)
+        {
+            if(grant.Slot==c.Commander(faction)) return Results.BadRequest(new {error="The CO already has briefing access."});
+            board=board with {Grants=grant.Granted ? board.Grants.Append(grant.Slot).Distinct().ToArray() : board.Grants.Where(i=>i!=grant.Slot).ToArray()};
         }
         else
         {
@@ -204,13 +214,14 @@ internal static class EventBriefings
             if(!c.Slots.Any(s=>s.Index==assignment!.Slot && s.Faction==faction)) return Results.BadRequest();
             board=board with {Commander=assignment!.Slot};
         }
-        board=board with {Revision=board.Revision+1};
+        if(grant==null) board=board with {Revision=board.Revision+1};
         c.Boards[faction]=JsonSerializer.SerializeToNode(board,JsonSerializerOptions.Web);
         await using var update=new NpgsqlCommand("UPDATE gc.community_events SET briefings=$2 WHERE id=$1",conn,tx);
         update.Parameters.AddWithValue(id);
         update.Parameters.AddWithValue(NpgsqlDbType.Jsonb,c.Boards.ToJsonString());
         await update.ExecuteNonQueryAsync(http.RequestAborted);
         await tx.CommitAsync(http.RequestAborted);
+        if(grant!=null || assignment!=null) EventRosterChanges.Publish(id);
         return Results.Ok(new {board.Revision});
     }
 }

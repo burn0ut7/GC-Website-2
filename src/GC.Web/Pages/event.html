@@ -7,12 +7,13 @@
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
 <main class="site-page">
-<div class="event-label">{{kind}}</div><div class="event-heading"><h1>{{title}}</h1><div class="actions"><span id="briefing-action"></span>{{actions}}</div></div>
+<div class="event-label">{{kind}}</div><div class="event-heading"><h1>{{title}}</h1><div class="actions">{{actions}}</div></div>
 <section class="event-timing" data-start="{{start}}" data-end="{{end}}">
 <div><h2 id="event-phase">Official time</h2><time datetime="{{start}}">{{schedule}}</time></div>
 <div id="event-timer" hidden>{{clock}}</div>
 </section>
 <p class="event-description">{{description}}</p>
+<nav id="briefing-action" aria-label="Event briefing"></nav>
 <section class="event-slots" id="event-roster" data-event="{{id}}"><h2>Slots</h2>
 <div id="roster-content">{{slots}}</div><p id="roster-message" role="status"></p></section>
 <script type="module" src="/event-roster.js"></script>

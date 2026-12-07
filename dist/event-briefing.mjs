@@ -136,12 +136,6 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     hint.textContent='Click the new marker position. Escape cancels.';
     canvas.focus({preventScroll:true});
   };
-  for(const slot of data.slots.filter(s=>s.index!==data.commander)) {
-    const label=document.createElement('label'),check=document.createElement('input');
-    check.type='checkbox';check.checked=data.grants.includes(slot.index);
-    check.onchange=()=>{data.grants=data.grants.filter(i=>i!==slot.index);if(check.checked)data.grants.push(slot.index);changed();};
-    label.append(check,slotTitle(slot));byId('grantSlots').append(label);
-  }
   byId('removeItem').onclick=()=>{
     if(!list.value) return;
     (list.value[0]==='m'?data.markers:data.shapes).splice(Number(list.value.slice(1)),1);
@@ -151,7 +145,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     if(busy || anchor || draft) return;
     lock(true);
     try {
-      await write('',{markers:data.markers,shapes:data.shapes,grants:data.grants,markerEdits:data.markerEdits||[]});
+      await write('',{markers:data.markers,shapes:data.shapes,markerEdits:data.markerEdits||[]});
       dirty=false;save.disabled=true;status.textContent='Briefing saved';
     } catch(error) {status.textContent=error.message;}
     finally {lock(false);}

@@ -126,8 +126,8 @@ internal static class EventRosters
         var roster=RosterMetadata.Resolve(rows.GetString(2), rows.GetString(9), rows.GetString(10),rows.GetString(11), rows.IsDBNull(12) ? null : rows.GetString(12));
         using var claims=JsonDocument.Parse(rows.GetString(8));
         var mine=claims.RootElement.EnumerateObject().Where(p=>p.Value.GetProperty("mine").GetBoolean()).Select(p=>int.Parse(p.Name)).FirstOrDefault(-1);
-        var (briefingFactions,editBriefingFaction)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage);
-        return Results.Ok(new {briefingFactions,editBriefingFaction,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
+        var (briefingFactions,editBriefingFaction,briefingGrants)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage);
+        return Results.Ok(new {briefingFactions,editBriefingFaction,briefingGrants,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
             open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
     }

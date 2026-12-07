@@ -9,7 +9,6 @@
 #briefingTools p {font-size:.86rem;margin:.3rem 0;color:#c4c6b1;}
 :is(#briefingTools,.briefing-popup) [hidden],.briefing-popup[hidden] {display:none;}
 #authorTools,#markerOptions,#strokeOptions {display:grid;gap:.55rem;}
-#grantSlots label {justify-content:flex-start;}
 #briefingTools #placedItems {width:100%;max-width:none;}
 #briefingTools #saveBriefing {background:#58653f;}
 @media(max-width:650px){.briefing-page .workspace {display:flex;flex-direction:column;} .briefing-page #filterPanel{max-height:38dvh;} .briefing-page .map-panel{min-height:45dvh;flex:1;}}

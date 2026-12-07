@@ -11,9 +11,9 @@ function node(tag, text) {
   el.textContent = text;
   return el;
 }
-let selectedFaction;
-function briefingLink(faction,editable) {
-  const link=node('a',editable?'Edit briefing markers':'View faction briefing');
+let selectedFaction, managingAccess=false;
+function briefingLink(faction) {
+  const link=node('a','Open faction briefing');
   link.className='briefing-action';
   link.href='/events/'+section.dataset.event+'/briefing?faction='+encodeURIComponent(faction);
   return link;
@@ -73,8 +73,18 @@ function slotRow(slot, index, mine) {
     button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
     row.append(button);
   }
-  if (claim?.mine && state.editBriefingFaction && (slot.faction || slot.loadoutFaction)===state.editBriefingFaction)
-    detail.append(briefingLink(state.editBriefingFaction,true));
+  if (managingAccess && !claim?.mine && selectedFaction===state.editBriefingFaction) {
+    const granted=state.briefingGrants.includes(index);
+    const button=node('button',granted?'Revoke briefing access':'Grant briefing access');
+    button.type='button';
+    button.dataset.accessSlot=index;
+    button.setAttribute('aria-label',[button.textContent,slot.name,slot.callsign].filter(Boolean).join(' · '));
+    button.onclick=async()=>{
+      await change(index,'PUT','/briefing-access','&granted='+!granted);
+      content.querySelector('[data-access-slot="'+index+'"]')?.focus({preventScroll:true});
+    };
+    detail.append(button);
+  }
   if (state.canManage) row.append(lockButton('slot',index,slot.slotLocked,slot.name));
   return row;
 }
@@ -99,6 +109,7 @@ function squadCard(members, mine, sectionTitle) {
 }
 
 function render() {
+  if (!state.editBriefingFaction) managingAccess=false;
   const factions = new Map();
   state.slots.forEach((slot, index) => {
     const key = slot.faction || slot.loadoutFaction || '';
@@ -122,6 +133,7 @@ function render() {
     button.type = 'button';
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
+      if(key!==state.editBriefingFaction) managingAccess=false;
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -170,7 +182,25 @@ function render() {
   const target=state.editBriefingFaction || (visible.includes(selectedFaction)?selectedFaction:visible[0]);
   const action=document.getElementById('briefing-action');
   action.replaceChildren();
-  if(target) action.append(briefingLink(target,target===state.editBriefingFaction));
+  if(target) {
+    action.append(node('strong',factions.get(target)?.name || target),briefingLink(target));
+    if(state.editBriefingFaction) {
+      const manage=node('button',managingAccess?'Done managing access':'Manage briefing access');
+      manage.type='button';
+      manage.setAttribute('aria-pressed',String(managingAccess));
+      manage.onclick=()=>{
+        managingAccess=!managingAccess;
+        selectedFaction=state.editBriefingFaction;
+        render();
+        if(managingAccess) {
+          section.scrollIntoView({block:'start'});
+          content.querySelector('[data-access-slot]')?.focus({preventScroll:true});
+        }
+        else action.querySelector('button')?.focus();
+      };
+      action.append(manage);
+    }
+  }
   content.replaceChildren(header,choices,cards);
 }
 let loading=false,queued=false,live;
