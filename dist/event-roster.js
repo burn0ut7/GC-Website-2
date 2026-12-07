@@ -181,7 +181,6 @@ function renderFormation(unit,children,mine) {
     card.dataset.unit=unit.id;
     const grip=node('button','');grip.type='button';grip.className='formation-grip';
     grip.setAttribute('aria-label','Reposition '+unit.name);
-    grip.title='Drag heading or choose a position';
     grip.onclick=()=>choosePosition(unit,grip);
     heading.prepend(grip);
     heading.draggable=true;
