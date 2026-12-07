@@ -34,15 +34,6 @@ function lockButton(scope,index,locked,label) {
   return button;
 }
 
-function commandLevel(members) {
-  const group = members[0].slot;
-  if (group.commandLevel === 'company' || /\bcompany (hq|headquarters)\b/i.test(group.groupDescription)
-      || members.some(({slot}) => /^(company commander|company leader)$/i.test(slot.name))) return 0;
-  if (group.commandLevel === 'platoon' || /\bplatoon (hq|headquarters)\b/i.test(group.groupDescription)
-      || members.some(({slot}) => /^(platoon commander|platoon leader)$/i.test(slot.name))) return 1;
-  return 2;
-}
-
 function slotRow(slot, index, mine) {
   const row = document.createElement('li');
   const symbol = roleSymbols[slot.name];
@@ -139,18 +130,15 @@ function render() {
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
   const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
-  const sections = organizeSquads(squads, commandLevel);
-  for (const {title, headquarters, units} of sections) {
+  const sections = organizeSquads(squads);
+  for (const {title, squads: groups} of sections) {
     const section = document.createElement('section');
     section.className = 'roster-formation';
     if (title) section.append(node('h3',title));
-    for (const row of [headquarters,units]) {
-      if (!row.length) continue;
-      const grid = document.createElement('div');
-      grid.className = 'roster-groups';
-      for (const members of row) grid.append(squadCard(members,mine,title));
-      section.append(grid);
-    }
+    const grid = document.createElement('div');
+    grid.className = 'roster-groups';
+    for (const members of groups) grid.append(squadCard(members,mine,title));
+    section.append(grid);
     cards.append(section);
   }
   const header = document.createElement('div');
