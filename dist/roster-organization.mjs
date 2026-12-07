@@ -17,7 +17,13 @@ export function organizeSquads(squads, commandLevel) {
     const platoons = new Map();
     for (const group of groups.filter(g => g.level === 1)) {
       const slot = group.members[0].slot;
-      const section = {title:slot.groupDescription || 'Platoon HQ', headquarters:[group.members], units:[]};
+      const description = slot.groupDescription?.trim();
+      const numbered = Number.isInteger(group.order.platoon) && group.order.platoon >= 0
+        ? (group.order.platoon + 1) + ' Platoon' : '';
+      const generic = /^(?:(?:platoon|plt)\s+)?(?:hq|headquarters|command post)$|^platoon$/i;
+      const title = description && !generic.test(description) ? description
+        : numbered || slot.platoonName || 'Platoon';
+      const section = {title, headquarters:[group.members], units:[]};
       sections.push(section);
       if (group.order.company == null || group.order.platoon == null) continue;
       if (!platoons.has(group.order.platoon)) platoons.set(group.order.platoon, []);
