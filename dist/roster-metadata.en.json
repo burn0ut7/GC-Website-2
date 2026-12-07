@@ -135,7 +135,8 @@
   },
   "caf3898901530b29b99cd5d29cc9845c81dabaf13cadfbd0843290deafc34a5c": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "13b5ca039a76a3e928855cf9b1b8944b6e63e97c8f93e2cac57009cf18bc3ea6": {
    "callsign": "B 6'1",
@@ -160,7 +161,8 @@
   "567487ed6579296d310b272d179dfba1ba6958b55f552f9e19c73f712120cabd": {
    "callsign": "Racek-11",
    "description": "Command Group",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "65d6b95d7b9be4115a7d95b58110605f8c970f4aaac7edc76fb9b2d5ffcdfde1": {
    "callsign": "A 2'5",
@@ -179,11 +181,13 @@
   },
   "226efb864ed2841464778548ef710d69ad95f8872fbc8ff4ed79d17db0ddff30": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "company"
   },
   "ab43be8a5192f8680ddf5279adc517f31fc63a8456b2dd8dac367e862be12eab": {
    "description": "Company HQ",
-   "platoonName": "Company 10 · Platoon 10"
+   "platoonName": "Company 10 · Platoon 10",
+   "commandLevel": "company"
   },
   "89591e7950a6c877ed6ae54fc37d1be92d8ebbda2138444bedfc2bfab2b16832": {
    "description": "2nd Squad",
@@ -207,11 +211,13 @@
   },
   "44a3b3eb21fb3e0133cd63f45ef11884539a214cccb1914f843b093828968f2d": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "5a954d02cc9cef802f3d7aa3564ba1fb8e73714c2393f5fe213e0743c6326c67": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "2ea732921980d0443ac885b559793acc4bac0aaff81895a05db5e7ac3522eb44": {
    "callsign": "11 Bravo",
@@ -228,7 +234,8 @@
   },
   "b160519a9795e7304108dfd0dff175be002c43e39b6950cd7b0d5bda59fd8bd9": {
    "description": "Signaller HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "82b61e2ad6e18550fa1aa08f7629b02c73947300b26dffa0a6f70edfd8c3d6b9": {
    "description": "First Squad",
@@ -244,7 +251,8 @@
   },
   "e03dfbca389c18570fbccbe7d1cfd766163424a88f76c921285cede41d7b4f53": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "89d7b867c708a2ad24bbb66ee6c2cfe8bcbf4bb021d3d89abefe53d47599806b": {
    "callsign": "332",
@@ -264,7 +272,8 @@
   },
   "af0fba71661b0d749091806cebe519b291e94b3f69eec83d0c11e853ffe708b5": {
    "description": "Para Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "1592b290bc9038f479f643399a1539acb1099741a8300b707f0d7644edda9499": {
    "description": "Para Section",
@@ -276,15 +285,18 @@
   },
   "0af8f91172d2e1adda1d73cfb429d612998f57aaeeb8d1ec553de5d1b6aef962": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "company"
   },
   "03880604bbf3cef9cc58504e0724158b869d526a112ccae45bc034bcb56e532f": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f956cfc2d46b0680f50c8beb9dab421f311e8824b6e683541eca54e27207a778": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "833bbff8425674d63a40f717ad03910bb6c0757f8a9462a6092a511f3ed03295": {
    "description": "M777 Crew",
@@ -296,19 +308,23 @@
   },
   "342739f4e26fcdd695cf2698c9ba9f0d3a58e390f63098692cc283e386fc3b64": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "92af78aa36f445a7ad8c93655da9e5d1323225eda2efecf26dd5bf1b54adb608": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d44546d2ff1e40c72f721bc0e5f63d9e39c41a16f74f723311e5be660dba2053": {
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "c78f7fa42dea8314b8153c384aac6ca5bdf7aafc3de29d02654aaf866a31fe6f": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "5b9474bb893301be3855fb5161a9d563f313f5aa7b7242a95a049a76558c5945": {
    "description": "Rifle Section 1",
@@ -340,7 +356,8 @@
   },
   "960c7f6bc179af35b32155ec49b0a26f3e809d16eb779b9f9cdd1be0df886c02": {
    "callsign": "Racek-11",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "cfed7a317754f80e87909484c81ee93634ba0d18afb7538230818c60208a9f6d": {
    "callsign": "A 2'1",
@@ -399,11 +416,13 @@
   },
   "96e3ea282f617d68d0872f9d5b16991dba3cd9e5db5791dd63b815efc4a99217": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "19a4554bff3da401e10fd9110dfe1f2120165246467cf203080b5fe86ad54768": {
    "description": "Scout Platoon HQ",
-   "platoonName": "Company 1 · Platoon 7"
+   "platoonName": "Company 1 · Platoon 7",
+   "commandLevel": "platoon"
   },
   "3a1a11b8ce5e1fd5390e3d1d4863c596e73097129ca079279a7746e9034da5fc": {
    "description": "Scout Squad",
@@ -469,10 +488,12 @@
   },
   "de88851dbec34a814393d79904f195e103eaf53071ddc2503989c8777b41b7e1": {
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "8c950f292f4af4901714815a9c814851950bcf22a5f4b589320afb76782d0513": {
-   "description": "Platoon Command"
+   "description": "Platoon Command",
+   "commandLevel": "platoon"
   },
   "e0fc7e12bc4495dfbef58b17b8c5a2c7564be14c15b3645c9c40f68cc93c0d11": {
    "callsign": "321 HQ",
@@ -499,7 +520,8 @@
   },
   "a65beb8a3d96be49847c7da8f8342e97cad7f6132b1fe731ad0a082b2eeed0cb": {
    "description": "Marine Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "4db61f62251297cd604615120d779e744eb1cc8fe68a87c90f2ffa280a3d269d": {
    "description": "Marine Section",
@@ -539,7 +561,8 @@
   },
   "0817012a49df9e0f0e48c8997fc55256973b985bbf07cb1762698a56a4dc507c": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "b479b0acce0a7535e138ca3616fcf05690efced147132a6af7e44656c0e2bf35": {
    "description": "MG Team",
@@ -559,11 +582,13 @@
   },
   "577b4ce255bb5137a66e353bcf3b081855396ab77399acb5451faffab9185184": {
    "description": "Tank 1 Crew (HQ)",
-   "platoonName": "Company 4 · Platoon 5"
+   "platoonName": "Company 4 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "97035caf825de03946a58e89472fc5c8af90e6465a5e9ac8a0f5aa1b4b5822cb": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "b91079c577d7b324abb5797d9068e5567d60c63eef37f18a002dbe2c0f30e551": {
    "description": "BRDM Recon",
@@ -571,11 +596,13 @@
   },
   "e45609bb0ed2e82a8b89e91675c8aa51a8fd7067990a011d60133cef435c514d": {
    "description": "Para Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "c465f39d95f85e962842e0156b1e2773ab14510e1bd7aeaf1f55952d2b0b95f4": {
    "description": "Mortar Team",
-   "platoonName": "Company 2 · Platoon 5"
+   "platoonName": "Company 2 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "0129c7c40da4cc4386b84ba3b4d83306aeb44b808b8c714bda4239c641625c27": {
    "callsign": "112",
@@ -591,23 +618,28 @@
   },
   "c5386431c521baceec7adc401717676c5a00aabc93106114780774ed63bb1185": {
    "callsign": "110",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "33861ead3558c71781af2d37b7fe2b446cf74431fafe3b256c9ffe15b0cc03b2": {
    "description": "Squad (HQ)",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "43d6be49624050e0ab9ff7048fb75a19feef015c520d8ca6e4d731b4bae797a4": {
    "description": "Squad",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "00d9d33ec6715d2c8ea19a58a41dd5c200fb2cb12c4db9f3b5e1b87d3d7b999d": {
    "description": "HVT",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "00ffb3790d365bcae39d3f9d0bc9ddd4ccc200ff5ec8ef9a1457cdd095cd76a7": {
    "callsign": "111 HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "fc856ac7d9ee51d339ff524fb59db8cde21ffd70043eec0f1b2da9ddcc3408cd": {
    "callsign": "111",
@@ -627,7 +659,8 @@
   },
   "7f7cceada8eded157312bb24e1dba69446a4ad4273e21353fc21ff9ac1a9d507": {
    "description": "Para Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "cf885f6c441feea08debbe6dd014fcdb04fb1074e2fcd85195eb2805d53d42d2": {
    "description": "1st Squad",
@@ -655,7 +688,8 @@
   },
   "38aa210d51431f15562b899bab57e3d96c16284af9d6dc0d1fcfd49b15934ccf": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "5d366aa33bd575d50fa7d193d89ee7f3e9997b1d20a28125473629451a41cbd3": {
    "description": "Pilot"
@@ -674,34 +708,41 @@
   },
   "504fd21aa7c9d514ac0f2a90ba5e72b712251b82efe4230e55e4cb886ee662b5": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "449790938e7ed5dc6cf340ace542ff8b0d8accc088ebf47c64e33f78ed093ac1": {
-   "description": "Spatel HQ"
+   "description": "Spatel HQ",
+   "commandLevel": "platoon"
   },
   "3a91c64771a74f598183a758d49b932b230f9a603e98a2c8b6278c4cb336bd0e": {
    "description": "Coy HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "fb83d935955ed738e100eccd74b27ff74ea87e2bcd8e278912a023905efa6803": {
    "callsign": "2 (Tak Shakh) 21 HQ",
    "description": "Platoon HQ (NTA)",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "795b0c44e2d045a92d263a746b613eba8ef6be3e16ae228254e638c0af67ba85": {
    "callsign": "110",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "ffa50fe78e228a4e299748522551b9f439ec05642f64f57094a379a0500aa847": {
    "callsign": "121 HQ",
    "description": "Frontline Platoon",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "938fb41b007f4a4951f0dd5a6f2028fdd42c037a6038560212f5a139d58d5f08": {
    "callsign": "131 HQ",
    "description": "Reinforcement Platoon",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c34bd7bc2be8d17edc2f3fdca3e5c5f8657cfef1bc63d1bbbab3f938b9d66c97": {
    "callsign": "114 HQ",
@@ -812,7 +853,8 @@
   },
   "4fc7be81b2e7d319dfd6c75105292b4c5da0a59d3df19781114d8f1b268e79e4": {
    "callsign": "Mýval-31",
-   "platoonName": "Company 5 · Platoon 3"
+   "platoonName": "Company 5 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c327754909d6e4a5ed8230df415e0654fe29ccc662a49c5ad9156a643ab553aa": {
    "callsign": "Mýval-32",
@@ -869,12 +911,14 @@
   "eb92fbe3b13d20497764c6663f90af8289c541964a168d9fc8fc17f042cb7ea0": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "57fec185f0a8c3ef9b24a038378b2a86136b5b30ca953ac335ca7e8099b1ac7d": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "7b882f1336f7fe72a492c1b695bb12252969b0296828c808eed125ec1c21663f": {
    "callsign": "A Red'4",
@@ -886,7 +930,8 @@
   },
   "5cf604929922e4cdfec071fad84035515f5e79fcb0a58f2e80b5b2d0a3821ed3": {
    "description": "Mortar Section",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "ff31d6bbe3e3fd442905a2a21112f96ff81f2486af94d36f1ffc016b650cef54": {
    "description": "Rifle Squad",
@@ -906,7 +951,8 @@
   },
   "de1443a66a2ba7b4aa326e90e445fe0a908b0a51c82f5f534560e23fd0c8a08d": {
    "description": "PLT HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d1ddb0464002066cf6f07cd015e1d747931873114d019da9552f4fb76ab7188e": {
    "callsign": "Racek-12",
@@ -926,22 +972,26 @@
   "097dfbf6fb044ead94e23d106ce9132fa232aee10f78374db4c5dbfd0338c0bf": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "4f956f2ce9f30da18665a05e0fa68ba7b61e6ebb4d7db682b23263cf3e5373cf": {
    "callsign": "341 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "84bbcda54d41e64d25c96e2eb2c6b0317b1a02099dc31b2711a6fda46fbb00d6": {
    "callsign": "344 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "5f3b3c5f005d18eec796cdba531be0ff06444b05259def0b1b6cb4b21f9804d0": {
    "callsign": "347 HQ",
    "description": "3rd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "1e04ded932904185a9a32597efc960fce6d73d96919822c9efd446c7a11a169e": {
    "callsign": "341",
@@ -991,12 +1041,14 @@
   "a8c14ac5e8ccf62b4f9e93ffb93cece5168fbcdcbbb178cad925e4f569a2765c": {
    "callsign": "340",
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "company"
   },
   "e959ade600441aafa79fb5d6d723064087fe8fca5e7b12cae8af530837216232": {
    "callsign": "Racek-11",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "da79a6b5242c48c881f6bdc2e1544836e1864b421a9e0d4e7395068cc7e7a74e": {
    "callsign": "Bříza-23",
@@ -1031,12 +1083,14 @@
   "0de9a8991e0fdc447fe23f767c446b85b6d8b276385cd81e2abaa5c1abeabfe5": {
    "callsign": "Bříza-22",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "80425fd965eea5f254384ad160ff904d6b1cd5c3ddc76c477e61a714bb432223": {
    "callsign": "Bříza-32",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "2d71fe2e843c225d58ea05adb41f220fa2a23660ed7945912b222ffd19865db5": {
    "description": "Weapons",
@@ -1071,7 +1125,8 @@
   "26cedf8bb41e108c73b1b58ddbb89482fb25685a81f863487da681182ca93cef": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "2e6e4c830df54daa2e51d0ed6ecd06be14d3d9e27da8698ba7c82a5e76e76e47": {
    "description": "Weapons",
@@ -1128,7 +1183,8 @@
   "be6ed2e462b623bc10df39a0d1cc28ebf9ce73c959a141d44419ef8a4b3e281e": {
    "callsign": "Racek-11",
    "description": "Al Hadra HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "e269aa06500260393b3421e021ad56374f0f38f031d6ba9765c2dcb08f5d1c52": {
    "callsign": "Racek-12",
@@ -1153,7 +1209,8 @@
   "48d1a459554336316c3e2820738006004b1565ca7d77e4441b20190664d3600f": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "150df8463c9d34c955da82968e39e9c521ae83a8d072af9a9c4ad63645e07e2d": {
    "description": "2nd Squad",
@@ -1213,56 +1270,69 @@
   },
   "d4e196d01d444404f063672f750340510553a6e15cabbff45d614c6a68de3364": {
    "description": "T-72B Tank Platoon HQ (ekho 2'0)",
-   "platoonName": "Company 6 · Platoon 3"
+   "platoonName": "Company 6 · Platoon 3",
+   "commandLevel": "company"
   },
   "88bd889b69b55d9552a077e724ab3c84136306928a0410ff8dbafb97665fc36e": {
    "description": "T-72B 2'1",
-   "platoonName": "Company 6 · Platoon 3"
+   "platoonName": "Company 6 · Platoon 3",
+   "commandLevel": "company"
   },
   "7153e8e5a0cfcd1151a6f20cd091db3e027c108697411b0d7f21cda2fa289be6": {
    "description": "T-72B 2'2",
-   "platoonName": "Company 6 · Platoon 3"
+   "platoonName": "Company 6 · Platoon 3",
+   "commandLevel": "company"
   },
   "eafd151569439395a3ee406fdcf23fdfbd9e0c764010d77aaff2333e047f0ebe": {
    "description": "T-72B Tank Platoon HQ (ekho 3'0)",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "company"
   },
   "c47724c3b8d59f6f392c2fdd9e00f1387c68de3beaa2a0409f024a00da48fa79": {
    "description": "T-72B 3'1",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "company"
   },
   "52018e7d1d0a17496ccd42b76f195dc61bb843aed69bf5aadaafab52a103c5f9": {
    "description": "T-72B 3'2",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "company"
   },
   "36ed78d8e25aa14a82c6d7190a408185ecf6513cb0ea780bf5778ff5afe778a9": {
    "description": "T72B - ekho Company Command",
-   "platoonName": "Company 6 · Platoon 1"
+   "platoonName": "Company 6 · Platoon 1",
+   "commandLevel": "company"
   },
   "edd3a0bd7d038540b7f85be7ed34ab6cfd6c41c51c8c1ffc06d6f232938d39e5": {
    "description": "T72B Platoon HQ (ekho 1'0)",
-   "platoonName": "Company 6 · Platoon 2"
+   "platoonName": "Company 6 · Platoon 2",
+   "commandLevel": "company"
   },
   "1efd90b5399a52ded8bc84e08e7c6540e9d412140d3e5bd08755c93a13f909de": {
    "description": "T72B ekho 1'1",
-   "platoonName": "Company 6 · Platoon 2"
+   "platoonName": "Company 6 · Platoon 2",
+   "commandLevel": "company"
   },
   "125ba380e79817e2d8898339ccf8d0950271c0296ad771e85e36ea23d260606c": {
    "description": "T72B ekho 1'2",
-   "platoonName": "Company 6 · Platoon 2"
+   "platoonName": "Company 6 · Platoon 2",
+   "commandLevel": "company"
   },
   "3eacf0866c31428f4f5cd9fe2ca6f9d8e0d3a0f94c7073ea3dff939bcf82f724": {
    "description": "BRDM2 Recon w/ RPGs (ekho 6'9)",
-   "platoonName": "Company 7 · Platoon 1"
+   "platoonName": "Company 7 · Platoon 1",
+   "commandLevel": "company"
   },
   "77b83638ecdada9820a8cd81d144e1137b3ec2988bdab9e692dbdc81f93ab151": {
    "callsign": "Racek-11",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d77c947585b05fcbae53aae55fc0f6d6537cfc902e80323c17e2e2589e66e7be": {
    "description": "Company HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "company"
   },
   "4c39038c9fb4b4ceb4c3dae0e576ff19c8d6f296dafce84f8bfb468d5cfa5e07": {
    "callsign": "Racek-21",
@@ -1305,11 +1375,13 @@
   },
   "74f5dba0892fee78f29f23a80ee972a80362f366679d2438b1e56d40627b785a": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "3d3aa3ae4d4813193bf4bdd3f09f225acf259647684d2ae5b80306d34e3c1780": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "634e99235817c8f0d72b5841eac164e5f22c51eb61b022c97415067496de3e7f": {
    "description": "Platoon HQ",
@@ -1350,7 +1422,8 @@
   "58d5b904e8f0164a45c398d8d8b8ee43c5c5b0048e0370984ae3538f9e5ddd71": {
    "callsign": "120",
    "description": "Company Headquarters",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "fdea0f554b53ad0cf0fa4ab469ae5312b840c488b430452c374eeaa1051ec9e9": {
    "callsign": "221",
@@ -1405,17 +1478,20 @@
   "9bdfa051c3639ac6fa7d0a6aacd8b750becc08d0b924da80baed43ba3a18b3b2": {
    "callsign": "221 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ccf69dfe3d194b9d37d30c90ba7eb84bc45351ddcbbfedcfb3f8172269f3e2c1": {
    "callsign": "224 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "fc8cfddf2925236188e9c4eeb22c17df13be688f0469806ba01efd157c334677": {
    "callsign": "130",
    "description": "Company Headquarters",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "company"
   },
   "16964e298063c3307fe20fc145edc740a996bb261462f1540306efa520c15a40": {
    "callsign": "231",
@@ -1470,12 +1546,14 @@
   "c62faef363cbf6d55598c7b2d7a7d313e99936720e0d8ecb17448bad4c20ff56": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c0ff78a8a7f20fa2292aaf1f9c168376ff9a281f350485439f0a1c93a9af32c5": {
    "callsign": "234 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "df254bc87766d65453b7c55d8dedff8d9fcb03fc8eafe85c81bb6efc94d7a542": {
    "callsign": "21 Bravo",
@@ -1550,7 +1628,8 @@
   "702292e7b7de991b499d743f356f625f9c0625f04385fd8181e5ea16a1dc203a": {
    "callsign": "2 (Tak Shakh) 30",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "company"
   },
   "c3a67e7f5ac483a0e7a8eb99f3622867cf4c34bf4c87512dc4d1d61fa51d0dbf": {
    "callsign": "2 (Tak Shakh) 31",
@@ -1585,11 +1664,13 @@
   "757aa9a6b63615190eaba7fa65336b5f8ed6636a4738b43d6f42d337d4675cc7": {
    "callsign": "21 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9b5d6aaf1d9a01745a3d75d2c792cdf8a33018b4c5ce1c9f1573717acf73468d": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "company"
   },
   "d52cfae71e5d71eb90f1d327bc31d4209a83f1cced8c618a519fcc8d99e3ee87": {
    "description": "1st Squad",
@@ -1617,21 +1698,25 @@
   },
   "fa73d62bf085d3d99ea3ad49b2fae98cf6e1902fb7ed0678d24bf752d69816b3": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "85914a52e7921b5f793234b71a08fe132829fa305ee87f24c72f4ea4f50a50e2": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "b89c56399faa9b2969ad6d7473500a30a8c7bfbb9b17af7aa05eb1bbc09f20e1": {
    "callsign": "211 HQ",
    "description": "1st BTR Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "a7a79ba8f86c00a2729bed59c75ac76453dd5ff70705cce119ed7dc49b408fa3": {
    "callsign": "214 HQ",
    "description": "2nd BTR Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "aea1dd0fedb006ddadb6f772eed2b1585e64016966f0047fe49e6eba2abd2d8d": {
    "callsign": "214",
@@ -1671,11 +1756,13 @@
   "64303193eb5b65de9682e7ff4b95eb7316aeae9c70edf182a325dd827de8e5f5": {
    "callsign": "210",
    "description": "BTR Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "b1218ec7b4a3f340ead4e96cca0e70f05fc35524688ed4e7310fa223597f6bd6": {
    "description": "British Battalion HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "6522505576be57c941e1d7ad6fadd255e5cbb52119f4a65020ea1592f6c11327": {
    "description": "1st Section",
@@ -1711,7 +1798,8 @@
   "555f8e6f8647c487fed5550ef2b426344b28912923feca40891d94ff57671a68": {
    "callsign": "2 (Tak Shakh) 31 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "73f8ed82f1574a384c16c3763f2543733bffc4036e4effd96c762d67e71fee11": {
    "description": "1st Rifle Squad",
@@ -1739,7 +1827,8 @@
   },
   "d96ac36113577d15f10bb7799591850e578448c13a693a3eb8180e08586cd37e": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "ba6ffc2b3ac1e6a5514e21fbdd923a3356b209ba07d100a1720bed0dd91eb9fb": {
    "callsign": "231",
@@ -1784,22 +1873,26 @@
   "2bf7927368586c21d8cc3fc3cf7faaa5e9fbfba007ebeed3373cbc810700e721": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "4e7b5ef115cfaba0e00027a06bf2809f293c36826fd0c56dba32c1f626b522cd": {
    "callsign": "234 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "71a3d04020974767f3648c9faa4c8bb279084c8a00c52692741b71f9381ac459": {
    "callsign": "230",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "6533ea0a7632cdd99b66cc0b6d0cc57742e93ebf71ffa150c0184ff06837af43": {
    "callsign": "Datel-31",
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "829e62ecd87e5b21a1dd2e305978971129f5dfead717feaacace1471901d9a02": {
    "callsign": "Datel-32",
@@ -1883,7 +1976,8 @@
   },
   "dcda22479673312ada58dbe33a8fc0baf8a35c474a5f8278ac292b45b6d240ae": {
    "description": "Spetznaz Group",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c494003525bd4b7c7a09119e9c0f57688f3b3479a45096e353ac0b6fbcdfa002": {
    "description": "3rd Rifle Squad",
@@ -1911,11 +2005,13 @@
   },
   "ddc3b2eb9a7bb9e6d9be7471aa35f55647f6f6c60c91221c605a6bd230d446d4": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "697fa26b77c3313506673dafd9c36fb84e72739ed60fb4de16e68f392294e52c": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "b6019fbf80e68cc0fce0298f3f1ffa87389938eaef4530572c088439c0e078e0": {
    "description": "Company HQ",
@@ -1924,12 +2020,14 @@
   "14ac42c5e1e3aa0791a1ec3b57a66c60395308717d827dd1908ae2455e16a8ca": {
    "callsign": "211 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "39117789c1ad9beb67e89780b1af6939d9aaa59ffc373218c2db0ee923cf5c44": {
    "callsign": "214 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "00365d57fbd90f60b55a965d02d27864920d9902338cd422ec3ee57c8676f724": {
    "callsign": "214",
@@ -1969,11 +2067,13 @@
   "c285341c9b1b0b788e519a040e7447f9328189543e1d79fdf971d62226320f7d": {
    "callsign": "210",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "d598320115d01f9d6a3f0253a44747f4fb70d5069a2a8d76c7a1c03bee350659": {
    "description": "1st Royal Marine Platoon",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "33456f5532bd0081c891fbcc6adc7f882518e1521bfefbb29776fec672c156d5": {
    "description": "1st Section",
@@ -2081,12 +2181,14 @@
   "34a0044f08b60809f3d81d44c09a04ed7e914b7da86561630171c110544f6ad2": {
    "callsign": "211 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "6d7ce7fd36958a267e30f1c31391ad458456ec74bda9265f92bdbe764028d467": {
    "callsign": "214 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f8b2d1f950428831ea66950e7c523a694f29c6e67d0dc39de23d6564ddf4b57e": {
    "callsign": "214",
@@ -2121,11 +2223,13 @@
   "3be9e131eb56dd2d384bd7fef2dea0fe41eb135e439dca957303740a59086dbe": {
    "callsign": "210",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "c8a3f49c6cc7b62e35045f80c419525197ba25ab7ea43413fd1481970a56f3ec": {
    "description": "1st Royal Marine Platoon",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "6451372675150cc6e774aa306704392ae962a5f501831e6478f0a0cdf1576535": {
    "description": "1st Section",
@@ -2216,12 +2320,14 @@
   "1c7a250563b8b7cd41824fa1cf504e23ccca9d8d7808686e57ebb6e7b61fb10a": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "bc7327c84bcade31d9cdd6c2fed7859472dd4bc498591c76ab3789e7e70ba404": {
    "callsign": "11 Alpha",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "b1b94be40ec776f668439a210cc9f401e7d9271b051caa5dffbebb030a6c4cd9": {
    "description": "Weapons Section (11)",
@@ -2270,25 +2376,30 @@
   "71ee8a3dc4002198ec6b54059151b4d8dde6784f7da1e0e8d04fd056bce7c115": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "e39a87e4b40d2dbf73a015a56565aeefd68196db968d1ea61e57fc33530f8a85": {
    "callsign": "234 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "b61ce7835107c38d0663b5372c97f25db048b5474b681e2551463afc9d096d88": {
    "callsign": "230",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "10a4ef6b1ea51aaaa8e5506dc77f596ea8f13de857a117f569c70e62a98a9d5d": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "dc95eac82d055b3a169a415fab7c65621f1e82adefa0fdfab9770118bac9c1a8": {
    "description": "HMMWV TOW - Makeshift Crew",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "bc5f1ad06c58f50f6513511e26fe842ae1174b3bd7506b6f0369c987684bf9f6": {
    "description": "1st Rifle Squad",
@@ -2304,7 +2415,8 @@
   },
   "81e4db9bba968679d6d93fb677c80bfb1143be1eccbba8cd8880c70b37acf6b8": {
    "callsign": "240",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "afa438fa91b6a748b636adb09e1d7b53c434078aed8bba9760a4fbfbf33279a9": {
    "callsign": "244",
@@ -2406,7 +2518,8 @@
   "43b5b12bb02ee9a21d938e870938d0e41b4d1d7f4bf0003ac11671df49a05919": {
    "callsign": "21 Alpha",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "b035849ab391450e38823c5b81a97a664b7c3c96bf68374d40a6c2436d4926c7": {
    "callsign": "21 Bravo",
@@ -2441,7 +2554,8 @@
   },
   "0f6d47576e451b27c4ea5d5c400c55a196cade2965bf11e97f96c973caaf402d": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "30a1027e2a1bae35a60d6eaa6247f0b16595351a0ada35f6a3125a9caebe8cf3": {
    "description": "1st Rifle Squad",
@@ -2465,7 +2579,8 @@
   },
   "a3f1c4e57d34fb6f48124c3dfd509afba5787cd464a4ac54a82366dee77fd5c2": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "d0f1c93a4727a1db06eb48277069a249dc60cbe106f570104609d49baa6ed9f3": {
    "description": "1st Rifle Squad",
@@ -2489,15 +2604,18 @@
   },
   "e1be377df897dc95dfc4d149a68d13d2c5b14880f62d0385d081fe4fa8c43e37": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "540ea3242a9de53b45cc03df54ffc677f2a34ac87f50043efe266ad41b4b5b7a": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "25d6a8b3273687f58637df9bc9b9835cc1e8b1cb7643b58db90f63c9ed71170c": {
    "description": "Company HQ",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "c144aa4909e2a68b5503afb2ecc350b55b78ce60acdd5e4d47a8688dbe0875fb": {
    "description": "3rd Squad",
@@ -2713,7 +2831,8 @@
   "dccc5591d1a858df53b40b16658377f4b56f0a6cafddab5645bf4da415e4c3f6": {
    "callsign": "130",
    "description": "Company Headquarters",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "company"
   },
   "ba52a6d3a3cdc2500953e10e113bf7099b646ff5de20d0198772635f266042b0": {
    "callsign": "231",
@@ -2748,16 +2867,19 @@
   "9b234c60eb9373647de908e47228bfa119b2c32062563bcc1ce1bd4900f40d80": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "f983fdcb7f64e8ab53acd319749e07fa917b76d0006f2fe93444357e71a08473": {
    "callsign": "234 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "26ca52a79b9499710da2087ee7301d3c3857ebf9eb14d00802a0a27cfa12fa14": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "company"
   },
   "3bd96d2f3e50ab71e008d9d86fe41d540c55d6bd96beb576bbc77dc607c5c729": {
    "description": "1st Squad",
@@ -2801,11 +2923,13 @@
   },
   "69e9330bb55ce6309b404c171dc3cfe98547b2a5a3a5bac170212a9c66f3eed8": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "26bb8cd1977bb982b6d0b513eb140bd2c1eb0024238635ef0b441d884279d3f6": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "da03bc3e4c8f6e7e6cae6da13a3014826bc8ae647b15f5795b4ba10e3333fbaa": {
    "description": "1st Squad",
@@ -2901,7 +3025,8 @@
   },
   "63ce21ad4a8ae41bb8446fe23cb964b787328cb6d3ae4f10398fdc0fd091a4fd": {
    "description": "1st Royal Marine Troop",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "a395cb410e010585275ffcf77ec8d6dda7c0128d6917bce24502e90ce884d36d": {
    "description": "1st Section",
@@ -2986,19 +3111,23 @@
   },
   "80b61d858d30363051cd7f5b7f88f163441c889b8e1aec158465d65c31abef9f": {
    "description": "2nd VDV Platoon",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "5d2b1d83f4cd2d716498d5fc78f4d69ea3aa4442ee87d703db5f27d7b19702e4": {
    "description": "1st VDV Platoon",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "28538b801fa2d375a8f99c43682f49d405579feabb2117db9a9bf222eb6d5b5e": {
    "description": "VDV Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "a21b0e993df3fc1218474f9d9cff1e5d286ab32d534b58235ffb33b22908ed27": {
    "description": "Mortar Crew",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "company"
   },
   "247d0212f9e5a11f1a72cfc5f8503db9d7a44c179968c5703b62a096ad29b46a": {
    "description": "Mortar Crew",
@@ -3038,11 +3167,13 @@
   },
   "449dd2f355b4c553e2e512b85f8c3dd4b9d63eb8c7baf452145e6363f80c3ac5": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "eeb721a1f683bd18ff5b49504e49243276fef800b326a578a465c5336446efa8": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "3cf275e6130ae3bada3706b512f68e2bc681ac8bcc91104aa3b792ceb250d667": {
    "description": "Company HQ",
@@ -3250,20 +3381,23 @@
    "callsign": "215 (HQ)",
    "previousCallsign": "214",
    "description": "2nd VDV Platoon (+)",
-   "platoonName": "2nd VDV Platoon"
+   "platoonName": "2nd VDV Platoon",
+   "commandLevel": "platoon"
   },
   "98a4d8796122f07bf0a36315d3ca30c56ba14d026f874aebd9235efeffe0c80e": {
    "squadOrder": 12,
    "callsign": "211 (HQ)",
    "previousCallsign": "211 HQ",
    "description": "1st VDV Platoon (+)",
-   "platoonName": "1st VDV Platoon"
+   "platoonName": "1st VDV Platoon",
+   "commandLevel": "platoon"
   },
   "0bdbfac5c7d6cf86176cc1b0f676c7c01cd1696ba55b2b6cf383eb5025a3acb4": {
    "squadOrder": 13,
    "callsign": "210",
    "description": "VDV Company",
-   "platoonName": "Company HQ"
+   "platoonName": "Company HQ",
+   "commandLevel": "company"
   },
   "b005c295747ef47367b22af85b900206363db70036071768cea6f38ee3b6d4a2": {
    "squadOrder": 0,
@@ -3291,7 +3425,8 @@
    "callsign": "2",
    "previousCallsign": "21 HQ",
    "description": "Platoon HQ",
-   "platoonName": "2 Platoon"
+   "platoonName": "2 Platoon",
+   "commandLevel": "platoon"
   },
   "75966548f7c689ce1128b341352da1a1bf546e328301e3d810229b1ca2758845": {
    "callsign": "231",
@@ -3311,17 +3446,20 @@
   "1fe77d7db2b34611c76b0e159087ce044fc6f156721659341ad51b862585a571": {
    "callsign": "231 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "4cd3634ad8e7861af9b1898e1d21ea5614f885b1e9f2e747e2473046766cf8f2": {
    "callsign": "11 Alpha",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "30d7f4929e1d72a9b137f4504a64cdc7dfa41101e750585b4fea34a0fda8eff0": {
    "callsign": "12 Alpha",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c5cb8e4398cc4e3a11b0f4ac3b4d29b4312875d88b480b4c09a7f231c2fbcac8": {
    "description": "Weapons Section (11)",
@@ -3339,12 +3477,14 @@
   "853d290ab800a1fce6ace2695e5a83b08031e953651fa41219c8d598379dd9cd": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "7bf19360820fcdeb04301626dae16149592d79ba8090f641a4fb4e8649aaeb7b": {
    "callsign": "G 1'1",
    "description": "Aircrew",
-   "platoonName": "Company 7 · Platoon 2"
+   "platoonName": "Company 7 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d95ab3847f511730da5151e2676a06deee96057a441c15644ea86017e018932f": {
    "description": "Helicopters Crew",
@@ -3352,15 +3492,18 @@
   },
   "a06c5a22c78582312ef7aa49d1945ba1e38162c91e11077871901cf813d6fd97": {
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "b665ae713c88fc6e75357a5be90f6902cfd757160db5d7cae7a0a3aff5e57bcd": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d562f65020f21ceb30610da22acb7d0ef83c4127080dd09290c12a550b83010a": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "397c0c55e57246edc933d573a1d4320a407c165445aff0d011bf2bba0500528c": {
    "description": "Rifle Squad",
@@ -3379,11 +3522,13 @@
    "platoonName": "Company 1 · Platoon 1"
   },
   "09152cb6eeaa2c51105143adde361b2e4c240891be49847daac65be823eef3c4": {
-   "description": "Platoon HQ"
+   "description": "Platoon HQ",
+   "commandLevel": "platoon"
   },
   "db144a7776ad66f9b845dd33265113c2d46462a1e9b424198443ffec776b6aa9": {
    "description": "Weapons Squad",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "fa35fc9dccf3b568ba6b5428d344688e6652daf4bef082bffa266f65da10ad57": {
    "callsign": "A Red'1",
@@ -3398,12 +3543,14 @@
   "ff17f173df0868cf65ee0369ee47e000247f2ce1eb81ea4521ba8b19d4d78f97": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "c94e9ffef32dbbc2fda7ba6eac5802cf10618536cea85cfef0b8ff233f32db62": {
    "callsign": "Racek-11",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1cb9fc48140ff2d2042d28e681fb031d8a92b3847cd4aab0f502dd568b01de2a": {
    "callsign": "Racek-12",
@@ -3443,22 +3590,26 @@
   "20e86a7852ae7ba8fd71cd715fb827eebec2f8317cc3522c03ea23a60860c970": {
    "callsign": "A Red'6",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "49dbcca31d30dc479760200517add5ebf55fe0d796c3c24cd4b866ab34e5233f": {
    "callsign": "A 1'6",
    "description": "Platoon HG",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "5cd25e492c7f647cc48747776e562dc9d4f3fc73fc54adfe61da8e14a3b47994": {
    "callsign": "A 2'6",
    "description": "Platoon HG",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "d955ef69187178d257bba6402051f95dcd64583d1f748ef9c0e7560be395b7be": {
    "callsign": "B 3'6",
    "description": "Aircrew",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "44748a0da81c9010a56f1ba4154bfa755225d52602aaab5ea34d108fdf32408a": {
    "callsign": "1 (Asp) 11",
@@ -3483,12 +3634,14 @@
   "a588311ef7114dccb3d7528c9fe1e57c09aca140b67d95e09aa8437171273349": {
    "callsign": "1 (Asp) 11 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "16b0bf604fbe7db55484531c15bf784b4047a80393cf38b24394cc131e31545b": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "fd235dbded55dea81e4e007b6a29b476e5625643f55e744aa1d15bc92b0916d3": {
    "callsign": "1 (Asp) 20",
@@ -3498,7 +3651,8 @@
   "d7b03523469995990984e1d6979001d877af1810571dcc707d524ea554aa91eb": {
    "callsign": "1 (Asp) 11 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d14d799e5abdc40534baa781316464dd8f803bba30bfd157b0e6b489ba27184b": {
    "description": "LAR Plt. | Echo 5-1",
@@ -3526,7 +3680,8 @@
   },
   "d944bcfa51e3aa9096e1dd1fa7fc9da7eda7c26fe9474a4ece57471a5779d7a2": {
    "description": "US Army Mech. | Alpha 1-6",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "72e03d516d8a5072d7e61e018edc06f990da39d6c54b0ad4fc2a7b1a96fe4a93": {
    "description": "LAR Plt. | Echo 5-4",
@@ -3542,23 +3697,28 @@
   },
   "fbe1f1c20f377e91122fb11e41811b1b831810dde5d3a4d7436af4fd99388c9a": {
    "description": "Gabe",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "87ae3f22632581df311a04964ad731716d3e923006cad41e34d040c52b755b92": {
    "description": "Wade's Guards",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "33013b0a5c5982b1d70bf0df421657e41efbe1787f487f1139d656ab768b2583": {
    "description": "Wade",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "5a8a678ec7de403e06cd5c44837f7b7c3f0830414de0600e69f5c1c2e630db62": {
    "description": "The Scourge of Gabriel",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "0485a269f6cb6ce6559f31fdf4f2ef651c2183f1815f211e3f6afc5e09a775a9": {
    "description": "Aircrew",
-   "platoonName": "Company 6 · Platoon 5"
+   "platoonName": "Company 6 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "8a8dd75aa1c9e705456827b02f632399970c7c97e91e880a7f333081b9766add": {
    "description": "1st Squad",
@@ -3578,7 +3738,8 @@
   },
   "d4f010845d801b01553d33d741a5a6e9f57ad404b0187f587c744fa69acf963b": {
    "description": "PLT HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "4af540d6340cf9bd562477abef16cf709cac0613b176cddc0d1dfe958e640f5a": {
    "description": "LAR Plt. | Alpha-1",
@@ -3646,7 +3807,8 @@
   },
   "655bcaf14aec352f96ea5f924e1a63572bd3aa717fd9340131231e0f370132c5": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "af934f87ec2c1190787e98298d1f338aed3dfbd79e3c0782dee43268253d0179": {
    "description": "Mortar Crew",
@@ -3666,15 +3828,18 @@
   },
   "64904fc516ac2021d1b14fa03c542fabb5f1402a5fcb0b5f49bcab4a52efad81": {
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "782c92cf59d5b80347beef66cce5a663f8273dd3a15875cdccdcbb109bf499ec": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "308c0477f3298258fb43cea89c5e247ba05cc2f2cfcd290a8b111289b347396c": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "ad172fe5bee6db9c8b202abad1e1f559c87c006e4781496f98493a343fd0a421": {
    "description": "2nd Squad",
@@ -3694,11 +3859,13 @@
   },
   "3d139de6cf02e00767438319a3fbbc1f5bc7ed8b888ab12d2104a088fa0f2d15": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "abc6b756b3459e6694eb4987bec06acfcfc9c7083bf2e0f38ff0a8d82e83632d": {
    "description": "Troop HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "2aa4c63d993cbb88d9a04881a72d42d0cb70a3451bebd97df18156802c5a3280": {
    "description": "1st Section",
@@ -3733,11 +3900,13 @@
   },
   "8ecb5ab4d20db0f7396b1ac8c1976431a882530dec5edebefc66caab7350ed0e": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d0c0147db77e25c3f144030f013a020d235aa3ec57223557d060d0d7205d43fb": {
    "description": "Bradley Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "c027fdc6f51124166d77d020dcda43004103308e28b4e077a0f40cf1196f33ca": {
    "description": "Bradley Rifle Squad",
@@ -3777,7 +3946,8 @@
   },
   "dcaf65b2abcae220644c3432cff0db2722da06da0671cb2e7b5500341ef3a379": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "0ef127d41832a7ffc9e146e0660afed1fef8c32133d1ac77b687127359e93a60": {
    "description": "Recce Section",
@@ -3805,20 +3975,24 @@
   },
   "a27e8556bfe66093721fc5ace093a64a90c57326077e2943b18aaf9faee43e62": {
    "description": "Para Platoon HQ",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "27e7ba2d1528b3ed1bd6c113ed1d1be1d1f9e88503ab1457ac4a175721c182f2": {
    "description": "Recce Platoon HQ",
-   "platoonName": "Company 6 · Platoon 2"
+   "platoonName": "Company 6 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "8d7f268e3ff5de0c906115e6c1fc89624ef14d8a7e5e04928906ac71080c1fc3": {
    "description": "Assault Pioneer Section",
-   "platoonName": "Company 8 · Platoon 7"
+   "platoonName": "Company 8 · Platoon 7",
+   "commandLevel": "platoon"
   },
   "bac08e3c0ecdd0571eaf054925f98125e3b31f8acde065d4a235dcd9feaebb4f": {
    "callsign": "231 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "9ca43ed74a4ee3e852046e8dc81b7ce878c1f4d24d69363e246659a6e884cebd": {
    "callsign": "232",
@@ -3885,23 +4059,28 @@
   },
   "886bb9608f37cafc08f22044b3f7da258c5f01573ceb16c432011c0ae5dacaa2": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9a3bbc1a1c1bf6248f1cf8ca1962fee997d19f3359c81454eb85283cd3d25afe": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "13f6977973dded879b41656a6d4c950da3eae534c1fb9c9b3d3dba5811812566": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "99270786ece1d7c948f826cf9a193334fc2af2800f6ac0f270c87ac59e0d28c1": {
    "description": "3rd Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f4bf30996239255648f7f018a99b8ddaf7669abceecfe8bfeecbdd781fd45e70": {
    "description": "Weapons Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "122fd9a24de4b61c4b016ed19036a1ddcd3e0afa7e0e6f958daee3cb21c328ca": {
    "description": "1st Rifle Section",
@@ -3913,7 +4092,8 @@
   },
   "6d2eb1fb4445ea17ddc93d9147e284358c373a5e7b64a777ea25d0264b7637b2": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "5ca5953e00480e4d8e92ed77e0a405b0a7d9c093f0d65f3092fb5f073ed8bcc0": {
    "description": "Mortar Team",
@@ -3921,7 +4101,8 @@
   },
   "becb5ed14e6744441e5666126688ac19db62d8b6519d3336681dcc1222da1056": {
    "description": "Commander",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "e4b81cb725d703e4f553e9e5ce45873bc4f5f6b21bae4096212ea0d79c0407ec": {
    "description": "Marine Section",
@@ -3945,7 +4126,8 @@
   },
   "8718ce2adc8bb8493ec2814fda6f26de991119f70836f72add12887af65366d9": {
    "description": "Marine Troop HQ",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "17e6ac54b60ef06a0c813eb513ae3186535874421a807ade2749e6c6a0a749dd": {
    "description": "1st Squad",
@@ -3961,22 +4143,26 @@
   },
   "f10d313fd45f00f75deb5e75645d9d81baca85c16d778a8e486c2740963026db": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "69e3b625590acd5f7119073d89ae6a98a99509d91712e23664c8203afd2cdeb2": {
    "callsign": "231 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "84685f00333322b0873337678fd2a43d489c8718af944f085946f39b8503af3b": {
    "callsign": "234 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "400f748b95e3958be7cb1810a22d83835efb388e4e407277cd06386a2e2efdeb": {
    "callsign": "237 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "d99b6a81d03be72253aa083f6d9999dfcf2ad5b7ec7e4b7eb56931a51be15b80": {
    "callsign": "231",
@@ -4021,10 +4207,12 @@
   "565da6e84f7cfd48f10628f95d3f7ffc8e97acf8bb592a64fe0cb9ef0aa803e1": {
    "callsign": "230",
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "company"
   },
   "ad2d5a568c7948a6e82320bb51b7e9ba5c80351ca7cde156428a58c220d0a342": {
-   "description": "Cell HQ"
+   "description": "Cell HQ",
+   "commandLevel": "platoon"
   },
   "864f4175f2e795cbf15145fe6b6c00048900849e6907b41412d2d2d0d8a9c14b": {
    "description": "Mixed Group"
@@ -4062,27 +4250,33 @@
   },
   "62034c0742addab8095e7ab19b6f06f6ba7969685d4871f918fa27f8da149053": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "73ac9d9963578ffac6123efc6884dc16a8b66434006b7e4fc6afcf59be49dbf5": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "7a7ec3dedd4bdbc9f7d3505a6aa0971200c988e74a3d75bd8e3f95a302bc7b80": {
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "2bfb67748ae4c32d9d9ab790eb707e866c108f38cba73dd2aa59af26ab3b3cd5": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "2fed3affada8cc54f9904b73c7e5be0ba1b3d3469470daa4d49065a3f1633f5f": {
    "description": "Cav Scout",
-   "platoonName": "Company 7 · Platoon 3"
+   "platoonName": "Company 7 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "a5cfd0712814c7a542c16e98a47045fb5686f07b149d5e28a611251b2f56fd5b": {
    "description": "Cav Scouts",
-   "platoonName": "Company 7 · Platoon 3"
+   "platoonName": "Company 7 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "1c0f0d2084005615802295776a906893831440a2f09036067d53f7cb1294ce4b": {
    "description": "Rifle Squad",
@@ -4110,7 +4304,8 @@
   },
   "95085e2658abcaecbf60b2733c5633682ee3e199b6f0db293d43dccc35274e5e": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "c17929e236e27bcb4d3e6936452734b393c310ffb3bdc9436306004abf1b43f6": {
    "callsign": "121",
@@ -4135,31 +4330,38 @@
   "d7e9c7a9a8aa61b58bdc18e53725cbe5fb71767c255b2fc36f55609a82ab9ed2": {
    "callsign": "121 HQ",
    "description": "HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "debd9942926f0f1a376fa7f393eab71dbf2f40fd2d07e69611dd8114a0a7aaf4": {
    "callsign": "521",
    "description": "Mortar Crew",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "bb0bcbd09d8ad60ea950a28fa8e0da0fa7de149cea6328030256dbd04fc27515": {
-   "description": "Gazelle Flight"
+   "description": "Gazelle Flight",
+   "commandLevel": "company"
   },
   "c99c3d5931bdeba570fd5d4a332a9ba5f0e19de9f448878712d6836b76973403": {
    "description": "Para Company HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "504fcc6fe8905b4f67a9ef1a30977b26a79f3f53e27200d4d9571842accd22e3": {
    "description": "Mortar Section",
-   "platoonName": "Company 5 · Platoon 1"
+   "platoonName": "Company 5 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f5aea5ff78cea73e4394158fd120a31d8fba927a88b259677ad004ef787e854a": {
    "description": "Para Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "6e4a3728315cd5582774d5e0407d51a9960b6056a863723ddc5e7f00ab17ff40": {
    "description": "Para Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "e66a3e0e9eb3173525f2d28ae4ae4c21a8f5c8549a89b89c537f7d04677ec37a": {
    "description": "Para Section",
@@ -4187,7 +4389,8 @@
   },
   "a694a344db4640bf5cfa9fe59b4cc28358d1cf3c2a5e60338384458a01fb6bc8": {
    "description": "HMLA Detachment",
-   "platoonName": "Company 10 · Platoon 7"
+   "platoonName": "Company 10 · Platoon 7",
+   "commandLevel": "platoon"
   },
   "0576938ffaed8babe441f31e7fb0f5936642360fab6b3086ed0a92d9869a31ce": {
    "description": "CAAT 1",
@@ -4205,12 +4408,14 @@
   "288bf32e497d80d9cdbe486ecd2487b6198b4db99509bef44c4f40fb55cf10fc": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f2300edb210d068acd58f008256ed387e1f6f9fff3c047ad74b9dc4c56916ac8": {
    "callsign": "A 1'1",
    "description": "Hunters",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "68cb7084c013c563aa2c55eb10cbe93217aede1148ceacf48693340672ab1b8a": {
    "callsign": "A Red'1",
@@ -4220,7 +4425,8 @@
   "d95b9129c4488e29dea74b0d09b1752f376c42d0674564a02073c0b144d44f82": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "7c391e5af89cee7addb36742ba1bcf41ed5f25d918c5329f2a8461d582b748e9": {
    "callsign": "A Red'2",
@@ -4234,7 +4440,8 @@
   "06d3af792098587a0b6ac66bc09e3b69faf0f4ab7414117239b639435b372c33": {
    "callsign": "311 HQ",
    "description": "Motor Rifle HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d4b08431754db266ff20edc1a9e597846e5f5d13c96972cd4e6a48ee5984aa0a": {
    "callsign": "311",
@@ -4254,7 +4461,8 @@
   "29afcb0924cd68ef2e4ccabc8828ecdfb27a37d32cbce236a3032ab49c573c3f": {
    "callsign": "111 HQ",
    "description": "SSO HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1f0d1e212e49a5a831fa4aba0aad6876ae787b26dfd7efe0805acb010892dcf9": {
    "callsign": "111",
@@ -4274,87 +4482,104 @@
   "af1a7c6daf09e5c5626feb39bb0c00e24b9eac54795e8b7a89a7749641302602": {
    "callsign": "A 1'1",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "34eec2418cc092cf306656cb3b81d1a87619738e844c7efc8162778763834d35": {
    "callsign": "D Red'6",
    "description": "1st Stryker",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "896bd03d9b94d1ec3732a3b12e52b1fe5a12cd94459dcaf9bfdac9ba3d8c8754": {
    "callsign": "D Red'1",
    "description": "2nd Stryker",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "6d3c93d8318602c41b81794283f3024ca9d8ece9f1daa7c7bad55abf42c90d1b": {
    "callsign": "110",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "2b450fadae6aa99c0a10107048d775d6e537cea1ae1c2d041378cba692e7e505": {
    "callsign": "421",
    "description": "Recon Squad",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "company"
   },
   "b7d776eac15c0e910003ec2083a700970184b298e92be17772ea9a228a510cd9": {
    "callsign": "421 HQ",
    "description": "ReconHQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "company"
   },
   "fe787006a6a8ef65c820a956024206b8cc36d3b5d297a5babdd41a843ac5e1fa": {
    "callsign": "422",
    "description": "Recon Squad",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "company"
   },
   "b7f73cc2b57223d50b493ca9cd8b2af9216446222e29bc816b8c1d5cd45d2aa6": {
    "callsign": "111",
    "description": "Company XO",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "31fd98404e01feb64308379bb3c6ef1089d8484495615b455542f2874330278a": {
    "callsign": "121 HQ",
    "description": "Tank Plt HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "8c1439ee34d3218e329f96469fabcda549c88c2e3b7ebdaee9af43b5b7afa14f": {
    "callsign": "122",
    "description": "Tank Crew",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "4ae8fdfc6e5f7e9a14193f5d6e5b3cf9c144ac5f689ef7c17224a5b62548fbb8": {
    "callsign": "123",
    "description": "Tank Crew",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "0dbf7783202242812e74d774866e80dcd631b13c7a5133aa1e00e1856ae14aed": {
    "callsign": "131 HQ",
    "description": "Tank Plt HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "company"
   },
   "2031d7123f4502fea9d61966ff812b9222a3d43287a78375bb8826c1a25dfab1": {
    "callsign": "132",
    "description": "Tank Crew",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "company"
   },
   "d7f1ecfbc1c87438b10c6a36196f4caaf1f037c1b7ae7330e3f1632bc129753a": {
    "callsign": "133",
    "description": "Tank Crew",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "company"
   },
   "b8708941cda242f3241a43c064b5d91941174df27ebf51dec50834dd6524d9be": {
    "callsign": "B Red'6",
    "description": "BFV Platoon HQ - A Sec",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "126902b69dc5f8e5d8fa4d1defeb9064b31099b8233d3a4129dae3c050ad163d": {
    "callsign": "B Red'1",
    "description": "BFV - B Sec - SL is PSG",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "05176f8de6b11af55fb6098f2ad3a8f63f7d3eac870205051916f4d519ac40c8": {
    "callsign": "B Red'2",
    "description": "BFV - C Sec",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1aec579f2afa96c6eb3a31c5fd0e81d656cebc8192478b013f365b2a070d2a22": {
    "description": "160th SOAR Aviators",
@@ -4362,7 +4587,8 @@
   },
   "b5260b4b7dca7921d5a37c713199bcbf40313a148fabe907c55895565e8d3a89": {
    "description": "Rotory Detachment \\",
-   "platoonName": "Company 10 · Platoon 7"
+   "platoonName": "Company 10 · Platoon 7",
+   "commandLevel": "platoon"
   },
   "72a423c5b19e01981b2ab4ebef6261547ba7a70feba7d2c729c122aeb093fad3": {
    "description": "Trooper Squad",
@@ -4386,11 +4612,13 @@
   },
   "330ba3cd7c04aa208d1e88f86974ca28db4ff34b7d1f5889c19428f3efdf3773": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "e7b0ad2b122c1d4231edc345499269e5970da6ae579308572e09e08d0843ef21": {
    "description": "M777 Group",
-   "platoonName": "Company 10 · Platoon 7"
+   "platoonName": "Company 10 · Platoon 7",
+   "commandLevel": "platoon"
   },
   "6c41d8df2a3786f1a8e9561b2aa1c5760b4d0b72f97094cfd1f1975138f562f7": {
    "description": "CAAT 1",
@@ -4406,12 +4634,14 @@
   },
   "96b6ff4124cb8e25834f6ee0e4e5ffaf746b32d36938de17729e7d879eb54985": {
    "description": "FO Team",
-   "platoonName": "Company 1 · Platoon 11"
+   "platoonName": "Company 1 · Platoon 11",
+   "commandLevel": "platoon"
   },
   "be12c720eaae5dbae148ff92c754f7ca4c9a3448ac9568f5010b68f09aab9f0e": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d500f4a595663f39e387a2f7ddc4be58c06bcefe1a0112bbf4ec5e9c7ef80504": {
    "callsign": "Racek-12",
@@ -4464,12 +4694,14 @@
   "a8cd31dc0744de7a9a313771fa0e6ee93fa5f388574aa8f092874936337e6ce3": {
    "callsign": "G Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 7 · Platoon 1"
+   "platoonName": "Company 7 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "89b5b7adcf43085595dbd5425cfd7f722347382935e40c6eed7c34475d24d5df": {
    "callsign": "A Red'6",
    "description": "Company Headquarters",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "bb1c9ee333eec0e251e90adbea9d0be46da275b997d50b254bb59af890f870b6": {
    "callsign": "A 2'2",
@@ -4504,17 +4736,20 @@
   "7df63435f32cd5974a8c4bf47010aca8b2e4e34f407cbd554d5e0d562b744624": {
    "callsign": "A 1'6",
    "description": "1st Platoon Headquarters",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "204ef9ab333a575c22d19343ee24b8b842f88c87c1af70d05d51793e64552ea8": {
    "callsign": "A 2'6",
    "description": "2nd Platoon Headquarters",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "331b27200f91317496340d9294684c0f6f6f5345c1dae7063f1788cc16fdfa50": {
    "callsign": "Racek-21",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "8d84bf432a01d548def709c174cdf11a6e2b53f6733f5b0c575f675f2012fca5": {
    "callsign": "Racek-23",
@@ -4529,7 +4764,8 @@
   "8d2431766049738be5d9c456bb63bd9a168f8e3eec53aea39659644a215bf464": {
    "callsign": "Racek-21",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ad05c4ac187d24131234462268dd620ac4e6d00367a4d22ffeba2a4ecd4d8a6c": {
    "callsign": "Racek-23",
@@ -4579,19 +4815,23 @@
   },
   "d452315994c6ad0d308dbc08e122b5112ca746be2015ba58787d59a6ae4ef5d9": {
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "27d679bc1f5842ed901e2ab53759fb2ac27d3acad4530a24615cb1cee7973856": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "1a3d61ea926b47845e8d28c7c0ac6c33a13a2e21c6ac9c96fc5c6c52c6170b9d": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "65c33a8ab0274883afc47578cf8dd6c4db7411baef0007a9178cd1fbe447ddf6": {
    "description": "3rd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "99f901dc1404dcbb6188cea4b9d2c8a37160c8aa3840003f86a9908c3ddc6c3a": {
    "callsign": "A 1'1",
@@ -4616,7 +4856,8 @@
   "ba3f575e845ba0655284cd8630b7b2d4de3afdaca2d807fc4f67710aca1ad9df": {
    "callsign": "A 1'6",
    "description": "1st Platoon Headquarters",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ce95387a838c88c99a279f7f579688e0f6db0258acef3bf7f367efe5489f75a5": {
    "callsign": "Racek-11",
@@ -4624,26 +4865,32 @@
   },
   "0092a3aafeeeb0dc29b42abb660fd3bb69991237ace5e5baf0f76ecda84f7650": {
    "callsign": "321 HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "1278b53a75d4c8bcb1abe3369db95e328122355886ac3d4fd9856cdec9629c66": {
-   "description": "Platoon HQ"
+   "description": "Platoon HQ",
+   "commandLevel": "platoon"
   },
   "166718a080dcc4aee9f16b0436ab7f42556adf5aa86c2ab4e6b6ab73345264e0": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "fa1d1a8f80a6a9d551bf59672ba4c01d87edd39a57ee4a96221c78c6644b4938": {
    "description": "M252 Mortar Battery",
-   "platoonName": "Company 10 · Platoon 1"
+   "platoonName": "Company 10 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "99129709807aac0bfa6932560cdce62c163251ea85d9a2a70b6af47a6c16ad71": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "838788d04410a27e0eb3d6888d3bcb514801cf68bc3043640d413ab4ae827ac8": {
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "0eff13c6aed65602845ff97c6ba7c5e56bfbe37af7ecc5193fe40e54e02cc253": {
    "description": "Rifle Section",
@@ -4704,12 +4951,14 @@
   "16dc0824929f85e536a5def43dbfa6b3a9e247fd3700e746692a9cb10c67db8a": {
    "callsign": "211 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "8cd2ef1444090ece96cba9297fa2afaef00d2e91f267129b465efeb8bc7c3892": {
    "callsign": "Racek-11",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "bdc6df305491babace66f754f03a763803047f7d7bc8432428e4a31e6410fce2": {
    "callsign": "Racek-22",
@@ -4756,17 +5005,20 @@
   "03e3a5b3f00e369ed1ba0c522181e3b5037e17a8a5607ec79b44d284abf4ab54": {
    "callsign": "Racek-21",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "63554453ff5d347989b2b3501bdf487c1c3a7c40ddb4dec77f41633c7a41635e": {
    "callsign": "Racek-31",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "82da99256cf9acb13baaa9e6f6cf59dfc028ab3cd306b7d91f0c7012cd7e14ca": {
    "callsign": "1 (Asp) 10",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "d2cb8dc8869786ca6a9671ae9e0b8be63db674d179a0391f821b200c53444e86": {
    "callsign": "1 (Asp) 21",
@@ -4801,16 +5053,19 @@
   "11e43073258d63d834812381146ebb5a63a7caa2610f38a79c6edd06517af7b5": {
    "callsign": "1 (Asp) 21 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "c78585781ced7ffaf6e0294e5feef860c93534da02efceee6df90b8471544adf": {
    "callsign": "1 (Asp) 31 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "2a704c5daa543d9ea2a2b979df317d400b7e51a6d4e41bcd972d94e8eae12ed3": {
    "callsign": "Racek-13",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "58114a2a6f972db4203c9ae75d5a748ab4f35693d06aa6acc7d4577571ab4d60": {
    "callsign": "Racek-12",
@@ -4835,7 +5090,8 @@
   },
   "1482f896021ca5fb2d7ad294d07eb7f23be6d3d6f79a2404a3e397534ae663c6": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "88acb4cc4c00be7c7b3efe1846809832e3a855eab11c2053d3121e6c7be58f42": {
    "description": "1st Rifle Section",
@@ -4848,7 +5104,8 @@
   "e00cbc1d086cfefb54774a42790cb2de54f4674c5231e8d860098555c1a183aa": {
    "callsign": "Racek-11",
    "description": "Separatist HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "418a60e98f5e8bdee3ebf2830901f7fa44bf81a2b34519d0325a04b00e360944": {
    "callsign": "Racek-12",
@@ -4880,27 +5137,33 @@
   },
   "a414ebc05dce85c6fd7e084877e4e1f4845bfe42e2faffb4835180476b08ecd4": {
    "description": "Search Light",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "7303e8de44fdb82f7c8ab4dc0782955747c9a791dd9dfcfbeada8e49c0ed10e9": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "90ce5fd8fa9ec6f0848ef5fd8e114420bb60db34878b7f7052127131e49750b8": {
    "description": "Troop HQ/1st vehicle",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d719e7a144417cc9612491c0fe2037e4d906e6fe4ac0bc940d3af1f1e1591c6c": {
    "description": "2nd vehicle",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "dc9b43d893a8f43d41ae30fa38fa67d44349f2ab8f779cc19bcc32bf46bb2e61": {
    "description": "3rd vehicle",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f5b61c7264d3b8d2a1400e14ca8dd074b89162ab323da615d134e46056bc4ab6": {
    "description": "4th vehicle",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "e3cf19a03a53b42175d69842ac90948638cde0efc589744c1a7b7482a83a00a1": {
    "description": "Rifle Section",
@@ -4970,15 +5233,18 @@
   },
   "2a4b425a44101586384b6082f878c763aa43f3cd7c887bd1e913872f944b2a31": {
    "description": "1st Troop HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f49f2bc5506d324f9bd4e1f534a9e7b1cc03f17bf2432fa43c01b01a128d34bf": {
    "description": "Squadron HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "a2b1e40a6a9c05caadad832a3fcd56dd808c8d325717d4ff653ebdc0e4992b5a": {
    "description": "2nd Troop HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "8ec93257f3a48565cad050b5e6e8dadbd53e970390e050d352438fc732813784": {
    "callsign": "111 HQ",
@@ -5003,7 +5269,8 @@
   "b03a37f093d4fd2243d145e87589703baf8dfa1cd3b48065c16983147e0da542": {
    "callsign": "Shako50",
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 5"
+   "platoonName": "Company 3 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "7668030dfb50cab89540578a953187120d30b60c82dee2937627fbba2e9adc9f": {
    "callsign": "Shako53",
@@ -5047,11 +5314,13 @@
   },
   "cd93ff02663f7976f0b5369ce3f27d0b3714aca4444f9b47c4e8964b5cdebb46": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "5ea9f0218711abed1c0e0215d970683efe190081666466fc4835c8013284ba0e": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d3441ea2e17f8e407555dde9e55c96cc67705a6adc7195039ba15a390a60cf4f": {
    "description": "1 SECTION",
@@ -5079,7 +5348,8 @@
   },
   "e48abe3adabf73735452db90883ef5b374f61be1f9c533f7c2e6ff4688e58129": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 3"
+   "platoonName": "Company 4 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "766ecf4720cabb842af644ec9f80c9e9a26e32ae28df03ecca91e4863f0f3c08": {
    "description": "Rifle Squad"
@@ -5126,7 +5396,8 @@
   },
   "584901f6d53385d89436eaf40863c8215718877d99539991193115135779acf6": {
    "callsign": "Cedr-32",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "bcbd73c22c0632891a5f045a82c1433b1feab1f07355b92fd6a6090776f50850": {
    "callsign": "Bříza-22",
@@ -5167,7 +5438,8 @@
   "3ef4848fab82719b7ce83a0668de06e1a22bd7159e430ccb371f65ffd0bf337a": {
    "callsign": "Bříza-21",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "af67cbf5ad4741fb9362bc10d30d91a810b8a5f901cdd131990ae3115346625a": {
    "callsign": "Sharaf43",
@@ -5192,7 +5464,8 @@
   "90f9b7eed5f919312998568747c3fb3250c2e19fe6bf2880329919b5758cce1f": {
    "callsign": "Sharaf40",
    "description": "Platoon HQ",
-   "platoonName": "Company 7 · Platoon 4"
+   "platoonName": "Company 7 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "e60f637ee2fa1cfcd082cef4ccbfce344886aea7de04fd0145cb951793d4cd1e": {
    "callsign": "Bříza-22",
@@ -5221,7 +5494,8 @@
   "e01eb3c8e0ec0577c8f59fc8ac3fd627e13bfc831afa2c02a111ce1218b4a74c": {
    "callsign": "Bříza-21",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "72ba2e5d66f9fed556caa6e2a4cee958ea344cdc1da2b05fa94800ea4138cbaf": {
    "callsign": "Sharaf43",
@@ -5241,7 +5515,8 @@
   "27e78ca316f98ffd4ce3d885d699aeb9f783f969cf5748d43f0dd75988ea245a": {
    "callsign": "Sharaf40",
    "description": "Platoon HQ",
-   "platoonName": "Company 7 · Platoon 4"
+   "platoonName": "Company 7 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "d14422c4de5282107a44ddca98ee9103538ddca4217dd87632138b26fbdcdd91": {
    "callsign": "31 HQ",
@@ -5308,15 +5583,18 @@
   },
   "f159378eb6943e37d688e95aefb57f4bf03962d540ce400c8d9364ae7f2b3579": {
    "description": "COMPANY HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d90c2c4302ccc7dcd8439c030108df49a9c1633fe0aa94f9a473d4eda2773f92": {
    "description": "1ST PLATOON HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f51da63630fe8e713a4776f95310813d36ba66caa575ff959a118556be9b4c9c": {
    "description": "2ND PLATOON HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "8482526df930e4c8a75a0dfe358f82be5236446933a98a039cbf5d023b3ad6eb": {
    "description": "1 SECTION",
@@ -5446,7 +5724,8 @@
   },
   "9797502a088bb0946c9c66e903184d56245a2ef13b22f3ca5fbf27c5dd28d096": {
    "description": "VIPs",
-   "platoonName": "Company 7 · Platoon 2"
+   "platoonName": "Company 7 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ee0b35bae37d82ec74e39da13fb84bc28ff6a2340d68a3ab59d032a2845b623b": {
    "callsign": "Sharaf22",
@@ -5466,12 +5745,14 @@
   "1a0943bf1321ae31965101dac1acd7810c6d0d3ae5d61febfceb5a8bc45b34e6": {
    "callsign": "Sharaf20",
    "description": "Security detail command",
-   "platoonName": "Company 7 · Platoon 2"
+   "platoonName": "Company 7 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9ecc4d216ba8c1987fe7c1222988113a8abad489d5ec0579c7b7803d8c4a2ff1": {
    "callsign": "Mýval-11",
    "description": "Company HQ",
-   "platoonName": "Company 5 · Platoon 1"
+   "platoonName": "Company 5 · Platoon 1",
+   "commandLevel": "company"
   },
   "5cccf0916c1bc4fc34e61d0500acb93e647dcdeccdc4c9a1601217d86a09355b": {
    "callsign": "Mýval-33",
@@ -5506,17 +5787,20 @@
   "33cd83a2cec01b7946d130865cfdd7115703d1a986c9f89c18a5e7bb48a79e60": {
    "callsign": "Mýval-31",
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 3"
+   "platoonName": "Company 5 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "2261f17d3b3e599480815cfd5ea3a7b7fc21dfe8492b4a771f70cb7809e25c0f": {
    "callsign": "Mýval-21",
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "125be2a389fdb39585d9cef0b793acace3220f1b9c34b3042cd704f4641d1e3b": {
    "callsign": "Mýval-41",
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 4"
+   "platoonName": "Company 5 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "4b9131225a991a3535ad776b522a88601a41936ca86503ee35097b1b071f60e1": {
    "description": "Rifle Squad",
@@ -5536,7 +5820,8 @@
   },
   "608d734dd04ddb8f9268163c7f59ae2c715f67f7f7e8d928dc286bdb90764504": {
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "608c0718cc4ec61d2201ae915264bd95f35ff40a86ebad48dbb8c451193e2e02": {
    "callsign": "131 HQ",
@@ -5580,11 +5865,13 @@
   },
   "7c5171253b11313a233e33866dbfc24c7645680b94ee2a290321df409984a2b6": {
    "description": "Bradley Crew",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "83ac4df6a6b27aa799508baefbd58576eb6f347ea9cc73fb4a1a0aa656e8c2c1": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "4aadeff5501b6fd109cdad43cd3dc5454667b804c7a61d30c66eaa6f86665468": {
    "description": "1st Squad",
@@ -5605,7 +5892,8 @@
   "e7ad8bf37815a4d7a71789ea3a8336ebb9d05d10191549dd7639c93c2da903ed": {
    "callsign": "Racek-21",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "4ee2c1195d865ca163e9005cc57a362579bb122a9b88a1a684b6dd2196466036": {
    "callsign": "Racek-23",
@@ -5653,35 +5941,43 @@
   },
   "3bbeffddcb1602409293102a69c0bf37acc9f13c06180b75b9287c3e267798c6": {
    "description": "Company HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9e7a701b7073e9a1d0cd7444639a5c3341e1f9e12a5336e60ac0851a80128bcc": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "43ac341c45c219f828cfa39e88175265ddea02cf749643cba94a127bd95f24d9": {
    "description": "T-72 Crew",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "3c055daf1db288957c28bcd9da109332c74bd0959728d5578b2cb96a896f7cdb": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "ec270b5b08c1f0db3a8eb108095136ef9cfd907677ac5dfdfc26c1b459067a97": {
    "description": "3rd Platoon HQ (Supply platoon)",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "243c84581ea4b195d9bc831d4a54b58c29ae147e1d76851eae3d8f213641e3b3": {
    "description": "ZU-23 Ural crew",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "c3ca0486497c77a5da211c9c1ee79cf6967a1b0bbe1b0057bfb0d1af1e5803af": {
    "description": "Logistics team* (MISSION CRITICAL GROUP)",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "9d9416db6c27018edfcb32aa9d4576556b2696e34d57058699317127d1ba9ae3": {
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 3"
+   "platoonName": "Company 5 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "3a4e858a4ceb4578c478c4909f9ecf8adeddc59f12e9b3475876cac198f4f185": {
    "description": "1st Squad",
@@ -5708,7 +6004,8 @@
    "platoonName": "Company 2 · Platoon 2"
   },
   "69be3f49adb1218b1feda4f0e824641bc1412fe851a17ca9f5014804db701b10": {
-   "description": "Troop OC"
+   "description": "Troop OC",
+   "commandLevel": "platoon"
   },
   "a7d5f5f77d52a442876e9008b98e059c726713f83bc9308ee5c4e13dac5f41b8": {
    "description": "Troop 2IC"
@@ -5718,12 +6015,14 @@
   },
   "55ff538fb758aa2c83de94f0a0ad2a2af2574e5a67c38df16e8b988c131630a9": {
    "callsign": "221 HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "f414c5ed8268b6db6670722280abe344f15242a1aae6e4cddeab2dfabdf9322c": {
    "callsign": "226",
    "description": "Freeroam marksman",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "39867db9a96911add5c40234176cdb16d9d96ba9e7d4c95841637266e2ff4f24": {
    "callsign": "221",
@@ -5747,7 +6046,8 @@
   },
   "0bdf77657bc48dcb48e2d0a2a42468e9dcfa73457865419424e56cb66b6fb4b2": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "4bd2ab171235cd56c7213d40239c68c891a6bd18d703e510a95bbd07bdb96a96": {
    "description": "Rifle Section",
@@ -5763,7 +6063,8 @@
   },
   "babec543de00c30a41e212c985553b21802b45629cd1e35254cc672f3af0ea49": {
    "callsign": "Mýval-22",
-   "platoonName": "Company 5 · Platoon 2"
+   "platoonName": "Company 5 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d50ce43a4eff4977b017420b2d31cf8aba97bb23ee1d6c3a480debae6f1f9171": {
    "callsign": "Mýval-23",
@@ -5786,7 +6087,8 @@
   "13c5c62aad12cdf0e99eb7d7492a0b768aeccb99217358dfdd6d576ae8073223": {
    "callsign": "110",
    "description": "HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "83fa1487f31b08f5cb284a1e21c7f9283419b87ae86ffe953400e46f7acffdb5": {
    "callsign": "112",
@@ -5872,7 +6174,8 @@
   },
   "c05fe908ae706c70cb9ea9736cb2943625fbbf1e317d741f4a2698df30e01eac": {
    "description": "3rd Plt (MECH) | 1st IFV (PL)",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "8c572dab4fb8b373c19ff07941c734db057bbb1206df195a21094ed30035877c": {
    "description": "3rd Plt (MECH) | 2nd IFV",
@@ -5961,7 +6264,8 @@
   "83b84fcbb0e8d303dbf609bb0ba90d1606506a1ec9986b044a10778729911b88": {
    "callsign": "Racek-11",
    "description": "Leadership",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "9e5344e196bb72b01aa6ec203f5719322a892c8b033e574a23272a93744dbff8": {
    "callsign": "A Red'3",
@@ -5996,7 +6300,8 @@
   "08784f4fe6f61d4455e75ba55534839fa2c18d8b1a23813314a593a57e82c5b0": {
    "callsign": "Racek-11",
    "description": "HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "e21633b8f7fa4720036762368accaf4c7270d36bdaca23fa15def31e512c1154": {
    "callsign": "Racek-12",
@@ -6069,7 +6374,8 @@
   "a5e71f2a5522297789a1b80ed02c9722d8e46f9ddf34c7de895005dd2366ae28": {
    "callsign": "110",
    "description": "Inf Plt | 0",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "571a169190b72d8e111211127435b865b06a41127b48a27134c300e8c8884a48": {
    "callsign": "113",
@@ -6135,7 +6441,8 @@
   },
   "f326e9a2760c94e69974fadef1185b3c9dab536bf8ba5512ca7574966e3018c4": {
    "description": "BFV Plt | HQ",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "9bb8bed1dd3a5a2fb5ab7267d9f3409c6bb97d598a7371cd95655ccc06889736": {
    "description": "Coy HQ | 1SG",
@@ -6200,12 +6507,14 @@
   "eb228b667e4fc4c339b1c26233925241883d82f8c0fcf16095930776085abd1c": {
    "callsign": "111 HQ",
    "description": "1st Platoon | HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "544309b9864272cab947412f4f11c0f936ba8234ad07143969d72bb1071f71a8": {
    "callsign": "114 HQ",
    "description": "1st Platoon | HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "aec4f0a543b41db4bb287d98c37672aa98b0526f32bf432fb24c39e6756277a9": {
    "callsign": "117 HQ",
@@ -6230,7 +6539,8 @@
   "23b3c4929885878482b7305d1642e96c45bf8bd1004041e7f5b52b0ece9271f4": {
    "callsign": "110",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "839aa7303828fb84883fb1129d73daf84a129a134aaf78d462c528e94bd044fe": {
    "description": "Scout Group 1",
@@ -6278,7 +6588,8 @@
   },
   "cb09c73ab683eb042ba20a59e75d912c88dae029138fbabdb77793c9e0456963": {
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "81f767a2ca9692012c99ebd340fde6c442d36c64896522a37b66152fe8f46ac2": {
    "description": "2nd Squad",
@@ -6290,7 +6601,8 @@
   },
   "969c5536d78fd7e343a119ac0f2dbfdeed292d49d2422735323a0cbe73175702": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "56e27847e4d91239eceb9582c57eefed73b8689bd29f0f9eed03ba015a5e9ffb": {
    "callsign": "231 HQ",
@@ -6365,7 +6677,8 @@
   },
   "d4fdc38e27e22e7932c192a7971491fcdae72770c0a2559ce0c2409c9d8f3d17": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1c4f8bd3e40fb9ed4c32c7256c0764fb47a8a04c0f243ebef004c314bcc6a40a": {
    "description": "Infantry Section"
@@ -6373,7 +6686,8 @@
   "b826caddb33b2da83156a26f13cc26cd5f903838c27f4f8ec9f307eb9cb4f86c": {
    "callsign": "111 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "d98860fd7f58b457e9e5dbfbd7de0e4ce5f3647ff6e3876bcff3cc9c75dbe82c": {
    "callsign": "112",
@@ -6428,12 +6742,14 @@
   "648c583ec3e64e46f7d45facc6fc2aae5187d91e710fd763daca4bed42e90f86": {
    "callsign": "111 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "b46781aab7e88f77b60f80f097b824b1cfa0fe59c5aa18b34c08ac2470deb314": {
    "callsign": "114 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "e9adcef69adf5024d2996005083bfdf6a1983847936350a3a71088f9a8dde851": {
    "callsign": "112",
@@ -6478,7 +6794,8 @@
   "41cf8ed5d94463c5b738c41c5329ad0fb7af034fd21e9ae91160e9e1063b0d56": {
    "callsign": "110",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "4610167e4ba992f1aec03095a5c261348e57ca2d01d43fdd6d8e788f76e521f1": {
    "callsign": "261 HQ",
@@ -6496,7 +6813,8 @@
    "platoonName": "Company 2 · Platoon 2"
   },
   "7b321b45d4000cb0c92049fc51acac0b1ef49677c6d87f827b304b8ed8c0d2bd": {
-   "description": "Bradley Platoon HQ"
+   "description": "Bradley Platoon HQ",
+   "commandLevel": "platoon"
   },
   "577ffbf479ffc81fde086c94e858e84264340a934e48f4e474e8db1a9470460a": {
    "description": "Bradley Rifle Squad",
@@ -6513,7 +6831,8 @@
   "11061bff44c7dc6249ff4dcedcd5a7209a3e833d5913fdc47f6f30629820b0b5": {
    "callsign": "241 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 4"
+   "platoonName": "Company 2 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "447ec1e239c03e71a468bbf0178d0d353f4df4c4d4cc3e19c6bdc2b8e3dbff09": {
    "callsign": "242",
@@ -6537,7 +6856,8 @@
   },
   "25bb527c1301090f896800e2930f675fea50ece5a7ca3cb65f58fe0ad8e34392": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 3 · Platoon 2"
+   "platoonName": "Company 3 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "94557037a10aa8d949cf3b154286ef932fc17f3cfd3a11add934dfdb91fe2c69": {
    "description": "Rifle Section",
@@ -6714,7 +7034,8 @@
   "c350481d19913f47c4c5de9d4093e287326ea37658194854fe794dccf1769ce5": {
    "callsign": "220",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "3eb2f0d3a84b5659d6e7a52e7a30a7a92aabe417848924b8e787f496ed248b90": {
    "callsign": "221 HQ",
@@ -6733,7 +7054,8 @@
   },
   "1d75fefd0618d8a46ce61560633c708a857665948d839b19bc1a64ecd88b26d0": {
    "callsign": "110",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "ca0e6649221e4382fda4b2ea4fdfb453850bea86f181e74a45b3ba58c71d67de": {
    "callsign": "111",
@@ -6757,11 +7079,13 @@
   },
   "83177109314a44d737ec49a1989ce6c4a7cfff73682e7a00c49633a2f24a9f63": {
    "description": "AAA Crew",
-   "platoonName": "Company 5 · Platoon 1"
+   "platoonName": "Company 5 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1aa268c3ec96cbfdfe740e8cf09495893871fe8256a990f49324faa7ea09415f": {
    "callsign": "110",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "676eac2d57263bb47872020825fa18e258a192956b821ea102133a90d429dc86": {
    "callsign": "111",
@@ -6776,17 +7100,20 @@
   "8218f9f9dfe090dd16c73c313b3bf11a48604cf8b7bbd75ef757ba87f46cc433": {
    "callsign": "221",
    "description": "DYATEL (Mi-8)",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "company"
   },
   "4a5f849d585fe7c96b77cde37f5d5816e72ec7d0e19bf749890921783aeb7931": {
    "callsign": "221 HQ",
    "description": "SOKOL (Mi-24)",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "company"
   },
   "e86934b8af805c794bedd0195837d5d9a2a186eccb134f36a9a8b533aad5ceea": {
    "callsign": "211 HQ",
    "description": "1st Plt | HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "070d56a4fdb3fc4cc43528e5d8d845cc9b1c9cce4b32926136d7dd08d4735630": {
    "callsign": "211",
@@ -6806,7 +7133,8 @@
   "8abf3e327afa72b9e8142d4f712f3b1408ee78b06fc68f6b1a813459e9ad512c": {
    "callsign": "214 HQ",
    "description": "2nd Plt | HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "13107d7a66dd5e3a179e0d7ec619bccac1099e35ee03d67dab2781b26370dd44": {
    "callsign": "214",
@@ -6826,7 +7154,8 @@
   "2d0af00fdc0bb8701a98d7ddce5efdfd082eeb94e9ab25c159b4f51f6ca70c7a": {
    "callsign": "217 HQ",
    "description": "3rd Plt | HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1b6d4fee3b461fff1e090ed10f62978a7948728c4bcc17059723430870bab664": {
    "callsign": "217",
@@ -6855,21 +7184,25 @@
   },
   "d85dd691044bb87b7b89975c736fe6011d1180af4633855cabc256f2e2615317": {
    "description": "Salacia (Mi-8)",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1dc3997971b48ed058dbcafe4e924c78359afa6455d11b6242e7dbc8fb83e2e6": {
    "callsign": "110",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "e55b0eb1bca7e9face725704f998cae6cdaa021e5b826031a6f37ff4d3cdc119": {
    "callsign": "114",
    "description": "Neptune (Mi-24V)",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f6fc7d5003214a199bc10584d0edf505b6fd33011d6ad76b854eaff17bcb74d2": {
    "description": "Venilia (Mi-8)",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "c27f3a2aeca70577968f9b9df7d3169c570d01428b82f4dfa6a6ee8b5fa5214e": {
    "callsign": "112",
@@ -6905,7 +7238,8 @@
   "98ae7b275283269c92c0e230bc3ba662b98b3448e97141bf72f436cd6291b497": {
    "callsign": "Racek-11",
    "description": "0",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "04cba3b75b9f68a808614f19b22db3ad191e715b5c4b353bed7cc32567156987": {
    "callsign": "Racek-12",
@@ -6956,7 +7290,8 @@
   "508a7d5a9d018f0125e31535a6cdcf34848d5b65f3c8229dfdedc9dc9148947d": {
    "callsign": "220",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "1bdfe001ab1be80cefb3b91ce6e25798ebaa0946c962f802ee247bc101532022": {
    "callsign": "221 HQ",
@@ -6994,7 +7329,8 @@
   "97e698555b2daf378dbacb0febe93982f7d25116d41eecff41a1599f8e90b7c9": {
    "callsign": "110",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "213d17bd7f850b2a3574f545d479bc32cfdc40cdf12a7d2564bde96b156cd10b": {
    "callsign": "111 HQ",
@@ -7009,7 +7345,8 @@
   "f6d95f43550e6a99bbdad04793d28281824bb17b5a9021f4ceb4b1b100797dbd": {
    "callsign": "222",
    "description": "Pilots",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "cbc11fdbb085ff9ec24c6ccd372ed2276eeb793ac9f5d4421539ba830de22640": {
    "callsign": "B 1'2",
@@ -7024,12 +7361,14 @@
   "fd13218748669e065c2468ce5e81918e96dc40062c4c5fdd7084db9f246133e5": {
    "callsign": "C 4'4",
    "description": "Pilots",
-   "platoonName": "Company 3 · Platoon 5"
+   "platoonName": "Company 3 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "3e7a34d1055298ef2a1747cf304214cb8c4ea9961302344ce83f0f58d3df4f8e": {
    "callsign": "Datel-11",
    "description": "Cell HQ",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "1b11940cf2ca878de10fdf106cf0c5cfb6bbd965beb22e51a133461ba3e2757b": {
    "callsign": "Datel-12",
@@ -7048,15 +7387,18 @@
   },
   "cc45ed54f07c6de384040dca49fb3d47b35fe9c579dbd9dc1b2116144a905ba5": {
    "description": "1st Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ca81d80f58b80007a299a3f3daf0dfdb2fc81a72b1406cb70d916687a2818379": {
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "6980dc90f178dd38881d8df00d61cceb70f69ff9fa650e03ff9fdf1b8f41093e": {
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "234d9bfd047e25358309e0a314840e2c75e9ea1b69dcad2143014defec967590": {
    "description": "2nd Squad",
@@ -7084,7 +7426,8 @@
   },
   "39179cef9896ff656b7151aa43a81cab4e4aa400c3891c179b5747fc8f177bcd": {
    "description": "Company HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "company"
   },
   "6a95d60fe7a3b4548846a6607127042328417e410784a7451482bc3fd02afd96": {
    "description": "1st Platoon | 1st Squad",
@@ -7112,21 +7455,25 @@
   },
   "3490e2975b78416daa6621f5ee919fa71cdfb103ae77322fafd40b11e8125658": {
    "description": "Forward Observation Team",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "7773dd87b76dd7d68f85f21e9d8dcd15d061afdc94ac04e1125b24166971552d": {
    "description": "Mortar Battery",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "db9ab9ed9cee020a1f05a6a4a1ec27c8f9a2ce77d8c07d297e6852a16c3011aa": {
    "callsign": "441 HQ",
    "description": "1st Platoon HQ",
-   "platoonName": "Company 4 · Platoon 4"
+   "platoonName": "Company 4 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "d6556cb4c060f0e50514fd6d57aae8e4eea9a3024b469c26b58f5e3336cbee7e": {
    "callsign": "444 HQ",
    "description": "2nd Platoon HQ",
-   "platoonName": "Company 4 · Platoon 4"
+   "platoonName": "Company 4 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "05d3f006850f5555dbfeb8e9ef30a82e1d3eaca414c8d11312901eda86a73f2e": {
    "callsign": "442",
@@ -7166,12 +7513,14 @@
   "3de6b867b687f6d93baf8316541a7e9a7925ac94e7c9be579b51685b4081c236": {
    "callsign": "F 3'1",
    "description": "Forward Observation Team",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "d749bb96076823218919c6056472fb5ed9d9317c956ceac890ab12cba99ea6db": {
    "callsign": "F 3'3",
    "description": "Mortar Battery",
-   "platoonName": "Company 6 · Platoon 4"
+   "platoonName": "Company 6 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "57ae15500bb9f638e19977fbe4f02c398c0d1ea79905d7b6c255977d27185a50": {
    "callsign": "Datel-12",
@@ -7190,7 +7539,8 @@
   },
   "d6bdaeff65dcfb5d61e2d5eeb0086acf69d23c571cc61826b2f27de8c9b3b16d": {
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "company"
   },
   "12b04291c784760816059c6399ae37a672753a2b9d96853ea353ef3dc6a555de": {
    "description": "1st Squad",
@@ -7215,12 +7565,14 @@
   "cedb7de89b8e8eb1eee23adf26803c53a3dceab23488d82b35fea6ed34397a9d": {
    "callsign": "111 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "dfa6f6b37632ff8de88ae11b84dd6482613abcf2f6f5ac1e6ed3ed68446ec115": {
    "callsign": "114 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "988a43d1d0fa31731c3e0c9eec48f6b13466c84a1bc61120b5ca6b88c26b63f4": {
    "callsign": "111",
@@ -7255,7 +7607,8 @@
   "f4ecf9f1f91841637015d6b18e7e0fba3a1a5387d6c113094e9f6b9b32fdfe0e": {
    "callsign": "110",
    "description": "Company HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "b59f2cfdd74d9f1793f8238fad08e27217798c65c5927083ff29d00b4e06977b": {
    "callsign": "A Red'4",
@@ -7265,11 +7618,13 @@
   "eb606e1ef669c614b47d51e13840c4574687b4d2a6dd24c993aba36900ce8d8d": {
    "callsign": "C Red'6",
    "description": "Air Crew (MH-6M)",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "29141ff87decd7337713e9c89ecc1197d843f35a9a4251a55e1dd57a1d37990b": {
    "description": "Company HQ",
-   "platoonName": "Company 5 · Platoon 1"
+   "platoonName": "Company 5 · Platoon 1",
+   "commandLevel": "company"
   },
   "d0e6186229d263df70bc5302994ed49b580233d072a12a5f075fb80824a248d8": {
    "description": "Rifle Squad",
@@ -7285,12 +7640,14 @@
   },
   "706399b5d50d4eb81bb8b7fbfe3ea876790e3e033009343263fc2ffbf90ead6a": {
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 1"
+   "platoonName": "Company 5 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "b0110219a1848930dd4e42aa94d9d9fa1286eb51e450ff95786876d94ac13389": {
    "callsign": "Datel-11",
    "description": "Cell HQ",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "140b35d229787ee0781a22b30600a5ccea5a1861abbc607a2c2456942b0f37ee": {
    "callsign": "Datel-12",
@@ -7341,7 +7698,8 @@
   },
   "8798951dbc88d6646b30949664fa7c3287e9468f2340fd70de3899884a5b05a5": {
    "callsign": "Racek-11",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "acca31aa783202c8de397ac0a039bbe0a594fb936d44d021a44e6130fd86156c": {
    "callsign": "Racek-12",
@@ -7374,7 +7732,8 @@
   "bee20cfc2467e081fc99d98290fc65ca1f5a3b6fe6aeaca61818eb1cc1bb0242": {
    "callsign": "A 1'6",
    "description": "Littlebirds",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d247c50030b650c6faf8cdce24b62a5dd62d9e190110a32ce215e266bfe3f85b": {
    "callsign": "A Red'1",
@@ -7394,12 +7753,14 @@
   "0ac6426c5f156315879bf082472f9cded7d40f3beed3723773c1d8301eadbf16": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "bfda556bfc62cb3ea72d645b0dfeea3eff5b103a5231c141c7e0dd7f064770a7": {
    "callsign": "A 1'6",
    "description": "Littlebirds",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "2e1f5292fb316becdccc7a7afd18c43281c9b915676762095f4073fb684d536a": {
    "callsign": "331",
@@ -7419,22 +7780,26 @@
   "974adb6900d622e20b993cf6b5279f0660b2a9a18261853456ea058eeb0c48e3": {
    "callsign": "331 HQ",
    "description": "2008 Motor Rifle Platoon HQ",
-   "platoonName": "Company 3 · Platoon 3"
+   "platoonName": "Company 3 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "f600dc5320bee97c1a4d7497f0cdcae4846cb919e3f4cde39fae622eb38a1b86": {
    "callsign": "441",
    "description": "2008 Motor Rifle Platoon HQ",
-   "platoonName": "Company 4 · Platoon 4"
+   "platoonName": "Company 4 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "61e1e03a46d187e9b648e31b96794fa301ccc626f7094e05f81121de0c481f47": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "9db845bd0c4131eab0e554651f17f247a07a7d8ab61b2eda350642d753c87efd": {
    "callsign": "A 3'3",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "e156bc519d412522235b95fb49c3b0ad2b85fe6cd0bcd10fbff986e223fd1902": {
    "callsign": "A 3'1",
@@ -7458,16 +7823,19 @@
   "901687f40661fec322d245dfd55f434ecb851af6deb132e512a5cb9bf9ee0193": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f64334a5d35dd971c4fcab50ede277cdd2cde11a243d49bcfe835d4569d3e9e7": {
    "callsign": "A 1'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "6dd0cb508a0306f11bbbf2babe11ecbcdc2ac523877fcb5cadda333160033f46": {
    "callsign": "Racek-11",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "30533f979b59556c3756c6e8e8de98c1d0adeb478768b88a376f79dacc8e58e1": {
    "callsign": "A 1'1",
@@ -7505,7 +7873,8 @@
   "bef6a6d20bb065721c0d25597c11c3f1e1314f882c1d500f9983ff3e18a5d838": {
    "callsign": "A 3'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "62fac5997cfa4158cad91460e90a02a4d0cb6481e4c458afb93e3b5cc008c53f": {
    "description": "Platoon HQ"
@@ -7522,21 +7891,25 @@
   "8d41297d66ac2f9fe2e4a27292f2180194461e660b8cb916c7469995f2de8423": {
    "callsign": "110",
    "description": "HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "dd301701b090dc7e19c51cf667e7fd12e95f3d3c06a61cea1c89f599f66d38b5": {
    "callsign": "131 HQ",
    "description": "K-9 Team",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "3152d9e695ea82b5f60dfcb9a14edea0506af6a5c984ba1ec80b51c08ad4e32c": {
    "callsign": "141 HQ",
    "description": "Helicopter",
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "9d16ed82d028425b17a572dc7c6e32b02cdd0487a0f5fb5726c3f7763519bc07": {
    "callsign": "157 HQ",
-   "platoonName": "Company 1 · Platoon 5"
+   "platoonName": "Company 1 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "d9a44206b9bf2cf3a67b48f28662af7572516e43698795a8c8f1d665c27c37f2": {
    "callsign": "111 HQ",
@@ -7601,16 +7974,19 @@
   "407a8db4539fe6f3e47ebbe7c5a9065c364441dfc9d80ed2a432b34f352d4ab7": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "3fb2565d8c31b0df89c6e25211054f4067ef1d314e561394cb0876bab62877aa": {
    "description": "Fire Squad",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f78d9241812a971b3213e796ddb98acd8c74058dc5b02dd828ea06541d3c3f2d": {
    "callsign": "A 1'6",
    "description": "CAS",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9c3843a57ed6631448f49839d02b7e94bde0cd31a162ad25caacb8680fe8244c": {
    "description": "Weapons",
@@ -7626,11 +8002,13 @@
   },
   "962dea5da97f86041cadd05a84e98b3d76baa5e9e77eca988ea94fd5e1b38986": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "0fd81b4be0d821febe479e442b402bb8fa4500e8bb9a1f0316dd896854e07b93": {
    "description": "CAS",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "455fa123bcf276f97476ac33772240bf11edfdd366246ab97152b06d54ff85ec": {
    "description": "Company Mortar Detachment",
@@ -7638,7 +8016,8 @@
   },
   "b87d3a3b05f2df146f882169e1b1c544ea6280da5376fa3c92b72c3c1acb80dd": {
    "callsign": "Racek-11",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "132e1d457faf78f5362dc73c8adbc112eb7b0209077344305b080360fc18676b": {
    "callsign": "Racek-12",
@@ -7658,27 +8037,32 @@
   },
   "ce365fbc2e22ead415305c4bc53a15205d88ce7759e47f7c19eceea221c507f0": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "60a3596694bbcf0fab62b6f0057e8a5c086519c0468f61b5fd0131bb09c142e6": {
    "callsign": "311",
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "company"
   },
   "b233871e4dd34c274685d10923981d66f848a6ee5edd2ea3b3e49241b4ef9322": {
    "callsign": "211",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 1"
+   "platoonName": "Company 2 · Platoon 1",
+   "commandLevel": "company"
   },
   "86a5ac9d59cb4b36a947dbc0077a20c817f86b6e8064ebc634285a7510ab35a5": {
    "callsign": "313",
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "company"
   },
   "0352b81a7b9a6d64c79c349e336176915c13d8046053d6ea14c14f1306da9717": {
    "callsign": "312",
    "description": "Platoon HQ",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "company"
   },
   "ac7f9299646952971c25950163cfe490e6f9a88a2cc37e98d43a67a9838f70b1": {
    "callsign": "111 HQ",
@@ -7699,7 +8083,8 @@
   "83c8eae5e4499451cd3c6426f012f5e87d35d2f331fe023e3bf3183639918411": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "42255b61ff477ef79fd83b83cb276a26fbf902c090de3a890e0887476178cd2c": {
    "callsign": "A Red'4",
@@ -7739,15 +8124,18 @@
   },
   "836afc820977bf32dd5ccf8425780cecc0d4805e4d58b0d05519e3faaea1e0d7": {
    "description": "1st UH-60",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "569f015e28bf97d7fbf7106a76e14d97639679a713c1623bf8faf41bdd4f7270": {
    "description": "2nd UH-60",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "fea7b4811b14dc2bb0a8ea43b2698b6f5e77c3612fa4a2c0b85598b77d91796c": {
    "description": "3rd UH-60",
-   "platoonName": "Company 3 · Platoon 4"
+   "platoonName": "Company 3 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "c5b8e0b0b19ca2014d0c7882557fe8aa7f158199e75f64dc198e15f550e1590e": {
    "description": "1 Section",
@@ -7759,11 +8147,13 @@
   },
   "253b98eab8a119c64fc8a8893dc41e2876d018481390c1370df3a37cce727e05": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "5b5860d1dd8aeac0fd4895099ef26f5d459aae2d9e2327476edfcfd90c7ea93f": {
    "description": "Troop HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "563f975bc1d1f1c7b0faab10ecb4452db8896149f1b58781e707efeb6eeb006a": {
    "description": "Troop HQ",
@@ -7790,7 +8180,8 @@
   "3fbf6e880fc2d3aa3b0cebd6c31f6bdbe1461d988515c28eca18754f1845cfad": {
    "callsign": "A 1'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "4142246df2dbc715b7beb6114fa9027b294dedada37f7f2d66dfeeca9d032696": {
    "callsign": "113",
@@ -7810,7 +8201,8 @@
   "1584f17452f66320c161a611bce046cc21d12906dfe6ba51e40bc3713b66f893": {
    "callsign": "110",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "company"
   },
   "926e3517ccd380b83783e5c4155f4fb15b2a691c9ac6dca3149f526fcfa07af1": {
    "callsign": "111",
@@ -7829,7 +8221,8 @@
   "29671754c1e607a1e94b60f0959e493f8d9d3710346839611e639a45c80c2914": {
    "callsign": "Racek-11",
    "description": "Cell HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "50c1158ee5197330cdf4b6d54ec8abb672242ce055b2483a7f39bceced41cef2": {
    "description": "Commando Troop HQ",
@@ -7838,7 +8231,8 @@
   "ca46f5338f134fbbb2a6d64ed4e14be983df9505fb9a3044b3979133c724b90e": {
    "callsign": "120",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "64d0e27b1f1dd5873430a0d193ecd2f0c64f44fc702cbc89ae18c473341515b9": {
    "callsign": "121",
@@ -7869,44 +8263,53 @@
   "4f3dc08a0735f9a7259fd9f7dde572dbef4f8028050c7033628cc70ec14e3032": {
    "callsign": "221 HQ",
    "description": "2008 Motor Rifle Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "5d2a8703aa9fc71e26f3eb983f00778e41f9d0ee8ffdbaa9b11872de95d592b8": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "3731048ea11dca5a7a9d0b77734d2b1e12f972ed517802295843b952900f1921": {
    "callsign": "120",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "a3cc38ef3bbafc5e0f397b61e8ac116f1bde3cb4985c740fcd54365db8890f78": {
    "callsign": "130",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "4a4fa3b942a7db56d0f7ae1ff1a6ae52dc9efc70841ac651a7b7b49863765239": {
    "callsign": "110",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "965fbce3e7cf8617f370245067d60f6d4bb96a648d2b5812cc5e143433c03409": {
    "callsign": "231",
    "description": "1st Mi-24",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "66272a12d9a7ad8ceba1d94c582e2526a8cf16b3e7707d4579e47af03c2a8ebe": {
    "callsign": "221",
    "description": "1st/2nd Mi-8",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "6d1db73cbbcb77309a08d3a29f44028b65db9d87d839d5e881c76264d2a67cf3": {
    "callsign": "232",
    "description": "2nd Mi-24",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "4bd49a66a784d597f193553cb077f29c9180f52ca72550fe7df90ba7a929fc61": {
    "callsign": "223",
    "description": "3rd/4th Mi-8",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "1f288fdebe1b519309c63f69aa45ba0f04cd91e79acb863fe973084089cf30c2": {
    "callsign": "123",
@@ -7970,11 +8373,13 @@
   },
   "e632187d3cbf2823c4c1a8f1c7af315495d40015ccef70c9925cf8acb9f610e0": {
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 10"
+   "platoonName": "Company 2 · Platoon 10",
+   "commandLevel": "company"
   },
   "2dfab5b4c4eea8f2145493133142a3e865bdb29217c01cb887065be086b76793": {
    "description": "Rifle Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "8294a18f4e1a58a09312f2991940b0ffd5cc7516c537010db0b34a3714817442": {
    "description": "Commando Troop HQ",
@@ -7997,11 +8402,13 @@
   },
   "4a12fcfd6dc66c91230e3ab48686a158073a1bb91e7ca5f1291f555baeccf335": {
    "callsign": "A Red'6",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "edc0143237dafdfa66247c434581764ac6157bce8df02f04b2e092be9313d000": {
    "callsign": "111 HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "37c969284a9e7b19e7f884a0c96033824947d21bacc70e6115644ff9c7185342": {
    "callsign": "111",
@@ -8034,7 +8441,8 @@
   },
   "3a844b88c55b053a9d2df58104e75d04bb555ae19082cedd3a8e7e14f1f0c5c0": {
    "callsign": "Racek-11",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "37fb744f132c8f5d3c3e4d297e9dafd72ccfb42e8a911b6498f15286796897bc": {
    "callsign": "Racek-12",
@@ -8071,7 +8479,8 @@
   "f52dc455e01827066cacb252327c6608a07c2cc7b5cfe10065551e5c285fb051": {
    "callsign": "Racek-11",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "70128219c2d83cd04c54f7707f0b1a92dd3b41801a3fbd5f9aef33c7808c2509": {
    "description": "HAT Section",
@@ -8090,12 +8499,14 @@
   "120ad876445cd73ef990cbd516cb6044cd57160c2967a6ca396021966f82d4bc": {
    "callsign": "Racek-11",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "201a0c9447c8884b3142b94e7c500af5dedb4e9cbd48584505f325ba608022b6": {
    "callsign": "A 1'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9d81b95ae969925224d9cb89cab510dfe45540a1793e6bb2577707c52de527a8": {
    "callsign": "111",
@@ -8119,11 +8530,13 @@
   },
   "a15687161013a71be2b46c19e84e76f6972d920fe8b4a7477a9da8a0ca2cc319": {
    "callsign": "111 HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "ddbede8b9d35ec0dd466439dd5c9153a6944641ae19fe6ac516944b258d94fe8": {
    "callsign": "114 HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "aa8b4c9a738ad37c59a0a09e7002389a2bc5a819b3a0ddedcd3fd81f06538bc3": {
    "description": "Rifle Section",
@@ -8145,7 +8558,8 @@
   "58b538530c06cbc74d5b12136b22cd1564f55015bbe79f569cd864d712bf2305": {
    "callsign": "420",
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "company"
   },
   "f06dc1729a5bc1b0fb2f271a15ae954d2f7b6eeb7cc46e885085fb8a77e1c1ad": {
    "callsign": "421",
@@ -8180,21 +8594,25 @@
   "6d2c7adff4619243dac8c5f5c5b443e90b833b5a7d91417133cb0f9576940654": {
    "callsign": "421 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "95bf03906c3f1876adb051beab447a72b475d3300ed2d98a5326b9a907947dee": {
    "callsign": "424 HQ",
    "description": "Platoon HQ",
-   "platoonName": "Company 4 · Platoon 2"
+   "platoonName": "Company 4 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "876a5f4ca5b7f728f7660fb58807c679f11a6052eb1f27563fa52d6d33888f4a": {
    "callsign": "531",
    "description": "Platoon HQ",
-   "platoonName": "Company 5 · Platoon 3"
+   "platoonName": "Company 5 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "2ad4b838ba618d1e31f14b965618bac06a3af3b887f4b5f5713e57cfb4c6ea3a": {
    "callsign": "231 HQ",
-   "platoonName": "Company 2 · Platoon 3"
+   "platoonName": "Company 2 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "7ce1ecf5aa08ff8910b65099d8d7947d4493e6123bc98ea4c9c7ad17cf02de28": {
    "callsign": "231",
@@ -8214,7 +8632,8 @@
   },
   "76b664b062ef7be57e2c577ef32935096866d6595e0109a5b6d523bacaad3dfd": {
    "callsign": "110",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "54e7b8b19e73f5adb1eb2d1440b3dc0bcc09cc240ddcfb537a5352d191c27beb": {
    "callsign": "111",
@@ -8254,28 +8673,34 @@
   "7974e2a3a9a1334bd495852d62f89e1a4f6f264d7c5b5bd49c90ad41b1c207e1": {
    "callsign": "A Red'6",
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "e5f0c1da64dbd7d14f9500deac32dcbe62a62d031d72ed06d8ef8789be02a038": {
    "callsign": "A 1'6",
    "description": "Air",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "4a9fc6c7ed923e3f9bef54cbb6ff20b0cd021769bf54aac71da2c6a3cd5b2efe": {
    "callsign": "Racek-21",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "b3d306f9c04ea008b12049ed03fed2c1620a1cf8dfc4e36c9afe46d8fc38a027": {
    "callsign": "Racek-31",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "121808f84c918a41f561f75340fd7fbf96d50207d64fdc8c107896aeacfacb8a": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "bcdc2100e2577b6175f21139f33841e58c65e4a4d3961e405f6822b2e436b250": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "b2b4c74c28a961138e540ac256eb41c4d0bd7d5f4736d0a6831efb1810821978": {
    "callsign": "121 HQ",
@@ -8293,14 +8718,17 @@
   },
   "c782b728be37b66e6fe92164951ff77952d566eb890988fd829942fd4c6a754f": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "9e01ef62ff0df026d2a76b2677e491bbc3a1da815a3d6a81e8cefb3c04949adc": {
    "description": "Platoon HQ",
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "e7f79057706a638e8a9f0916f64416b0217052f06f2f80f54b55cc23bdfe3288": {
-   "description": "Platoon HQ"
+   "description": "Platoon HQ",
+   "commandLevel": "platoon"
   },
   "25a96a0d7eb7b4d3bd532c5b7f3f73c49184ef58d2d625a39bb16a2ef92d753c": {
    "callsign": "Racek-23",
@@ -8352,32 +8780,38 @@
   "b134c0ca2c9a7a8d864a0f608d87a28ce507158e0f11d88012cf544fe8f8b02f": {
    "callsign": "C Red'6",
    "description": "AH-6M",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "bf0ddb039e3b61d73b9a39d315f3013cf7a5038691d7dd41e14144e1d9426ef1": {
    "callsign": "C Red'1",
    "description": "AH-6M",
-   "platoonName": "Company 3 · Platoon 1"
+   "platoonName": "Company 3 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "274bfaac409549c3ada75bb19ac6061fd265370f5b13bbaffc6c0e78d76db8cf": {
    "callsign": "D Red'6",
    "description": "UH-60",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "92bdf38d796d15000a6f105520fe7f602cbfedb7e0f98e14d84fad23827cdea4": {
    "callsign": "D Red'1",
    "description": "UH-60",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "f6f1ff780e0b7cd415746b822e2596a66edb20defd2490ca1e06856be20980ae": {
    "callsign": "D Red'2",
    "description": "UH-60",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "57c71a7c4c1008dfced71865dbc9c474e936c33d3b06fb71f6f144becb54ca54": {
    "callsign": "D Red'3",
    "description": "UH-60",
-   "platoonName": "Company 4 · Platoon 1"
+   "platoonName": "Company 4 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "542ffed5c79ab243dde6c057097b385faa280cb5d6b1b8ce2cfa16aae249c77c": {
    "callsign": "Bříza-22",
@@ -8402,15 +8836,18 @@
   "a0ef2d97fe5f2bc2e1ab8ade58aa3dfba7edab23167dcfb6720f0b0441603651": {
    "callsign": "Bříza-21",
    "description": "Platoon HQ",
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "26d5acb4c503fed070559e0f992abf0298950e89f8a890f1874a6fe94082f84b": {
    "callsign": "121 HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "118a86f31017566caf4a29038143e513c40e09b101b2e77152ba2e067e3dfdee": {
    "callsign": "124 HQ",
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "16a9e2028d76fd0962e37a64df4549f7dfec848bc6591eef77ddc633ac7d6a0a": {
    "callsign": "121",
@@ -8492,10 +8929,12 @@
    "platoonName": "Company 1 · Platoon 4"
   },
   "17c236ce10fee24e3dbd5c46ea2ab0fde799da74f0b0dbaf6427c509be08b161": {
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "bec9c7d29d12b1389e5297be6ac26a1fabbe66d907a91a79f65b256d540d3091": {
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "2f50cd2398b18a6056d8f5bd3ce9d436d5b027c2578d4f6ae67b2ae65d0e7044": {
    "platoonName": "Company 1 · Platoon 1"
@@ -8513,7 +8952,8 @@
    "platoonName": "Company 4 · Platoon 2"
   },
   "3bcf52d57497e264e5c2a65ceb02c59d34fba9918c24523a512ef58d804490e9": {
-   "platoonName": "Company 3 · Platoon 5"
+   "platoonName": "Company 3 · Platoon 5",
+   "commandLevel": "platoon"
   },
   "7f98b347685db2f73a4a04fe44bd867041f57671c3d6500e7eb7f7bb91b9e249": {
    "platoonName": "Company 1 · Platoon 2"
@@ -8534,7 +8974,8 @@
    "platoonName": "Company 1 · Platoon 3"
   },
   "36618d4d398ca84f3a6c44dfc7eb83cf496507181420c4a01c256e696f1043b9": {
-   "platoonName": "Company 4 · Platoon 4"
+   "platoonName": "Company 4 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "0b921de87dd1d550e71eb6a1ea940d8f543593421be65af0b796cdcf877176d4": {
    "platoonName": "Company 1 · Platoon 2"
@@ -8579,7 +9020,8 @@
    "platoonName": "Company 2 · Platoon 2"
   },
   "c58f47289a0572309afae6cae016ddab9139fb5ec055fa081ba0314a5e072b39": {
-   "platoonName": "Company 2 · Platoon 2"
+   "platoonName": "Company 2 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "ffbc602b20fe18597c7300e8c2f0c89a8e3eb08113c8ac7486dead2d35c535fd": {
    "platoonName": "Company 1 · Platoon 1"
@@ -8639,7 +9081,8 @@
    "platoonName": "Company 1 · Platoon 1"
   },
   "2b6f630e3692429e2f0cf87812d582884d8709732434f60a342a5cb61dfa462f": {
-   "platoonName": "Company 1 · Platoon 2"
+   "platoonName": "Company 1 · Platoon 2",
+   "commandLevel": "platoon"
   },
   "d20fe0059d0191310f2cf382ea7a7111e5ea0d6e26330672d84855d2af4ac1b0": {
    "platoonName": "Company 1 · Platoon 1"
@@ -8657,7 +9100,8 @@
    "platoonName": "Company 1 · Platoon 1"
   },
   "e729036e782d9267bceed7b67d2e46a0337b63cdddfb2936c4a8f11a6620f620": {
-   "platoonName": "Company 1 · Platoon 1"
+   "platoonName": "Company 1 · Platoon 1",
+   "commandLevel": "platoon"
   },
   "32ed5a50dc8f359368f380ed756955c4da4698e9a2c209a860c73e694c3d8247": {
    "platoonName": "Company 1 · Platoon 1"
@@ -8717,16 +9161,24 @@
    "platoonName": "Company 1 · Platoon 1"
   },
   "5d7d505374c025fc1d1795683bceb0468f527b97b81270ba9e84794d17aae851": {
-   "platoonName": "Company 1 · Platoon 3"
+   "platoonName": "Company 1 · Platoon 3",
+   "commandLevel": "platoon"
   },
   "a3e0f54ed4bd877bc4003c187b410739297c19887483f33bda41f6ea48a2c0c9": {
-   "platoonName": "Company 1 · Platoon 4"
+   "platoonName": "Company 1 · Platoon 4",
+   "commandLevel": "platoon"
   },
   "492b50974d6be5a4337af35b417fc93801a6509cf27d0bfb5afd78eaa94b75d3": {
    "platoonName": "Company 1 · Platoon 2"
   },
   "b82137a842222c4aae10e04419db33fe5dde9926f3abffd1b56d8284bb2b9cbb": {
    "platoonName": "Company 1 · Platoon 2"
+  },
+  "17416511245b206cdbb3a816d59d2f88db5f7936843ba4c0cbc6b095c1dfda95": {
+   "commandLevel": "platoon"
+  },
+  "0363dbde533806926039b91c10a8f039d5a98d52bc8aec361279f19e1a57cff9": {
+   "commandLevel": "platoon"
   }
  },
  "icons": {

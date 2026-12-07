@@ -200,6 +200,11 @@ def build(args):
                         callsign = translate(fmt)
                         for j,value in enumerate(parts,1): callsign = callsign.replace("%"+str(j),value)
             detail = {k:v for k,v in (("callsign",translate(callsign)),("description",translate(description))) if v}
+            group_prefab = Path(prefab).name.lower()
+            if any(marker in group_prefab for marker in ("chq", "coyhq")):
+                detail["commandLevel"] = "company"
+            elif any(marker in group_prefab for marker in ("phq", "plhq", "plt_hq")):
+                detail["commandLevel"] = "platoon"
             platoon = platoon_name(data)
             if platoon: detail["platoonName"] = platoon
             key = "\n".join([world.upper().split("}")[0].lstrip("{"),faction,group,*prefabs])

@@ -33,6 +33,15 @@ function lockButton(scope,index,locked,label) {
   return button;
 }
 
+function commandLevel(members) {
+  const group = members[0].slot;
+  if (group.commandLevel === 'company' || /\bcompany (hq|headquarters)\b/i.test(group.groupDescription)
+      || members.some(({slot}) => /^(company commander|company leader)$/i.test(slot.name))) return 0;
+  if (group.commandLevel === 'platoon' || /\bplatoon (hq|headquarters)\b/i.test(group.groupDescription)
+      || members.some(({slot}) => /^(platoon commander|platoon leader)$/i.test(slot.name))) return 1;
+  return 2;
+}
+
 function slotRow(slot, index, mine) {
   const row = document.createElement('li');
   const symbol = roleSymbols[slot.name];
@@ -112,11 +121,13 @@ function render() {
   const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
   if (squads.every(members => Number.isInteger(members[0].slot.squadOrder)))
     squads.sort((a,b) => a[0].slot.squadOrder - b[0].slot.squadOrder);
+  const levels = new Map(squads.map(members => [members,commandLevel(members)]));
+  squads.sort((a,b) => levels.get(a) - levels.get(b));
   const grids = new Map();
-  const hasPlatoons = squads.some(members => members[0].slot.platoonName);
+  const hasPlatoons = squads.some(members => members[0].slot.platoonName || levels.get(members) < 2);
   for (const members of squads) {
     const {slot} = members[0];
-    const platoon = slot.platoonName || '';
+    const platoon = ['Company HQ','Platoon HQs'][levels.get(members)] || slot.platoonName || '';
     if (!grids.has(platoon)) {
       const section = document.createElement('div');
       if (hasPlatoons) section.append(node('h3',platoon || 'Other squads'));
