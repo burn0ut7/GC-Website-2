@@ -12,9 +12,9 @@ internal static class EventRosterGroups
 {
     internal sealed record Group(Guid Id,string Name,string Faction,List<int> Slots);
     internal sealed record Position(string Id,string? Parent);
-    internal sealed record Layout(int Version,List<Position> Order,Dictionary<string,string>? Names=null,HashSet<string>? Removed=null);
+    internal sealed record Layout(int Version,List<Position> Order,Dictionary<string,string>? Names=null,HashSet<string>? Removed=null,Dictionary<string,string>? Descriptors=null);
     internal sealed record Storage(List<Group> Groups,Dictionary<string,Layout> Layouts);
-    internal sealed record Formation(string Id,string? Parent,string Kind,string Name,List<int> Slots);
+    internal sealed record Formation(string Id,string? Parent,string Kind,string Name,List<int> Slots,string? Descriptor=null);
     internal sealed record Tree(int Version,List<Formation> Nodes);
     internal sealed record Change(string Action,string Faction,int Revision,int? Version,string? Name,string? Source,string? Parent,string? Before,Operation[]? Operations=null);
     internal sealed record Operation(string Action,string? Name,string? Source,string? Parent,string? Before);
@@ -69,6 +69,8 @@ internal static class EventRosterGroups
         if(!storage.Layouts.TryGetValue(faction,out var layout)) return new(0,nodes.Values.ToList());
         foreach(var id in layout.Removed ?? []) nodes.Remove(id);
         foreach(var (id,name) in layout.Names ?? []) if(nodes.TryGetValue(id,out var n)) nodes[id]=n with {Name=name};
+        foreach(var (id,descriptor) in layout.Descriptors ?? [])
+            if(nodes.TryGetValue(id,out var squad) && squad.Kind=="squad") nodes[id]=squad with {Descriptor=descriptor};
         // Reconcile saved positions with the current catalog, keeping new formations in mission order.
         var ordered=new List<Formation>();
         var seen=new HashSet<string>();
@@ -108,16 +110,17 @@ internal static class EventRosterGroups
         var nodes=tree.Nodes;
         storage.Layouts.TryGetValue(change.Faction,out var previous);
         var names=previous?.Names ?? new();
+        var descriptors=previous?.Descriptors ?? new();
         var removed=previous?.Removed ?? new();
         var operations=change.Action=="save"?change.Operations:[new Operation(change.Action,change.Name,change.Source,change.Parent,change.Before)];
         if(operations is not {Length:>0 and <=1024}) return Results.BadRequest();
         foreach(var operation in operations)
         {
             if(operation==null) return Results.BadRequest();
-            var failure=ApplyOperation(operation,change.Faction,nodes,storage,names,removed);
+            var failure=ApplyOperation(operation,change.Faction,nodes,storage,names,removed,descriptors);
             if(failure!=null) return failure;
         }
-        storage.Layouts[change.Faction]=new(tree.Version+1,nodes.Select(n=>new Position(n.Id,n.Parent)).ToList(),names,removed);
+        storage.Layouts[change.Faction]=new(tree.Version+1,nodes.Select(n=>new Position(n.Id,n.Parent)).ToList(),names,removed,descriptors);
         await using var update=new NpgsqlCommand("UPDATE gc.community_events SET roster_groups=$2 WHERE id=$1",conn,tx);
         update.Parameters.AddWithValue(id);
         update.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(storage,JsonSerializerOptions.Web));
@@ -128,7 +131,7 @@ internal static class EventRosterGroups
     }
 
     private static IResult? ApplyOperation(Operation change,string faction,List<Formation> nodes,Storage storage,
-        Dictionary<string,string> names,HashSet<string> removed)
+        Dictionary<string,string> names,HashSet<string> removed,Dictionary<string,string> descriptors)
     {
         var source=nodes.Find(n=>n.Id==change.Source);
         switch(change.Action)
@@ -155,6 +158,13 @@ internal static class EventRosterGroups
                 if(change.Before!=null && (before==null || before.Parent!=change.Parent || before==source)) return Results.BadRequest();
                 nodes.Remove(source);
                 nodes.Insert(before==null?nodes.Count:nodes.IndexOf(before),source with {Parent=change.Parent});
+                break;
+            case "descriptor" when source?.Kind=="squad":
+                var descriptor=change.Name?.Trim();
+                if(descriptor is null || descriptor.Length>160)
+                    return Results.BadRequest(new {error="Use a squad descriptor of up to 160 characters."});
+                descriptors[source.Id]=descriptor;
+                nodes[nodes.IndexOf(source)]=source with {Descriptor=descriptor};
                 break;
             case "rename" when source!=null:
                 var label=change.Name?.Trim();

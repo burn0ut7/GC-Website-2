@@ -97,6 +97,8 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .event-heading .formation-actions button {padding:.5rem .7rem;text-align:start;font:inherit;border:0;background:transparent;color:var(--ink);}
 .event-heading .formation-actions button:is(:hover,:focus-visible) {background:var(--panel);}
 .event-heading form {display:flex;max-width:100%;gap:.4rem;}
+.event-heading .descriptor-editor {flex-basis:100%;}
+.descriptor-editor .formation-name {flex:1;}
 .event-heading .formation-name {min-width:0;width:12rem;}
 .formation-section {grid-column:1/-1;min-width:0;}
 .formation-section>.event-heading {justify-content:flex-start;gap:.75rem;}

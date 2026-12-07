@@ -32,6 +32,7 @@ function stage(op) {
   const index=nodes.findIndex(n=>n.id===op.source);
   switch(op.action) {
     case 'create': nodes.push({id:op.source,name:op.name,kind:'group',parent:null,slots:[]});break;
+    case 'descriptor': nodes[index].descriptor=op.name;break;
     case 'rename': nodes[index].name=op.name;break;
     case 'remove': nodes.splice(index,1);break;
     case 'move': {
@@ -43,24 +44,28 @@ function stage(op) {
   }
   draft.operations.push(op);
 }
+function descriptor(unit) {
+  return unit.descriptor ?? state.slots[unit.slots[0]]?.groupDescription ?? '';
+}
 function finishName() {
   if(!editing) return true;
   const name=editing.value.trim();
   const unit=tree().nodes.find(n=>n.id===editing.id);
   if(!unit){editing=null;return true;}
-  if(!name || (unit.kind==='group' && tree().nodes.some(n=>n.id!==unit.id && n.kind==='group' && n.name.toLowerCase()===name.toLowerCase()))) {
+  if(editing.field==='descriptor') {
+    if(name!==descriptor(unit)) stage({action:'descriptor',source:unit.id,name});
+  } else if(!name || (unit.kind==='group' && tree().nodes.some(n=>n.id!==unit.id && n.kind==='group' && n.name.toLowerCase()===name.toLowerCase()))) {
     message.textContent=name?'This faction already has a group with that name.':'Enter a group name.';
     content.querySelector('.formation-name')?.focus();return false;
-  }
-  if(name!==unit.name) stage({action:'rename',source:unit.id,name});
+  } else if(name!==unit.name) stage({action:'rename',source:unit.id,name});
   editing=null;
   if(!drafts.get(selectedFaction)?.operations.length) drafts.delete(selectedFaction);
   return true;
 }
-function editName(unit) {
+function editName(unit,field='name') {
   if(!finishName()) return;
   currentDraft();
-  editing={id:unit.id,value:unit.name};
+  editing={id:unit.id,field,value:field==='descriptor'?descriptor(unit):unit.name};
   render();
   const input=content.querySelector('.formation-name');
   input?.focus();input?.select();
@@ -206,16 +211,25 @@ function renderFormation(unit,children,mine) {
     if(editing?.id===unit.id) {
       const form=document.createElement('form');
       const input=document.createElement('input');
-      input.className='formation-name';input.value=editing.value;input.maxLength=80;input.required=true;
-      input.setAttribute('aria-label','Formation name');
+      const isDescriptor=editing.field==='descriptor';
+      input.className='formation-name';input.value=editing.value;input.maxLength=isDescriptor?160:80;input.required=!isDescriptor;
+      input.setAttribute('aria-label',isDescriptor?'Squad descriptor':unit.kind==='squad'?'Squad callsign':'Formation name');
       input.oninput=()=>{editing.value=input.value;};
       input.onkeydown=e=>{if(e.key==='Escape'){editing=null;if(!drafts.get(selectedFaction)?.operations.length) drafts.delete(selectedFaction);render();}};
       form.onsubmit=e=>{e.preventDefault();if(finishName()) render();};
       form.append(input,node('button','Done'));
-      title.replaceWith(form);heading.draggable=false;
+      if(isDescriptor) {
+        form.className='descriptor-editor';
+        heading.append(form);
+      } else title.replaceWith(form);
+      heading.draggable=false;
     } else {
-      const rename=node('button','Rename');rename.type='button';
+      const rename=node('button',unit.kind==='squad'?'Edit callsign':'Rename');rename.type='button';
       rename.onclick=()=>editName(unit);items.append(rename);
+      if(unit.kind==='squad') {
+        const edit=node('button','Edit descriptor');edit.type='button';
+        edit.onclick=()=>editName(unit,'descriptor');items.append(edit);
+      }
     }
     if(unit.kind!=='squad' && !unit.slots.length && !children.has(unit.id)) {
       const remove=node('button','Delete group');remove.type='button';
@@ -234,7 +248,8 @@ function renderFormation(unit,children,mine) {
   const first=state.slots[unit.slots[0]];
   if(first && unit.kind==='squad') {
     if(first.squadLocked) heading.append(node('small','Squad locked'));
-    if(first.groupDescription) card.append(node('p',first.groupDescription));
+    const description=descriptor(unit);
+    if(description && !(editing?.id===unit.id && editing.field==='descriptor')) card.append(node('p',description));
   }
   if(unit.slots.length) {
     const list=node('ul','');list.className='mission-roster';
