@@ -6,6 +6,10 @@ export function eventEditor(afterSave) {
   const gate = byId('slot-gate');
   const unlock = byId('unlock-at');
   let generation = 0;
+  let initialRoster;
+  function rosterSelection() {
+    return [mission.value, gate.value, unlock.value];
+  }
   function showGate() {
     const selected = mission.value && mission.value !== 'none' && mission.value !== 'legacy';
     byId('roster-access').hidden = !selected;
@@ -24,6 +28,7 @@ export function eventEditor(afterSave) {
     gate.value = current?.gate || 'locked';
     unlock.value = current?.unlockAt ? localInput(current.unlockAt) : '';
     showGate();
+    initialRoster = rosterSelection();
     try {
       const response = await fetch('/api/events/roster-missions', {cache:'no-store'});
       if (!response.ok) throw Error();
@@ -61,7 +66,8 @@ export function eventEditor(afterSave) {
     if (busy) return;
     const payload = Object.fromEntries(new FormData(form));
     if (method !== 'DELETE') {
-      if (mission.value !== 'legacy') {
+      const rosterChanged = rosterSelection().some((value, i) => value !== initialRoster[i]);
+      if (mission.value !== 'legacy' && (!edited || rosterChanged)) {
         const missionId = mission.value === 'none' ? null : mission.value;
         const scheduled = missionId && gate.value === 'scheduled';
         if (scheduled && (!unlock.value || localInput(new Date(unlock.value)) !== unlock.value)) {

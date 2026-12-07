@@ -30,6 +30,8 @@ dialog fieldset{min-width:0;margin:0;border:0;padding:0}
 dialog legend{margin-bottom:.5rem}
 .actions{justify-content:flex-end;flex-wrap:wrap}
 .actions button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:.55rem .8rem}
+#event-form .actions{gap:clamp(.35rem,2vw,1rem)}
+#event-form .actions button{box-sizing:border-box;inline-size:min(6rem,calc((100% - 2rem)/3));min-height:3rem;padding:.5rem .25rem;border-radius:3px;text-align:center}
 .actions #remove{margin-right:auto}
 #error{color:#ffc5a6}
 @media(max-width:600px){.event-row a{align-items:start;flex-direction:column;gap:.35rem}.event-row time{text-align:left}}

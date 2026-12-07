@@ -46,7 +46,7 @@ internal static class CommunityEvents
                     ? ""
                     : $"<a href=\"/login?returnUrl=/events/{id}\">Sign in to manage event</a>";
             var detailEditor = canManage
-                ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
+                ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data, JsonSerializerOptions.Web)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
                 : "";
             var template = await File.ReadAllTextAsync(Page("event.html"), ct);
             var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|actions|editor|start|end|clock|slots|id)\}\}", match =>
