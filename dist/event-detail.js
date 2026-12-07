@@ -6,3 +6,7 @@ const {openEditor} = eventEditor(method => {
   else location.reload();
 });
 document.getElementById('edit-event').onclick = () => openEditor(event);
+if (location.hash === '#edit') {
+  history.replaceState(null, '', location.pathname + location.search);
+  openEditor(event);
+}

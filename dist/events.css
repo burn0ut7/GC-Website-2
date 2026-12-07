@@ -8,7 +8,6 @@
 #next h2{margin:.5rem 0;font-size:clamp(25px,4vw,44px)}
 #next{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:center;padding-block:clamp(1.5rem,4vw,4rem)}
 #next-start{color:var(--muted)}
-#edit-next{display:block;margin-top:1rem}
 #countdown{margin:0;width:100%;max-width:36rem;justify-self:end}
 @media(max-width:800px){#next{grid-template-columns:minmax(0,1fr);gap:1.25rem}#countdown{justify-self:start}}
 .event-row{border-top:1px solid var(--line)}
@@ -22,14 +21,15 @@
 #live,#upcoming,#past,#status{margin-top:2rem}
 #past summary{cursor:pointer;width:fit-content;margin-bottom:1rem}
 .back{display:inline-block;margin-bottom:1rem}
-dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);width:min(28rem,94vw);padding:1.5rem;max-height:90vh}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);box-sizing:border-box;width:min(64rem,96vw);max-width:96vw;padding:clamp(1.25rem,3vw,2.75rem);max-height:94dvh;overflow:auto}
 dialog::backdrop{background:#0009}
 dialog label{display:grid;gap:.3rem;margin-bottom:1rem}
 dialog input,dialog textarea{color:var(--ink);background:var(--bg);padding:.6rem;border:1px solid var(--line);min-width:0;width:100%}
-dialog fieldset{margin:0;border:0;padding:0}
+@media(min-width:680px){.editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem}}
+dialog fieldset{min-width:0;margin:0;border:0;padding:0}
 dialog legend{margin-bottom:.5rem}
 .actions{justify-content:flex-end;flex-wrap:wrap}
-.actions button,.event-row button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:.55rem .8rem}
+.actions button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:.55rem .8rem}
 .actions #remove{margin-right:auto}
 #error{color:#ffc5a6}
 @media(max-width:600px){.event-row a{align-items:start;flex-direction:column;gap:.35rem}.event-row time{text-align:left}}

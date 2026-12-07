@@ -25,13 +25,6 @@ function row(event) {
   time.textContent = format.formatRange(new Date(event.startsAt), new Date(event.endsAt));
   link.append(name, time);
   wrapper.append(link);
-  if (canManage) {
-    const edit = document.createElement('button');
-    edit.textContent = 'Edit';
-    edit.setAttribute('aria-label', 'Edit ' + event.title);
-    edit.onclick = () => openEditor(event);
-    wrapper.append(edit);
-  }
   return wrapper;
 }
 
@@ -52,7 +45,6 @@ function render(now) {
   }
   next = groups.upcoming[0];
   byId('next').hidden = !next;
-  byId('edit-next').hidden = !next || !canManage;
   if (next) {
     byId('next-start').dateTime = next.startsAt;
     byId('next-start').textContent = format.format(new Date(next.startsAt));
@@ -80,11 +72,5 @@ async function load() {
 }
 
 byId('create').onclick = () => openEditor();
-byId('edit-next').onclick = () => { if (canManage && next) openEditor(next); };
-load().then(() => {
-  if (!canManage) return;
-  const id = new URLSearchParams(location.search).get('edit');
-  const selected = events.find(event => event.id === id);
-  if (selected) openEditor(selected);
-}).catch(() => { byId('status').textContent = 'Schedule unavailable. Refresh to try again.'; });
+load().catch(() => { byId('status').textContent = 'Schedule unavailable. Refresh to try again.'; });
 setInterval(tick, 1000);

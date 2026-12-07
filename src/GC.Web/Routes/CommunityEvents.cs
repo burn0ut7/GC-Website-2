@@ -18,7 +18,9 @@ internal static class CommunityEvents
         var editor = File.ReadAllText(Page("event-editor.html"));
         var clock = File.ReadAllText(Page("event-clock.html"));
         var schedulePage = File.ReadAllText(Page("events.html")).Replace("{{editor}}", editor).Replace("{{clock}}", clock);
-        app.MapGet("/events", () => Results.Content(schedulePage, "text/html"));
+        app.MapGet("/events", (HttpRequest request) => Guid.TryParse(request.Query["edit"], out var id)
+            ? Results.Redirect($"/events/{id}#edit")
+            : Results.Content(schedulePage, "text/html"));
         app.MapGet("/events/{id:guid}", async (Guid id, HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {
             await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at, revision, description, reserved_slots, roster_mission, roster_title, slot_gate, unlock_at FROM gc.community_events WHERE id=$1");

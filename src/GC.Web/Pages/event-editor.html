@@ -1,13 +1,16 @@
 <dialog id="editor" aria-labelledby="editor-title"><form id="event-form">
 <h2 id="editor-title">Create event</h2>
+<div class="editor-fields">
 <label>Title<input name="title" required maxlength="120"></label>
 <label>Event type<input name="kind" required maxlength="48" list="kinds"></label>
+</div>
 <datalist id="kinds"><option>Operation</option><option>Training</option><option>Community</option></datalist>
 <label>Description<textarea name="description" rows="5" maxlength="4000"></textarea></label>
 <fieldset><legend id="zone"></legend>
+<div class="editor-fields">
 <label>Starts<input name="startsAt" type="datetime-local" required></label>
-<label>Ends<input name="endsAt" type="datetime-local" required></label></fieldset>
-<label>Mission<select id="roster-mission" required><option value="">Loading missions…</option></select></label>
+<label>Ends<input name="endsAt" type="datetime-local" required></label></div></fieldset>
+<label>Mission<select id="roster-mission" required><option value="">Loading missionsâ€¦</option></select></label>
 <fieldset id="roster-access" hidden><legend>Slot reservations</legend>
 <label>Status<select id="slot-gate"><option value="locked">Locked</option><option value="open">Open</option><option value="scheduled">Scheduled unlock</option></select></label>
 <label id="unlock-field" hidden>Unlock at<input id="unlock-at" type="datetime-local"></label>

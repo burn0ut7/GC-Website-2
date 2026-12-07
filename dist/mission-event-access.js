@@ -36,7 +36,7 @@ export async function showMissionEvents(missionId) {
           await showMissionEvents(missionId);
         };
         const edit=document.createElement('a');
-        edit.href='/events?edit='+event.id;
+        edit.href='/events/'+event.id+'#edit';
         edit.textContent='Edit unlock time';
         row.append(button,' · ',edit);
       }
