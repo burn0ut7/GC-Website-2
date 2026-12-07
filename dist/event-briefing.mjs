@@ -1,6 +1,24 @@
 import {briefingColorPicker} from './briefing-color.mjs';
 import {nativeMarkers, woodyMarkers, groupMarkers, markerIcon} from './playback-marker-icons.mjs';
 
+import {woodyPaths} from './briefing-woody-paths.mjs';
+
+const cachedPaths=new Map();
+function drawWoodySymbol(ctx,marker,icon,size) {
+  if(!icon?.url.startsWith('/icons/woody/') || !Object.hasOwn(woodyPaths,marker.iconName)) return false;
+  const [x,y,width,height,outline]=woodyPaths[marker.iconName];
+  let path=cachedPaths.get(marker.iconName);
+  if(!path) {path=new Path2D(outline);cachedPaths.set(marker.iconName,path);}
+  // Use the visible artwork as the footprint; the source atlas tiles have uneven padding.
+  const scale=size/Math.max(width,height);
+  if(scale>0) {
+    ctx.scale(scale,scale);
+    ctx.translate(-x-(width-1)/2,-y-(height-1)/2);
+    ctx.fill(path,'evenodd');
+  }
+  return true;
+}
+
 const nativeSet='UI/Textures/Icons/icons_mapMarkersUI.imageset';
 const woodySet='imagesets/Soviet_Tactical_Graphics.imageset';
 const byId=id=>document.getElementById(id);
@@ -32,7 +50,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     setState({markers:[...data.initialMarkers,...data.markers,...(anchor?[anchor]:[])],
       shapes:[...data.initialShapes,...data.shapes,...(draft?[{...draft,points:hover?[...draft.points,...hover]:draft.points,
         lineColor:draft.closed?draft.fillColor:draft.lineColor,width:draft.closed?2:draft.width}]:[])],
-      markersAvailable:true,drawingsAvailable:true,drawSelection});
+      markersAvailable:true,drawingsAvailable:true,drawSelection,drawMarker:drawWoodySymbol});
   }
   function changed(updateList=true) {
     dirty=true;

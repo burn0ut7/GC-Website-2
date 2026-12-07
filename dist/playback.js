@@ -811,49 +811,12 @@ function drawRecordedMap() {
     const {x,y,w:size,h:markerHeight}=markerBounds(marker);
     const p=[x,y];
     const icon = markerIcon(marker) ?? actorIcon(marker);
-    const soviet = sovietMarker(marker);
-    const image = iconImage(icon);
     ctx.save();
     ctx.translate(...p);
     ctx.rotate((marker.rotation * Math.PI) / 180);
     ctx.strokeStyle = mapColor(marker.color);
     ctx.fillStyle = mapColor(marker.color);
-    if (soviet && !icon) {
-      drawSovietMarker(ctx, soviet, size);
-    } else if (image) {
-      // Tint only the icon's alpha; never paint over the existing map canvas.
-      const key = icon.url + ":" + marker.color;
-      let glyph = mapGlyphs.get(key);
-      if (!glyph) {
-        glyph = document.createElement("canvas");
-        glyph.width = image.naturalWidth;
-        glyph.height = image.naturalHeight;
-        const paint = glyph.getContext("2d");
-        paint.drawImage(image, 0, 0);
-        paint.globalCompositeOperation = "source-in";
-        paint.fillStyle = mapColor(marker.color);
-        paint.fillRect(0, 0, glyph.width, glyph.height);
-        if (mapGlyphs.size >= 1024)
-          mapGlyphs.delete(mapGlyphs.keys().next().value);
-        mapGlyphs.set(key, glyph);
-      }
-      ctx.drawImage(
-        glyph,
-        -size / 2,
-        -markerHeight / 2,
-        size,
-        markerHeight,
-      );
-    } else {
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, -8);
-      ctx.lineTo(8, 0);
-      ctx.lineTo(0, 8);
-      ctx.lineTo(-8, 0);
-      ctx.closePath();
-      ctx.stroke();
-    }
+    if (!state.drawMarker?.(ctx, marker, icon, size)) drawRecordedSymbol(marker, icon, size, markerHeight);
     ctx.restore();
     if (marker.label) {
       ctx.save();
@@ -868,6 +831,47 @@ function drawRecordedMap() {
     }
   }
   state.drawSelection?.(ctx);
+}
+
+function drawRecordedSymbol(marker, icon, size, markerHeight) {
+  const image = iconImage(icon);
+  const soviet = sovietMarker(marker);
+  if (soviet && !icon) {
+    drawSovietMarker(ctx, soviet, size);
+  } else if (image) {
+    // Tint only the icon's alpha; never paint over the existing map canvas.
+    const key = icon.url + ":" + marker.color;
+    let glyph = mapGlyphs.get(key);
+    if (!glyph) {
+      glyph = document.createElement("canvas");
+      glyph.width = image.naturalWidth;
+      glyph.height = image.naturalHeight;
+      const paint = glyph.getContext("2d");
+      paint.drawImage(image, 0, 0);
+      paint.globalCompositeOperation = "source-in";
+      paint.fillStyle = mapColor(marker.color);
+      paint.fillRect(0, 0, glyph.width, glyph.height);
+      if (mapGlyphs.size >= 1024)
+        mapGlyphs.delete(mapGlyphs.keys().next().value);
+      mapGlyphs.set(key, glyph);
+    }
+    ctx.drawImage(
+      glyph,
+      -size / 2,
+      -markerHeight / 2,
+      size,
+      markerHeight,
+    );
+  } else {
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-8, 0);
+    ctx.closePath();
+    ctx.stroke();
+  }
 }
 
 function visible(actor) {
