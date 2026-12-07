@@ -100,14 +100,42 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   function symbol() {return {iconResource:symbols.selectedOptions[0].dataset.resource,iconName:symbols.value};}
   symbols.onchange=()=>{byId('symbolPreview').src=markerIcon(symbol()).url;};
   symbols.onchange();
+  const editPicker=byId('editMarker'),editLabel=byId('editLabel'),editRotation=byId('editRotation');
+  function editTargets() {return [...data.initialMarkers,...data.markers];}
+  function selectMarker() {
+    const marker=editTargets()[editPicker.selectedIndex];
+    editLabel.disabled=editRotation.disabled=!marker;
+    editLabel.value=marker?.label ?? '';
+    editRotation.value=marker?.rotation ?? 0;
+  }
+  function updateMarker(position) {
+    const marker=editTargets()[editPicker.selectedIndex];
+    if(!marker || !editRotation.reportValidity() || !Number.isFinite(editRotation.valueAsNumber)) return;
+    marker.label=editLabel.value;marker.rotation=editRotation.valueAsNumber;
+    if(position) marker.position=position;
+    if(marker.sourceKey) {
+      const edit={key:marker.sourceKey,label:marker.label,rotation:marker.rotation,position:marker.position};
+      data.markerEdits=(data.markerEdits||[]).filter(item=>item.key!==edit.key).concat(edit);
+    }
+    editPicker.selectedOptions[0].textContent=marker.label || marker.iconName;
+    changed();
+  }
+  editPicker.onchange=selectMarker;
+  editLabel.oninput=editRotation.oninput=()=>updateMarker();
   tool.onchange=()=>{
     const placing=tool.value==='marker',drawing=['line','area'].includes(tool.value);
+    const editing=tool.value==='edit';
+    byId('existingMarker').hidden=!editing;
+    if(editing) {
+      editPicker.replaceChildren(...editTargets().map(m=>new Option(m.label||m.iconName)));
+      selectMarker();
+    }
     byId('markerOptions').hidden=!placing;
     byId('strokeOptions').hidden=!drawing;
     byId('colorField').hidden=!placing;
     byId('strokeWidthField').hidden=tool.value!=='line';
     resetDraft();
-    byId('toolHint').textContent=placing?'Click the map to place a marker.':drawing?'Click each vertex. Press Enter to finish or Escape to cancel.':'';
+    byId('toolHint').textContent=editing?'Choose a marker to edit its label or rotation. Click the map to move it.':placing?'Click the map to place a marker.':drawing?'Click each vertex. Press Enter to finish or Escape to cancel.':'';
     canvas.style.cursor=tool.value==='pan'?'grab':'crosshair';
   };
   for(const slot of data.slots.filter(s=>s.index!==data.commander)) {
@@ -120,12 +148,13 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     if(!list.value) return;
     (list.value[0]==='m'?data.markers:data.shapes).splice(Number(list.value.slice(1)),1);
     changed();
+    if(tool.value==='edit') tool.onchange();
   };
   save.onclick=async()=>{
     if(busy || gesture!==null || draft) return;
     lock(true);
     try {
-      await write('',{markers:data.markers,shapes:data.shapes,grants:data.grants});
+      await write('',{markers:data.markers,shapes:data.shapes,grants:data.grants,markerEdits:data.markerEdits||[]});
       dirty=false;save.disabled=true;status.textContent='Briefing saved';
     } catch(error) {status.textContent=error.message;}
     finally {lock(false);}
@@ -171,7 +200,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
     e.preventDefault();
   });
   capture('pointerdown',e=>{
-    if(e.button!==0 || [...tools.querySelectorAll('input[type="number"]')].some(el=>!el.reportValidity())) return;
+    if(e.button!==0 || [...tools.querySelectorAll('input[type="number"]')].some(el=>!el.closest('[hidden]') && !el.reportValidity())) return;
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     gesture=e.pointerId;
@@ -180,6 +209,7 @@ export async function openBriefing({canvas,world,setState,loadTerrain}) {
   capture('pointerup',e=>{
     if(gesture!==e.pointerId) return;
     gesture=null;
+    if(tool.value==='edit'){updateMarker(locationAt(e));return;}
     if(tool.value==='marker'){
       data.markers.push({...symbol(),position:locationAt(e),label:byId('markerLabel').value,
         rotation:byId('markerRotation').valueAsNumber,size:byId('markerSize').valueAsNumber,minSize:0,

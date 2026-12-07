@@ -12,20 +12,39 @@ namespace GC.Web;
 internal static class EventBriefings
 {
     internal sealed record Slot(int Index, string Faction, string Name, string Callsign);
-    internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes)
+    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position);
+    internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes, MarkerEdit[]? MarkerEdits=null)
     {
         internal static readonly Board Empty = new(0,null,[],[],[]);
     }
     internal sealed record Mark(string IconResource,string IconName,string Label,double[] Position,double Rotation,
         double Size,double MinSize,bool WorldScale,long Color);
     internal sealed record Stroke(string Source,double[] Points,double Width,bool WorldWidth,bool Closed,bool Inverted,long LineColor,long FillColor);
-    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,int[] Grants);
+    internal sealed record Edit(Guid MissionId,int EventRevision,int Revision,string Faction,Mark[] Markers,Stroke[] Shapes,int[] Grants,MarkerEdit[]? MarkerEdits=null);
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
     private sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
         int Mine,bool Staff,JsonObject Boards,JsonArray? Initial)
     {
         internal IEnumerable<string> Factions => Slots.Select(s=>s.Faction).Where(f=>f.Length>0).Distinct();
+        internal IEnumerable<JsonObject> Seed(string faction) =>
+            Initial?.OfType<JsonObject>().Where(x=>x["factions"] is JsonArray keys &&
+                (keys.Count==0 || keys.Any(k=>(string?)k==faction))) ?? [];
+
+        internal Dictionary<string,JsonObject> SeedMarkers(string faction)
+        {
+            var result=new Dictionary<string,JsonObject>();
+            foreach(var entry in Seed(faction).Where(x=>(string?)x["kind"]=="marker"))
+            {
+                if(entry["item"] is not JsonObject item) continue;
+                var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(item.ToJsonString())));
+                var key=hash;
+                for(var duplicate=1;result.ContainsKey(key);duplicate++) key=hash+"-"+duplicate;
+                result.Add(key,item.DeepClone().AsObject());
+            }
+            return result;
+        }
         internal Board Get(string faction) => Boards[faction]?.Deserialize<Board>(JsonSerializerOptions.Web) ?? Board.Empty;
         internal int? Commander(string faction) => CatalogCommander(faction) ?? Get(faction).Commander;
         internal int? CatalogCommander(string faction)
@@ -106,14 +125,22 @@ internal static class EventBriefings
             faction??=factions.FirstOrDefault(context.CanEdit) ?? factions.FirstOrDefault();
             if(faction==null || !factions.Contains(faction)) return Results.Forbid();
             var board=context.Get(faction);
-            var seed=context.Initial?.OfType<JsonObject>().Where(x=>x["factions"] is JsonArray keys &&
-                (keys.Count==0 || keys.Any(k=>(string?)k==faction))).ToArray() ?? [];
+            var markers=context.SeedMarkers(faction);
+            foreach(var (key,marker) in markers) marker["sourceKey"]=key;
+            var edits=(board.MarkerEdits??[]).Where(e=>markers.ContainsKey(e.Key)).ToArray();
+            foreach(var edit in edits)
+            {
+                var marker=markers[edit.Key];
+                marker["label"]=edit.Label;
+                marker["rotation"]=edit.Rotation;
+                marker["position"]=JsonSerializer.SerializeToNode(edit.Position);
+            }
             return Results.Ok(new {context.MissionId,context.Title,eventRevision=context.Revision,context.World,context.Terrain,
                 faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
                 slots=context.Slots.Where(s=>s.Faction==faction), board.Revision,board.Markers,board.Shapes,
                 grants=context.CanEdit(faction)?board.Grants:[],initialAvailable=context.Initial!=null,
-                initialMarkers=seed.Where(x=>(string?)x["kind"]=="marker").Select(x=>x["item"]),
-                initialShapes=seed.Where(x=>(string?)x["kind"]=="shape").Select(x=>x["item"])});
+                initialMarkers=markers.Values,markerEdits=context.CanEdit(faction)?edits:[],
+                initialShapes=context.Seed(faction).Where(x=>(string?)x["kind"]=="shape").Select(x=>x["item"])});
         }).RequireAuthorization();
         app.MapPut("/api/events/{id:guid}/briefing", (Guid id,Edit edit,HttpContext http,[FromServices] NpgsqlDataSource db,
             IAuthorizationService auth,IAntiforgery csrf)=>Save(http,id,db,auth,csrf,edit,null)).RequireAuthorization()
@@ -160,6 +187,15 @@ internal static class EventBriefings
         if(edit!=null)
         {
             if(!Valid(edit,c)) return Results.BadRequest(new {error="Invalid briefing or slot grant."});
+            if(edit.MarkerEdits is {} edits)
+            {
+                var validKeys=c.SeedMarkers(faction).Keys.ToHashSet();
+                if(edits.Length>512 || edits.Any(m=>m==null || !validKeys.Remove(m.Key) ||
+                    m.Label is not {Length:<=160} || m.Rotation is < -360 or > 360 ||
+                    m.Position is not {Length:3} || m.Position.Any(v=>!double.IsFinite(v)||Math.Abs(v)>1_000_000)))
+                    return Results.BadRequest(new {error="Mission marker changed or is invalid. Reload and try again."});
+                board=board with {MarkerEdits=edits};
+            }
             board=board with {Markers=edit.Markers,Shapes=edit.Shapes,Grants=edit.Grants.Distinct().ToArray()};
         }
         else

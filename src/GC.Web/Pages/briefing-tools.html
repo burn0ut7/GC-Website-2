@@ -4,7 +4,12 @@
 <label>Faction <select id="briefingFaction"></select></label>
 <p id="briefingStatus" role="status">Loading briefing…</p>
 <div id="authorTools" hidden>
-<label>Map tool <select id="briefingTool"><option value="pan">Pan and inspect</option><option value="marker">Place marker</option><option value="line">Draw line</option><option value="area">Draw area</option></select></label>
+<label>Map tool <select id="briefingTool"><option value="pan">Pan and inspect</option><option value="marker">Place marker</option><option value="edit">Edit existing marker</option><option value="line">Draw line</option><option value="area">Draw area</option></select></label>
+<div id="existingMarker" hidden>
+<label>Marker <select id="editMarker"></select></label>
+<label>Label <input id="editLabel" maxlength="160"></label>
+<label>Rotation (°) <input id="editRotation" type="number" min="-360" max="360" step="any"></label>
+</div>
 <div id="markerOptions" hidden>
 <label>Symbol <select id="briefingSymbol"></select></label>
 <img id="symbolPreview" width="40" height="40" alt="">
