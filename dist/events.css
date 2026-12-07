@@ -3,7 +3,7 @@
 .event-heading,.event-row a{justify-content:space-between}
 .event-heading h1,#next h2,.event-row p{margin:0}
 #next{margin:2rem 0;padding:1.5rem clamp(1rem,3vw,2.5rem);background:var(--panel);border-left:3px solid var(--accent)}
-.event-label,.event-row small,legend,.back{color:var(--muted)}
+.event-label,.event-row small,legend{color:var(--muted)}
 .event-label,.event-row small{font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 #next h2{margin:.5rem 0;font-size:clamp(25px,4vw,44px)}
 #next{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:center;padding-block:clamp(1.5rem,4vw,4rem)}
@@ -17,10 +17,9 @@
 .event-row strong,#next h2,.site-page h1{overflow-wrap:anywhere}
 .event-row strong{font-size:1.25rem}
 .event-row time{color:var(--muted);text-align:right}
-.event-row a:hover strong,#next a:hover,.back:hover{text-decoration:underline}
+.event-row a:hover strong,#next a:hover{text-decoration:underline}
 #live,#upcoming,#past,#status{margin-top:2rem}
 #past summary{cursor:pointer;width:fit-content;margin-bottom:1rem}
-.back{display:inline-block;margin-bottom:1rem}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);box-sizing:border-box;width:min(64rem,96vw);max-width:96vw;padding:clamp(1.25rem,3vw,2.75rem);max-height:94dvh;overflow:auto}
 dialog::backdrop{background:#0009}
 dialog label{display:grid;gap:.3rem;margin-bottom:1rem}
