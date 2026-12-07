@@ -67,6 +67,8 @@ internal static class RosterMetadata
                 slot["callsign"] = callsign;
                 if (slot["squadOrder"] is null && info?["squadOrder"] is JsonValue order)
                     slot["squadOrder"] = order.DeepClone();
+                if (slot["platoonName"] is null && info?["platoonName"] is JsonValue platoon)
+                    slot["platoonName"] = platoon.DeepClone();
                 slot["groupDescription"] = Label(slot["groupDescription"], Text(info?["description"]));
             }
         }

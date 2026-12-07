@@ -52,6 +52,13 @@ def blocks(text, pattern):
 def resource_path(resource):
     return resource.partition("}")[2]
 
+def platoon_name(data):
+    platoon = field(data, "m_iGC_CallsignPlatoon")
+    company = field(data, "m_iGC_CallsignCompany")
+    if not platoon.isdecimal(): return ""
+    prefix = f"Company {int(company)+1} · " if company.isdecimal() else ""
+    return f"{prefix}Platoon {int(platoon)+1}"
+
 def faction_colors(units, files):
     # Resource patches can override individual fields while inheriting the base color.
     configs = defaultdict(list)
@@ -118,6 +125,7 @@ def build(args):
                         entries[m[2]] = field(item,"m_sCallsign") or entries.get(m[2],"")
         factions[key] = (fmt, [list(entries.values()) for entries in values.values()])
 
+    capture = json.loads(Path(__file__).with_name("roster-lobby-capture.json").read_text(encoding="utf-8"))
     published = {}
     icons = {}
     for path in missions.paths:
@@ -192,9 +200,12 @@ def build(args):
                         callsign = translate(fmt)
                         for j,value in enumerate(parts,1): callsign = callsign.replace("%"+str(j),value)
             detail = {k:v for k,v in (("callsign",translate(callsign)),("description",translate(description))) if v}
-            if detail:
-                key = "\n".join([world.upper().split("}")[0].lstrip("{"),faction,group,*prefabs])
-                published[hashlib.sha256(key.encode()).hexdigest()] = detail
+            platoon = platoon_name(data)
+            if platoon: detail["platoonName"] = platoon
+            key = "\n".join([world.upper().split("}")[0].lstrip("{"),faction,group,*prefabs])
+            fingerprint = hashlib.sha256(key.encode()).hexdigest()
+            detail.update(capture.get(fingerprint, {}))
+            if detail: published[fingerprint] = detail
     args.output.write_text(json.dumps({"labels":labels,"factionColors":faction_colors(units,args.faction_configs),"groups":published,"icons":{k:v for k,v in icons.items() if v}},ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
     print(len(published),"matched groups;",len(labels),"English labels")
     for tree in (missions,units):

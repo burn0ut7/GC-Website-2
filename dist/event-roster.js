@@ -105,21 +105,33 @@ function render() {
     choices.append(button);
   }
   const cards = document.createElement('div');
-  cards.className = 'roster-groups';
+  cards.className = 'roster-platoons';
   const selectedColor = factions.get(selectedFaction)?.color;
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
   const squads = Array.from(factions.get(selectedFaction)?.groups.values() || []);
   if (squads.every(members => Number.isInteger(members[0].slot.squadOrder)))
     squads.sort((a,b) => a[0].slot.squadOrder - b[0].slot.squadOrder);
+  const grids = new Map();
+  const hasPlatoons = squads.some(members => members[0].slot.platoonName);
   for (const members of squads) {
     const {slot} = members[0];
+    const platoon = slot.platoonName || '';
+    if (!grids.has(platoon)) {
+      const section = document.createElement('div');
+      if (hasPlatoons) section.append(node('h3',platoon || 'Other squads'));
+      const grid = document.createElement('div');
+      grid.className = 'roster-groups';
+      section.append(grid);
+      grids.set(platoon,grid);
+      cards.append(section);
+    }
     const card = document.createElement('section');
     card.className = 'roster-group';
     const heading = document.createElement('div');
     heading.className = 'event-heading';
     const name = slot.callsign || slot.group || 'Ungrouped slots';
-    heading.append(node('h3',name));
+    heading.append(node(hasPlatoons ? 'h4' : 'h3',name));
     if (state.canManage) heading.append(lockButton('squad',members[0].index,slot.squadLocked,name));
     else if (slot.squadLocked) heading.append(node('small','Squad locked'));
     card.append(heading);
@@ -128,7 +140,7 @@ function render() {
     list.className = 'mission-roster';
     for (const {slot,index} of members) list.append(slotRow(slot,index,mine));
     card.append(list);
-    cards.append(card);
+    grids.get(platoon).append(card);
   }
   const header = document.createElement('div');
   header.className = 'event-heading';

@@ -1,0 +1,101 @@
+{
+  "6bb0bac80c2bf6c9097f21678ffcf82367b2c7f56f4b285ec9babdabfbfdab70": {
+    "squadOrder": 0,
+    "callsign": "211",
+    "platoonName": "1st VDV Platoon"
+  },
+  "29c191ee54e23f359ae9dc624439901159b95ca030a910d0e818ecfd2adfb141": {
+    "squadOrder": 1,
+    "callsign": "212",
+    "platoonName": "1st VDV Platoon"
+  },
+  "fcb5f0227f36ea3be9dcad1ac1782f3146282e38f3d9141d2ba4721428c5ec5b": {
+    "squadOrder": 2,
+    "callsign": "213",
+    "platoonName": "1st VDV Platoon"
+  },
+  "593a77699137d7499c7ba616a15c623b5da96ee164abfc8262b1d3079476fb2b": {
+    "squadOrder": 3,
+    "callsign": "214",
+    "previousCallsign": "214 HQ",
+    "platoonName": "1st VDV Platoon"
+  },
+  "c74f7b8cefb5d7f7ebcf3f904728af85cc0fec3c5f5660840d7f1bc1936aef82": {
+    "squadOrder": 4,
+    "callsign": "215",
+    "platoonName": "2nd VDV Platoon"
+  },
+  "149c5527b855ba9124a7161e21d03e5d1255484cd7d5e5a164ba9af4f3350e06": {
+    "squadOrder": 5,
+    "callsign": "216",
+    "platoonName": "2nd VDV Platoon"
+  },
+  "9f07096b56e130c12682037eb2eba982c3bf222c6bcc31dcefcb954a7297c578": {
+    "squadOrder": 6,
+    "callsign": "217",
+    "previousCallsign": "217 HQ",
+    "platoonName": "2nd VDV Platoon"
+  },
+  "7aeb7b9f53d5d01b232941eef1c40f88eb2d159f4b8c64ac497c6b929f15363e": {
+    "squadOrder": 7,
+    "callsign": "218",
+    "previousCallsign": "217",
+    "platoonName": "2nd VDV Platoon"
+  },
+  "10e1762e0e61a1b9a356e507e0671e001e96be0f1745c03fd4410383d5f2655f": {
+    "squadOrder": 8,
+    "callsign": "471",
+    "platoonName": "BRDM Platoon"
+  },
+  "b2832ad5ae7ea273a96edeb61d4528cdb01a7e7bb850291ff94290ef0a2ca4b5": {
+    "squadOrder": 9,
+    "callsign": "472",
+    "platoonName": "BRDM Platoon"
+  },
+  "c9f8e26c57b4a27a964b2150b3b4bd475e268c7077375afa757d32d20b714685": {
+    "squadOrder": 10,
+    "callsign": "473",
+    "platoonName": "BRDM Platoon"
+  },
+  "278d10afdd2438190ad4aa4ab3cb2470ca086477c2715186160aa0425415721b": {
+    "squadOrder": 11,
+    "callsign": "215 (HQ)",
+    "previousCallsign": "214",
+    "platoonName": "2nd VDV Platoon"
+  },
+  "98a4d8796122f07bf0a36315d3ca30c56ba14d026f874aebd9235efeffe0c80e": {
+    "squadOrder": 12,
+    "callsign": "211 (HQ)",
+    "previousCallsign": "211 HQ",
+    "platoonName": "1st VDV Platoon"
+  },
+  "0bdbfac5c7d6cf86176cc1b0f676c7c01cd1696ba55b2b6cf383eb5025a3acb4": {
+    "squadOrder": 13,
+    "callsign": "210",
+    "platoonName": "Company HQ"
+  },
+  "b005c295747ef47367b22af85b900206363db70036071768cea6f38ee3b6d4a2": {
+    "squadOrder": 0,
+    "callsign": "2 Alpha",
+    "previousCallsign": "21 Alpha",
+    "platoonName": "2 Platoon"
+  },
+  "51d6980328e67bb9abfcfb736a8bd151731db2ea537d7f0b47dc5ec0e1be551f": {
+    "squadOrder": 1,
+    "callsign": "2 Bravo",
+    "previousCallsign": "21 Bravo",
+    "platoonName": "2 Platoon"
+  },
+  "118c7c403e437ff0730290356d80148120073328359494b4ed1c96071f52f0eb": {
+    "squadOrder": 2,
+    "callsign": "2 Charlie",
+    "previousCallsign": "21 Charlie",
+    "platoonName": "2 Platoon"
+  },
+  "7faf4e70b7e3390763fbbc3ff8442b85f36964a787bc0b047416b88dd26cfc90": {
+    "squadOrder": 3,
+    "callsign": "2",
+    "previousCallsign": "21 HQ",
+    "platoonName": "2 Platoon"
+  }
+}
