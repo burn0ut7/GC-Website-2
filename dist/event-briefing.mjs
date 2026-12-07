@@ -4,9 +4,13 @@ import {nativeMarkers, woodyMarkers, groupMarkers, markerIcon} from './playback-
 import {woodyPaths} from './briefing-woody-paths.mjs';
 
 const cachedPaths=new Map();
+function vectorBounds(marker,icon) {
+  return icon?.url.startsWith('/icons/woody/') && woodyPaths[marker.iconName];
+}
 function drawWoodySymbol(ctx,marker,icon,size) {
-  if(!icon?.url.startsWith('/icons/woody/') || !Object.hasOwn(woodyPaths,marker.iconName)) return false;
-  const [x,y,width,height,outline]=woodyPaths[marker.iconName];
+  const bounds=vectorBounds(marker,icon);
+  if(!bounds) return false;
+  const [x,y,width,height,outline]=bounds;
   let path=cachedPaths.get(marker.iconName);
   if(!path) {path=new Path2D(outline);cachedPaths.set(marker.iconName,path);}
   // Use the visible artwork as the footprint; the source atlas tiles have uneven padding.
@@ -38,6 +42,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
     data=await response.json();
   } catch(error) {status.textContent=error.message;return;}
+  const missionMarkers=new WeakSet(data.initialMarkers);
   let drag=null;
   let dirty=false,busy=false,draft=null,hover=null,selected=null,stroke=null,modifier=null,geometry=null;
   const list=byId('placedItems'),popup=byId('mapOptions');
@@ -51,7 +56,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     setState({markers:[...data.initialMarkers,...data.markers],
       shapes:[...data.initialShapes,...data.shapes,...(draft?[{...draft,points:hover?[...draft.points,...hover]:draft.points,
         lineColor:draft.closed?draft.fillColor:draft.lineColor,width:draft.closed?2:draft.width}]:[])],
-      markersAvailable:true,drawingsAvailable:true,drawSelection,drawMarker:drawWoodySymbol});
+      markersAvailable:true,drawingsAvailable:true,drawSelection,missionMarkers,vectorBounds,drawMarker:drawWoodySymbol});
   }
   function changed(updateList=true) {
     dirty=true;
@@ -331,32 +336,45 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   // Handles are projected from the same bounds that draw the marker, including world scaling.
   function handles(marker) {
     const {x,y,w,h}=markerBounds(marker),angle=marker.rotation*Math.PI/180;
-    const right=Math.max(12,w/2)+4,top=-Math.max(12,h/2)-4;
-    const project=(dx,dy)=>[x+dx*Math.cos(angle)-dy*Math.sin(angle),y+dx*Math.sin(angle)+dy*Math.cos(angle)];
-    return {x,y,right,top,angle,resize:project(right,-top),rotate:project(0,top-22)};
+    return {x,y,rx:Math.max(10,w/2+4),ry:Math.max(10,h/2+4),angle,w,h};
   }
   function drawSelection(ctx) {
-    const marker=selected;
-    if(!marker) return;
-    const h=handles(marker);
-    ctx.save();ctx.translate(h.x,h.y);ctx.rotate(h.angle);
+    if(!selected) return;
+    const {x,y,rx,ry,angle}=handles(selected);
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);
     ctx.strokeStyle='#e5efcc';ctx.fillStyle='#28361f';ctx.lineWidth=1.5;
-    ctx.strokeRect(-h.right,h.top,h.right*2,-h.top*2);
-    ctx.beginPath();ctx.moveTo(0,h.top);ctx.lineTo(0,h.top-22);ctx.stroke();
-    ctx.beginPath();ctx.arc(0,h.top-22,6,0,Math.PI*2);ctx.fill();ctx.stroke();
-    ctx.fillRect(h.right-5,-h.top-5,10,10);ctx.strokeRect(h.right-5,-h.top-5,10,10);
+    ctx.strokeRect(-rx,-ry,2*rx,2*ry);
+    ctx.beginPath();ctx.moveTo(0,-ry);ctx.lineTo(0,-ry-22);ctx.stroke();
+    ctx.beginPath();ctx.arc(0,-ry-22,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+    for(const sx of [-1,0,1]) for(const sy of [-1,0,1]) {
+      if(!sx && !sy) continue;
+      ctx.fillRect(sx*rx-3,sy*ry-3,6,6);ctx.strokeRect(sx*rx-3,sy*ry-3,6,6);
+    }
     ctx.restore();
   }
   function handleAt(x,y) {
-    const marker=selected;
-    if(!marker) return null;
-    const h=handles(marker);
-    for(const kind of ['resize','rotate']) {
-      const [hx,hy]=h[kind];
-      if(Math.hypot(x-hx,y-hy)<=10) return {kind,x:h.x,y:h.y,size:marker.size,rotation:marker.rotation,
-        radius:Math.hypot(x-h.x,y-h.y),angle:Math.atan2(y-h.y,x-h.x)};
+    if(!selected) return null;
+    const h=handles(selected),dx=x-h.x,dy=y-h.y;
+    const cos=Math.cos(h.angle),sin=Math.sin(h.angle);
+    const u=dx*cos+dy*sin,v=dy*cos-dx*sin;
+    if(Math.hypot(u,v+h.ry+22)<=8)
+      return {kind:'rotate',x:h.x,y:h.y,angle:Math.atan2(dy,dx),rotation:selected.rotation,cursor:'grab'};
+    if(Math.abs(u)>h.rx+5 || Math.abs(v)>h.ry+5) return null;
+    const sx=Math.abs(Math.abs(u)-h.rx)<=5?Math.sign(u):0;
+    const sy=Math.abs(Math.abs(v)-h.ry)<=5?Math.sign(v):0;
+    if(!sx && !sy) return null;
+    const ax=sx*h.w/2,ay=sy*h.h/2;
+    const vx=ax*cos-ay*sin,vy=ax*sin+ay*cos;
+    const axis=(Math.round(Math.atan2(vy,vx)/(Math.PI/4))+8)%4;
+    return {kind:'resize',x,y,vx,vy,size:selected.size,cursor:['ew-resize','nwse-resize','ns-resize','nesw-resize'][axis]};
+  }
+  function applyTransform(e) {
+    const dx=e.offsetX-transform.x,dy=e.offsetY-transform.y;
+    if(transform.kind==='rotate') rotate(transform.rotation+(Math.atan2(dy,dx)-transform.angle)*180/Math.PI);
+    else {
+      const {vx,vy,size}=transform;
+      resizeMarker(size*(1+(dx*vx+dy*vy)/Math.max(0.0001,vx*vx+vy*vy)));
     }
-    return null;
   }
   function markerHit(x,y,markers=data.markers) {
     for(let i=markers.length-1;i>=0;i--) {
@@ -411,9 +429,9 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   canvas.addEventListener('pointerdown',e=>{
     if(busy || e.isPrimary===false || e.button!==0) return;
     const key=e.ctrlKey?'Control':e.shiftKey?'Shift':null;
-    transform=e.altKey && !key && handleAt(e.offsetX,e.offsetY);
+    transform=!key && handleAt(e.offsetX,e.offsetY);
     drewWithPointer=false;
-    if(transform) canvas.style.cursor=transform.kind==='resize'?'nwse-resize':'grabbing';
+    if(transform) canvas.style.cursor=transform.kind==='resize'?transform.cursor:'grabbing';
     else if(key) {
       if(!draft || draft.closed!==(key==='Control')) startStroke(locationAt(e),key==='Control',key);
       else addVertex(e);
@@ -432,14 +450,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   },true);
   canvas.addEventListener('pointermove',e=>{
     if(drag && capture===e.pointerId) moveItem(e);
-    else if(transform && capture===e.pointerId) {
-      const dx=e.offsetX-transform.x,dy=e.offsetY-transform.y;
-      if(transform.kind==='resize') resizeMarker(transform.size*Math.hypot(dx,dy)/transform.radius);
-      else rotate(transform.rotation+(Math.atan2(dy,dx)-transform.angle)*180/Math.PI);
-    } else if(capture===null) {
-      const target=e.altKey && handleAt(e.offsetX,e.offsetY);
-      canvas.style.cursor=target?(target.kind==='resize'?'nwse-resize':'grab'):'';
-    }
+    else if(transform && capture===e.pointerId) applyTransform(e);
+    else if(capture===null) canvas.style.cursor=handleAt(e.offsetX,e.offsetY)?.cursor || '';
     if(draft && (capture===e.pointerId || !e.buttons)) {
       hover=point(e);
       const p=screen([draft.points.at(-2),0,draft.points.at(-1)]);
@@ -457,6 +469,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       if(!drag.moved && type==='pointerup' && selected) revealMarker?.(selected,popup);
       drag=null;
     }
+    if(type==='pointerup' && transform && capture===e.pointerId) applyTransform(e);
     transform=null;canvas.style.cursor='';
     if(capture===e.pointerId){capture=null;e.stopImmediatePropagation();}
   },true);

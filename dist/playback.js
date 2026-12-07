@@ -776,11 +776,40 @@ function renderMapFactions() {
 }
 let mapCoverageState;
 let briefingState = null;
+const artworkCrops = new WeakMap();
+function artworkCrop(image) {
+  if (artworkCrops.has(image)) return artworkCrops.get(image);
+  const buffer=document.createElement("canvas");
+  const w=buffer.width=image.naturalWidth, h=buffer.height=image.naturalHeight;
+  const ink=buffer.getContext("2d");
+  ink.drawImage(image,0,0);
+  const pixels=ink.getImageData(0,0,w,h).data;
+  let left=w,top=h,right=-1,bottom=-1;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    if(!pixels[(y*w+x)*4+3]) continue;
+    left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+  }
+  const crop=right>=0?[left,top,right-left+1,bottom-top+1]:[0,0,w,h];
+  artworkCrops.set(image,crop);
+  return crop;
+}
 function markerBounds(marker) {
   const [x,y]=screen(marker.position);
-  const w=Math.min(2048,Math.max(marker.minSize ?? 0,marker.size*(marker.worldScale?view.scale:1)));
-  const image=iconImage(markerIcon(marker) ?? actorIcon(marker));
-  return {x,y,w,h:image?w*image.naturalHeight/image.naturalWidth:w};
+  const size=Math.min(2048,Math.max(marker.minSize ?? 0,marker.size*(marker.worldScale?view.scale:1)));
+  const icon=markerIcon(marker) ?? actorIcon(marker);
+  const image=iconImage(icon);
+  if(briefingState && !briefingState.missionMarkers.has(marker)) {
+    const vector=briefingState.vectorBounds(marker,icon);
+    if(vector) {
+      const [, ,w,h]=vector, scale=size/Math.max(w,h);
+      return {x,y,w:w*scale,h:h*scale,size};
+    }
+    if(image) {
+      const crop=artworkCrop(image),scale=size/image.naturalWidth;
+      return {x,y,w:crop[2]*scale,h:crop[3]*scale,size,crop};
+    }
+  }
+  return {x,y,w:size,h:image?size*image.naturalHeight/image.naturalWidth:size,size};
 }
 function revealBriefingMarker(marker,panel) {
   const bounds=markerBounds(marker),map=canvas.getBoundingClientRect(),inspector=panel.getBoundingClientRect();
@@ -808,7 +837,7 @@ function drawRecordedMap() {
     drawMapShapes(ctx, state.shapes, screen, view.scale, width, height);
   if (!checked("mapMarkers")) return;
   for (const marker of state.markers) {
-    const {x,y,w:size,h:markerHeight}=markerBounds(marker);
+    const {x,y,w,h:markerHeight,size,crop}=markerBounds(marker);
     const p=[x,y];
     const icon = markerIcon(marker) ?? actorIcon(marker);
     ctx.save();
@@ -816,7 +845,7 @@ function drawRecordedMap() {
     ctx.rotate((marker.rotation * Math.PI) / 180);
     ctx.strokeStyle = mapColor(marker.color);
     ctx.fillStyle = mapColor(marker.color);
-    if (!state.drawMarker?.(ctx, marker, icon, size)) drawRecordedSymbol(marker, icon, size, markerHeight);
+    if (!state.drawMarker?.(ctx, marker, icon, size)) drawRecordedSymbol(marker, icon, w, markerHeight, crop);
     ctx.restore();
     if (marker.label) {
       ctx.save();
@@ -833,7 +862,7 @@ function drawRecordedMap() {
   state.drawSelection?.(ctx);
 }
 
-function drawRecordedSymbol(marker, icon, size, markerHeight) {
+function drawRecordedSymbol(marker, icon, size, markerHeight, crop) {
   const image = iconImage(icon);
   const soviet = sovietMarker(marker);
   if (soviet && !icon) {
@@ -855,7 +884,8 @@ function drawRecordedSymbol(marker, icon, size, markerHeight) {
         mapGlyphs.delete(mapGlyphs.keys().next().value);
       mapGlyphs.set(key, glyph);
     }
-    ctx.drawImage(
+    if(crop) ctx.drawImage(glyph,...crop,-size/2,-markerHeight/2,size,markerHeight);
+    else ctx.drawImage(
       glyph,
       -size / 2,
       -markerHeight / 2,
