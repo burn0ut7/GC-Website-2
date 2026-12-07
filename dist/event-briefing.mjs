@@ -38,7 +38,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
     data=await response.json();
   } catch(error) {status.textContent=error.message;return;}
-  let dirty=false,busy=false,draft=null,hover=null,anchor=null,selected=null,stroke=null,modifier=null,geometry=null;
+  let dirty=false,busy=false,draft=null,hover=null,selected=null,stroke=null,modifier=null,geometry=null;
   const list=byId('placedItems'),popup=byId('mapOptions');
   byId('briefingMission').textContent=data.title;
   byId('briefingFaction').textContent=data.factionName || data.faction;
@@ -47,7 +47,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     : 'Mission marker metadata unavailable';
   status.textContent=initialText+(data.canEdit?'':' · View only');
   function preview() {
-    setState({markers:[...data.initialMarkers,...data.markers,...(anchor?[anchor]:[])],
+    setState({markers:[...data.initialMarkers,...data.markers],
       shapes:[...data.initialShapes,...data.shapes,...(draft?[{...draft,points:hover?[...draft.points,...hover]:draft.points,
         lineColor:draft.closed?draft.fillColor:draft.lineColor,width:draft.closed?2:draft.width}]:[])],
       markersAvailable:true,drawingsAvailable:true,drawSelection,drawMarker:drawWoodySymbol});
@@ -85,7 +85,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     for(const slot of data.slots) commander.add(new Option(slotTitle(slot),slot.index,false,slot.index===data.commander));
     byId('commandTools').hidden=false;
     byId('setCommander').onclick=async()=>{
-      if(!commander.value || busy || dirty || draft || anchor) {status.textContent='Select a command slot and save any edits first.';return;}
+      if(!commander.value || busy || dirty || draft) {status.textContent='Select a command slot and save any edits first.';return;}
       lock(true);
       try {await write('/commander',{slot:Number(commander.value)});location.reload();}
       catch(error) {status.textContent=error.message;lock(false);}
@@ -102,7 +102,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   canvas.tabIndex=0;
   canvas.parentElement.append(popup);
   const hint=byId('toolHint');
-  window.addEventListener('beforeunload',e=>{if(dirty || draft || anchor){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(dirty || draft){e.preventDefault();e.returnValue='';}});
   const gallery=byId('symbolGallery');
   let chosen={iconResource:nativeSet,iconName:'objective-marker'};
   for(const [title,resource,names] of [['Reforger',nativeSet,nativeMarkers],["Woody’s USSR tactical graphics",woodySet,woodyMarkers],
@@ -114,8 +114,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       const button=document.createElement('button');button.type='button';button.title=name;button.setAttribute('aria-label',title+' · '+name);
       const image=document.createElement('img');image.src=markerIcon(symbol).url;image.loading='lazy';image.alt='';
       button.append(image);button.onclick=()=>{
-        chosen=symbol;Object.assign(selected||anchor,symbol);displaySymbol(symbol);byId('symbolMenu').open=false;
-        if(selected) changed();else preview();
+        chosen=symbol;Object.assign(selected,symbol);displaySymbol(symbol);byId('symbolMenu').open=false;
+        changed();
       };
       grid.append(button);
     }
@@ -139,7 +139,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     changed();
   };
   save.onclick=async()=>{
-    if(busy || anchor || draft) return;
+    if(busy || draft) return;
     if(selected && (!byId('markerSize').reportValidity() || !byId('markerRotation').reportValidity())) return;
     if(stroke && (!byId('geometrySize').reportValidity() || !byId('markerRotation').reportValidity() ||
       (!stroke.closed && !byId('strokeWidth').reportValidity()))) return;
@@ -168,10 +168,10 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   function draftControls() {
     field('undoPoint').disabled=!draft?.points.length;
     field('finishStroke').disabled=!draft || draft.points.length<(draft.closed?6:4);
-    save.disabled=!dirty || Boolean(draft || anchor);
+    save.disabled=!dirty || Boolean(draft);
   }
   function closePanel() {
-    selected=null;stroke=null;draft=null;anchor=null;hover=null;modifier=null;
+    selected=null;stroke=null;draft=null;hover=null;modifier=null;
     popup.hidden=true;field('symbolMenu').open=false;field('colorPicker').open=false;hint.textContent='';draftControls();preview();
   }
   function panel(title,marker) {
@@ -179,21 +179,21 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     field('markerOptions').hidden=!marker;field('strokeOptions').hidden=marker;
     field('deleteSelection').hidden=!selected && !stroke;
     field('deleteSelection').textContent=stroke?(stroke.closed?'Delete shape':'Delete line'):'Delete marker';
-    field('placeMarker').hidden=!anchor;field('touchDrawing').hidden=true;
+    field('touchDrawing').hidden=true;
     field('drawingActions').hidden=!draft;
     field('rotationOptions').hidden=Boolean(draft);
     field('geometrySizeField').hidden=!stroke;
   }
   function showMarker(m) {
-    panel(anchor?'Place marker':'Edit marker',true);displaySymbol(m);
+    panel('Edit marker',true);displaySymbol(m);
     field('markerLabel').value=m.label || '';sizeReadout(m.size);
     field('worldSize').checked=m.worldScale;angleReadout(m.rotation);preview();readTint(m.color);draftControls();
   }
   function markerProperty(key,value) {
-    const m=selected || anchor;
+    const m=selected;
     if(!m) return;
     m[key]=value;
-    if(selected) changed(key==='label');else preview();
+    changed(key==='label');
   }
   field('markerLabel').oninput=e=>markerProperty('label',e.target.value);
   function sizeReadout(size,updateSlider=true) {
@@ -290,12 +290,18 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   };
   function startMarker(e) {
     closePanel();
-    anchor={...chosen,position:locationAt(e),label:'',rotation:0,size:48,minSize:0,worldScale:false,color:tint()};
-    showMarker(anchor);preview();revealMarker?.(anchor,popup);
+    selected={...chosen,position:locationAt(e),label:'',rotation:0,size:48,minSize:0,worldScale:false,color:tint()};
+    data.markers.push(selected);
+    showMarker(selected);changed();revealMarker?.(selected,popup);
     if(e.pointerType==='touch') {
       field('touchDrawing').hidden=false;
-      field('touchLine').onclick=()=>startStroke(anchor.position,false);
-      field('touchShape').onclick=()=>startStroke(anchor.position,true);
+      const convertToStroke=area=>{
+        const position=selected.position;
+        deleteSelection();
+        startStroke(position,area);
+      };
+      field('touchLine').onclick=()=>convertToStroke(false);
+      field('touchShape').onclick=()=>convertToStroke(true);
     }
   }
   function deleteSelection() {
@@ -308,10 +314,6 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     closePanel();changed();
   }
   field('deleteSelection').onclick=deleteSelection;
-  field('placeMarker').onclick=()=>{
-    if(!anchor || !field('markerSize').reportValidity() || !field('markerRotation').reportValidity()) return;
-    selected=anchor;anchor=null;data.markers.push(selected);showMarker(selected);changed();
-  };
   field('closeOptions').onclick=closePanel;
   window.addEventListener('keyup',e=>{if(modifier && e.key===modifier) finish();});
   window.addEventListener('blur',()=>{if(modifier) closePanel();});
@@ -332,7 +334,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     return {x,y,right,top,angle,resize:project(right,-top),rotate:project(0,top-22)};
   }
   function drawSelection(ctx) {
-    const marker=selected || anchor;
+    const marker=selected;
     if(!marker) return;
     const h=handles(marker);
     ctx.save();ctx.translate(h.x,h.y);ctx.rotate(h.angle);
@@ -344,7 +346,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     ctx.restore();
   }
   function handleAt(x,y) {
-    const marker=selected || anchor;
+    const marker=selected;
     if(!marker) return null;
     const h=handles(marker);
     for(const kind of ['resize','rotate']) {
@@ -404,7 +406,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
       grab={at:locationAt(e),origin:hit?[...hit.position]:[...shape.points],x:e.clientX,y:e.clientY,moving:false};
     } else {
       if(!popup.hidden) closePanel();
-      if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) touch={x:e.clientX,y:e.clientY,id:e.pointerId};
+      else if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) touch={x:e.clientX,y:e.clientY,id:e.pointerId};
       return;
     }
     e.stopImmediatePropagation();e.preventDefault();capture=e.pointerId;canvas.setPointerCapture(capture);canvas.focus({preventScroll:true});
@@ -437,11 +439,15 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(capture!==null && capture!==e.pointerId) return;
     if(grab?.moving && stroke) geometry=measureStroke(stroke.points);
     if(type==='pointerup' && capture===e.pointerId && draft && drewWithPointer) addVertex(e);
-    if(type==='pointerup' && touch?.id===e.pointerId && !busy && !anchor) startMarker(e);
+    if(type==='pointerup' && touch?.id===e.pointerId && !busy) startMarker(e);
     if(type==='pointerup' && grab && selected) revealMarker?.(selected,popup);
     touch=null;grab=null;transform=null;canvas.style.cursor='';
     if(capture===e.pointerId){capture=null;e.stopImmediatePropagation();}
   },true);
-  canvas.addEventListener('contextmenu',e=>{e.preventDefault();if(!busy && !e.ctrlKey && !anchor && !draft) startMarker(e);});
+  canvas.addEventListener('contextmenu',e=>{
+    e.preventDefault();
+    // Right-click and touch placement are already handled by pointer events.
+    if(e.button!==2 && e.pointerType!=='touch' && !busy && !draft && !e.ctrlKey) startMarker(e);
+  });
   refreshItems();
 }
