@@ -143,6 +143,14 @@ public static class StartupTestThreads {
         if ($wait.Elapsed.TotalSeconds -gt 20) { throw 'Fixture did not enter standby.' }
         Start-Sleep -Milliseconds 200
     }
+    # Reproduce the stale ready marker seen by pg_ctl during postmaster crash
+    # recovery. The disposable standby continues to reject real connections.
+    $markerPath = Join-Path $data 'postmaster.pid'
+    $lines = [IO.File]::ReadAllLines($markerPath)
+    $lines[7] = 'ready   '
+    [IO.File]::WriteAllLines($markerPath, $lines)
+    & (Join-Path $Bin 'pg_isready.exe') -q -h 127.0.0.1 -p $port -t 2
+    if ($LASTEXITCODE -ne 1) { throw 'Fixture should reject connections despite its ready marker.' }
     $startingPid = Get-Content "$data/postmaster.pid" -TotalCount 1
     $promotion = Start-Job -ArgumentList $ctl,$data -ScriptBlock {
         param($control,$cluster)

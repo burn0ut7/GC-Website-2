@@ -191,7 +191,7 @@ function Write-PostgresCrashDiagnostic($bin, $root, [switch]$IsolationTest) {
 }
 # Retry only recovery/connection interruptions. Each caller supplies a replay-safe operation.
 function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$PrivateOutput, [scriptblock]$Recover) {
-    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    $elapsed = [Diagnostics.Stopwatch]::new()
     $attempt = 0
     while ($true) {
         $result = & {
@@ -201,7 +201,7 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         }
         if ($result.Code -eq 0) { return }
         $transient = $result.Text -match '(?i)57P0[123]|in recovery mode|starting up|shutting down|in read-only mode|read-only transaction|server closed the connection|connection refused|forcibly closed|exception while reading from stream|terminating connection due to'
-        if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 8) {
+        if (!$transient -or $elapsed.Elapsed.TotalSeconds -ge 30) {
             if (!$PrivateOutput) { Write-Host $result.Text }
 
             throw "$step failed. See $(Get-ManagedPostgresLog $root)."
@@ -209,6 +209,7 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
         if ($attempt -eq 0) {
             Write-Host "PostgreSQL connection interrupted during $step. Checking the managed cluster..."
             if ($Recover) { & $Recover }
+            $elapsed.Start()
         }
         $attempt++
         Start-Sleep -Seconds ([Math]::Min($attempt, 3))
@@ -282,29 +283,23 @@ function Initialize-LocalDatabase($root, $dll, $settings, $databaseTask) {
         $oldConnection=$env:ConnectionStrings__Gc
         try {
             $env:PGCONNECT_TIMEOUT='2'
-            $recovery = @{Attempted=$false}
-            $recoverOnce = {
-                if (!$recovery.Attempted) {
-                    $recovery.Attempted=$true
-                    Start-WebsiteDatabase $bin $root $settings.Port $databaseTask
-                }
-            }
+            $recoverCluster = { Start-WebsiteDatabase $bin $root $settings.Port $databaseTask }
             $env:PGPASSWORD=Read-LocalSecret $settings.postgres
             Write-Host 'Checking writable PostgreSQL readiness...'
-            Invoke-DatabaseSetupStep 'database readiness' -Recover $recoverOnce -operation {
+            Invoke-DatabaseSetupStep 'database readiness' -Recover $recoverCluster -operation {
                 & (Join-Path $bin 'psql.exe') @pgArgs -d postgres -qAt -c 'BEGIN READ WRITE; SELECT 1; ROLLBACK'
             }
             foreach ($role in 'gc_web','gc_worker') {
                 $secret=Read-LocalSecret $settings[$role]
                 $sql="SELECT 'CREATE ROLE $role LOGIN PASSWORD ''$secret''' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$role')"
-                Invoke-DatabaseSetupStep "initializing $role" -Recover $recoverOnce -operation {
+                Invoke-DatabaseSetupStep "initializing $role" -Recover $recoverCluster -operation {
                     ($sql + [Environment]::NewLine + '\gexec') | & (Join-Path $bin 'psql.exe') @pgArgs -d postgres
                 } -PrivateOutput
             }
             $env:ConnectionStrings__Gc="$base;Username=postgres;Password=$env:PGPASSWORD"
-            Invoke-DatabaseSetupStep 'database migrations' -Recover $recoverOnce -operation { & dotnet $dll --setup-database }
+            Invoke-DatabaseSetupStep 'database migrations' -Recover $recoverCluster -operation { & dotnet $dll --setup-database }
             Write-Host 'Database migrations applied.'
-            Invoke-DatabaseSetupStep 'runtime grants' -Recover $recoverOnce -operation {
+            Invoke-DatabaseSetupStep 'runtime grants' -Recover $recoverCluster -operation {
                 & (Join-Path $bin 'psql.exe') @pgArgs -d gc_website2 -1 -q -f (Join-Path $PSScriptRoot 'Grant-Runtime-Access.sql')
             }
         } finally { $env:PGPASSWORD=$oldPg; $env:PGCONNECT_TIMEOUT=$oldTimeout; $env:ConnectionStrings__Gc=$oldConnection }

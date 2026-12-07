@@ -31,6 +31,7 @@ function Get-Postmaster {
 # through readiness or exit before deciding whether another start is needed.
 function Wait-ManagedPostmaster {
     $wait = [Diagnostics.Stopwatch]::StartNew()
+    $lastProbe = $null
     do {
         $status = Get-ClusterStatus
         if ($status -eq 3) { return }
@@ -39,10 +40,15 @@ function Wait-ManagedPostmaster {
             if ((Get-ClusterStatus) -eq 3) { return }
             throw
         }
-        if ($server -and $server.Ready) { return $server }
+        if ($server -and $server.Ready) {
+            & (Join-Path $Bin 'pg_isready.exe') -q -h 127.0.0.1 -p $server.Port -U postgres -d postgres -t 3
+            $lastProbe = $LASTEXITCODE
+            if ($lastProbe -eq 0) { return $server }
+            if ($lastProbe -notin 1,2) { throw "Invalid PostgreSQL readiness probe on port $($server.Port) (exit $lastProbe)." }
+        }
         Start-Sleep -Seconds 1
     } while ($wait.Elapsed.TotalSeconds -lt 120)
-    throw "The postmaster for $data is still starting after 120 seconds. Recovery continues in place."
+    throw "PostgreSQL did not accept connections within 120 seconds for $data (last probe: $lastProbe). See the current server log."
 }
 
 function Test-ClusterMapping($name) {
@@ -192,8 +198,6 @@ try {
         $server = Wait-ManagedPostmaster
     }
     if (!$server -or $server.Port -ne $Port) { throw "PostgreSQL did not reach readiness on the configured port $Port. See $controlLog." }
-    & (Join-Path $Bin 'pg_isready.exe') -q -h 127.0.0.1 -p $Port -U postgres -d postgres -t 3
-    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL readiness check on port $Port returned $LASTEXITCODE." }
     [IO.File]::Delete($legacyPortFile)
     [IO.File]::Delete($failureLog)
 } catch {
