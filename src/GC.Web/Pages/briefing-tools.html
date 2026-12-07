@@ -4,8 +4,8 @@
 <p>Faction · <strong id="briefingFaction"></strong></p>
 <p id="briefingStatus" role="status">Loading briefing…</p>
 <div id="authorTools" hidden>
-<p class="desktop-gestures">Click a briefing marker to edit. Mission markers are read-only. Right-click to place one. Hold Shift for a line or Ctrl for an area, then release to finish.</p>
-<p class="touch-gestures">Tap a briefing marker to edit, or tap empty ground to place one. Mission markers are read-only.</p>
+<p class="desktop-gestures">Drag to pan. Click a briefing item to edit. Alt-drag a marker handle to resize or rotate. Mission markers are read-only. Right-click to place one. Hold Shift for a line or Ctrl for an area, then release to finish.</p>
+<p class="touch-gestures">Drag to pan. Tap a briefing item to edit, or tap empty ground to place one. Mission markers are read-only.</p>
 <div id="mapOptions" class="briefing-popup" role="region" aria-labelledby="popupTitle" hidden>
 <header><strong id="popupTitle"></strong><button type="button" id="closeOptions" aria-label="Close properties">×</button></header>
 <div id="markerOptions">
@@ -30,6 +30,7 @@
 <label>Hex <input id="briefingColor" type="text" value="#e34432" maxlength="7" spellcheck="false" autocomplete="off"></label>
 </details>
 <label>Opacity <input id="alpha" type="range" min="0" max="100" value="100"><output id="alphaValue" for="alpha">100%</output></label>
+<button id="moveSelection" type="button" hidden>Move to…</button>
 <button id="deleteSelection" type="button" hidden>Delete marker</button>
 <div id="touchDrawing" hidden><button id="touchLine" type="button">Start line here</button> <button id="touchShape" type="button">Start shape here</button></div>
 </div>

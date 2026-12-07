@@ -1456,7 +1456,7 @@ function sizeMap() {
   draw();
 }
 new ResizeObserver(() => { if (!exportJob) sizeMap(); }).observe(canvas);
-let pointer = null, hoverPoint = null;
+let pointer = null, hoverPoint = null, briefingClick;
 function updateHover(point) {
   const previous = hoverPoint;
   hoverPoint = point;
@@ -1465,9 +1465,11 @@ function updateHover(point) {
 }
 canvas.onpointerleave = () => updateHover(null);
 canvas.onpointerdown = (e) => {
+  if (e.isPrimary === false) return;
   updateHover(null);
   wheelZoom = null;
   pointer = {
+    id: e.pointerId,
     x: e.offsetX,
     y: e.offsetY,
     startX: e.offsetX,
@@ -1481,7 +1483,9 @@ canvas.onpointermove = (e) => {
     if (e.pointerType === "mouse") updateHover({x:e.offsetX, y:e.offsetY});
     return;
   }
+  if (pointer.id !== e.pointerId) return;
   pointer.moved ||= Math.hypot(e.offsetX-pointer.startX, e.offsetY-pointer.startY) >= 5;
+  if (briefingPage && !pointer.moved) return;
   if (pointer.moved) {
     keepRecordingFit = false;
     clearEntitySelection();
@@ -1558,10 +1562,12 @@ document.addEventListener("keydown", e => {
   }
 });
 canvas.onpointerup = (e) => {
+  if (pointer && pointer.id !== e.pointerId) return;
   if (
     pointer && !pointer.moved &&
     Math.hypot(e.offsetX - pointer.startX, e.offsetY - pointer.startY) < 5
   ) {
+    if (briefingClick?.(e)) { pointer = null; return; }
     const hit = hitActors
       .filter(
         (a) =>
@@ -1592,7 +1598,7 @@ canvas.onpointerup = (e) => {
   if (e.pointerType === "mouse" && e.offsetX >= 0 && e.offsetX < width && e.offsetY >= 0 && e.offsetY < height)
     updateHover({x:e.offsetX, y:e.offsetY});
 };
-canvas.onpointercancel = () => (pointer = null);
+canvas.onpointercancel = e => { if (pointer?.id === e.pointerId) pointer = null; };
 function zoom(factor, x = width / 2, y = height / 2) {
   keepRecordingFit = false;
   // Reuse nearby terrain detail during wheel bursts; restore exact detail on settle.
@@ -1913,7 +1919,7 @@ function tick(now) {
 requestAnimationFrame(tick);
 if (briefingPage) {
   const {openBriefing} = await import("./event-briefing.mjs");
-  await openBriefing({canvas, world, screen, markerBounds, revealMarker:revealBriefingMarker, mapScale:()=>view.scale, setState(state) { briefingState = state; draw(); },
+  briefingClick = await openBriefing({canvas, world, screen, markerBounds, revealMarker:revealBriefingMarker, mapScale:()=>view.scale, setState(state) { briefingState = state; draw(); },
     async loadTerrain(metadata) {
       model = buildModel([], [], 0);
       await loadMap(metadata, {}, new AbortController().signal);
