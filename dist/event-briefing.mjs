@@ -1,3 +1,4 @@
+import {briefingColorPicker} from './briefing-color.mjs';
 import {nativeMarkers, woodyMarkers, groupMarkers, markerIcon} from './playback-marker-icons.mjs';
 
 const nativeSet='UI/Textures/Icons/icons_mapMarkersUI.imageset';
@@ -144,12 +145,15 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   function locationAt(e) {return world(e.offsetX,e.offsetY).map(v=>Math.round(v*100)/100);}
   function point(e) {const [x,,z]=locationAt(e);return [x,z];}
   const field=byId;
+  let alphaByte=255;
+  const colors=briefingColorPicker(field('colorPicker'),recolor);
   function tint() {
-    return Math.round(Number(field('alpha').value)*255/100)*0x1000000+parseInt(field('briefingColor').value.slice(1),16);
+    return alphaByte*0x1000000+colors.getRgb();
   }
   function readTint(color) {
     const packed=color>>>0;
-    field('briefingColor').value='#'+(packed&0xffffff).toString(16).padStart(6,'0');
+    colors.setRgb(packed&0xffffff);
+    alphaByte=packed>>>24;
     field('alpha').value=Math.round((packed>>>24)*100/255);
     field('alphaValue').textContent=field('alpha').value+'%';
   }
@@ -160,7 +164,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   }
   function closePanel() {
     selected=null;stroke=null;draft=null;anchor=null;hover=null;modifier=null;
-    popup.hidden=true;field('symbolMenu').open=false;hint.textContent='';draftControls();preview();
+    popup.hidden=true;field('symbolMenu').open=false;field('colorPicker').open=false;hint.textContent='';draftControls();preview();
   }
   function panel(title,marker) {
     field('popupTitle').textContent=title;popup.hidden=false;
@@ -256,7 +260,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(draft || stroke) styleStroke((draft||stroke).closed?'fillColor':'lineColor',tint());
     else markerProperty('color',tint());
   }
-  field('alpha').oninput=field('briefingColor').oninput=recolor;
+  field('alpha').oninput=e=>{alphaByte=Math.round(e.target.valueAsNumber*255/100);recolor();};
   function startStroke(p,area,key=null) {
     closePanel();modifier=key;
     draft={source:'tilw',points:[p[0],p[2]],closed:area,inverted:false,worldWidth:!area,width:area?0:4.5,

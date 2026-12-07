@@ -23,7 +23,12 @@
 </div>
 <label id="geometrySizeField" hidden>Span (m) <input id="geometrySize" type="range" min="0.01" max="2000000" step="any"><output id="spanValue" for="geometrySize"></output></label>
 <label id="rotationOptions">Rotation <input id="markerRotation" type="range" min="-180" max="180" step="0.1"><output id="angleValue" for="markerRotation"></output></label>
-<label>Color <input id="briefingColor" type="color" value="#e34432"></label>
+<details id="colorPicker">
+<summary>Color <span class="color-swatch" aria-hidden="true"></span><span class="color-code"></span></summary>
+<div class="color-wheel" tabindex="0" role="group" aria-label="Color wheel. Left and right change hue. Up and down change saturation."><span aria-hidden="true"></span></div>
+<label>Brightness <input type="range" id="colorBrightness" min="0" max="100" step="1"><output for="colorBrightness"></output></label>
+<label>Hex <input id="briefingColor" type="text" value="#e34432" maxlength="7" spellcheck="false" autocomplete="off"></label>
+</details>
 <label>Opacity <input id="alpha" type="range" min="0" max="100" value="100"><output id="alphaValue" for="alpha">100%</output></label>
 <button id="deleteMarker" type="button" hidden>Delete marker</button>
 <button id="placeMarker" type="button">Place marker</button>

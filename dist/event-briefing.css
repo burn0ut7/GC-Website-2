@@ -33,3 +33,11 @@
 .briefing-popup label:has(input[type=range]) {display:grid;grid-template-columns:auto minmax(3rem,1fr) 3.4rem;}
 :is(#briefingTools,.briefing-popup) label input[type=range] {width:100%;max-width:100%;padding:0;min-width:0;}
 .briefing-popup output {text-align:right;font-variant-numeric:tabular-nums;}
+
+#colorPicker summary {gap:.4rem;min-height:2rem;}
+.color-swatch {width:1.3rem;height:1.3rem;margin-left:auto;border:1px solid #a8ae9e;border-radius:.25rem;}
+.color-code {font: .8rem monospace;}
+.color-wheel {position:relative;width:min(9rem,85%);aspect-ratio:1;margin:.75rem auto;border-radius:50%;touch-action:none;cursor:crosshair;
+  background:linear-gradient(rgb(0 0 0 / var(--shade)),rgb(0 0 0 / var(--shade))),radial-gradient(circle closest-side,white,transparent),conic-gradient(red,yellow,lime,cyan,blue,magenta,red);}
+.color-wheel span {position:absolute;left:var(--x);top:var(--y);width:.65rem;height:.65rem;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px black;pointer-events:none;}
+#colorPicker[open] label {margin-top:.4rem;}
