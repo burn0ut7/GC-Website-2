@@ -12,7 +12,7 @@ namespace GC.Web;
 internal static class EventBriefings
 {
     internal sealed record Slot(int Index, string Faction, string Name, string Callsign);
-    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position,long? Color=null,double? Size=null,bool? WorldScale=null,string? IconName=null,string? IconResource=null);
+    internal sealed record MarkerEdit(string Key,string Label,double Rotation,double[] Position,long? Color=null,double? Size=null,bool? WorldScale=null,string? IconName=null,string? IconResource=null,bool Deleted=false);
     internal sealed record Board(int Revision, int? Commander, int[] Grants, Mark[] Markers, Stroke[] Shapes, MarkerEdit[]? MarkerEdits=null)
     {
         internal static readonly Board Empty = new(0,null,[],[],[]);
@@ -138,8 +138,8 @@ internal static class EventBriefings
             var edits=(board.MarkerEdits??[]).Where(e=>markers.ContainsKey(e.Key)).ToArray();
             foreach(var edit in edits)
             {
-                var marker=markers[edit.Key];
-                ApplyMarkerEdit(marker,edit);
+                if(edit.Deleted) markers.Remove(edit.Key);
+                else ApplyMarkerEdit(markers[edit.Key],edit);
             }
             return Results.Ok(new {context.MissionId,context.Title,eventRevision=context.Revision,context.World,context.Terrain,
                 faction,factionName=(string?)context.Roster?[context.Slots.First(s=>s.Faction==faction).Index]?["factionName"] ?? faction,factions,canEdit=context.CanEdit(faction),canAssign=staff && context.CatalogCommander(faction)==null,commander=context.Commander(faction),
@@ -206,7 +206,9 @@ internal static class EventBriefings
                 if(!seeds.TryGetValue(edit.Key,out var m)) continue;
                 var original=m["position"]!.DeepClone();
                 var sourceName=(string?)m["sourceName"] ?? "";
-                ApplyMarkerEdit(m,edit);
+                // The v1 game reader replaces the original symbol. An empty transparent replacement suppresses it.
+                if(edit.Deleted) {m["label"]="";m["color"]=0L;}
+                else ApplyMarkerEdit(m,edit);
                 edits.Add(new JsonObject {["sourceName"]=sourceName,["originalPosition"]=original,["marker"]=WireMarker(m)});
             }
             var markers=new JsonArray();

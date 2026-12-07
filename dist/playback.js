@@ -867,6 +867,7 @@ function drawRecordedMap() {
       ctx.restore();
     }
   }
+  state.drawSelection?.(ctx);
 }
 
 function visible(actor) {
