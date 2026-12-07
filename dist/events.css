@@ -50,3 +50,19 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .mission-roster li div>*{display:block}
 .mission-roster small,.mission-roster li div span{color:var(--muted)}
 .mission-roster button{background:var(--panel);color:var(--ink);padding:.5rem .8rem;border:1px solid var(--line)}
+
+.roster-factions{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.25rem 0}
+.roster-factions button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.55rem .9rem}
+.roster-factions button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.roster-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;align-items:start}
+.roster-group{background:var(--panel);border-left:3px solid var(--accent);padding:1rem}
+.roster-group h3,.roster-group p{margin:0;overflow-wrap:anywhere}
+.roster-group p{color:var(--muted);margin-top:.2rem}
+.roster-group .mission-roster{margin:.75rem 0 0;border-top:2px solid var(--line)}
+.roster-group .mission-roster li{flex-wrap:nowrap;padding:.5rem .25rem}
+.roster-group .mission-roster li div{min-width:0}
+.roster-group li img{width:1.5rem;height:1.5rem;object-fit:contain}
+.roster-group li button{flex-shrink:0}
+
+.roster-lock{position:relative;width:.7rem;height:.6rem;border-radius:2px;background:currentColor;color:var(--muted);margin:.3rem .4rem 0}
+.roster-lock::before{content:"";position:absolute;left:.12rem;top:-.35rem;width:.46rem;height:.46rem;border:2px solid currentColor;border-radius:.4rem .4rem 0 0;box-sizing:border-box}

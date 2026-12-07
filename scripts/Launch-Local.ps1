@@ -33,6 +33,8 @@ try {
                     }
                     Write-Host 'Installing website-only package. Keeping the serving database and worker running.'
                     Publish-CheckoutIisSite $iisTarget $root $false $ExpectedSha $ReleasePackage -ReuseSlotSettings
+                    $workerTask = Get-ScheduledTask -TaskPath '\' -TaskName "GC Website Worker - $($iisTarget.Name)" -ErrorAction Stop
+                    if ($workerTask.State -eq 'Ready') { $workerTask | Start-ScheduledTask -ErrorAction Stop }
                     exit 0
                 }
             }

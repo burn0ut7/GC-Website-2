@@ -1,3 +1,4 @@
+import {actorIcon} from './playback-icons.mjs';
 const section = document.getElementById('event-roster');
 const content = document.getElementById('roster-content');
 const message = document.getElementById('roster-message');
@@ -8,28 +9,98 @@ function node(tag, text) {
   el.textContent = text;
   return el;
 }
+let selectedFaction;
+const loadoutSet = 'UI/Textures/DeployMenu/LoadoutIcons/LoadoutIcons.imageset';
+const roleSymbols = {
+  'Squad Leader':'Leader_Squad', 'Section Commander':'Leader_Squad', 'Section 2IC':'Leader_Team',
+  'Team Leader':'Leader_Team', 'Platoon Leader':'Officer', 'Platoon Commander':'Officer',
+  'Company Commander':'Officer', 'Company 2IC':'Officer', 'Medic':'Medic', 'Combat Medic':'Medic',
+  'Automatic Rifleman':'Machinegunner', 'Machine Gunner':'Machinegunner', 'Machine-Gunner':'Machinegunner',
+  'Light Machine Gunner':'Machinegunner', 'Machine Gunner Assistant':'Ammo_Bearer',
+  'Anti-Tank Specialist':'Anti_Tank', 'Anti-Tank Specialist Assistant':'Ammo_Bearer',
+  'Light AT Rifleman':'Anti_Tank', 'Radio Operator':'Radio_Operator', 'Sharpshooter':'Sharpshooter',
+  'Rifleman':'Rifleman', 'Senior Rifleman':'Rifleman', 'Grenadier':'Grenadier',
+  'Rifleman, SRAAW(L)':'Anti_Tank', 'Rifleman, SRAAW(M)':'Anti_Tank', 'Rifleman, SRAAW(M) Asst.':'Ammo_Bearer',
+  'Crewman (Commander)':'Crew', 'Crewman (Gunner)':'Crew', 'Crewman (Driver)':'Driver'
+};
+
+function slotRow(slot, index, mine) {
+  const row = document.createElement('li');
+  const symbol = roleSymbols[slot.name];
+  const icon = actorIcon(slot) || (symbol && actorIcon({
+    iconResource:loadoutSet, iconName:'EditableEntity_Character_' + symbol
+  }));
+  if (icon) {
+    const img = document.createElement('img');
+    img.src = icon.url;
+    img.alt = '';
+    row.append(img);
+  }
+  const detail = document.createElement('div');
+  detail.append(node('strong',slot.name));
+  if (slot.roleDescription) detail.append(node('small',slot.roleDescription));
+  row.append(detail);
+  const claim = state.claims[index];
+  if (claim) row.append(node('span',claim.name));
+  else if (!state.open) {
+    const lock = document.createElement('span');
+    lock.className = 'roster-lock';
+    lock.setAttribute('aria-label','Reservations locked');
+    lock.setAttribute('role','img');
+    row.append(lock);
+  }
+  if (claim?.mine || (state.open && !claim && !mine && state.mayJoin)) {
+    const button = node('button',claim?.mine ? 'Release slot' : 'Join slot');
+    button.type = 'button';
+    button.setAttribute('aria-label',button.textContent + ' � ' + slot.name);
+    button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
+    row.append(button);
+  }
+  return row;
+}
+
 function render() {
-  const list = document.createElement('ol');
-  list.className = 'mission-roster';
-  const mine = Object.values(state.claims).some(claim => claim.mine);
-  state.slots.forEach((slot, i) => {
-    const li = document.createElement('li');
-    const details = document.createElement('div');
-    const team = [slot.faction || slot.loadoutFaction, slot.group, slot.callsign].filter(Boolean);
-    details.append(node('small',team.join(' · ')), node('strong',slot.name || 'Slot ' + (i+1)));
-    if (slot.roleDescription) details.append(node('span',slot.roleDescription));
-    li.append(details);
-    const claim = state.claims[i];
-    if (claim) li.append(node('span',claim.name));
-    if (claim?.mine || (state.open && !claim && !mine && state.mayJoin)) {
-      const button = node('button',claim?.mine ? 'Release slot' : 'Join slot');
-      button.type = 'button';
-      button.setAttribute('aria-label',button.textContent + ' · ' + (slot.name || (i+1)));
-      button.onclick = () => change(i, claim?.mine ? 'DELETE' : 'POST');
-      li.append(button);
-    }
-    list.append(li);
+  const factions = new Map();
+  state.slots.forEach((slot, index) => {
+    const key = slot.faction || slot.loadoutFaction || '';
+    if (!factions.has(key)) factions.set(key, {name:slot.factionName, groups:new Map()});
+    const groups = factions.get(key).groups;
+    const id = JSON.stringify([slot.group,slot.callsign]);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push({slot,index});
   });
+  if (!factions.has(selectedFaction)) selectedFaction = factions.keys().next().value;
+  const choices = document.createElement('div');
+  choices.className = 'roster-factions';
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label','Select faction');
+  for (const [key,faction] of factions) {
+    const button = node('button', faction.name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(selectedFaction === key));
+    button.onclick = () => {
+      selectedFaction = key;
+      render();
+      content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
+    };
+    button.dataset.faction = key;
+    choices.append(button);
+  }
+  const cards = document.createElement('div');
+  cards.className = 'roster-groups';
+  const mine = Object.values(state.claims).some(claim => claim.mine);
+  for (const members of factions.get(selectedFaction)?.groups.values() || []) {
+    const {slot} = members[0];
+    const card = document.createElement('section');
+    card.className = 'roster-group';
+    card.append(node('h3',slot.callsign || slot.group || 'Ungrouped slots'));
+    if (slot.groupDescription) card.append(node('p',slot.groupDescription));
+    const list = document.createElement('ul');
+    list.className = 'mission-roster';
+    for (const {slot,index} of members) list.append(slotRow(slot,index,mine));
+    card.append(list);
+    cards.append(card);
+  }
   const header = document.createElement('div');
   header.className = 'event-heading';
   const mission = node('a',state.mission);
@@ -43,7 +114,7 @@ function render() {
     login.href='/login?returnUrl='+encodeURIComponent(location.pathname);
     header.append(login);
   }
-  content.replaceChildren(header,list);
+  content.replaceChildren(header,choices,cards);
 }
 async function refresh() {
   clearTimeout(refreshTimer);

@@ -1,0 +1,56 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace GC.Web;
+
+internal static class RosterMetadata
+{
+    private static JsonObject Data(string file) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "dist", file)))!.AsObject();
+
+    private static readonly JsonObject English = Data("roster-metadata.en.json");
+    private static readonly JsonObject Factions = Data("faction-names.en.json");
+
+    private static string Text(JsonNode? value) => value?.GetValue<string>()?.Trim() ?? "";
+
+    private static string Label(JsonNode? value, string fallback = "")
+    {
+        var text = Text(value);
+        if (text.Length == 0) return fallback;
+        if (!text.StartsWith('#')) return text;
+        return English["labels"]?[text]?.GetValue<string>() ?? fallback;
+    }
+
+    private static string Side(JsonNode slot) => Text(slot["faction"]) is { Length: > 0 } key ? key : Text(slot["loadoutFaction"]);
+
+    public static JsonArray Resolve(string json, string world, string factionJson)
+    {
+        var slots = JsonNode.Parse(json)!.AsArray();
+        var factions = JsonNode.Parse(factionJson) as JsonObject;
+        foreach (var group in slots.OfType<JsonObject>().GroupBy(slot => (Faction: Side(slot), Group: Text(slot["group"]))))
+        {
+            var (faction, groupId) = group.Key;
+            var fields = new[] {world.ToUpperInvariant(), faction, groupId}.Concat(group.Select(s => Text(s["prefab"])));
+            var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', fields))));
+            var info = English["groups"]?[hash];
+            var authored = Text(factions?[faction]);
+            var factionName = !string.IsNullOrEmpty(authored) && !authored.StartsWith('#') && authored != faction
+                ? authored : Text(Factions[authored] ?? Factions[faction]);
+            foreach (var slot in group)
+            {
+                slot["factionName"] = Label(slot["factionName"], factionName.Length > 0 ? factionName : "Unspecified faction");
+                if (English["icons"]?[Text(slot["prefab"])] is JsonObject icon && Text(slot["iconResource"]).Length == 0)
+                {
+                    slot["iconName"] = Text(icon["iconName"]);
+                    slot["iconResource"] = Text(icon["iconResource"]);
+                }
+                slot["name"] = Label(slot["name"], "Unspecified role");
+                slot["roleDescription"] = Label(slot["roleDescription"]);
+                slot["callsign"] = Label(slot["callsign"], Text(info?["callsign"]));
+                slot["groupDescription"] = Label(slot["groupDescription"], Text(info?["description"]));
+            }
+        }
+        return slots;
+    }
+}
