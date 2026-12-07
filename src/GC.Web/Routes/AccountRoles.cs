@@ -54,9 +54,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             var assigned = membership.RoleIds.ToHashSet();
             var roles = await Catalog(guild, credential, token);
             var administrators = await AdministratorIds(false, token, roles);
+            var eventManagers = await EventManagerIds(false, token, roles);
             var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
             var assignedRoles = roles.Where(r => assigned.Contains(r.Id))
-                .Select(r => administrators.Contains(r.Id) ? r with { Access = access } : r).ToArray();
+                .Select(r => r with { Access = [.. (administrators.Contains(r.Id) ? access : r.Access),
+                    .. (eventManagers.Contains(r.Id) ? new[] { "Manage events" } : Array.Empty<string>())] }).ToArray();
             return new("ok", assignedRoles, membership.ChangedAt, DisplayName: membership.DisplayName);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
@@ -132,7 +134,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         ids.Add(developer);
     }
 
-    internal Task<string[]> EventManagerIds(bool fresh, CancellationToken token)
+    internal Task<string[]> EventManagerIds(bool fresh, CancellationToken token, Role[]? knownRoles = null)
     {
         var ids = new List<string?>();
         var names = new List<string>();
@@ -144,7 +146,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
         AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
-        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token, knownRoles);
     }
 
     internal Task<string[]> MissionLaunchIds(bool fresh,CancellationToken token)

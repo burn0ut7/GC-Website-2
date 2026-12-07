@@ -1,0 +1,11 @@
+<dialog id="editor" aria-labelledby="editor-title"><form id="event-form">
+<h2 id="editor-title">Create event</h2>
+<label>Title<input name="title" required maxlength="120"></label>
+<label>Event type<input name="kind" required maxlength="48" list="kinds"></label>
+<datalist id="kinds"><option>Operation</option><option>Training</option><option>Community</option></datalist>
+<label>Description<textarea name="description" rows="5" maxlength="4000"></textarea></label>
+<fieldset><legend id="zone"></legend>
+<label>Starts<input name="startsAt" type="datetime-local" required></label>
+<label>Ends<input name="endsAt" type="datetime-local" required></label></fieldset>
+<p id="error" role="alert"></p><div class="actions"><button type="button" id="remove" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button class="btn" type="submit">Save</button></div>
+</form></dialog>

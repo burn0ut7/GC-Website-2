@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,15 +9,17 @@ namespace GC.Web;
 
 internal static class CommunityEvents
 {
-    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision);
+    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision, string? Description = null);
 
     public static void Map(WebApplication app)
     {
         string Page(string name) => Path.Combine(AppContext.BaseDirectory, "Pages", name);
-        app.MapGet("/events", () => Results.File(Page("events.html"), "text/html"));
+        var editor = File.ReadAllText(Page("event-editor.html"));
+        var schedulePage = File.ReadAllText(Page("events.html")).Replace("{{editor}}", editor);
+        app.MapGet("/events", () => Results.Content(schedulePage, "text/html"));
         app.MapGet("/events/{id:guid}", async (Guid id, HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {
-            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at FROM gc.community_events WHERE id=$1");
+            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at, revision, description FROM gc.community_events WHERE id=$1");
             cmd.Parameters.AddWithValue(id);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             if (!await rows.ReadAsync(ct)) return Results.NotFound();
@@ -24,15 +27,28 @@ internal static class CommunityEvents
             var kind = WebUtility.HtmlEncode(rows.GetString(1));
             var start = rows.GetDateTime(2);
             var end = rows.GetDateTime(3);
+            var description = rows.GetString(5);
+            var data = new { id, title = rows.GetString(0), kind = rows.GetString(1), startsAt = start,
+                endsAt = end, revision = rows.GetInt32(4), description };
             await rows.CloseAsync();
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
             http.Response.Headers.CacheControl = "private, no-store";
             var endFormat = start.Date == end.Date ? "HH:mm" : "ddd, dd MMM yyyy HH:mm";
             var schedule = $"{start:ddd, dd MMM yyyy HH:mm} – {end.ToString(endFormat)} UTC";
-            var edit = canManage ? $"<a class=\"btn\" href=\"/events?edit={id}\">Edit event</a>" : "";
+            var actions = canManage
+                ? """<div class="actions"><button type="button" id="edit-event">Edit event</button><button type="button" id="delete-event">Delete event</button></div>"""
+                : http.User.Identity?.IsAuthenticated == true
+                    ? """<a href="/account.html#roles">Check editing access</a>"""
+                    : $"<a href=\"/login?returnUrl=/events/{id}\">Sign in to manage event</a>";
+            var detailEditor = canManage
+                ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
+                : "";
             var template = await File.ReadAllTextAsync(Page("event.html"), ct);
-            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|edit)\}\}", match =>
-                match.Groups[1].Value switch { "title" => title, "kind" => kind, "schedule" => schedule, _ => edit });
+            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|actions|editor)\}\}", match =>
+                match.Groups[1].Value switch {
+                    "title" => title, "kind" => kind, "schedule" => schedule, "actions" => actions, "editor" => detailEditor,
+                    _ => description.Length == 0 ? "Event details coming soon." : WebUtility.HtmlEncode(description)
+                });
             return Results.Content(html, "text/html");
         });
         app.MapGet("/api/events", async (HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
@@ -40,14 +56,14 @@ internal static class CommunityEvents
             http.Response.Headers.CacheControl = "no-store";
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
             await using var cmd = db.CreateCommand("""
-                SELECT id,title,kind,starts_at,ends_at,revision FROM gc.community_events
+                SELECT id,title,kind,starts_at,ends_at,revision,description FROM gc.community_events
                 ORDER BY starts_at,id
                 """);
             var events = new List<object>();
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             while (await rows.ReadAsync(ct))
                 events.Add(new { id = rows.GetGuid(0), title = rows.GetString(1), kind = rows.GetString(2),
-                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5) });
+                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5), description = rows.GetString(6) });
             return Results.Ok(new { events, canManage });
         });
 
@@ -79,15 +95,18 @@ internal static class CommunityEvents
         if (title is not { Length: > 0 and <= 120 } || kind is not { Length: > 0 and <= 48 } ||
             entry.StartsAt == default || entry.EndsAt <= entry.StartsAt)
             return Results.BadRequest(new { error = "Enter a title, type and an end time after the start." });
+        if (entry.Description?.Length > 4000)
+            return Results.BadRequest(new { error = "Keep the description to 4,000 characters or fewer." });
         await using var cmd = db.CreateCommand(id.HasValue ? """
-            UPDATE gc.community_events SET title=$2,kind=$3,starts_at=$4,ends_at=$5,revision=revision+1
-            WHERE id=$1 AND revision=$6
-            """ : "INSERT INTO gc.community_events (id,title,kind,starts_at,ends_at) VALUES ($1,$2,$3,$4,$5)");
+            UPDATE gc.community_events SET title=$2,kind=$3,starts_at=$4,ends_at=$5,description=coalesce($6,description),revision=revision+1
+            WHERE id=$1 AND revision=$7
+            """ : "INSERT INTO gc.community_events (id,title,kind,starts_at,ends_at,description) VALUES ($1,$2,$3,$4,$5,coalesce($6,''))");
         cmd.Parameters.AddWithValue(id ?? Guid.NewGuid());
         cmd.Parameters.AddWithValue(title);
         cmd.Parameters.AddWithValue(kind);
         cmd.Parameters.AddWithValue(entry.StartsAt.UtcDateTime);
         cmd.Parameters.AddWithValue(entry.EndsAt.UtcDateTime);
+        cmd.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)entry.Description?.Trim() ?? DBNull.Value);
         if (id.HasValue) cmd.Parameters.AddWithValue(entry.Revision);
         return await cmd.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Conflict();
     }
