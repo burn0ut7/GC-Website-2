@@ -38,7 +38,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
     data=await response.json();
   } catch(error) {status.textContent=error.message;return;}
-  let moving=false;
+  let drag=null;
   let dirty=false,busy=false,draft=null,hover=null,selected=null,stroke=null,modifier=null,geometry=null;
   const list=byId('placedItems'),popup=byId('mapOptions');
   byId('briefingMission').textContent=data.title;
@@ -172,14 +172,13 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     save.disabled=!dirty || Boolean(draft);
   }
   function closePanel() {
-    moving=false;
+    drag=null;
     selected=null;stroke=null;draft=null;hover=null;modifier=null;
     popup.hidden=true;field('symbolMenu').open=false;field('colorPicker').open=false;hint.textContent='';draftControls();preview();
   }
   function panel(title,marker) {
     field('popupTitle').textContent=title;popup.hidden=false;
     field('markerOptions').hidden=!marker;field('strokeOptions').hidden=marker;
-    field('moveSelection').hidden=!selected && !stroke;
     field('deleteSelection').hidden=!selected && !stroke;
     field('deleteSelection').textContent=stroke?(stroke.closed?'Delete shape':'Delete line'):'Delete marker';
     field('touchDrawing').hidden=true;
@@ -391,35 +390,21 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(x!==draft.points.at(-2)||z!==draft.points.at(-1)) draft.points.push(x,z);
     hover=null;draftControls();preview();if(draft.points.length>=8192) finish();
   }
-  field('moveSelection').onclick=()=>{
-    moving=true;
-    hint.textContent='Click or tap the new position. Drag to pan.';
-  };
+  function moveItem(e) {
+    if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5) return;
+    drag.moved=true;
+    const [x,,z]=locationAt(e),dx=x-drag.at[0],dz=z-drag.at[2];
+    if(selected) markerProperty('position',[drag.origin[0]+dx,drag.origin[1],drag.origin[2]+dz]);
+    else if(stroke) styleStroke('points',drag.origin.map((value,i)=>value+(i%2===0?dx:dz)));
+  }
   function mapClick(e) {
     if(busy) return true;
     if(e.button===2) {startMarker(e);canvas.focus({preventScroll:true});return true;}
     if(e.button!==0) return false;
-    if(moving) {
-      moving=false;hint.textContent='';
-      const p=locationAt(e);
-      if(selected) markerProperty('position',p);
-      else if(stroke) {
-        const dx=p[0]-geometry.x,dz=p[2]-geometry.z;
-        styleStroke('points',stroke.points.map((v,i)=>v+(i%2===0?dx:dz)));
-        geometry=measureStroke(stroke.points);
-      }
-    } else if(draft) addVertex(e);
-    else {
-      const hit=markerHit(e.offsetX,e.offsetY);
-      const shape=!hit && shapeHit(e.offsetX,e.offsetY);
-      if(hit || shape) {
-        closePanel();
-        if(hit) {selected=hit;showMarker(hit);revealMarker?.(hit,popup);}
-        else {stroke=shape;showStroke(shape);}
-      } else if(!popup.hidden) closePanel();
-      else if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) startMarker(e);
-      else return false;
-    }
+    if(draft) addVertex(e);
+    else if(!popup.hidden) closePanel();
+    else if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) startMarker(e);
+    else return false;
     canvas.focus({preventScroll:true});
     return true;
   }
@@ -427,18 +412,27 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(busy || e.isPrimary===false || e.button!==0) return;
     const key=e.ctrlKey?'Control':e.shiftKey?'Shift':null;
     transform=e.altKey && !key && handleAt(e.offsetX,e.offsetY);
-    if(!key && !transform) {
-      if(draft && hover) {hover=null;preview();}
-      return;
-    }
     drewWithPointer=false;
     if(transform) canvas.style.cursor=transform.kind==='resize'?'nwse-resize':'grabbing';
-    else if(!draft || draft.closed!==(key==='Control')) startStroke(locationAt(e),key==='Control',key);
-    else addVertex(e);
+    else if(key) {
+      if(!draft || draft.closed!==(key==='Control')) startStroke(locationAt(e),key==='Control',key);
+      else addVertex(e);
+    } else {
+      if(draft) {hover=null;preview();return;}
+      const marker=markerHit(e.offsetX,e.offsetY);
+      const shape=!marker && shapeHit(e.offsetX,e.offsetY);
+      if(!marker && !shape) return;
+      closePanel();
+      if(marker) {selected=marker;showMarker(marker);}
+      else {stroke=shape;showStroke(shape);}
+      drag={at:locationAt(e),x:e.clientX,y:e.clientY,origin:marker?marker.position:shape.points,moved:false};
+      canvas.style.cursor='grabbing';
+    }
     e.stopImmediatePropagation();e.preventDefault();capture=e.pointerId;canvas.setPointerCapture(capture);canvas.focus({preventScroll:true});
   },true);
   canvas.addEventListener('pointermove',e=>{
-    if(transform && capture===e.pointerId) {
+    if(drag && capture===e.pointerId) moveItem(e);
+    else if(transform && capture===e.pointerId) {
       const dx=e.offsetX-transform.x,dy=e.offsetY-transform.y;
       if(transform.kind==='resize') resizeMarker(transform.size*Math.hypot(dx,dy)/transform.radius);
       else rotate(transform.rotation+(Math.atan2(dy,dx)-transform.angle)*180/Math.PI);
@@ -457,6 +451,12 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   for(const type of ['pointerup','pointercancel']) canvas.addEventListener(type,e=>{
     if(capture!==null && capture!==e.pointerId) return;
     if(type==='pointerup' && capture===e.pointerId && draft && drewWithPointer) addVertex(e);
+    if(drag && capture===e.pointerId) {
+      if(type==='pointerup') moveItem(e);
+      if(drag.moved && stroke) geometry=measureStroke(stroke.points);
+      if(!drag.moved && type==='pointerup' && selected) revealMarker?.(selected,popup);
+      drag=null;
+    }
     transform=null;canvas.style.cursor='';
     if(capture===e.pointerId){capture=null;e.stopImmediatePropagation();}
   },true);
