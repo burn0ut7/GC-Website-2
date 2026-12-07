@@ -102,6 +102,32 @@
   "#AR-Random_Civilian_Name": "Random Civilian",
   "#AR-VehiclePosition_Commander": "Commander"
  },
+ "factionColors": {
+  "RHS_AFRF": 4287496448,
+  "OPFOR": 4292478983,
+  "BLUFOR": 4278488551,
+  "INDFOR": 4278218772,
+  "CIV": 4284754079,
+  "RHS_USAF": 4278488551,
+  "RHS_ION": 4278218772,
+  "FIA": 4278218772,
+  "US": 4278488551,
+  "USSR": 4292478983,
+  "UK": 4278190603,
+  "GC_ARG": 4282100682,
+  "GC_CAF": 4278198400,
+  "GC_CDF": 4283535122,
+  "GC_DON": 4285690482,
+  "GC_DRA": 4283171584,
+  "GC_INSURGENT": 4285537280,
+  "GC_IRA": 4278611968,
+  "GC_IRAQ": 4292478983,
+  "GC_MUJ": 4278222880,
+  "GC_NVA": 4286578688,
+  "GC_SEPARATIST": 4285537280,
+  "GC_TKA": 4282417152,
+  "San_Serriffe": 4294940672
+ },
  "groups": {
   "06013e0e46d20ffcaa2dd39e6322796fae132c84492342c9502352cd44bf9db5": {
    "description": "MG Squad"

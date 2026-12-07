@@ -1,3 +1,4 @@
+import {factionColor} from './playback-model.mjs';
 import {actorIcon} from './playback-icons.mjs';
 const section = document.getElementById('event-roster');
 const content = document.getElementById('roster-content');
@@ -63,7 +64,7 @@ function render() {
   const factions = new Map();
   state.slots.forEach((slot, index) => {
     const key = slot.faction || slot.loadoutFaction || '';
-    if (!factions.has(key)) factions.set(key, {name:slot.factionName, groups:new Map()});
+    if (!factions.has(key)) factions.set(key, {name:slot.factionName, color:factionColor(key,{[key]:slot.factionColor}), groups:new Map()});
     const groups = factions.get(key).groups;
     const id = JSON.stringify([slot.group,slot.callsign]);
     if (!groups.has(id)) groups.set(id, []);
@@ -83,11 +84,20 @@ function render() {
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
     };
+    if (faction.color) {
+      button.style.setProperty('--faction-accent',faction.color);
+      const channels = faction.color.slice(1).match(/../g).map(hex => parseInt(hex,16)/255)
+        .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+      const luminance = .2126*channels[0] + .7152*channels[1] + .0722*channels[2];
+      button.style.setProperty('--faction-ink', luminance > .179 ? '#000' : '#fff');
+    }
     button.dataset.faction = key;
     choices.append(button);
   }
   const cards = document.createElement('div');
   cards.className = 'roster-groups';
+  const selectedColor = factions.get(selectedFaction)?.color;
+  if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
   const mine = Object.values(state.claims).some(claim => claim.mine);
   for (const members of factions.get(selectedFaction)?.groups.values() || []) {
     const {slot} = members[0];

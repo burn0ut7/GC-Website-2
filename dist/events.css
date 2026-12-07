@@ -54,9 +54,9 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 
 .roster-factions{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.25rem 0}
 .roster-factions button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.55rem .9rem}
-.roster-factions button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.roster-factions button[aria-pressed=true]{background:var(--faction-accent,var(--muted));color:var(--faction-ink,var(--bg))}
 .roster-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;align-items:start}
-.roster-group{background:var(--panel);border-left:3px solid var(--accent);padding:1rem}
+.roster-group{background:var(--panel);border-left:3px solid var(--faction-accent,var(--muted));padding:1rem}
 .roster-group h3,.roster-group p{margin:0;overflow-wrap:anywhere}
 .roster-group p{color:var(--muted);margin-top:.2rem}
 .roster-group .mission-roster{margin:.75rem 0 0;border-top:2px solid var(--line)}

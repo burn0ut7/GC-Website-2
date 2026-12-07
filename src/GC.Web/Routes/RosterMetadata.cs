@@ -24,10 +24,11 @@ internal static class RosterMetadata
 
     private static string Side(JsonNode slot) => Text(slot["faction"]) is { Length: > 0 } key ? key : Text(slot["loadoutFaction"]);
 
-    public static JsonArray Resolve(string json, string world, string factionJson)
+    public static JsonArray Resolve(string json, string world, string factionJson, string colorJson)
     {
         var slots = JsonNode.Parse(json)!.AsArray();
         var factions = JsonNode.Parse(factionJson) as JsonObject;
+        var colors = JsonNode.Parse(colorJson) as JsonObject;
         foreach (var group in slots.OfType<JsonObject>().GroupBy(slot => (Faction: Side(slot), Group: Text(slot["group"]))))
         {
             var (faction, groupId) = group.Key;
@@ -39,6 +40,8 @@ internal static class RosterMetadata
                 ? authored : Text(Factions[authored] ?? Factions[faction]);
             foreach (var slot in group)
             {
+                if (slot["factionColor"] is null && (colors?[faction] ?? English["factionColors"]?[faction]) is JsonValue color)
+                    slot["factionColor"] = color.DeepClone();
                 slot["factionName"] = Label(slot["factionName"], factionName.Length > 0 ? factionName : "Unspecified faction");
                 if (English["icons"]?[Text(slot["prefab"])] is JsonObject icon && Text(slot["iconResource"]).Length == 0)
                 {

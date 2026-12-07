@@ -52,6 +52,40 @@ def blocks(text, pattern):
 def resource_path(resource):
     return resource.partition("}")[2]
 
+def faction_colors(units, files):
+    # Resource patches can override individual fields while inheriting the base color.
+    configs = defaultdict(list)
+    for file in files:
+        configs[file.name.lower()].append(file.read_text(encoding="utf-8-sig"))
+    for path in units.paths:
+        if path.startswith("configs/factions/") and path.endswith(".conf"):
+            configs[Path(path).name].append(units.read(path))
+
+    def resolve(name, visited):
+        if name in visited or name not in configs:
+            return "", None
+        key, color = "", None
+        for source in configs[name]:
+            parent = re.match(r'^SCR_Faction : "([^"]+)"', source)
+            if parent:
+                base_key, base_color = resolve(Path(resource_path(parent[1])).name.lower(), visited | {name})
+                key = key or base_key
+                if color is None: color = base_color
+            key = field(source, "FactionKey") or key
+            match = re.search(r'^ FactionColor ([.0-9 ]+)$', source, re.M)
+            if match:
+                red, green, blue, alpha = (round(float(n)*255) for n in match[1].split())
+                color = (alpha << 24) | (red << 16) | (green << 8) | blue
+        return key, color
+
+    result = {}
+    for name in configs:
+        key, color = resolve(name, set())
+        # Only register a faction whose key is declared by this resource.
+        if color is not None and any(field(s,"FactionKey")==key and key for s in configs[name]):
+            result[key] = color
+    return result
+
 def build(args):
     missions, units = Tree(args.missions, args.revision), Tree(args.units, args.units_revision)
     tables = {}
@@ -161,7 +195,7 @@ def build(args):
             if detail:
                 key = "\n".join([world.upper().split("}")[0].lstrip("{"),faction,group,*prefabs])
                 published[hashlib.sha256(key.encode()).hexdigest()] = detail
-    args.output.write_text(json.dumps({"labels":labels,"groups":published,"icons":{k:v for k,v in icons.items() if v}},ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
+    args.output.write_text(json.dumps({"labels":labels,"factionColors":faction_colors(units,args.faction_configs),"groups":published,"icons":{k:v for k,v in icons.items() if v}},ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
     print(len(published),"matched groups;",len(labels),"English labels")
     for tree in (missions,units):
         tree.git.stdin.close()
@@ -170,6 +204,6 @@ def build(args):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     for arg in ("missions","units","revision","units-revision"): parser.add_argument("--"+arg,required=True)
-    for arg in ("english","callsigns"): parser.add_argument("--"+arg,type=Path,nargs="+",required=True)
+    for arg in ("english","callsigns","faction-configs"): parser.add_argument("--"+arg,type=Path,nargs="+",required=True)
     parser.add_argument("--output",type=Path,required=True)
     build(parser.parse_args())
