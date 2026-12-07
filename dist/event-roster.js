@@ -12,10 +12,10 @@ function node(tag, text) {
 }
 let selectedFaction, managingAccess=false;
 const drafts=new Map();
-let editing=null,saving=false;
+let editing=null,saving=false,organizing=false;
 let drag=null;
 function editableGroups() {
-  return !saving && (state.canManage || state.editBriefingFaction===selectedFaction);
+  return organizing && !saving && (state.canManage || state.editBriefingFaction===selectedFaction);
 }
 function tree() { return drafts.get(selectedFaction)?.tree || state.formations[selectedFaction]; }
 function currentDraft() {
@@ -141,7 +141,7 @@ function dropSurface(element,getDestination) {
     endDrag();
   };
 }
-// The grip also offers a keyboard and touch alternative in an overlay.
+// The Move action offers a keyboard and touch alternative in an overlay.
 function choosePosition(unit,trigger) {
   const dialog=node('dialog','');dialog.className='formation-placement';
   dialog.setAttribute('aria-label','Position '+unit.name);
@@ -179,12 +179,21 @@ function renderFormation(unit,children,mine) {
   heading.append(title);
   if(editableGroups()) {
     card.dataset.unit=unit.id;
-    const grip=node('button','');grip.type='button';grip.className='formation-grip';
-    grip.setAttribute('aria-label','Reposition '+unit.name);
-    grip.onclick=()=>choosePosition(unit,grip);
-    heading.prepend(grip);
+    const actions=document.createElement('details');
+    actions.className='formation-actions';
+    actions.name='formation-actions';
+    const trigger=node('summary','…');
+    trigger.setAttribute('aria-label','Actions for '+unit.name);
+    trigger.title='Actions for '+unit.name;
+    const items=node('div','');
+    actions.append(trigger,items);
+    actions.onkeydown=e=>{if(e.key==='Escape'){actions.open=false;trigger.focus();}};
+    actions.onfocusout=e=>{if(!actions.contains(e.relatedTarget)) actions.open=false;};
+    const move=node('button','Move…');
+    move.type='button';
+    move.onclick=()=>{actions.open=false;choosePosition(unit,trigger);};
     heading.draggable=true;
-    heading.onpointerdown=e=>{heading.draggable=!e.target.closest('input,form,button:not(.formation-grip)');};
+    heading.onpointerdown=e=>{heading.draggable=!e.target.closest('input,form,details,button');};
     heading.ondragstart=e=>{
       if(!heading.draggable){e.preventDefault();return;}
       drag=unit.id;
@@ -205,8 +214,8 @@ function renderFormation(unit,children,mine) {
       form.append(input,node('button','Done'));
       title.replaceWith(form);heading.draggable=false;
     } else {
-      const rename=node('button','Edit name');rename.type='button';
-      rename.onclick=()=>editName(unit);heading.append(rename);
+      const rename=node('button','Rename');rename.type='button';
+      rename.onclick=()=>editName(unit);items.append(rename);
     }
     if(unit.kind!=='squad' && !unit.slots.length && !children.has(unit.id)) {
       const remove=node('button','Delete group');remove.type='button';
@@ -214,14 +223,17 @@ function renderFormation(unit,children,mine) {
         if(editing?.id===unit.id) editing=null;
         if(finishName()){stage({action:'remove',source:unit.id});render();}
       };
-      heading.append(remove);
+      items.append(remove);
     }
+    items.append(move);
+    if(unit.kind==='squad' && state.canManage && unit.slots.length)
+      items.append(lockButton('squad',unit.slots[0],state.slots[unit.slots[0]].squadLocked,unit.name));
+    if(editing?.id!==unit.id) heading.append(actions);
   }
   card.append(heading);
   const first=state.slots[unit.slots[0]];
   if(first && unit.kind==='squad') {
-    if(state.canManage) heading.append(lockButton('squad',unit.slots[0],first.squadLocked,unit.name));
-    else if(first.squadLocked) heading.append(node('small','Squad locked'));
+    if(first.squadLocked) heading.append(node('small','Squad locked'));
     if(first.groupDescription) card.append(node('p',first.groupDescription));
   }
   if(unit.slots.length) {
@@ -250,7 +262,7 @@ function groupControls() {
     stage({action:'create',source:id,name});
     editName(tree().nodes.find(n=>n.id===id));
   };
-  controls.append(create);
+  controls.append(create,node('small','Drag headings to reorder.'));
   const draft=drafts.get(selectedFaction);
   const stale=draft && (draft.tree.version!==state.formations[selectedFaction].version || draft.revision!==state.revision);
   const save=node('button',saving?'Saving…':'Save changes');
@@ -267,16 +279,17 @@ function groupControls() {
       }
     } finally {saving=false;render();}
   };
-  controls.append(save);
+
   if(draft || editing) {
     const discard=node('button','Discard changes');discard.type='button';discard.disabled=saving;
     discard.onclick=()=>{drafts.delete(selectedFaction);editing=null;endDrag();render();};
-    controls.append(discard,node('small',stale?'Someone changed the roster. Discard this draft to load the current version.':'Unsaved changes'));
+    controls.lastElementChild.remove();
+    controls.append(node('small',stale?'Someone changed the roster. Discard this draft to load the current version.':'Unsaved group changes'),discard,save);
   }
   return controls;
 }
-function briefingLink(faction) {
-  const link=node('a','Open faction briefing');
+function briefingLink(faction,name) {
+  const link=node('a',name+' briefing');
   link.className='briefing-action';
   link.href='/events/'+section.dataset.event+'/briefing?faction='+encodeURIComponent(faction);
   return link;
@@ -353,7 +366,7 @@ function slotRow(slot, index, mine) {
     };
     actions.append(button);
   }
-  if (state.canManage) actions.append(lockButton('slot',index,slot.slotLocked,slot.name));
+  if (editableGroups() && state.canManage) actions.append(lockButton('slot',index,slot.slotLocked,slot.name));
   if (actions.childElementCount) row.append(actions);
   return row;
 }
@@ -371,7 +384,7 @@ function render() {
     selectedFaction=ownSlot?.faction || ownSlot?.loadoutFaction || factions.keys().next().value;
   }
   const mayOrganize=state.canManage || selectedFaction===state.editBriefingFaction;
-  if(!mayOrganize){drafts.delete(selectedFaction);editing=null;}
+  if(!mayOrganize){organizing=false;drafts.delete(selectedFaction);editing=null;}
   const choices = document.createElement('div');
   choices.className = 'roster-factions';
   choices.setAttribute('role','group');
@@ -381,8 +394,8 @@ function render() {
     button.type = 'button';
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
-      if(key!==state.editBriefingFaction) managingAccess=false;
-      if(key!==selectedFaction){if(!finishName()) return;endDrag();}
+      if(saving) return;
+      if(key!==selectedFaction){if(!finishName()) return;endDrag();managingAccess=false;organizing=drafts.has(key);}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -426,29 +439,39 @@ function render() {
   }
   const visible=state.briefingFactions || [];
   const target=visible.includes(selectedFaction)?selectedFaction:(state.editBriefingFaction || visible[0]);
-  const action=document.getElementById('briefing-action');
-  action.replaceChildren();
-  if(target) {
-    action.append(node('strong',factions.get(target)?.name || target),briefingLink(target));
-    if(state.editBriefingFaction) {
-      const manage=node('button',managingAccess?'Done managing access':'Manage briefing access');
-      manage.type='button';
+  const toolbar=node('div','');toolbar.className='roster-toolbar';
+  toolbar.append(choices);
+  if(target) toolbar.append(briefingLink(target,factions.get(target)?.name || target));
+  if(mayOrganize) {
+    const edit=node('button',organizing?'Done editing':'Edit roster');
+    edit.type='button';edit.className='roster-edit';
+    edit.setAttribute('aria-expanded',String(organizing));
+    edit.disabled=saving || !!editing || drafts.has(selectedFaction);
+    edit.onclick=()=>{
+      organizing=!organizing;
+      managingAccess=false;
+      render();
+      content.querySelector('.roster-edit').focus();
+    };
+    toolbar.append(edit);
+  }
+  const panels=[header,toolbar];
+  if(organizing && mayOrganize) {
+    const controls=groupControls();
+    if(selectedFaction===state.editBriefingFaction) {
+      const manage=node('button','Manage briefing access');
+      manage.type='button';manage.className='briefing-access-toggle';
       manage.setAttribute('aria-pressed',String(managingAccess));
       manage.onclick=()=>{
         if(!finishName()) return;
-        managingAccess=!managingAccess;
-        selectedFaction=state.editBriefingFaction;
-        render();
-        if(managingAccess) {
-          section.scrollIntoView({block:'start'});
-          content.querySelector('[data-access-slot]')?.focus({preventScroll:true});
-        }
-        else action.querySelector('button')?.focus();
+        managingAccess=!managingAccess;render();
+        content.querySelector('.briefing-access-toggle').focus();
       };
-      action.append(manage);
+      controls.firstElementChild.after(manage);
     }
+    panels.push(controls);
   }
-  content.replaceChildren(header,choices,...(mayOrganize?[groupControls()]:[]),cards);
+  content.replaceChildren(...panels,cards);
 }
 let loading=false,queued=false,live;
 async function refresh() {

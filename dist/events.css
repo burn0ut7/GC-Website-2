@@ -80,28 +80,35 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 .roster-group .event-heading button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.5rem .8rem}
 
 
-#briefing-action {display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.85rem 1rem;margin:1rem 0;background:var(--panel);border:1px solid var(--line);}
-#briefing-action:empty {display:none;}
-#briefing-action strong {margin-right:auto;}
-#briefing-action :is(a,button) {display:inline-flex;align-items:center;padding:.55rem .9rem;border:1px solid var(--line);border-radius:4px;font:inherit;cursor:pointer;}
-#briefing-action .briefing-action {background:#e4e6c5;color:#20251c;border-color:#e4e6c5;font-weight:650;text-decoration:none;}
-#briefing-action button {background:var(--bg);color:var(--ink);}
-#briefing-action :is(a,button):hover {text-decoration:underline;}
-
-.group-controls,.group-controls form {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;}
-.group-controls {margin:.75rem 0 1rem;}
-.group-controls :is(button,input),.mission-roster select {background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.45rem .65rem;max-width:100%;}
-.group-controls button[aria-pressed=true] {background:var(--ink);color:var(--bg);}
+.roster-toolbar,.group-controls {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem .75rem;}
+.roster-toolbar {margin:1rem 0;padding-bottom:.85rem;border-bottom:1px solid var(--line);}
+.roster-toolbar .roster-factions {margin:0 auto 0 0;}
+.roster-toolbar .briefing-action {color:var(--ink);padding:.45rem .2rem;text-underline-offset:.2em;}
+.roster-edit,.group-controls button,.event-heading form :is(button,input) {background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:.45rem .65rem;font:inherit;}
+.group-controls {background:var(--panel);padding:.6rem .75rem;margin:0 0 1rem;border-inline-start:2px solid var(--accent);}
+.group-controls small {color:var(--muted);}
+.group-controls small:has(~button) {margin-inline-start:auto;}
+.group-controls small~button:last-child,.group-controls [aria-pressed=true] {background:var(--ink);color:var(--bg);}
+.formation-actions {position:relative;}
+.formation-actions summary {display:grid;place-items:center;list-style:none;cursor:pointer;border-radius:4px;width:2rem;height:2rem;color:var(--muted);font-weight:bold;}
+.formation-actions summary::-webkit-details-marker {display:none;}
+.formation-actions summary:hover,.formation-actions[open] summary {background:var(--bg);color:var(--ink);}
+.formation-actions>div {position:absolute;inset-inline-end:0;top:100%;z-index:4;display:grid;min-width:9rem;padding:.25rem;background:var(--bg);border:1px solid var(--line);border-radius:4px;}
+.event-heading .formation-actions button {padding:.5rem .7rem;text-align:start;font:inherit;border:0;background:transparent;color:var(--ink);}
+.event-heading .formation-actions button:is(:hover,:focus-visible) {background:var(--panel);}
+.event-heading form {display:flex;max-width:100%;gap:.4rem;}
+.event-heading .formation-name {min-width:0;width:12rem;}
 .formation-section {grid-column:1/-1;min-width:0;}
 .formation-section>.event-heading {justify-content:flex-start;gap:.75rem;}
 .formation-section>.event-heading h3 {margin:0;}
 .event-heading[draggable=true] {cursor:default;user-select:none;}
 [data-unit],.roster-platoons {position:relative;}
 [data-unit]>.event-heading {align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:.5rem;}
-[data-unit]>.event-heading h3 {margin:0 auto 0 0;}
-[data-unit]>.event-heading .formation-grip {width:1.1rem;height:1.6rem;flex:none;padding:0;border:0;cursor:default;color:var(--muted);background:transparent;}
-[data-unit]>.event-heading .formation-grip::before {display:block;content:"";width:10px;height:15px;margin:auto;background:radial-gradient(circle,currentColor 1.2px,transparent 1.4px) 0 0 / 5px 5px;}
-.moving-formation .event-heading[draggable=true],.moving-formation .event-heading .formation-grip {cursor:grabbing;}
+[data-unit]>.event-heading h3 {margin:0;}
+.roster-group>.event-heading .formation-actions {margin-inline-start:auto;}
+.formation-section>.event-heading .formation-actions>div {inset-inline:0 auto;}
+.drag-source>.event-heading::before {content:"";flex:none;width:10px;height:15px;color:var(--muted);background:radial-gradient(circle,currentColor 1.2px,transparent 1.4px) 0 0 / 5px 5px;}
+.moving-formation .event-heading[draggable=true] {cursor:grabbing;}
 [data-drop="inside"] {outline:2px solid var(--ink);outline-offset:-2px;}
 [data-drop="inside"] {background-color:color-mix(in srgb,var(--panel) 84%,var(--ink));}
 .drag-source {opacity:.58;}
