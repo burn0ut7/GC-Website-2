@@ -8,6 +8,7 @@
 #next h2{margin:.5rem 0;font-size:clamp(25px,4vw,44px)}
 #next{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:center;padding-block:clamp(1.5rem,4vw,4rem)}
 #next-start{color:var(--muted)}
+#edit-next{display:block;margin-top:1rem}
 #countdown{margin:0;width:100%;max-width:36rem;justify-self:end}
 @media(max-width:800px){#next{grid-template-columns:minmax(0,1fr);gap:1.25rem}#countdown{justify-self:start}}
 .event-row{border-top:1px solid var(--line)}

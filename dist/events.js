@@ -54,6 +54,7 @@ function render(now) {
   }
   next = groups.upcoming[0];
   byId('next').hidden = !next;
+  byId('edit-next').hidden = !next || !canManage;
   if (next) {
     byId('next-start').dateTime = next.startsAt;
     byId('next-start').textContent = format.format(new Date(next.startsAt));
@@ -141,6 +142,7 @@ async function submit(method) {
 }
 editor.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 byId('create').onclick = () => openEditor();
+byId('edit-next').onclick = () => { if (canManage && next) openEditor(next); };
 byId('cancel').onclick = () => editor.close();
 byId('remove').onclick = () => { if (confirm('Delete ' + edited.title + '?')) submit('DELETE'); };
 form.onsubmit = event => { event.preventDefault(); submit(edited ? 'PUT' : 'POST'); };
