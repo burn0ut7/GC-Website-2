@@ -32,6 +32,7 @@ function Get-Postmaster {
 function Wait-ManagedPostmaster {
     $wait = [Diagnostics.Stopwatch]::StartNew()
     $lastProbe = $null
+    $stable = $null
     do {
         $status = Get-ClusterStatus
         if ($status -eq 3) { return }
@@ -43,8 +44,15 @@ function Wait-ManagedPostmaster {
         if ($server -and $server.Ready) {
             & (Join-Path $Bin 'pg_isready.exe') -q -h 127.0.0.1 -p $server.Port -U postgres -d postgres -t 3
             $lastProbe = $LASTEXITCODE
-            if ($lastProbe -eq 0) { return $server }
-            if ($lastProbe -notin 1,2) { throw "Invalid PostgreSQL readiness probe on port $($server.Port) (exit $lastProbe)." }
+            if ($lastProbe -eq 0) {
+                if (!$stable -or ($stable.IsRunning -and $stable.Elapsed.TotalSeconds -ge 3)) { return $server }
+                $stable.Start()
+            } elseif ($lastProbe -in 1,2) {
+                # After a rejection, a crash loop can accept briefly between WAL replays.
+                $stable = [Diagnostics.Stopwatch]::new()
+            } else { throw "Invalid PostgreSQL readiness probe on port $($server.Port) (exit $lastProbe)." }
+        } elseif ($stable) {
+            $stable.Reset()
         }
         Start-Sleep -Seconds 1
     } while ($wait.Elapsed.TotalSeconds -lt 120)

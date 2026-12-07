@@ -164,6 +164,16 @@ public static class StartupTestThreads {
         if ((Get-Content "$data/postmaster.pid" -TotalCount 1) -ne $startingPid -or
             (Invoke-Query 'SELECT value FROM startup_test') -ne '42') { throw 'Launcher did not wait for the existing supervisor.' }
     } finally { Remove-Job $promotion -Force }
+    & {
+        . (Join-Path $PSScriptRoot '../Local-Database.ps1')
+        $fixture = @{ Attempts = 0; Repairs = 0 }
+        Invoke-DatabaseSetupStep 'interrupted migration' -Recover { $fixture.Repairs++ } -operation {
+            $fixture.Attempts++
+            if ($fixture.Attempts -le 2) { cmd.exe /d /c 'echo server closed the connection & exit /b 1' }
+            else { cmd.exe /d /c 'exit /b 0' }
+        }
+        if ($fixture.Attempts -ne 3 -or $fixture.Repairs -ne 2) { throw 'Migration recovery missed a second interruption.' }
+    }
     Write-Host 'Passed cold start, healthy reuse, interrupted shutdown, stale marker, locked log, retained shared memory, occupied port, live legacy handoff, orphan recovery and foreign-cluster protection.'
 } finally {
     $ErrorActionPreference = 'Continue'

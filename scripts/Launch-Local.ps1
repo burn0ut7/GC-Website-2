@@ -85,6 +85,10 @@ try {
                     $signals = @($tail | Select-String -AllMatches -Pattern 'FATAL|PANIC|recovery|shut down|ready to accept connections|access violation|failed' |
                         ForEach-Object { $_.Matches.Value } | Sort-Object -Unique)
                     Write-Host "$name (last 80 lines): $($signals -join ', ')"
+                    # Preserve the supervisor's actual crash and shutdown records in the
+                    # launch transcript. Adjacent SQL and client details stay in PGDATA.
+                    $tail | Where-Object { $_ -match '\bLOG:\s+(?:(?:server|WAL writer|startup|background writer|checkpointer) process \(PID \d+\) was terminated by exception 0x[0-9a-f]+|shutting down due to startup process failure)\s*$' } |
+                        Select-Object -Last 4 | ForEach-Object { Write-Host $_ }
                 } else { Write-Host "No $name present." }
             }
         }

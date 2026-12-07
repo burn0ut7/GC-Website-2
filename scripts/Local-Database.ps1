@@ -153,7 +153,7 @@ function Test-IsolatedPostgres($bin, $root) {
             }
         }
         if ($dumpFolder) {
-            $dump = Get-ChildItem -LiteralPath $dumpFolder -Filter '*.dmp' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $dump = Get-ChildItem -LiteralPath $dumpFolder -Filter '*.mdmp' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($dump) {
                 $savedDump = Join-Path $root 'postgres-isolation-latest.dmp'
                 try {
@@ -206,7 +206,8 @@ function Invoke-DatabaseSetupStep($step, [scriptblock]$operation, [switch]$Priva
 
             throw "$step failed. See $(Get-ManagedPostgresLog $root)."
         }
-        if ($attempt -eq 0) {
+        # A native crash can interrupt the first replay after recovery as well.
+        if ($attempt -lt 2) {
             Write-Host "PostgreSQL connection interrupted during $step. Checking the managed cluster..."
             if ($Recover) { & $Recover }
             $elapsed.Start()
