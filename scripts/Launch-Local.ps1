@@ -21,6 +21,22 @@ try {
         if (!$ReleaseLock) { $iisLock = [IO.File]::Open((Join-Path $locks.FullName 'iis-launch.lock'),'OpenOrCreate','Write','None') }
         $iisTarget = Get-CheckoutIisSite $root
         if (!$iisTarget) { throw 'The IIS site changed during startup.' }
+        if ($ReleasePackage -and $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
+            $liveDll = Join-Path $iisTarget.Path 'GC.Web.dll'
+            $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($liveDll).ProductVersion
+            if ($version -match '\+([0-9a-f]{40})$') {
+                $liveSha = $Matches[1]
+                if (Test-WebOnlyRelease $root $liveSha $ExpectedSha) {
+                    $direct = @('--noproxy','*','--resolve',"new.globalconflicts.net:443:$($iisTarget.Address)")
+                    if (!(Test-CheckoutRelease 'https://new.globalconflicts.net' $liveSha $direct)) {
+                        throw 'The serving website or its database is unavailable. The website-only deployment stopped before the IIS switch.'
+                    }
+                    Write-Host 'Installing website-only package. Keeping the serving database and worker running.'
+                    Publish-CheckoutIisSite $iisTarget $root $false $ExpectedSha $ReleasePackage -ReuseSlotSettings
+                    exit 0
+                }
+            }
+        }
         Install-IisHostingBundle
     }
     Ensure-WebsiteDotnet

@@ -152,6 +152,14 @@ function Set-CheckoutConfigPath($next, $settingsPath) {
     $webConfig.Save("$next\web.config")
 }
 
+# Only skip host provisioning when all changes since the serving DLL are web or cutover files.
+function Test-WebOnlyRelease($checkout, $liveSha, $nextSha) {
+    if ($liveSha -notmatch '^[0-9a-f]{40}$' -or $nextSha -notmatch '^[0-9a-f]{40}$') { return $false }
+    & git -C $checkout diff --quiet --no-ext-diff $liveSha $nextSha -- . ':(exclude)dist' ':(exclude)src/GC.Web' ':(exclude)docs' ':(exclude)scripts/Launch-Local.ps1' ':(exclude)scripts/Checkout-Iis.ps1'
+    if ($LASTEXITCODE -gt 1) { throw 'Could not compare the live and requested website revisions.' }
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Test-CheckoutRelease($origin, $sha, $curlOptions) {
     try {
         $health = & curl.exe --silent --fail --max-time 5 @curlOptions "$origin/api/health?launch=$([guid]::NewGuid())"
@@ -161,7 +169,7 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
     } catch { return $false }
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePackage) {
+function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePackage, [switch]$ReuseSlotSettings) {
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
     $next = New-CheckoutSlot $target $checkout
     if ($releasePackage) {
@@ -175,39 +183,43 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
     if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
-    # The game cache lives under the operator profile. Only its public mod folders need website access.
-    $gameProfile = 'C:\Users\Administrator\Documents\My Games\ArmaReforger'
-    foreach ($name in @('addons', 'mods')) {
-        $modPath = Join-Path $gameProfile $name
-        if (Test-Path -LiteralPath $modPath -PathType Container) {
-            $folder = Get-Item -LiteralPath $modPath
-            if (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                Grant-WebsiteFolderAccess $modPath $identity ReadAndExecute
+    $private = New-CheckoutPrivateFolder $next $identity
+    $settingsPath = Join-Path $private 'launcher.json'
+    if ($ReuseSlotSettings) {
+        [IO.File]::Copy((Join-Path $target.Path 'App_Data/launcher.json'), $settingsPath)
+    } else {
+        # The game cache lives under the operator profile. Only its public mod folders need website access.
+        $gameProfile = 'C:\Users\Administrator\Documents\My Games\ArmaReforger'
+        foreach ($name in @('addons', 'mods')) {
+            $modPath = Join-Path $gameProfile $name
+            if (Test-Path -LiteralPath $modPath -PathType Container) {
+                $folder = Get-Item -LiteralPath $modPath
+                if (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    Grant-WebsiteFolderAccess $modPath $identity ReadAndExecute
+                }
             }
         }
+        $localSettings = Join-Path $checkout 'appsettings.json'
+        if (Test-Path -LiteralPath $localSettings -PathType Leaf) {
+            $acl = Get-Acl -LiteralPath $localSettings
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'Read', 'Allow'))
+            Set-Acl -LiteralPath $localSettings -AclObject $acl
+        }
+        $settings = [ordered]@{}
+        if ($env:ConnectionStrings__Gc) { $settings['ConnectionStrings:Gc'] = $env:ConnectionStrings__Gc }
+        if ($managed) {
+            $settings['Storage:DataDirectory'] = $env:Storage__DataDirectory
+            $settings['Storage:BackupDirectory'] = $env:Storage__BackupDirectory
+            $settings['Auth:KeysPath'] = $env:Auth__KeysPath
+            $settings['Maps:StoragePath'] = $env:Maps__StoragePath
+            $settings['Ingest:ArchivePath'] = $env:Ingest__ArchivePath
+            Grant-WebsiteFolderAccess $env:Auth__KeysPath $identity Modify
+            Grant-WebsiteFolderAccess $env:Storage__BackupDirectory $identity ReadAndExecute
+            Grant-WebsiteFolderAccess $env:Maps__StoragePath $identity Modify
+            Grant-WebsiteFolderAccess $env:Ingest__ArchivePath $identity ReadAndExecute
+        }
+        $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding UTF8
     }
-    $localSettings = Join-Path $checkout 'appsettings.json'
-    if (Test-Path -LiteralPath $localSettings -PathType Leaf) {
-        $acl = Get-Acl -LiteralPath $localSettings
-        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'Read', 'Allow'))
-        Set-Acl -LiteralPath $localSettings -AclObject $acl
-    }
-    $private = New-CheckoutPrivateFolder $next $identity
-    $settings = [ordered]@{}
-    if ($env:ConnectionStrings__Gc) { $settings['ConnectionStrings:Gc'] = $env:ConnectionStrings__Gc }
-    if ($managed) {
-        $settings['Storage:DataDirectory'] = $env:Storage__DataDirectory
-        $settings['Storage:BackupDirectory'] = $env:Storage__BackupDirectory
-        $settings['Auth:KeysPath'] = $env:Auth__KeysPath
-        $settings['Maps:StoragePath'] = $env:Maps__StoragePath
-        $settings['Ingest:ArchivePath'] = $env:Ingest__ArchivePath
-        Grant-WebsiteFolderAccess $env:Auth__KeysPath $identity Modify
-        Grant-WebsiteFolderAccess $env:Storage__BackupDirectory $identity ReadAndExecute
-        Grant-WebsiteFolderAccess $env:Maps__StoragePath $identity Modify
-        Grant-WebsiteFolderAccess $env:Ingest__ArchivePath $identity ReadAndExecute
-    }
-    $settingsPath = Join-Path $private 'launcher.json'
-    $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding UTF8
     Set-CheckoutConfigPath $next $settingsPath
     # Both IIS slots see this marker. Windows removes it even if the launcher exits unexpectedly.
     $maintenanceDir = Join-Path $checkout 'artifacts\maintenance-state'
@@ -229,6 +241,10 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
         foreach ($page in @(@('/', 'class="field page-home"'), @('/events', '<title>Events'), @('/aar', '<title>After Action Report'))) {
             $html = & curl.exe --silent --fail --max-time 5 "$origin$($page[0])?launch=$sha"
             if ($LASTEXITCODE -or !($html -match $page[1])) { throw "Public page $($page[0]) failed release verification." }
+        }
+        if ($managed -or $ReuseSlotSettings) {
+            $events = Invoke-RestMethod "$origin/api/events?launch=$sha" -TimeoutSec 10
+            if ($events.events -isnot [array]) { throw 'The live Events API did not return its event list.' }
         }
         Write-Host "Verified IIS and the public website at revision $sha ($next)."
     } catch {
