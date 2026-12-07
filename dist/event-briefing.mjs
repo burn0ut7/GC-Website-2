@@ -1,0 +1,173 @@
+import {nativeMarkers, woodyMarkers, groupMarkers, markerIcon} from './playback-marker-icons.mjs';
+
+const nativeSet='UI/Textures/Icons/icons_mapMarkersUI.imageset';
+const woodySet='imagesets/Soviet_Tactical_Graphics.imageset';
+const byId=id=>document.getElementById(id);
+
+export async function openBriefing({canvas,world,setState,loadTerrain}) {
+  const url=new URL(location.href);
+  const eventPath=url.pathname.slice(0,-'/briefing'.length);
+  const api='/api'+url.pathname;
+  const status=byId('briefingStatus');
+  const tools=byId('authorTools');
+  const save=byId('saveBriefing');
+  byId('eventBack').href=eventPath;
+  canvas.setAttribute('aria-label','Faction briefing map. Drag to pan or draw. Scroll to zoom.');
+  let data;
+  try {
+    const response=await fetch(api+url.search,{cache:'no-store'});
+    if(!response.ok) throw Error(response.status===403?'Your slot no longer has access.':'Briefing unavailable.');
+    data=await response.json();
+  } catch(error) {status.textContent=error.message;return;}
+  let dirty=false,busy=false,gesture=null;
+  const picker=byId('briefingFaction'), tool=byId('briefingTool'), symbols=byId('briefingSymbol');
+  const list=byId('placedItems');
+  byId('briefingMission').textContent=data.title;
+  for(const faction of data.factions) picker.add(new Option(faction,faction,false,faction===data.faction));
+  picker.onchange=()=>{
+    url.searchParams.set('faction',picker.value);
+    picker.value=data.faction;
+    location.assign(url);
+  };
+  const initialText=data.initialAvailable
+    ? data.initialMarkers.length+' mission markers · '+data.initialShapes.length+' mission areas'
+    : 'Mission marker metadata unavailable';
+  status.textContent=initialText+(data.canEdit?'':' · View only');
+  function preview() {
+    setState({markers:[...data.initialMarkers,...data.markers],
+      shapes:[...data.initialShapes,...data.shapes,...(gesture?.stroke?[gesture.stroke]:[])],
+      markersAvailable:true,drawingsAvailable:true});
+  }
+  function changed() {
+    dirty=true;
+    save.disabled=false;
+    status.textContent='Unsaved briefing changes';
+    refreshItems();
+    preview();
+  }
+  function refreshItems() {
+    list.replaceChildren();
+    data.markers.forEach((m,i)=>list.add(new Option(m.label||m.iconName,'m'+i)));
+    data.shapes.forEach((s,i)=>list.add(new Option((s.closed?'Area ':'Line ')+(i+1),'s'+i)));
+    byId('removeItem').disabled=!list.options.length;
+  }
+  function key() {return {missionId:data.missionId,eventRevision:data.eventRevision,revision:data.revision,faction:data.faction};}
+  async function write(suffix,body) {
+    const token=await fetch('/api/auth/csrf',{cache:'no-store'});
+    if(!token.ok) throw Error('Sign in again to save.');
+    const response=await fetch(api+suffix,{method:'PUT',headers:{'Content-Type':'application/json',
+      'X-CSRF-TOKEN':(await token.json()).token},body:JSON.stringify({...key(),...body})});
+    if(!response.ok) throw Error(response.status===403?'Your slot no longer has edit access.':
+      (await response.json().catch(()=>({}))).error || 'Could not save the briefing.');
+    data.revision=(await response.json()).revision;
+  }
+  function lock(value) {
+    busy=value; tools.inert=value; byId('commandTools').inert=value; picker.disabled=value;
+  }
+  if(data.canAssign) {
+    const commander=byId('commandSlot');
+    commander.add(new Option('Select a slot',''));
+    for(const slot of data.slots) commander.add(new Option(slotTitle(slot),slot.index,false,slot.index===data.commander));
+    byId('commandTools').hidden=false;
+    byId('setCommander').onclick=async()=>{
+      if(!commander.value || busy || dirty) {status.textContent='Select a command slot and save any edits first.';return;}
+      lock(true);
+      try {await write('/commander',{slot:Number(commander.value)});location.reload();}
+      catch(error) {status.textContent=error.message;lock(false);}
+    };
+  }
+  function slotTitle(slot) {return [slot.callsign,slot.name,'#'+(slot.index+1)].filter(Boolean).join(' · ');}
+  const annotations=byId('annotations');
+  if(annotations) annotations.checked=true;
+  preview();
+  void loadTerrain({metadata:{world:data.world},terrain:data.terrain});
+  if(!data.canEdit) return;
+  tools.hidden=false;
+  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+  for(const [title,resource,names] of [['Reforger',nativeSet,nativeMarkers],["Woody’s USSR tactical graphics",woodySet,woodyMarkers],
+    ...Object.entries(groupMarkers).map(([side,names])=>[side+' group symbols','UI/Textures/GroupManagement/FlagIcons/GroupFlags'+side+'.imageset',names])]) {
+    const group=document.createElement('optgroup');
+    group.label=title;
+    for(const name of names) {
+      const option=new Option(name.replaceAll('-',' ').replaceAll('_',' '),name);
+      option.dataset.resource=resource;
+      group.append(option);
+    }
+    symbols.append(group);
+  }
+  symbols.value='objective-marker';
+  function symbol() {return {iconResource:symbols.selectedOptions[0].dataset.resource,iconName:symbols.value};}
+  symbols.onchange=()=>{byId('symbolPreview').src=markerIcon(symbol()).url;};
+  symbols.onchange();
+  tool.onchange=()=>{
+    const placing=tool.value==='marker',drawing=['line','area'].includes(tool.value);
+    byId('markerOptions').hidden=!placing;
+    byId('strokeOptions').hidden=!drawing;
+    byId('colorField').hidden=!(placing||drawing);
+    byId('toolHint').textContent=placing?'Click the map to place a marker.':drawing?'Drag on the map to draw. Release to finish.':'';
+    canvas.style.cursor=tool.value==='pan'?'grab':'crosshair';
+  };
+  for(const slot of data.slots.filter(s=>s.index!==data.commander)) {
+    const label=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';check.checked=data.grants.includes(slot.index);
+    check.onchange=()=>{data.grants=data.grants.filter(i=>i!==slot.index);if(check.checked)data.grants.push(slot.index);changed();};
+    label.append(check,slotTitle(slot));byId('grantSlots').append(label);
+  }
+  byId('removeItem').onclick=()=>{
+    if(!list.value) return;
+    (list.value[0]==='m'?data.markers:data.shapes).splice(Number(list.value.slice(1)),1);
+    changed();
+  };
+  save.onclick=async()=>{
+    if(busy || gesture) return;
+    lock(true);
+    try {
+      await write('',{markers:data.markers,shapes:data.shapes,grants:data.grants});
+      dirty=false;save.disabled=true;status.textContent='Briefing saved';
+    } catch(error) {status.textContent=error.message;}
+    finally {lock(false);}
+  };
+  function locationAt(e) {return world(e.offsetX,e.offsetY).map(v=>Math.round(v*100)/100);}
+  function point(e) {const [x,,z]=locationAt(e);return [x,z];}
+  function color(alpha) {return alpha*0x1000000+parseInt(byId('briefingColor').value.slice(1),16);}
+  function capture(name,callback) {
+    canvas.addEventListener(name,e=>{
+      if(tool.value==='pan') return;
+      e.stopImmediatePropagation();
+      if(!busy && e.isPrimary) callback(e);
+    },true);
+  }
+  capture('pointerdown',e=>{
+    if(e.button!==0) return;
+    if([...tools.querySelectorAll('input[type="number"]')].some(el=>!el.reportValidity())) return;
+    canvas.setPointerCapture(e.pointerId);
+    gesture={id:e.pointerId};
+    if(tool.value!=='marker') gesture.stroke={source:'tilw',points:point(e),width:byId('strokeWidth').valueAsNumber,
+      closed:tool.value==='area',inverted:false,worldWidth:false,lineColor:color(255),fillColor:tool.value==='area'?color(64):0};
+  });
+  function sample(e) {
+    const stroke=gesture?.stroke;
+    if(!stroke || stroke.points.length>=8192) return;
+    const [x,z]=point(e),p=stroke.points;
+    if(x!==p.at(-2)||z!==p.at(-1)) p.push(x,z);
+  }
+  capture('pointermove',e=>{if(gesture?.id===e.pointerId && gesture.stroke){sample(e);preview();}});
+  capture('pointerup',e=>{
+    if(gesture?.id!==e.pointerId) return;
+    if(gesture.stroke) {
+      sample(e);
+      const stroke=gesture.stroke;
+      gesture=null;
+      if(stroke.points.length<(stroke.closed?6:4)){preview();return;}
+      data.shapes.push(stroke);
+    } else {
+      gesture=null;
+      data.markers.push({...symbol(),position:locationAt(e),label:byId('markerLabel').value,
+        rotation:byId('markerRotation').valueAsNumber,size:byId('markerSize').valueAsNumber,minSize:0,
+        worldScale:byId('worldSize').checked,color:color(255)});
+    }
+    changed();
+  });
+  capture('pointercancel',()=>{gesture=null;preview();});
+  refreshItems();
+}

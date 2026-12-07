@@ -17,7 +17,7 @@ public sealed class CatalogSync(HttpClient http)
         repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(path, "Missions/0_LobbyHeader_Base.conf", StringComparison.OrdinalIgnoreCase);
 
-    private const int ParserVersion=20;
+    private const int ParserVersion=21;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -109,13 +109,13 @@ public sealed class CatalogSync(HttpClient http)
                 var catalog=path+".catalog";
                 var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ParserVersion+files[path]+metaHash+files.GetValueOrDefault(sidecar)+files.GetValueOrDefault(catalog))));
                 if(old.TryGetValue(path,out var known)&&known.SourceHash==hash)
-                    return known.RepositoryFacts?.Version==worlds.Version ? known : known with { RepositoryFacts=await worlds.Resolve(known) };
+                    return known.RepositoryFacts?.Version==worlds.Version ? known : await worlds.WithWorldData(known);
                 var content=await Read(raw+EscapePath(path),8*1024*1024,ct);
                 var meta=hasIdentity ? await Read(raw+EscapePath(path+".meta"),1024*1024,ct) : null;
                 var extra=files.ContainsKey(sidecar)?await Read(raw+EscapePath(sidecar),1024*1024,ct):null;
                 var summary=files.ContainsKey(catalog)?await Read(raw+EscapePath(catalog),8*1024*1024,ct):null;
                 var parsed=Parse(path,content,meta,extra,hash,summary);
-                return parsed with { RepositoryFacts=await worlds.Resolve(parsed) };
+                return await worlds.WithWorldData(parsed);
             } catch(Exception error) when(error is InvalidDataException or JsonException) {
                 issues.Add(new{path,reason="invalid_mission_header",retained=old.ContainsKey(path)});
                 return old.GetValueOrDefault(path);

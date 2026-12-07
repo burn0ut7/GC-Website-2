@@ -24,7 +24,7 @@ internal sealed class RepositoryWorlds
         this.files=files;
         this.read=read;
         var inputs=files.Where(f=>f.Key.EndsWith(".ent",StringComparison.OrdinalIgnoreCase) ||
-            f.Key.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase) || f.Key=="addon.gproj").OrderBy(f=>f.Key,StringComparer.Ordinal);
+            f.Key.EndsWith(".ent.meta",StringComparison.OrdinalIgnoreCase) || MissionMapLayers.Candidate(f.Key) || f.Key=="addon.gproj").OrderBy(f=>f.Key,StringComparer.Ordinal);
         Version=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("3\n"+string.Join('\n',inputs.Select(f=>f.Value+":"+f.Key)))));
         identities=new(async ()=>{
             var byId=new ConcurrentBag<(string Id,string Path)>();
@@ -76,6 +76,27 @@ internal sealed class RepositoryWorlds
         }
         var ownerId=files.ContainsKey("addon.gproj") ? MissionConfig.Read(await Blob("addon.gproj")).Text("GUID") : null;
         return new(Version,terrain,await dependencies.Value,resolvedWorld,ownerId);
+    }
+
+    public async Task<CatalogMission> WithWorldData(CatalogMission mission)
+    {
+        var facts=await Resolve(mission);
+        var layers=new System.Text.Json.Nodes.JsonArray();
+        string? hash=null;
+        if(facts.ResolvedWorld is {} resource)
+        {
+            var path=resource[(resource.IndexOf('}')+1)..];
+            var prefix=path[..^4]+"_Layers/";
+            var paths=files.Keys.Where(p=>p.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) && MissionMapLayers.Candidate(p)).Order().ToArray();
+            hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',paths.Select(p=>p+":"+files[p])))));
+            if(hash==mission.BriefingHash && mission.BriefingLayers!=null) return mission with {RepositoryFacts=facts};
+            foreach(var file in paths)
+            {
+                try { MissionMapLayers.Append(layers, await Blob(file)); }
+                catch(InvalidDataException) { /* Unresolved or non-text layer. */ }
+            }
+        }
+        return mission with { RepositoryFacts=facts, BriefingLayers=facts.ResolvedWorld is null ? null : layers, BriefingHash=hash };
     }
 
     private static MissionTerrain? Terrain(string id,string path,bool inherited)

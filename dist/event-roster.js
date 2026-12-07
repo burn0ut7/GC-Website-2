@@ -100,7 +100,11 @@ function render() {
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push({slot,index});
   });
-  if (!factions.has(selectedFaction)) selectedFaction = factions.keys().next().value;
+  if (!factions.has(selectedFaction)) {
+    const ownIndex=Object.keys(state.claims).find(index=>state.claims[index].mine);
+    const ownSlot=state.slots[ownIndex];
+    selectedFaction=ownSlot?.faction || ownSlot?.loadoutFaction || factions.keys().next().value;
+  }
   const choices = document.createElement('div');
   choices.className = 'roster-factions';
   choices.setAttribute('role','group');
@@ -153,6 +157,11 @@ function render() {
     const login=node('a','Sign in to reserve');
     login.href='/login?returnUrl='+encodeURIComponent(location.pathname);
     header.append(login);
+  }
+  if (state.briefingFactions?.includes(selectedFaction)) {
+    const briefing=node('a','Open faction briefing');
+    briefing.href=location.pathname+'/briefing?faction='+encodeURIComponent(selectedFaction);
+    choices.append(briefing);
   }
   content.replaceChildren(header,choices,cards);
 }

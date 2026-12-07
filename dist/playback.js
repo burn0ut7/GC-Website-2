@@ -42,6 +42,7 @@ import { recordingBatches } from "./playback-loader.mjs?v=mounted-labels-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
+const briefingPage = location.pathname.endsWith("/briefing");
 const preferences = playbackPreferences();
 const transportControls = playbackControls(document.querySelector('.transport'), document.getElementById('play'));
 let mapSymbols = [];
@@ -505,6 +506,8 @@ function mapNotice(world, failed = false, raster = false) {
     : failed
     ? "Playback can continue without the background. Reload to retry, or check the map package."
     : `This replay has no map package${world ? ": " + world : "; its world was not recorded"}. Actors and events can still play. Enable Show grid under Map for coordinates.`;
+  if (briefingPage && !raster) $("mapNoticeText").textContent = failed
+    ? "Terrain could not load. Reload to retry." : "No map package is available for this mission terrain.";
   $("mapNoticeAction").textContent = failed ? "Manage maps →" : "Add map package →";
   const action = $("mapNoticeAction");
   action.href = "/admin/maps?world=" + encodeURIComponent(world || "");
@@ -578,9 +581,10 @@ async function loadMap(info, recording, signal) {
         .toLowerCase()
         .replaceAll("\\", "/")
         .endsWith(m.worldSuffix.toLowerCase().replaceAll("\\", "/")),
-    );
+    ) ?? (info.terrain && maps.find(m => m.name.toLowerCase() === info.terrain.toLowerCase()));
     if (config) {
       mapConfig = config;
+      if (briefingPage) fit(config.bounds);
       draw();
       const basic = config.quality === "raster" || !config.details;
       if (basic) mapNotice(world, false, true);
@@ -771,8 +775,9 @@ function renderMapFactions() {
   $("mapFaction").disabled = !model.mapStates.size;
 }
 let mapCoverageState;
+let briefingState = null;
 function drawRecordedMap() {
-  const state = visibleMapState(model, $("mapFaction").value, clock);
+  const state = briefingState ?? visibleMapState(model, $("mapFaction").value, clock);
   const coverage = state ?? Boolean(model.mapStates.size);
   if (coverage !== mapCoverageState) {
     mapCoverageState = coverage;
@@ -803,7 +808,7 @@ function drawRecordedMap() {
     ctx.rotate((marker.rotation * Math.PI) / 180);
     ctx.strokeStyle = mapColor(marker.color);
     ctx.fillStyle = mapColor(marker.color);
-    if (soviet) {
+    if (soviet && !icon) {
       drawSovietMarker(ctx, soviet, size);
     } else if (image) {
       // Tint only the icon's alpha; never paint over the existing map canvas.
@@ -1120,6 +1125,7 @@ function updateActorList() {
 }
 unitDetails.addEventListener("toggle", updateActorList);
 function update() {
+  if (briefingPage) {draw();return;}
   if (!model) return;
   updateActorList();
   $("timeline").value = clock;
@@ -1313,6 +1319,7 @@ function paintRecordingAtClock() {
     drawMapLabels(ctx, mapLabels, view, width, height);
   if (!model) return;
   drawRecordedMap();
+  if (briefingPage) return;
   const woundedBadge = iconImage(unconsciousIcon);
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const showLabels = checked("labels");
@@ -1888,4 +1895,11 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
-list();
+if (briefingPage) {
+  const {openBriefing} = await import("./event-briefing.mjs");
+  await openBriefing({canvas, world, setState(state) { briefingState = state; draw(); },
+    async loadTerrain(metadata) {
+      model = buildModel([], [], 0);
+      await loadMap(metadata, {}, new AbortController().signal);
+    }});
+} else list();

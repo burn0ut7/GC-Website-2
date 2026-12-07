@@ -1,0 +1,24 @@
+<div id="briefingTools">
+<a id="eventBack" href="/events">← Event roster</a>
+<h2 id="briefingMission"></h2>
+<label>Faction <select id="briefingFaction"></select></label>
+<p id="briefingStatus" role="status">Loading briefing…</p>
+<div id="authorTools" hidden>
+<label>Map tool <select id="briefingTool"><option value="pan">Pan and inspect</option><option value="marker">Place marker</option><option value="line">Draw line</option><option value="area">Draw area</option></select></label>
+<div id="markerOptions" hidden>
+<label>Symbol <select id="briefingSymbol"></select></label>
+<img id="symbolPreview" width="40" height="40" alt="">
+<label>Label <input id="markerLabel" maxlength="160"></label>
+<label>Rotation (°) <input id="markerRotation" type="number" value="0" min="-360" max="360"></label>
+<label>Size <input id="markerSize" type="number" value="48" min="1" max="2048"></label>
+<label><input type="checkbox" id="worldSize"> Scale size in metres</label>
+</div>
+<div id="strokeOptions" hidden><label>Width (px) <input type="number" id="strokeWidth" min="1" max="100" value="3"></label></div>
+<label id="colorField" hidden>Color <input id="briefingColor" type="color" value="#e34432"></label>
+<p id="toolHint"></p>
+<details><summary>Placed items</summary><select id="placedItems" size="4" aria-label="Placed items"></select><button id="removeItem" type="button">Remove item</button></details>
+<details><summary>Briefing access</summary><p>Grant read access to the members holding these slots.</p><div id="grantSlots"></div></details>
+<button id="saveBriefing" type="button" disabled>Save briefing</button>
+</div>
+<details id="commandTools" hidden><summary>Command slot</summary><label>Faction CO <select id="commandSlot"></select></label><button id="setCommander" type="button">Assign CO</button></details>
+</div>

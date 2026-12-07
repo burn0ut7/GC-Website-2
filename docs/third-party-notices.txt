@@ -414,3 +414,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Event briefing map symbols
+
+Woody’s USSR Tactical Graphics, Workshop item 6268CA95211B65E9, supplies the Soviet tactical graphics. Group flags and native map markers use Bohemia Interactive’s Arma Reforger artwork. The website uses the named cells from the installed game and addon imagesets.

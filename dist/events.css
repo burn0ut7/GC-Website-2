@@ -78,3 +78,5 @@ dialog select{width:100%;color:var(--ink);background:var(--bg);border:1px solid 
 
 .roster-group .event-heading button{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:.5rem .8rem}
 @media(max-width:600px){.roster-group .mission-roster li{flex-wrap:wrap}.roster-group .mission-roster li div{flex:1 1 45%}}
+
+.roster-factions a {align-self:center;margin-inline-start:.4rem;}

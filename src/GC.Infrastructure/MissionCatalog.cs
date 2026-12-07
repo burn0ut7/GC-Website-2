@@ -6,7 +6,7 @@ using NpgsqlTypes;
 namespace GC.Infrastructure;
 
 public sealed record CatalogMission(string ScenarioGuid, string WorldGuid, string ScenarioPath,
-    string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash, RepositoryMissionFacts? RepositoryFacts=null);
+    string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash, RepositoryMissionFacts? RepositoryFacts=null, JsonArray? BriefingLayers=null, string? BriefingHash=null);
 
 public sealed record MissionModpackSize(long? Bytes, bool Complete);
 

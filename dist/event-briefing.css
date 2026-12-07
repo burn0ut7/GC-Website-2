@@ -1,0 +1,15 @@
+.briefing-page .workspace {grid-template-columns:var(--filters-width,280px) minmax(0,1fr);}
+.briefing-page :is(.recording-bar,.filter-heading,#filterPanel>fieldset,[data-filter-section="display"],[data-filter-section="recording"],#activityPanel,[data-panel-toggle="activity"],.transport,#openExport,#fit,[for="mapFaction"],#mapFaction) {display:none;}
+.briefing-page #filterPanel {overflow-y:auto;}
+#briefingTools {display:grid;gap:.65rem;margin-bottom:1rem;}
+#briefingTools h2 {font-size:1.05rem;margin:.15rem 0;}
+#briefingTools label {display:flex;gap:.5rem;align-items:center;justify-content:space-between;}
+#briefingTools :is(select,input:not([type="checkbox"])) {min-width:0;max-width:65%;}
+#briefingTools input:not([type="checkbox"],[type="color"]) {background:#20281d;color:inherit;border:1px solid #535b44;border-radius:4px;padding:.35rem;width:60%;}
+#briefingTools p {font-size:.86rem;margin:.3rem 0;color:#c4c6b1;}
+#briefingTools [hidden] {display:none;}
+#authorTools,#markerOptions,#strokeOptions {display:grid;gap:.55rem;}
+#grantSlots label {justify-content:flex-start;}
+#briefingTools #placedItems {width:100%;max-width:none;}
+#briefingTools #saveBriefing {background:#58653f;}
+@media(max-width:650px){.briefing-page .workspace {display:flex;flex-direction:column;} .briefing-page #filterPanel{max-height:38dvh;} .briefing-page .map-panel{min-height:45dvh;flex:1;}}

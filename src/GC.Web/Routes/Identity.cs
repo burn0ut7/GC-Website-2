@@ -123,6 +123,7 @@ public static class Identity
             options.AddPolicy(Diagnostics.Operate, policy => policy.RequireAuthenticatedUser()
                 .AddRequirements(new AdministratorRequirement("Discord:OperatorRoleId", exact: true)));
             options.AddPolicy(SessionReadRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionReadRequirement()));
+            options.AddPolicy(MapReadRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MapReadRequirement()));
             options.AddPolicy(MapManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MapManagementRequirement()));
             options.AddPolicy(SessionDeletionRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionDeletionRequirement()));
             options.AddPolicy(EventManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new EventManagementRequirement()));

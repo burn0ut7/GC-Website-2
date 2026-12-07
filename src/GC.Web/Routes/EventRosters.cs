@@ -52,7 +52,7 @@ internal static class EventRosters
                 var slots=RosterMetadata.Resolve(catalog.GetString(2),catalog.GetString(1),catalog.GetString(3),catalog.GetString(4));
                 await catalog.CloseAsync();
                 await using var copy=new NpgsqlCommand("""
-                    UPDATE gc.community_events SET roster_mission=$2,roster_title=$3,roster=$4,reserved_slots=ARRAY[]::text[] WHERE id=$1
+                    UPDATE gc.community_events SET briefings='{}',roster_mission=$2,roster_title=$3,roster=$4,reserved_slots=ARRAY[]::text[] WHERE id=$1
                     """,conn,tx);
                 copy.Parameters.AddWithValue(id);
                 copy.Parameters.AddWithValue(mission);
@@ -62,7 +62,7 @@ internal static class EventRosters
             }
             else
             {
-                await using var clear=new NpgsqlCommand("UPDATE gc.community_events SET roster_mission=null,roster_title='',roster='[]',reserved_slots='{}' WHERE id=$1",conn,tx);
+                await using var clear=new NpgsqlCommand("UPDATE gc.community_events SET briefings='{}',roster_mission=null,roster_title='',roster='[]',reserved_slots='{}' WHERE id=$1",conn,tx);
                 clear.Parameters.AddWithValue(id);
                 await clear.ExecuteNonQueryAsync(ct);
             }
@@ -110,7 +110,9 @@ internal static class EventRosters
             SELECT roster_mission,roster_title,roster::text,slot_gate,unlock_at,e.revision,{{GateOpen}},ends_at<=clock_timestamp(),
                    (SELECT coalesce(jsonb_object_agg(r.slot_no,jsonb_build_object('name',CASE WHEN $3 OR r.user_id=$2 THEN coalesce(i.display_name,'Member') ELSE 'Reserved' END,'mine',r.user_id=$2)),jsonb_build_object())::text
                     FROM gc.event_reservations r LEFT JOIN gc.external_identities i ON i.user_id=r.user_id AND i.provider='discord' WHERE r.event_id=e.id),
-                   coalesce(m.world_guid,''),coalesce(m.metadata #> '{data,factionNames}', '{}')::text,coalesce(m.metadata #> '{data,factionColors}','{}')::text,({{CatalogSlots}})::text
+                   coalesce(m.world_guid,''),coalesce(m.metadata #> '{data,factionNames}', '{}')::text,coalesce(m.metadata #> '{data,factionColors}','{}')::text,({{CatalogSlots}})::text,
+                   (SELECT coalesce(jsonb_object_agg(key,jsonb_build_object('commander',value->'commander','grants',value->'grants')),'{}')::text
+                    FROM jsonb_each(e.briefings) WHERE $3 OR EXISTS(SELECT FROM gc.event_reservations mine WHERE mine.event_id=e.id AND mine.user_id=$2))
             FROM gc.community_events e LEFT JOIN gc.catalog_missions m ON m.id=e.roster_mission WHERE e.id=$1
             """);
         cmd.Parameters.AddWithValue(id);
@@ -121,7 +123,9 @@ internal static class EventRosters
         if(rows.IsDBNull(0)) return Results.NoContent();
         var roster=RosterMetadata.Resolve(rows.GetString(2), rows.GetString(9), rows.GetString(10),rows.GetString(11), rows.IsDBNull(12) ? null : rows.GetString(12));
         using var claims=JsonDocument.Parse(rows.GetString(8));
-        return Results.Ok(new {missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
+        var mine=claims.RootElement.EnumerateObject().Where(p=>p.Value.GetProperty("mine").GetBoolean()).Select(p=>int.Parse(p.Name)).FirstOrDefault(-1);
+        var briefingFactions=EventBriefings.VisibleFactions(roster,rows.GetString(13),mine,canManage);
+        return Results.Ok(new {briefingFactions,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
             open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
     }

@@ -6,7 +6,7 @@ export function playbackPreferences(doc = document, storage = null) {
   let state = {};
   try { state = JSON.parse(decodeURIComponent(doc.cookie.split('; ').find(x => x.startsWith(cookieName+'='))?.slice(cookieName.length+1) || '{}')); } catch {}
   if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
-  const controls = [...doc.querySelectorAll('.filters input[id], .filters select[id], .event-filters input')].filter(el => !el.closest('.recording-bar'));
+  const controls = [...doc.querySelectorAll('.filters input[id], .filters select[id], .event-filters input')].filter(el => !el.closest('.recording-bar, #briefingTools'));
   const sections = [...doc.querySelectorAll('[data-filter-section]')];
   const key = el => el.id || 'event:'+el.dataset.event;
   const value = el => el.type === 'checkbox' ? el.checked : el.value;

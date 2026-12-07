@@ -330,12 +330,12 @@ public sealed class MapPackages(string root)
         var root = store.rootPath;
         store.PurgeDeletedPackages();
         JsonArray AvailableMaps() => store.AvailableMaps(app.Environment.WebRootPath);
-        app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(SessionReadRequirement.Policy);
+        app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(MapReadRequirement.Policy);
         // Public catalogue needs map identities, never protected replay assets.
         app.MapGet("/api/catalog/maps", () => Results.Json(AvailableMaps().Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
         })));
-        app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(SessionReadRequirement.Policy);
+        app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(MapReadRequirement.Policy);
         app.MapGet("/admin/maps", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "maps.html"), "text/html"))
             .WithMetadata(new Identity.ProtectedPage(MapManagementRequirement.Message)).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/access", () => Results.NoContent()).RequireAuthorization(MapManagementRequirement.Policy);
@@ -413,7 +413,7 @@ public sealed class MapPackages(string root)
             catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException or ArgumentException or OverflowException)
             { return Results.BadRequest(new { error = error is InvalidDataException ? error.Message : "Invalid map manifest or asset data." }); }
         }).RequireAuthorization(MapManagementRequirement.Policy).RequireRateLimiting("intake");
-        app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).RequireAuthorization(SessionReadRequirement.Policy);
+        app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).RequireAuthorization(MapReadRequirement.Policy);
     }
 
     private static readonly string CaptureDirectory = Path.Combine(AppContext.BaseDirectory, "data", "ruha-previews");

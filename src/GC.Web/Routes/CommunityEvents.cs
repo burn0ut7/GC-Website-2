@@ -14,6 +14,7 @@ internal static class CommunityEvents
     public static void Map(WebApplication app)
     {
         EventRosters.Map(app);
+        EventBriefings.Map(app);
         string Page(string name) => Path.Combine(AppContext.BaseDirectory, "Pages", name);
         var editor = File.ReadAllText(Page("event-editor.html"));
         var clock = File.ReadAllText(Page("event-clock.html"));
