@@ -115,6 +115,17 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
+    internal Task<string[]> GameAdminIds(CancellationToken token)
+    {
+        var pinned = configuration["GameAdmin:DiscordRoleId"];
+        if (string.IsNullOrWhiteSpace(pinned))
+            return ResolveRoleIds([], ["Arma GM"], false, token);
+
+        // An invalid explicit pin must never fall back to a different role.
+        return Task.FromResult(ulong.TryParse(pinned, out var id) && id != 0
+            ? new[] { pinned } : Array.Empty<string>());
+    }
+
     internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)
     {
         var ids = new List<string?>();
