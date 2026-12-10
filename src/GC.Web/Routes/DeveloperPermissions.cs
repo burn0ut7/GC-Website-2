@@ -10,6 +10,8 @@ internal static class DeveloperPermissions
 {
     const ulong ManageRoles = 1UL << 28, Administrator = 1UL << 3;
     const ulong Announce = (1UL << 10) | (1UL << 11);
+    // Discord groups all-role mentions with @everyone and @here. Channel only.
+    const ulong MentionAllRoles = 1UL << 17;
     const string Guild = "635885194288562206";
 
     static string Id(JsonElement item) => item.GetProperty("id").GetString()!;
@@ -19,15 +21,15 @@ internal static class DeveloperPermissions
     static JsonElement Override(JsonElement channel,string role) =>
         channel.GetProperty("permission_overwrites").EnumerateArray().SingleOrDefault(o =>
             o.GetProperty("type").GetInt32()==0 && Id(o)==role);
-    static bool CanPost(ulong permissions,JsonElement channel,string role)
+    static ulong ChannelPermissions(ulong permissions,JsonElement channel,string role)
     {
-        if ((permissions & Administrator)!=0) return true;
+        if ((permissions & Administrator)!=0) return ulong.MaxValue;
         foreach (var id in new[]{Guild,role})
         {
             var rule=Override(channel,id);
             permissions=(permissions & ~Bits(rule,"deny")) | Bits(rule,"allow");
         }
-        return (permissions & Announce)==Announce;
+        return permissions;
     }
 
     internal static async Task<IResult> Run(HttpContext http, IConfiguration config, IHttpClientFactory clients, CancellationToken ct)
@@ -36,7 +38,7 @@ internal static class DeveloperPermissions
             return Results.Conflict(new { error="Unexpected guild or missing bot." });
         using var client=clients.CreateClient("discord-aar");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
-        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString("GC Developer role management and announcements access"));
+        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString("GC Developer role management, announcements and role mentions"));
         var apply=HttpMethods.IsPost(http.Request.Method);
         var path=$"guilds/{Guild}";
         var roles=await client.GetFromJsonAsync<JsonElement[]>(path+"/roles",ct) ?? [];
@@ -61,17 +63,17 @@ internal static class DeveloperPermissions
         var everyone=Bits(roles.Single(r=>Id(r)==Guild),"permissions");
         var original=Bits(role,"permissions");
         var needsRole=((original|everyone)&(ManageRoles|Administrator))==0;
-        var needsPost=!CanPost(original|everyone,room,id);
+        var missing=(Announce|MentionAllRoles) & ~ChannelPermissions(original|everyone,room,id);
         var rule=Override(room,id);
-        var allow=Bits(rule,"allow")|Announce;
-        var deny=Bits(rule,"deny")&~Announce;
+        var allow=Bits(rule,"allow")|missing;
+        var deny=Bits(rule,"deny")&~missing;
         int? roleWrite=null,channelWrite=null;
         if (apply && needsRole)
         {
             using var edit=await client.PatchAsJsonAsync($"{path}/roles/{id}",new {permissions=(original|ManageRoles).ToString()},ct);
             roleWrite=(int)edit.StatusCode;
         }
-        if (apply && needsPost)
+        if (apply && missing!=0)
         {
             using var edit=await client.PutAsJsonAsync($"channels/{channel}/permissions/{id}",
                 new {type=0,allow=allow.ToString(),deny=deny.ToString()},ct);
@@ -85,14 +87,16 @@ internal static class DeveloperPermissions
         }
         var current=Bits(role,"permissions");
         var manageRoles=((current|everyone)&(ManageRoles|Administrator))!=0;
-        var post=CanPost(current|everyone,room,id);
-        var unchanged=(current & ~ManageRoles)==(original & ~ManageRoles);
+        var effective=ChannelPermissions(current|everyone,room,id);
+        var post=(effective & Announce)==Announce;
+        var mentionAllRoles=(effective & MentionAllRoles)!=0;
+        var unchanged=current==(roleWrite is null ? original : original|ManageRoles);
         var after=Override(room,id);
-        var preserved=(Bits(after,"allow") & ~Announce)==(allow & ~Announce) &&
-                      (Bits(after,"deny") & ~Announce)==deny;
+        var preserved=(Bits(after,"allow") & ~missing)==(allow & ~missing) &&
+                      (Bits(after,"deny") & ~missing)==deny;
         return Results.Ok(new {role=Name(role),roleId=id,position=role.GetProperty("position").GetInt32(),
             botRole=Name(highest),botPosition=highest.GetProperty("position").GetInt32(),
-            channel=Name(room),channelId=channel,manageRoles,post,roleWrite,channelWrite,
-            otherPermissionsPreserved=unchanged&&preserved,verified=manageRoles&&post&&unchanged&&preserved});
+            channel=Name(room),channelId=channel,manageRoles,post,mentionAllRoles,roleWrite,channelWrite,
+            otherPermissionsPreserved=unchanged&&preserved,verified=manageRoles&&post&&mentionAllRoles&&unchanged&&preserved});
     }
 }
