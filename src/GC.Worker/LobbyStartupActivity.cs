@@ -72,6 +72,14 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private void Observe(string line)
     {
         if (line.Length > 8192) return;
+        if (line == "Checking for Arma Reforger Server updates with SteamCMD.")
+            Set("steam", "Checking for server updates and installing any available updates.");
+        if (line == "Arma Reforger Server is up to date.")
+            Set("steam", line);
+        if (line.StartsWith("Cannot find SteamCMD:", StringComparison.Ordinal))
+            Failure = "SteamCMD is missing on the game host. Mission launch stopped.";
+        if (line.StartsWith("SteamCMD server update failed (exit code ", StringComparison.Ordinal))
+            Failure = "SteamCMD could not update the server. Check the mission launcher log on the game host.";
         if (line.Trim() == "Published Workshop mission requirements differ from the selected header.")
         {
             Failure = "GC Lobby stopped the server because the published Workshop mission requirements differ from the selected GitHub header.";
