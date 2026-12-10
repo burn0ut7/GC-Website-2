@@ -31,6 +31,7 @@ internal static class SiteOperations
     internal static void Map(WebApplication app)
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
+        group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/capture", async (NpgsqlDataSource db,CancellationToken ct) =>
         {

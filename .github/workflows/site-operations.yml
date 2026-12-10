@@ -20,6 +20,8 @@ on:
           - check-capture
           - check-session
           - admin-action-channel
+          - check-developer-permissions
+          - update-developer-permissions
       server:
         description: Server UUID for playback or session checks
         type: string
@@ -65,7 +67,7 @@ jobs:
               gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
-            diagnostics|check-capture|check-admin-audit|check-aar-replay|admin-action-channel) ;;
+            diagnostics|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -78,6 +80,15 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == *-developer-permissions ]]; then
+            method=GET
+            if [[ "$OPERATION" == update-developer-permissions ]]; then method=POST; fi
+            result=$(curl -sS --max-time 45 -X "$method" -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/developer-permissions")
+            jq . <<< "$result"
+            jq -e 'has("roleId") and .otherPermissionsPreserved' <<< "$result" >/dev/null
+            if [[ "$method" == POST ]]; then jq -e '.verified' <<< "$result" >/dev/null; fi
+            exit 0
+          fi
           if [[ "$OPERATION" == admin-action-channel ]]; then
             result=$(curl -sS --max-time 40 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$OPERATION")
             echo "$result" | jq .
