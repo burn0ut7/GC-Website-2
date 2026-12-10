@@ -67,10 +67,11 @@ async function paginate(parent,load,render,empty,options={}){
   await page();
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
-function communityStatus(value){
+function communityStatus(value,linked){
   const badge=el('span',value);
   badge.className='community-status';
   badge.dataset.status=value;
+  if(value==='New Guy')badge.title=linked?'No Member or Voter role on Discord.':'No verified Discord link. See Discord roles on the player profile.';
   return badge;
 }
 function timeFilters(parent,directory,change){
@@ -121,7 +122,7 @@ function recentPlay(identity,box){
       const player=data.players[0];
       if(!player)throw Error('No recorded playtime.');
       const title=el('div');
-      title.append(el('strong','Last 30 days'),communityStatus(player.status));
+      title.append(el('strong','Last 30 days'),communityStatus(player.status,player.linked));
       const stats=el('dl');
       for(const [label,value] of [['Time played',duration(player.playSeconds)],
           ['Eligible time',duration(player.votingSeconds)],['Sessions',number(player.sessions)]]){
@@ -159,7 +160,7 @@ function participationProfile(view,identity){
       if(!p)throw Error('No recorded playtime.');
       community.replaceChildren();
       const title=el('h3','Community status ');
-      title.append(communityStatus(p.status));community.append(title);
+      title.append(communityStatus(p.status,p.linked));community.append(title);
       if(p.status==='New Guy'){
         community.append(el('p',p.linked?'Earn Member with 20 eligible hours.':'Link Steam and Discord to receive roles.'));
       }else if(p.status==='Unknown')community.append(el('p','Discord status is temporarily unavailable.'));
@@ -193,7 +194,7 @@ async function showPlayers(){
   const compactTime=n=>n==null?'—':n<60?Math.floor(n)+'s':(n>=3600?Math.floor(n/3600)+'h ':'')+Math.floor(n/60)%60+'m';
   const fields=[
     ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
-    ['status','Status',p=>communityStatus(p.status)],
+    ['status','Status',p=>communityStatus(p.status,p.linked)],
     ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
     ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Sessions'],
     ['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
@@ -460,7 +461,7 @@ async function showPlayer(identity){
     loadingRoles=true;
     try{
       const data=await get(api+'/player/roles?identity='+enc(identity));
-      const statuses={unlinked:'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:data.detail||'Discord roles are temporarily unavailable.'};
+      const statuses={unlinked:data.detail||'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:data.detail||'Discord roles are temporarily unavailable.'};
       const assigned=data.roles||[],message=statuses[data.status]??(assigned.length?'':'No assigned roles.');
       roleList.textContent=message;roleList.hidden=!message;roleTable.hidden=!!message;
       if(!message){

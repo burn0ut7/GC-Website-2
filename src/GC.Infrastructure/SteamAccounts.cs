@@ -76,6 +76,20 @@ public static class SteamAccounts
 
     public sealed record GameAccount(Guid UserId, string DiscordId, string SteamId, Guid ArmaIdentity);
 
+    public static async Task<string> MissingLinkReason(NpgsqlDataSource db, Guid identity, CancellationToken token)
+    {
+        await using var query = db.CreateCommand("""
+            SELECT CASE
+                WHEN NOT EXISTS (SELECT FROM gc.game_identity_observations WHERE identity=$1) THEN 'awaiting_server'
+                WHEN NOT EXISTS (SELECT FROM gc.verified_game_identities WHERE identity=$1) THEN 'conflict'
+                WHEN NOT EXISTS (SELECT FROM gc.verified_game_identities g JOIN gc.external_identities s
+                    ON s.provider='steam' AND s.subject=g.steam_id WHERE g.identity=$1) THEN 'steam_not_linked'
+                ELSE 'discord_not_linked' END
+            """);
+        query.Parameters.AddWithValue(identity);
+        return (string)(await query.ExecuteScalarAsync(token))!;
+    }
+
     public static async Task<string?> LinkedDiscordSubject(NpgsqlDataSource db, string steamId, CancellationToken token)
     {
         await using var query = db.CreateCommand("""

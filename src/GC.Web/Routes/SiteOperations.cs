@@ -119,20 +119,24 @@ internal static class SiteOperations
         await using var query = db.CreateCommand("""
             SELECT DISTINCT identity FROM gc.mission_players
             WHERE encode(sha256(convert_to(regexp_replace(regexp_replace(lower(name),'[^a-z0-9]','','g'),'^the',''),'UTF8')),'hex')=$1
+               OR encode(sha256(convert_to(lower(identity),'UTF8')),'hex')=$1
             LIMIT 2
             """);
         query.Parameters.AddWithValue(hash);
         var matches = new List<string>();
         await using (var rows = await query.ExecuteReaderAsync(ct))
             while (await rows.ReadAsync(ct)) matches.Add(rows.GetString(0));
-        if (matches.Count!=1 || !Guid.TryParse(matches[0],out var id) ||
-            await SteamAccounts.Resolve(db,id,ct) is not {} account)
-            return Results.Ok(new { verified=false, matches=matches.Count, linked=false });
+        if (matches.Count!=1) return Results.Ok(new { verified=false, matches=matches.Count });
         var guild=config["Discord:GuildId"]??"";
         var lobby=await roles.Lobby(ct);
         async Task<string?> Status() => (await Participation.Read(db,guild,lobby.Member,matches[0],null,null,
             "",null,null,false,0,50,ct)).Players.SingleOrDefault()?.Status;
         var previous=await Status();
+        if (!Guid.TryParse(matches[0],out var id) || await SteamAccounts.Resolve(db,id,ct) is not {} account)
+        {
+            var reason=id==Guid.Empty ? "invalid_identity" : await SteamAccounts.MissingLinkReason(db,id,ct);
+            return Results.Ok(new { verified=previous=="New Guy", linked=false, reason, status=previous });
+        }
         var live=await roles.Read(db,account.DiscordId,ct,force:true);
         if (live.Status=="unavailable" || lobby.Member==null)
             return Results.Ok(new { verified=false, linked=true, unavailable=true });

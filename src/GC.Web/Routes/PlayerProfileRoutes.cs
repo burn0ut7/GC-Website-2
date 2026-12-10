@@ -88,8 +88,14 @@ public static class PlayerProfileRoutes
             identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());
         routes.MapGet("/player/roles", async (string identity, NpgsqlDataSource db, AccountRoles roles, CancellationToken ct) =>
         {
-            if (!Guid.TryParse(identity, out var id) || await SteamAccounts.Resolve(db, id, ct) is not {} account)
-                return new AccountRoles.Snapshot("unlinked", []);
+            if (!Guid.TryParse(identity, out var id)) return new AccountRoles.Snapshot("unlinked", []);
+            if (await SteamAccounts.Resolve(db, id, ct) is not {} account)
+                return new AccountRoles.Snapshot("unlinked", [], Detail: await SteamAccounts.MissingLinkReason(db,id,ct) switch {
+                    "awaiting_server" => "The game server hasn’t reported a Steam ID for this player yet.",
+                    "conflict" => "Conflicting game and Steam identities prevent a verified Discord match.",
+                    "steam_not_linked" => "This player’s Steam ID isn’t linked to a website account.",
+                    _ => "No linked Discord account."
+                });
             return await roles.Read(db, account.DiscordId, ct);
         });
         routes.MapGet("/player/sessions",async(string identity,int? offset,HttpContext context,CancellationToken ct)=>

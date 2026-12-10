@@ -158,6 +158,21 @@ await Sql("DELETE FROM gc.external_identities WHERE provider='discord'");
 var unlinked=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=New%20Guy");
 if(unlinked?.Players.Single() is not {Linked:false,Status:"New Guy"})
     throw new Exception("Unlinked player inherited cached Discord roles");
+async Task CheckLink(string reason)
+{
+    var response=await (Task<IResult>)check.Invoke(null,[hash,db,app.Services.GetRequiredService<AccountRoles>(),config,default(CancellationToken)])!;
+    var state=JsonSerializer.SerializeToElement(((IValueHttpResult)response).Value);
+    if(!state.GetProperty("verified").GetBoolean() || state.GetProperty("reason").GetString()!=reason)
+        throw new Exception(state.ToString());
+}
+await CheckLink("discord_not_linked");
+await Sql("DELETE FROM gc.external_identities WHERE provider='steam'");
+await CheckLink("steam_not_linked");
+await Sql("INSERT INTO gc.game_identity_observations SELECT identity,'76561198000000002',server_id,mission_id,now(),now() FROM gc.game_identity_observations");
+await CheckLink("conflict");
+await Sql("DELETE FROM gc.game_identity_observations");
+await CheckLink("awaiting_server");
+await Sql("INSERT INTO gc.external_identities SELECT 'steam','76561198000000001',id,'test',now() FROM gc.users");
 await Sql("INSERT INTO gc.external_identities SELECT 'discord','42',id,'test',now() FROM gc.users");
 Console.WriteLine("Passed participation status, period and directory endpoint checks.");
 async Task Badge(string steam,bool allowed,bool? expected)
