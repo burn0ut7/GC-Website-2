@@ -151,10 +151,12 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
         await using var query=new NpgsqlCommand("""
-            SELECT p.id,c.channel,p.origin,p.actor,p.action,coalesce(nullif(gc.named_admin_event(e.server_id,e.mission_id,e.detail::jsonb)->>'targetName',''),p.target),p.display_summary
+            SELECT p.id,c.channel,p.origin,p.actor,p.action,coalesce(m.name,nullif(gc.named_admin_event(e.server_id,e.mission_id,e.detail::jsonb)->>'targetName',''),p.target),p.display_summary
             FROM gc.admin_action_posts p CROSS JOIN gc.admin_action_channel c
             LEFT JOIN gc.session_events e ON p.origin='Game' AND e.server_id=split_part(p.source_key,'/',2)::uuid
                 AND e.mission_id=split_part(p.source_key,'/',3)::uuid AND e.sequence=split_part(p.source_key,'/',4)::integer
+            LEFT JOIN gc.catalog_missions m ON p.origin='Game' AND p.action='mission-launch'
+                AND m.id=substring(p.target FROM '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}) ')::uuid
             WHERE c.guild=$1 AND p.feed_visible AND p.message_id IS NULL AND p.next_attempt<=now()
             ORDER BY p.occurred_at,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED
             """,connection,tx);
@@ -194,6 +196,9 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
             "gm-move" => $"{subject} moved {target}",
             "gm-teleport" => $"{subject} teleported {target}",
             "gm-heal" => $"{subject} healed or repaired {target}",
+            "session-log" => $"{subject} viewed the mission logs in Admin Tools",
+            "mission-launch" => $"{subject} requested a mission change to **{target}** (launch request accepted)",
+            "gear-spawn-batch" => $"{subject} spawned {target}",
             _ => $"{subject} · {Escape(Shorten(label,100))} → {target}"
         };
         await row.CloseAsync();
