@@ -115,23 +115,37 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
-    internal async Task<string?> MemberId(CancellationToken token)
-    {
-        var configured = configuration["Discord:MemberRoleId"];
-        if (string.IsNullOrWhiteSpace(configured))
-            return (await ResolveRoleIds([], ["Member"], false, token)).SingleOrDefault();
-        return await CheckMemberRole(token) == "verified" ? configured : null;
-    }
+    internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor);
 
-    internal Task<string[]> GameAdminIds(CancellationToken token)
+    internal async Task<LobbyRoles> Lobby(CancellationToken token)
     {
-        var pinned = configuration["GameAdmin:DiscordRoleId"];
-        if (string.IsNullOrWhiteSpace(pinned))
-            return ResolveRoleIds([], ["Arma GM"], false, token);
-
-        // An invalid explicit pin must never fall back to a different role.
-        return Task.FromResult(ulong.TryParse(pinned, out var id) && id != 0
-            ? new[] { pinned } : Array.Empty<string>());
+        var admin = configuration["GameAdmin:DiscordRoleId"];
+        var member = configuration["Discord:MemberRoleId"];
+        var guild = configuration["Discord:GuildId"];
+        var credential = configuration["Discord:BotToken"];
+        Role[] roles = [];
+        if (!string.IsNullOrWhiteSpace(guild) && !string.IsNullOrWhiteSpace(credential))
+        {
+            try { roles = await Catalog(guild, credential, token); }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
+                or InvalidDataException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
+            {
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        string? Resolve(string? pin, string name)
+        {
+            if (!string.IsNullOrWhiteSpace(pin))
+                return ulong.TryParse(pin, out var id) && id != 0 ? pin : null;
+            var matches = roles.Where(r => r.Name.Trim().Equals(name,StringComparison.OrdinalIgnoreCase)).ToArray();
+            return matches.Length == 1 ? matches[0].Id : null;
+        }
+        // Only the swatch comes from New Guy. Never use its assignment to classify a player.
+        var colors = roles.Where(r => r.Name.Trim().Equals("New Guy",StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Color).ToArray();
+        var memberId = Resolve(member,"Member");
+        return new(Resolve(admin,"Arma GM"), roles.Any(r => r.Id == memberId) ? memberId : null,
+            colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null);
     }
 
     internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)

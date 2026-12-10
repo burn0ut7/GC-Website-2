@@ -89,13 +89,17 @@ using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
 async Task Badge(string steam,bool allowed,bool? expected)
 {
     var result=await http.GetFromJsonAsync<JsonElement>($"/api/v1/players/steam/{steam}/game-admin");
+    if ((expected == true && result.GetProperty("newGuyColor").GetInt32()!=0xF1C40F) ||
+        (expected != true && result.TryGetProperty("newGuyColor",out _))) throw new Exception(result.ToString());
     if(result.GetProperty("allowed").GetBoolean()!=allowed ||
         (result.TryGetProperty("newGuy",out var flag) ? flag.GetBoolean() : (bool?)null)!=expected)
         throw new Exception(result.ToString());
 }
 const string linked="76561198000000001";
 await Badge("76561198000000002",false,true);
+fake.Assigned.Add("30");
 await Badge(linked,true,false);
+fake.Assigned.Remove("30");
 fake.Assigned.Remove("10");
 await Badge(linked,true,true);
 fake.Assigned.Clear();
@@ -124,6 +128,7 @@ class Fake : HttpMessageHandler, IHttpClientFactory
         if(request.Method==HttpMethod.Get && path=="roles")
         {
             var roles=new List<object>{new {id="10",name="Member",position=1,managed=false,color=255}};
+            roles.Add(new {id="30",name="New Guy",position=3,managed=false,color=0xF1C40F});
             if(created)roles.Add(new {id="20",name="Voter",position=1,managed=false,color=0x9B59B6});
             return Json(roles);
         }

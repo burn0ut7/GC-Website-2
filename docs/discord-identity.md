@@ -189,6 +189,8 @@ The existing server-authenticated Steam game-admin response also includes a bool
 `newGuy`. Unlinked players, absent guild members and players without Member get
 `true`. Member holders get `false`. A failed Discord lookup omits the field.
 The flag is independent of admin access and of any Discord New Guy role.
+When true, optional `newGuyColor` carries the unique New Guy role's 24-bit RGB
+color. Only the name changes color. The lobby uses gold if the swatch is missing.
 
 Every five minutes the deployed website checks verified Steam links against recorded
 dedicated matches. Only the intersection of the GAME phase, three or more connected

@@ -5,6 +5,10 @@ namespace GC.Web;
 
 internal static class GameAdminAccess
 {
+    private static IResult NewPlayer(bool allowed, int? color) => color is {} newGuyColor
+        ? Results.Ok(new { version = 1, allowed, newGuy = true, newGuyColor })
+        : Results.Ok(new { version = 1, allowed, newGuy = true });
+
     public static void Map(WebApplication app, Func<HttpContext, IResult?> authorizeServer)
     {
         app.MapGet("/api/v1/players/steam/{steamId}/game-admin", async
@@ -17,16 +21,16 @@ internal static class GameAdminAccess
                 return Results.Json(new { error = "database_unavailable" }, statusCode: 503);
 
             var subject = await SteamAccounts.LinkedDiscordSubject(database, steamId, ct);
-            if (subject is null) return Results.Ok(new { version = 1, allowed = false, newGuy = true });
-            var ids = await roles.GameAdminIds(ct);
-            var member = await roles.MemberId(ct);
+            var lobby = await roles.Lobby(ct);
+            if (subject is null) return NewPlayer(false, lobby.NewGuyColor);
             var assigned = await discord.ReadRoles(subject, ct);
             if (subject != await SteamAccounts.LinkedDiscordSubject(database, steamId, ct))
                 return Results.StatusCode(503);
-            var allowed = ids.Length == 1 && assigned?.Contains(ids[0]) == true;
-            if (member is null || assigned is null)
+            var allowed = lobby.Admin is {} admin && assigned?.Contains(admin) == true;
+            if (lobby.Member is null || assigned is null)
                 return Results.Ok(new { version = 1, allowed });
-            return Results.Ok(new { version = 1, allowed, newGuy = !assigned.Contains(member) });
+            if (!assigned.Contains(lobby.Member)) return NewPlayer(allowed, lobby.NewGuyColor);
+            return Results.Ok(new { version = 1, allowed, newGuy = false });
         }).RequireRateLimiting("game-admin");
     }
 }
