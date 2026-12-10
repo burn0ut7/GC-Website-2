@@ -1,5 +1,7 @@
 using System.Text.Json;
 using GC.Infrastructure;
+using GC.Web;
+using System.Net;
 
 // Use an empty disposable database with no worker attached.
 var connection = new Npgsql.NpgsqlConnectionStringBuilder(args.Single());
@@ -14,7 +16,12 @@ await using (var seed = db.CreateCommand("""
         '{"data":{"addonCoverage":"runtime"}}','fixture'
     FROM gc.catalog_sources CROSS JOIN (VALUES ('5C50C66D8367E646'),('A16'),('5C50C66D8367E64Z')) AS scenarios(guid);
     """)) await seed.ExecuteNonQueryAsync();
-var page = JsonSerializer.SerializeToElement(await MissionVoting.Candidates(db, 0, default, localLauncher: true));
+var clock = new TestClock();
+var catalog = new GameMissionCatalog(true, clock);
+var loads = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => catalog.Get(db, null, default)));
+var snapshot = loads[0]!;
+if (loads.Any(load => load != snapshot)) throw new Exception("Concurrent warmups built separate snapshots");
+var page = JsonSerializer.SerializeToElement(snapshot.Candidates(0));
 var rows = page.GetProperty("rows");
 if (rows.GetArrayLength() != 1) throw new Exception($"Unexpected candidate count {rows.GetArrayLength()}");
 var card = JsonSerializer.Deserialize<JsonElement>(rows[0].GetString()!);
@@ -24,3 +31,81 @@ var winner = new MissionSelection.VoteWinner(Guid.NewGuid(), card.GetProperty("i
 if (await MissionSelection.QueueVoteWinner(db, MissionLaunchQueue.LocalLobby, winner, default, true) != "queued")
     throw new Exception("Vote winner was not queued");
 Console.WriteLine("Valid ballot and winner accepted, malformed scenario IDs excluded.");
+
+await using (var more = db.CreateCommand("""
+    INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
+    SELECT gen_random_uuid(),repository,upper(lpad(to_hex(n),16,'0')),'0123456789ABCDEF','Missions/More.conf',
+        'Sample ' || n,'Test',repeat('é"',1600),ARRAY['Sample'],'{"data":{"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
+    FROM gc.catalog_sources CROSS JOIN generate_series(1,110) n;
+    """)) await more.ExecuteNonQueryAsync();
+clock.Now += TimeSpan.FromMinutes(1);
+var changed = (await catalog.Get(db, null, default))!;
+if (changed.Revision == snapshot.Revision || await catalog.Get(db, snapshot.Revision, default) != snapshot)
+    throw new Exception("Refresh invalidated a download in progress");
+var seen = new HashSet<Guid>();
+var offset = 0;
+var ballots = 0;
+do
+{
+    var bytes = changed.Pages[offset];
+    var batch = JsonSerializer.Deserialize<JsonElement>(bytes);
+    var summaries = batch.GetProperty("rows");
+    var details = batch.GetProperty("details");
+    var cards = batch.GetProperty("ballots");
+    if (bytes.Length > 524288 || summaries.GetArrayLength() > 100 || batch.GetProperty("revision").GetString() != changed.Revision
+        || summaries.GetArrayLength() != details.GetArrayLength() || summaries.GetArrayLength() != cards.GetArrayLength())
+        throw new Exception("Invalid snapshot page");
+    static Guid Id(JsonElement row) => JsonSerializer.Deserialize<JsonElement>(row.GetString()!).GetProperty("id").GetGuid();
+    for (var i = 0; i < summaries.GetArrayLength(); i++)
+    {
+        var id = Id(summaries[i]);
+        if (!seen.Add(id) || id != Id(details[i])) throw new Exception("Duplicate or mismatched detail");
+        if (cards[i].GetString() == "") continue;
+        if (id != Id(cards[i])) throw new Exception("Mismatched vote card");
+        ballots++;
+    }
+    var next = batch.GetProperty("nextOffset").GetInt32();
+    if (next != -1 && next != offset + summaries.GetArrayLength()) throw new Exception("Invalid continuation");
+    offset = next;
+} while (offset != -1);
+if (seen.Count != 113 || ballots != 111 || changed.Pages.Count < 3) throw new Exception("Snapshot coverage");
+clock.Now += TimeSpan.FromMinutes(4);
+if (await catalog.Get(db, snapshot.Revision, default) != null) throw new Exception("Expired snapshot retained");
+Console.WriteLine($"Checked {seen.Count} missions across {changed.Pages.Count} pages, shared builds, refresh and expiry.");
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Logging.ClearProviders();
+var key = Guid.NewGuid().ToString("N");
+builder.Configuration["GameControl:ApiKey"] = key;
+builder.Configuration["MissionLaunch:ServerId"] = MissionLaunchQueue.LocalLobby.ToString();
+builder.Configuration["MissionLaunch:WorkerKey"] = Guid.NewGuid().ToString("N");
+builder.Services.AddSingleton(db);
+builder.Services.AddSingleton(catalog);
+// The integration route group also maps unrelated catalog and Discord handlers.
+foreach (var name in new[] { "CatalogBrowseCache", "MissionMods", "AccountRoles", "DiscordDeveloperAccess" })
+    builder.Services.AddSingleton(typeof(Integrations).Assembly.GetType("GC.Web." + name, true)!, _ => throw new NotSupportedException());
+await using var app = builder.Build();
+Integrations.Map(app);
+await app.StartAsync();
+using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+const string path = "/api/v1/catalog/selection/snapshot";
+if ((await http.GetAsync(path)).StatusCode != HttpStatusCode.Unauthorized) throw new Exception("Missing authentication");
+http.DefaultRequestHeaders.Authorization = new("Bearer", key);
+if ((await http.GetAsync(path + "?offset=1")).StatusCode != HttpStatusCode.BadRequest ||
+    (await http.GetAsync(path + "?revision=" + snapshot.Revision)).StatusCode != HttpStatusCode.Conflict)
+    throw new Exception("Invalid continuation accepted");
+var first = await http.GetFromJsonAsync<JsonElement>(path);
+var pinned = first.GetProperty("revision").GetString();
+var second = await http.GetFromJsonAsync<JsonElement>($"{path}?revision={pinned}&offset={first.GetProperty("nextOffset")}");
+var legacy = await http.GetFromJsonAsync<JsonElement>("/api/v1/catalog/voting?offset=0");
+if (second.GetProperty("revision").GetString() != pinned || legacy.GetProperty("rows").GetArrayLength() != 25)
+    throw new Exception("Unexpected snapshot or legacy voting response");
+await app.StopAsync();
+Console.WriteLine("HTTP authentication, continuation, expiry and legacy voting passed.");
+
+sealed class TestClock : TimeProvider
+{
+    public DateTimeOffset Now = DateTimeOffset.UtcNow;
+    public override DateTimeOffset GetUtcNow() => Now;
+}

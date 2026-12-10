@@ -40,7 +40,11 @@ mode for this integration.
 
 ## Catalog and session data
 
-The game server uses bearer authentication for `GET api/v1/catalog/voting?offset=0`. Responses contain pages of 25; continue using the endpoint's offset pagination. The endpoint is server-only.
+At world startup the dedicated server can fetch `GET /api/v1/catalog/selection/snapshot?offset=0` with its game-control bearer token. Each version 1 page contains up to 100 missions and 512 KiB. Parallel arrays of JSON strings carry admin summaries (`rows`), admin `details`, and `ballots`. An empty ballot string excludes that mission from voting. Keep admin data on the server and check admin access before serving it.
+
+Follow `nextOffset` until -1, passing `&revision=<revision>` on every continuation. Only install the complete set. A 409 means the revision expired and the download must restart. The website shares builds for one minute and retains revisions for five minutes. Launch requests always recheck current eligibility in the database.
+
+Older game servers can still request `GET /api/v1/catalog/voting?offset=0` with bearer authentication. The server-only endpoint serves 25 ballot cards per page from the same cache.
 
 Voting choices come from listed available catalog headers (`.conf` files) with valid GUIDs. The launch worker resolves the winner and its required addons. A metadata `previewResource` refers to a game resource. The ballot displays a placeholder if that resource is unavailable. Existing `catalog_sessions` records in `running` or `completed` state provide session counts and the last started time in UTC.
 

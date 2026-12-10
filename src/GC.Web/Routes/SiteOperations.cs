@@ -33,9 +33,10 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
-        group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, CancellationToken ct) =>
+        group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, CancellationToken ct) =>
         {
-            var page = JsonSerializer.SerializeToElement(await MissionVoting.Candidates(db, 0, ct, localLauncher: true));
+            var snapshot = (await catalog.Get(db, null, ct))!;
+            var page = JsonSerializer.SerializeToElement(snapshot.Candidates(0));
             var rows = page.GetProperty("rows");
             var ids = new HashSet<Guid>();
             foreach (var row in rows.EnumerateArray())
@@ -43,7 +44,10 @@ internal static class SiteOperations
                 var card = JsonSerializer.Deserialize<JsonElement>(row.GetString()!);
                 ids.Add(card.GetProperty("id").GetGuid());
             }
-            return Results.Ok(new { firstPage = rows.GetArrayLength(), distinctMissions = ids.Count });
+            var pinned = await catalog.Get(db, snapshot.Revision, ct);
+            return Results.Ok(new { firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
+                pages = snapshot.Pages.Count, bytes = snapshot.Pages.Values.Sum(p => p.Length),
+                ballots = snapshot.Ballots.Length, reused = ReferenceEquals(snapshot, pinned) });
         });
         group.MapGet("/diagnostics/capture", async (NpgsqlDataSource db,CancellationToken ct) =>
         {

@@ -9,6 +9,12 @@ namespace GC.Web;
 
 public static class Integrations
 {
+    internal static Guid GameServer(IConfiguration config)
+    {
+        var server = WebMissionLaunch.Server(config);
+        return server == Guid.Empty && OperatingSystem.IsWindows() ? MissionLaunchQueue.LocalLobby : server;
+    }
+
     public static void Map(WebApplication app)
     {
         var key = app.Configuration["Ingest:ApiKey"];
@@ -93,7 +99,7 @@ public static class Integrations
         CatalogRoutes.MapSessions(catalog,_=>server);
         var launchServer=WebMissionLaunch.Server(app.Configuration);
         var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
-        var gameServer = launchServer == Guid.Empty && OperatingSystem.IsWindows() ? MissionLaunchQueue.LocalLobby : launchServer;
+        var gameServer = GameServer(app.Configuration);
         app.MapGet("/api/game/launch/{launchId:guid}/briefing",async (Guid launchId,HttpContext http,CancellationToken ct)=>{
             http.Response.Headers.CacheControl="private, no-store";
             if(AuthorizeGameControl(http) is {} denial) return denial;
@@ -117,8 +123,9 @@ public static class Integrations
         {
             if (gameServer == Guid.Empty) return Results.Json(new { error = "mission_launch_not_configured" }, statusCode: 503);
             if (offset is < 0 or > 100000) return Results.BadRequest();
-            return Results.Ok(await MissionVoting.Candidates(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),
-                offset ?? 0, ct, localGame));
+            var snapshot = await context.RequestServices.GetRequiredService<GameMissionCatalog>()
+                .Get(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), null, ct);
+            return Results.Ok(snapshot!.Candidates(offset ?? 0));
         });
         voting.MapPost("/launch", async (HttpContext context, MissionSelection.VoteWinner winner, CancellationToken ct) =>
         {
@@ -142,6 +149,17 @@ public static class Integrations
         var selection = app.MapGroup("/api/v1/catalog/selection").RequireRateLimiting("intake");
         selection.AddEndpointFilter((context, next) => AuthorizeGameControl(context.HttpContext) is {} denial
             ? ValueTask.FromResult<object?>(denial) : next(context));
+        selection.MapGet("/snapshot", async (HttpContext context, int? offset, string? revision, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            if (offset is < 0 || (offset > 0 && revision is null) ||
+                (revision != null && !Guid.TryParseExact(revision, "N", out _))) return Results.BadRequest();
+            var snapshot = await context.RequestServices.GetRequiredService<GameMissionCatalog>()
+                .Get(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), revision, ct);
+            if (snapshot is null) return Results.Conflict(new { error = "snapshot_expired" });
+            return snapshot.Pages.TryGetValue(offset ?? 0, out var page)
+                ? Results.Bytes(page, "application/json") : Results.BadRequest();
+        });
         selection.MapPost("/query", async (HttpContext context, MissionSelection.Query query, CancellationToken ct) =>
             Results.Ok(await MissionSelection.Browse(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), query, ct)));
         selection.MapGet("/{id:guid}", async (HttpContext context, Guid id, CancellationToken ct) =>
