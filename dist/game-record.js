@@ -112,6 +112,7 @@ function timeFilters(parent,directory,change){
 }
 function participationProfile(view,identity){
   const community=el('div'),summary=el('div'),feedback=el('p');
+  summary.className='participation-totals';
   community.className='participation-status';feedback.setAttribute('role','status');
   view.append(community,el('h3','Playtime'));
   const filters=timeFilters(view,false,load);
@@ -121,7 +122,7 @@ function participationProfile(view,identity){
   let version=0;
   async function load(){
     const request=++version;
-    feedback.textContent='Loading playtime…';
+    feedback.textContent='Loading playtime...';
     try{
       const query=new URLSearchParams({identity});
       filters(query);
@@ -143,12 +144,12 @@ function participationProfile(view,identity){
       }
       if(p.status==='New Guy')progress('Member',p.lifetimeEligible,72000,'Lifetime eligible time');
       if(p.status==='New Guy'){
-        const locked=el('p','Voting unlocks with Member. Eligible time in the last 30 days · '+duration(p.votingSeconds));
+        const locked=el('p','Voting unlocks with Member. Eligible time in the last 30 days Â· '+duration(p.votingSeconds));
         locked.className='muted';community.append(locked);
-      }else if(p.status==='Unknown')community.append(el('p','Eligible time in the last 30 days · '+duration(p.votingSeconds)));
-      else progress('Voter',p.votingSeconds,10800,'Eligible time in the last 30 days · Requires Member');
+      }else if(p.status==='Unknown')community.append(el('p','Eligible time in the last 30 days Â· '+duration(p.votingSeconds)));
+      else progress('Voter',p.votingSeconds,10800,'Eligible time in the last 30 days Â· Requires Member');
       summary.replaceChildren();
-      cards(summary,[['Total time',duration(p.playSeconds)],['Eligible time',duration(p.eligibleSeconds)],
+      cards(summary,[['Total time',duration(p.playSeconds)],
         ['Sessions',number(p.sessions)],['Current session',duration(p.currentSeconds)]]);
       feedback.textContent='';
     }catch(e){if(request===version){summary.replaceChildren();feedback.textContent=e.message;}}
@@ -171,8 +172,8 @@ async function showPlayers(){
   const fields=participation?[
     ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity)+'#participation')],
     ['status','Current status',p=>communityStatus(p.status)],
-    ['playSeconds','Total time',p=>duration(p.playSeconds)],['eligibleSeconds','Eligible time',p=>duration(p.eligibleSeconds)],
-    ['sessions','Sessions'],['votingSeconds','Voting time · 30 days',p=>duration(p.votingSeconds)]
+    ['playSeconds','Total time',p=>duration(p.playSeconds)],
+    ['votingSeconds','Eligible Â· 30 days',p=>duration(p.votingSeconds)],['sessions','Sessions']
   ]:[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
     ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
     ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
@@ -186,7 +187,7 @@ async function showPlayers(){
   const filters=participation?timeFilters(form,true,()=>load(0)):null;
   if(participation){
     form.classList.add('participation-search');
-    const hint=el('p','The period filters total time, eligible time and sessions. Voting always uses the last 30 days and requires Member. Status reflects the last Discord update.');
+    const hint=el('p','The period filters total time and sessions. Voting requires Member and 3 eligible hours in the last 30 days.');
     hint.className='participation-hint';panel.append(hint);
   }
   const body=table(panel,fields.map(([,label])=>label));
