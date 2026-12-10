@@ -421,6 +421,31 @@ $('playStatus').onchange=()=>plays();
 $('playDates').onchange=()=>plays();
 
 const states={queued:'Queued. Waiting for the GC Lobby launcher…',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
+const oldCheck='Checking for server updates and installing any available updates.';
+const oldCurrent='Arma Reforger Server is up to date.';
+function showServerUpdate(report) {
+  const box=$('serverUpdate'), label=$('serverUpdateLabel'), bar=$('serverUpdateProgress');
+  const activity=report?.activity || [];
+  let state=report?.serverUpdate?.state;
+  const percent=report?.serverUpdate?.percent;
+  // A request may have started under an older worker.
+  if(!state && activity.includes(oldCurrent))state='current';
+  if(!state && activity.includes(oldCheck))state='checking';
+  if(!state && report?.status==='running' && report.startupRequestedAt && access.local)state='pending';
+  if(['checking','updating','verifying','pending'].includes(state) && report.status!=='running')
+    state=report.status==='cancelled'?'cancelled':'unconfirmed';
+  const labels={pending:'Waiting for SteamCMD…',checking:'Checking for updates…',
+    updating:'Updating',verifying:'Verifying update',current:'Up to date',updated:'Update installed',
+    failed:'Update failed',cancelled:'Check cancelled',unconfirmed:'Update not confirmed'};
+  box.hidden=!Object.hasOwn(labels,state);
+  if(box.hidden){label.textContent='';bar.hidden=true;delete box.dataset.state;return;}
+  const measured=['updating','verifying'].includes(state) && Number.isInteger(percent) && percent>=0 && percent<=100;
+  box.dataset.state=state;
+  const message=labels[state]+(measured?' · '+percent+'%':'');
+  if(label.textContent!==message)label.textContent=message;
+  bar.hidden=!measured;
+  if(measured)bar.value=percent;
+}
 function finish(status) {
   $('launchStatus').textContent=states[status];
   if(['completed','failed','cancelled'].includes(status)) {
@@ -434,6 +459,7 @@ async function monitor() {
     if(r.status===401 || r.status===403){$('launchStatus').textContent='Launch access expired.';$('loadMission').hidden=true;return;}
     if(!r.ok)throw Error();
     const report=await r.json();
+    showServerUpdate(report);
     if(report.status==='completed' && report.discord==='pending')
       $('launchStatus').textContent='Mission loaded. Waiting for the Discord post…';
     else finish(report.status);
@@ -448,7 +474,7 @@ async function monitor() {
       [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.']];
     const log=$('launchLog');
     const lines=entries.filter(([time])=>time).map(([time,message])=>new Date(time).toLocaleTimeString()+' — '+message);
-    lines.push(...(report.activity || []));
+    lines.push(...(report.activity || []).filter(line=>line!==oldCheck && line!==oldCurrent));
     if(report.finishedAt) lines.push(new Date(report.finishedAt).toLocaleTimeString()+' — '+(report.status==='completed'
       ? 'Server confirmed mission startup (PID '+report.processId+').'
       : report.detail || 'Launch failed. Check launcher.log on the game host.'));
@@ -474,6 +500,7 @@ $('loadMission').onclick=()=>{
     `Launching ${$('missionName').textContent}`;
   $('dismissLoad').textContent=offline?'Close':'Cancel';
   $('launchStatus').textContent='';
+  showServerUpdate(null);
   $('launchLog').hidden=true;
   $('confirmLoad').hidden=$('silentLoad').hidden=offline;
   $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
@@ -482,6 +509,7 @@ $('silentLoad').onclick=()=>submitLaunch(false);
 async function submitLaunch(postToDiscord){
   if(trackingLaunch || access.configured===false)return;
   $('launchLog').replaceChildren(); $('launchLog').hidden=true;
+  showServerUpdate(null);
   trackLaunch(true);
   $('launchStatus').textContent='Requesting launch…';
   showLaunchProgress();

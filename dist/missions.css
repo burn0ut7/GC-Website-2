@@ -74,6 +74,11 @@
 #loadDialog {margin:auto;max-width:calc(100vw - 2rem);max-height:90dvh;overflow:auto}
 #loadDialog:has(#launchStatus:not(:empty)) {width:min(40rem,90vw)}
 #launchStatus {font-weight:600}
+#serverUpdate:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:12px 14px;background:#151b17;border:1px solid var(--line);border-radius:5px}
+#serverUpdateLabel {color:var(--accent);font-variant-numeric:tabular-nums}
+#serverUpdate:is([data-state="current"],[data-state="updated"]) strong {color:#92d6a0}
+#serverUpdate[data-state="failed"] strong {color:#ff9d91}
+#serverUpdateProgress {width:100%;height:8px;accent-color:var(--accent)}
 #launchLog {max-height:45dvh;overflow:auto;padding-inline-start:1.75rem;line-height:1.5;overscroll-behavior:contain}
 #launchLog li + li {margin-top:.4rem}
 

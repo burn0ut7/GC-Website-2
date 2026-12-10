@@ -153,7 +153,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                                 await using var update = db.CreateCommand("""
                                     UPDATE gc.mission_launch_requests
                                     SET outcome = coalesce(outcome,'{}'::jsonb) || jsonb_build_object('progress',
-                                        coalesce(outcome->'progress','{}'::jsonb) || jsonb_build_object('activity',$4::jsonb))
+                                        coalesce(outcome->'progress','{}'::jsonb) || $4::jsonb)
                                     WHERE server_id=$1 AND request_id=$2 AND claim_id=$3 AND status='running'
                                     """);
                                 update.Parameters.AddWithValue(Server);

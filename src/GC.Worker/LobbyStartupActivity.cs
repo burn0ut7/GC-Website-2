@@ -22,20 +22,28 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private static readonly Regex planned = new(@"\((\d{1,4}) addons including native dependencies\)");
     private static readonly Regex started = new(@"^Started Reforger PID (\d+)\. Launch diagnostics: (.+?gc-launch\.log)");
     private string? lastPublished;
+    private string? updateState;
+    private int? updatePercent;
+    private static readonly Regex steamProgress = new(
+        @"^Update state \(0x[0-9a-f]+\) (downloading|staging|committing|verifying update|validating|preallocating), progress: (100|[0-9]{1,2})(?:\.\d+)?\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     public string? Failure { get; private set; }
 
     public string? Read()
     {
         try
         {
-            transcript.ReadLines(Observe);
+            transcript.ReadLines(ObserveLauncher);
             if (engine is null && diagnostic is not null) FindEngineLog();
             engine?.ReadLines(Observe);
         }
         catch (IOException) { } // A file may be locked or rotating while the game is writing.
         catch (UnauthorizedAccessException) { }
-        if (order.Count == 0) return null;
-        var json = JsonSerializer.Serialize(order.Select(key => messages[key]));
+        if (order.Count == 0 && updateState is null) return null;
+        var json = JsonSerializer.Serialize(new {
+            activity = order.Select(key => messages[key]),
+            serverUpdate = updateState is null ? null : new { state = updateState, percent = updatePercent }
+        });
         return json == lastPublished ? null : json;
     }
 
@@ -69,17 +77,43 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         }
     }
 
+    private void ObserveLauncher(string line)
+    {
+        if (line.Length > 8192) return;
+        line = line.Trim();
+        if (line == "Checking for Arma Reforger Server updates with SteamCMD.")
+            (updateState,updatePercent) = ("checking",null);
+        else if (line == "Arma Reforger Server is up to date.")
+            (updateState,updatePercent) = (updateState == "updated" ? "updated" : "current",null);
+        else if (line.StartsWith("Cannot find SteamCMD:", StringComparison.Ordinal) ||
+                 line.StartsWith("SteamCMD server update failed (exit code ", StringComparison.Ordinal))
+        {
+            (updateState,updatePercent) = ("failed",null);
+            Failure = line.StartsWith("Cannot find",StringComparison.Ordinal)
+                ? "SteamCMD is missing on the game host. Mission launch stopped."
+                : "SteamCMD could not update the server. Check the mission launcher log on the game host.";
+        }
+        else if (updateState is "checking" or "updating" or "verifying")
+        {
+            // SteamCMD's own startup also prints percentages and "Verifying installation".
+            // Only app_update records refer to the dedicated server.
+            if (line == "Success! App '1874900' already up to date.")
+                (updateState,updatePercent) = ("current",null);
+            else if (line == "Success! App '1874900' fully installed.")
+                (updateState,updatePercent) = ("updated",null);
+            else if (steamProgress.Match(line) is { Success:true } match)
+            {
+                var phase = match.Groups[1].Value.ToLowerInvariant();
+                updateState = phase is "verifying update" or "validating" ? "verifying" : "updating";
+                updatePercent = int.Parse(match.Groups[2].Value);
+            }
+        }
+        Observe(line);
+    }
+
     private void Observe(string line)
     {
         if (line.Length > 8192) return;
-        if (line == "Checking for Arma Reforger Server updates with SteamCMD.")
-            Set("steam", "Checking for server updates and installing any available updates.");
-        if (line == "Arma Reforger Server is up to date.")
-            Set("steam", line);
-        if (line.StartsWith("Cannot find SteamCMD:", StringComparison.Ordinal))
-            Failure = "SteamCMD is missing on the game host. Mission launch stopped.";
-        if (line.StartsWith("SteamCMD server update failed (exit code ", StringComparison.Ordinal))
-            Failure = "SteamCMD could not update the server. Check the mission launcher log on the game host.";
         if (line.Trim() == "Published Workshop mission requirements differ from the selected header.")
         {
             Failure = "GC Lobby stopped the server because the published Workshop mission requirements differ from the selected GitHub header.";
