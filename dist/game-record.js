@@ -97,7 +97,7 @@ function timeFilters(parent,directory,change){
   controls.onchange=()=>{sync();change();};
   sync();parent.append(controls);
   return (query,address)=>{
-    address?.set('period',period.value);
+    if(period.value!=='all')address?.set('period',period.value);
     if(status.value){query.set('status',status.value);address?.set('status',status.value);}
     if(period.value==='custom'){
       if(!from.value||!through.value||from.value>through.value)throw Error('Choose a valid start and end date.');
@@ -157,25 +157,19 @@ function participationProfile(view,identity){
   return load;
 }
 async function showPlayers(){
-  const participation=params.get('view')==='participation';
-  const tabs=el('nav');tabs.className='session-tabs directory-tabs';
-  for(const [label,url,active] of [['Statistics','/players',!participation],['Participation','/players?view=participation',participation]]){
-    const tab=link(label,url);if(active)tab.setAttribute('aria-current','page');tabs.append(tab);
-  }
-  record.append(tabs);
   heading('Player stats','');$('subtitle').hidden=true;
   const panel=el('div');panel.id='player-directory';panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
   const search=form.elements.search;
   search.value=params.get('search')||'';
   const kilometres=n=>n==null?'—':number(n/1000);
-  const fields=participation?[
+  const compactTime=n=>n==null?'—':n<60?Math.floor(n)+'s':(n>=3600?Math.floor(n/3600)+'h ':'')+Math.floor(n/60)%60+'m';
+  const fields=[
     ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity)+'#participation')],
-    ['status','Current status',p=>communityStatus(p.status)],
-    ['playSeconds','Total time',p=>duration(p.playSeconds)],
-    ['votingSeconds','Eligible · 30 days',p=>duration(p.votingSeconds)],['sessions','Sessions']
-  ]:[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
-    ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
+    ['status','Status',p=>communityStatus(p.status)],
+    ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
+    ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Sessions'],
+    ['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
     ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
     ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
     ['lastSeen','Last played',p=>p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]];
@@ -184,16 +178,14 @@ async function showPlayers(){
   const sort=keys.includes(requested)?requested:'playSeconds';
   const direction=params.get('direction')==='asc'?'asc':'desc';
   panel.append(form);
-  const filters=participation?timeFilters(form,true,()=>load(0)):null;
-  if(participation){
-    form.classList.add('participation-search');
-    const hint=el('p','The period filters total time and sessions. Voting requires Member and 3 eligible hours in the last 30 days.');
-    hint.className='participation-hint';panel.append(hint);
-  }
+  const filters=timeFilters(form,true,()=>load(0));
+  form.classList.add('participation-search');
+  const hint=el('p','Voting requires Member and 3 eligible hours in the last 30 days. Changing the period only affects session statistics and total time.');
+  hint.className='participation-hint';panel.append(hint);
   const body=table(panel,fields.map(([,label])=>label));
   const heads=body.closest('table').tHead.rows[0].cells;
-  if(!participation)heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
-  if(!participation)heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
+  heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
+  heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
   const pager=$('playerPager').content.firstElementChild.cloneNode(true);
   const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
   const [previous,next]=pager.querySelectorAll('button');
@@ -212,9 +204,9 @@ async function showPlayers(){
     previous.disabled=next.disabled=true;retry.hidden=true;
     range.textContent='Loading…';
     try{
-      if(filters){address.set('view','participation');filters(query,address);}
+      filters(query,address);
       window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
-      const data=await get(api+(participation?'/participation?':'/players?')+query);
+      const data=await get(api+'/players?'+query);
       if(request!==version)return;
       if(start && start>=data.total)return load(Math.max(0,Math.ceil(data.total/pageSize)-1)*pageSize);
       offset=start;
@@ -404,7 +396,7 @@ async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));
   heading(p.name||identity,'');$('subtitle').hidden=true;
   record.classList.add('player-profile');
-  if(!ownProfile)record.append(link('All player stats',location.hash==='#participation'?'/players?view=participation':'/players'));
+  if(!ownProfile)record.append(link('All player stats','/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account · '+p.accountName));record.append(tags);}
   const {kills,aiKills,deaths,playSeconds}=p.totals;
   const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);

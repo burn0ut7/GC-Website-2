@@ -29,7 +29,7 @@ await Sql("""
     '{"durationSeconds":79000,"playtimeBasis":"connectedDuringGame","population":[{"fromSeconds":0,"players":3},{"fromSeconds":1000,"players":2},{"fromSeconds":2000,"players":4}]}',
     'map',started_at+100,true,true,0 FROM gc.mission_batches;
     INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
-    SELECT server_id,mission_id,1,identity::text,'test','{"playSeconds":79000}',
+    SELECT server_id,mission_id,1,identity::text,'test','{"playSeconds":79000,"kills":2,"aiKills":3,"shots":14,"leaderMissions":1}',
     '{"assignments":[{"fromSeconds":0,"untilSeconds":5000},{"fromSeconds":4000,"untilSeconds":79000}]}'
     FROM gc.game_identity_observations;
     """);
@@ -118,8 +118,8 @@ typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlag
     .Invoke(null,[app.MapGroup("/test-profile"),false]);
 await app.StartAsync();
 using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
-var directory=await http.GetFromJsonAsync<Participation.Page>("/test-directory/participation?status=Member&direction=asc&sort=eligibleSeconds");
-if(directory?.Players.Single().Status!="Member")throw new Exception("Filter failed");
+var directory=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Member&direction=asc&sort=votingSeconds");
+if(directory?.Players.Single() is not {Status:"Member",Kills:5,Shots:14,LeaderMissions:1} || directory.PlayerCount!=1)throw new Exception("Filter failed");
 if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCode.BadRequest ||
    (await http.GetAsync("/test-directory/participation?since=100&before=1")).StatusCode!=HttpStatusCode.BadRequest)
     throw new Exception("Invalid profile or dates accepted");

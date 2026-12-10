@@ -189,9 +189,6 @@
 .session-edit-form p:empty {display:none}
 
 /* Keep the selected period separate from the fixed Discord qualification window. */
-.directory-tabs {margin:0 0 16px}
-.directory-tabs a {padding:9px 16px;border:1px solid var(--line);border-radius:5px;text-decoration:none;color:var(--ink)}
-.directory-tabs [aria-current] {color:#1c251b;background:var(--accent)}
 .participation-filters,#player-directory #filters.participation-search {
   display:flex;align-items:end;flex-wrap:wrap;gap:12px
 }

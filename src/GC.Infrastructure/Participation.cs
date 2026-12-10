@@ -7,8 +7,10 @@ public static class Participation
 {
     public sealed record Player(string Identity, string Name, string Status, double PlaySeconds,
         double EligibleSeconds, long Sessions, double LifetimeEligible, double VotingSeconds,
-        double? CurrentSeconds, bool Linked);
-    public sealed record Page(List<Player> Players, long Total, int? NextOffset);
+        double? CurrentSeconds, bool Linked, long? LastSeen, decimal? Kills, decimal? Deaths,
+        decimal? Shots, decimal? Grenades, decimal? BandagesOthers, decimal? WalkMetres,
+        decimal? DriveMetres, decimal? LeaderMissions);
+    public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount);
 
     public static async Task<Page> Read(NpgsqlDataSource db, string guild, string? memberId, string? identity,
         long? since, long? before, string search, string? status, string? sort, bool ascending, int offset,
@@ -17,6 +19,9 @@ public static class Participation
         var order = sort switch
         {
             "name" => "lower(name)", "status" => "status", "sessions" => "sessions",
+            "lastSeen" => "last_seen", "kills" => "kills", "deaths" => "deaths", "shots" => "shots",
+            "grenades" => "grenades", "bandagesOthers" => "bandages", "walkMetres" => "walk_metres",
+            "driveMetres" => "drive_metres", "leaderMissions" => "leader_missions",
             "eligibleSeconds" => "eligible", "votingSeconds" => "voting", _ => "played"
         };
         // Filter only the requested statistics. Current roles and the rolling window
@@ -27,6 +32,7 @@ public static class Participation
                        least(to_timestamp($2::bigint),now()) AS hi
             ), appearances AS (
                 SELECT p.identity,p.name,b.started_at,b.server_id,b.mission_id,
+                       p.counters::jsonb AS counters,
                        (p.counters::jsonb->>'playSeconds')::float8 AS seconds,
                        NOT b.finished AND EXISTS (
                            SELECT FROM jsonb_array_elements(p.details->'assignments') a
@@ -53,12 +59,22 @@ public static class Participation
                 CROSS JOIN bounds
                 WHERE b.stream='stats' AND ($3::text IS NULL OR p.identity=$3)
                   AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+            ), filtered AS (
+                SELECT *,CASE WHEN selected>0 OR ($1 IS NULL AND $2 IS NULL) THEN counters END AS stats
+                FROM appearances
             ), people AS (
                 SELECT identity,(array_agg(name ORDER BY started_at DESC,server_id,mission_id))[1] AS name,
-                       coalesce(sum(selected),0) AS played,count(*) FILTER (WHERE selected>0) AS sessions,
+                       coalesce(sum(selected),0) AS played,count(stats) AS sessions,
+                       max(started_at) FILTER (WHERE stats IS NOT NULL) AS last_seen,
+                       sum(coalesce((stats->>'kills')::numeric,0)+coalesce((stats->>'aiKills')::numeric,0))
+                           FILTER (WHERE stats->>'kills' IS NOT NULL OR stats->>'aiKills' IS NOT NULL) AS kills,
+                       sum((stats->>'shots')::numeric) AS shots,sum((stats->>'leaderMissions')::numeric) AS leader_missions,
+                       sum((stats->>'deaths')::numeric) AS deaths,sum((stats->>'grenades')::numeric) AS grenades,
+                       sum((stats->>'walkMetres')::numeric) AS walk_metres,sum((stats->>'driveMetres')::numeric) AS drive_metres,
+                       sum((stats->>'bandagesOthers')::numeric) AS bandages,
+                       bool_or(strpos(lower(name),lower($4))>0) AS name_match,
                        (array_agg(seconds ORDER BY started_at DESC) FILTER (WHERE active))[1] AS current_seconds
-                FROM appearances GROUP BY identity
-                HAVING bool_or(strpos(lower(name),lower($4))>0) OR strpos(lower(identity),lower($4))>0
+                FROM filtered GROUP BY identity
             ), metrics AS (
                 SELECT p.*,d.subject IS NOT NULL AS linked,
                     CASE WHEN d.subject IS NULL OR NOT r.member THEN 'New Guy'
@@ -81,11 +97,13 @@ public static class Participation
                 ) t ON true
             ), matches AS (
                 SELECT * FROM metrics WHERE ($7::text IS NULL OR status=$7)
+                  AND (name_match OR strpos(lower(identity),lower($4))>0 OR sessions::text=$4)
             )
-            SELECT identity,name,status,played,eligible,sessions,lifetime,voting,current_seconds,linked,totals.n
-            FROM (SELECT count(*) AS n FROM matches) totals LEFT JOIN (
-                SELECT * FROM matches ORDER BY {order} {(ascending?"ASC":"DESC")},identity LIMIT $8 OFFSET $9
-            ) page ON true ORDER BY {order} {(ascending?"ASC":"DESC")},identity
+            SELECT identity,name,status,played,eligible,sessions,lifetime,voting,current_seconds,linked,totals.n,
+                   last_seen,kills,deaths,shots,grenades,bandages,walk_metres,drive_metres,leader_missions,totals.people
+            FROM (SELECT count(*) AS n,(SELECT count(*) FROM people) AS people FROM matches) totals LEFT JOIN (
+                SELECT * FROM matches ORDER BY {order} {(ascending?"ASC":"DESC")} NULLS LAST,lower(name),identity LIMIT $8 OFFSET $9
+            ) page ON true ORDER BY {order} {(ascending?"ASC":"DESC")} NULLS LAST,lower(name),identity
             """);
         query.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)since??DBNull.Value);
         query.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)before??DBNull.Value);
@@ -97,15 +115,18 @@ public static class Participation
         query.Parameters.AddWithValue(limit);
         query.Parameters.AddWithValue(offset);
         List<Player> players = [];
-        long count = 0;
+        long count = 0, playerCount = 0;
         await using var rows = await query.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
         {
+            decimal? Metric(int column) => rows.IsDBNull(column)?null:rows.GetDecimal(column);
             count=rows.GetInt64(10);
+            playerCount=rows.GetInt64(20);
             if (!rows.IsDBNull(0)) players.Add(new(rows.GetString(0),rows.GetString(1),rows.GetString(2),
                 rows.GetDouble(3),rows.GetDouble(4),rows.GetInt64(5),rows.GetDouble(6),rows.GetDouble(7),
-                rows.IsDBNull(8)?null:rows.GetDouble(8),rows.GetBoolean(9)));
+                rows.IsDBNull(8)?null:rows.GetDouble(8),rows.GetBoolean(9),rows.IsDBNull(11)?null:rows.GetInt64(11),
+                Metric(12),Metric(13),Metric(14),Metric(15),Metric(16),Metric(17),Metric(18),Metric(19)));
         }
-        return new(players,count,offset+limit<count ? offset+limit : null);
+        return new(players,count,offset+limit<count ? offset+limit : null,playerCount);
     }
 }

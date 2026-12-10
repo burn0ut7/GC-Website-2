@@ -46,13 +46,16 @@ public static class PlayerProfileRoutes
 
     private static void MapReads(RouteGroupBuilder routes, bool admin)
     {
-        routes.MapGet("/participation", async Task<IResult> (string? identity, string? search, string? status,
+        async Task<IResult> ReadParticipation(string? identity, string? search, string? status,
             long? since, long? before, string? sort, string? direction, int? offset, int? pageSize,
-            NpgsqlDataSource db, AccountRoles roles, IConfiguration config, CancellationToken ct) =>
+            NpgsqlDataSource db, AccountRoles roles, IConfiguration config, CancellationToken ct)
         {
             if ((!admin && string.IsNullOrEmpty(identity)) || identity?.Length is 0 or >256 || search?.Length>200 ||
                 since is <0 or >253402300799 || before is <0 or >253402300799 || since>=before ||
                 status is not (null or "New Guy" or "Member" or "Voter" or "Unknown") ||
+                sort is not (null or "name" or "sessions" or "leaderMissions" or "playSeconds" or "deaths" or "grenades"
+                    or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
+                    or "status" or "eligibleSeconds" or "votingSeconds") ||
                 offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200)) return Results.BadRequest();
             var lobby = await roles.Lobby(ct);
             var member = lobby.Member;
@@ -62,8 +65,10 @@ public static class PlayerProfileRoutes
                 if (snapshot.Status=="unavailable") member=null;
             }
             return Results.Ok(await Participation.Read(db, config["Discord:GuildId"]??"",member,identity,
-                since,before,search??"",status,sort,direction=="asc",offset??0,pageSize??50,ct));
-        });
+                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct));
+        }
+        if (admin) routes.MapGet("/players", ReadParticipation);
+        routes.MapGet("/participation", ReadParticipation);
         routes.MapGet("/player",async(string identity,HttpContext context,CancellationToken ct)=>
             identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());
         routes.MapGet("/player/roles", async (string identity, NpgsqlDataSource db, AccountRoles roles, CancellationToken ct) =>
