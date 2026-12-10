@@ -22,7 +22,9 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     private DateTime catalogUntil;
     private long retryAfterTicks;
 
-    public async Task<Snapshot> Read(NpgsqlDataSource db, string subject, CancellationToken token)
+    internal DateTime FreshSince => gateway.FreshSince(DateTime.UtcNow);
+
+    public async Task<Snapshot> Read(NpgsqlDataSource db, string subject, CancellationToken token, bool force = false)
     {
         var guild = configuration["Discord:GuildId"];
         var credential = configuration["Discord:BotToken"];
@@ -35,7 +37,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         try
         {
             var observed = DateTime.UtcNow;
-            var membership = await DiscordMemberRoles.Read(db, guild, subject, gateway.FreshSince(observed), token);
+            var membership = force ? null : await DiscordMemberRoles.Read(db, guild, subject, gateway.FreshSince(observed), token);
             if (membership is null)
             {
                 using var member = await Fetch($"guilds/{guild}/members/{subject}", credential, token);

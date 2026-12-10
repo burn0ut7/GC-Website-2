@@ -118,6 +118,8 @@ typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlag
     .Invoke(null,[app.MapGroup("/test-profile"),false]);
 await app.StartAsync();
 using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
+await Sql("UPDATE gc.discord_member_roles SET role_ids='{}', observed_at=now()-interval '1 day'");
+var reads=fake.MemberReads;
 var directory=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Member&direction=asc&sort=votingSeconds");
 if(directory?.Players.Single() is not {Status:"Member",Kills:5,Shots:14,LeaderMissions:1} || directory.PlayerCount!=1)throw new Exception("Filter failed");
 if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCode.BadRequest ||
@@ -125,6 +127,38 @@ if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCo
     throw new Exception("Invalid profile or dates accepted");
 var profile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/participation?identity=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 if(profile?.Players.Single().Status!="Member")throw new Exception("Profile status failed");
+if(fake.MemberReads!=reads+1)throw new Exception("Directory and profile did not share the refresh");
+fake.Assigned.Add("20");
+await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+var voted=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?search=tes");
+if(voted?.Players.Single().Status!="Voter")throw new Exception("Stale Member did not become Voter");
+fake.Assigned.Remove("10");
+await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+var assignedOnly=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Voter&before=1");
+if(assignedOnly?.Players.Single() is not {Status:"Voter", PlaySeconds:0})
+    throw new Exception("Discord badge changed with playtime or inferred role eligibility");
+fake.Assigned.Add("10");
+fake.Assigned.Remove("20");
+fake.Status=HttpStatusCode.ServiceUnavailable;
+await Sql("UPDATE gc.discord_member_roles SET member=false, role_ids='{}', observed_at=now()-interval '1 day'");
+var outage=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players");
+if(outage?.Players.Single().Status!="Unknown")throw new Exception("Discord outage reused stale classification");
+fake.Status=HttpStatusCode.OK;
+await Sql("DELETE FROM gc.discord_member_roles");
+var restored=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players");
+if(restored?.Players.Single().Status!="Member")throw new Exception("Missing role snapshot not recovered");
+var check=typeof(PlayerProfileRoutes).Assembly.GetType("GC.Web.SiteOperations")!
+    .GetMethod("CheckPlayerStatus",BindingFlags.NonPublic|BindingFlags.Static)!;
+var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("test"u8));
+var result=await (Task<IResult>)check.Invoke(null,[hash,db,app.Services.GetRequiredService<AccountRoles>(),config,default(CancellationToken)])!;
+var verified=JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
+if(!verified.GetProperty("verified").GetBoolean() || verified.GetProperty("status").GetString()!="Member")
+    throw new Exception("Live status comparison failed");
+await Sql("DELETE FROM gc.external_identities WHERE provider='discord'");
+var unlinked=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=New%20Guy");
+if(unlinked?.Players.Single() is not {Linked:false,Status:"New Guy"})
+    throw new Exception("Unlinked player inherited cached Discord roles");
+await Sql("INSERT INTO gc.external_identities SELECT 'discord','42',id,'test',now() FROM gc.users");
 Console.WriteLine("Passed participation status, period and directory endpoint checks.");
 async Task Badge(string steam,bool allowed,bool? expected)
 {
@@ -155,6 +189,7 @@ class EmptyServices : IServiceProvider { public object? GetService(Type type) =>
 
 class Fake : HttpMessageHandler, IHttpClientFactory
 {
+    public int MemberReads;
     public List<string> Writes = [];
     public HashSet<string> Assigned = ["99"];
     public HttpStatusCode Status=HttpStatusCode.OK;
@@ -173,7 +208,11 @@ class Fake : HttpMessageHandler, IHttpClientFactory
             if(created)roles.Add(new {id="20",name="Voter",position=1,managed=false,color=0x9B59B6});
             return Json(roles);
         }
-        if(request.Method==HttpMethod.Get && path=="members/42")return Json(new {user=new {id="42"},roles=Assigned});
+        if(request.Method==HttpMethod.Get && path=="members/42")
+        {
+            MemberReads++;
+            return Json(new {user=new {id="42",username="test"},roles=Assigned});
+        }
         Writes.Add($"{request.Method} {path}");
         if(request.Method==HttpMethod.Post && path=="roles" && !created)
         {

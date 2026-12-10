@@ -15,6 +15,7 @@ on:
           - check-playback-viewer
           - check-mission-playback
           - check-mission-voting
+          - check-player-status
           - check-playback-voice
           - check-admin-audit
           - check-aar-replay
@@ -25,6 +26,9 @@ on:
           - update-developer-permissions
       server:
         description: Server UUID for playback or session checks
+        type: string
+      player_hash:
+        description: SHA-256 of the normalized player name for check-player-status
         type: string
       recording:
         description: Recording UUID for playback checks, catalog UUID for check-mission-playback, or session UUID for check-session
@@ -49,6 +53,7 @@ jobs:
     env:
       OPERATION: ${{ inputs.operation }}
       SERVER: ${{ inputs.server }}
+      PLAYER_HASH: ${{ inputs.player_hash }}
       RECORDING: ${{ inputs.recording }}
       REVISION: ${{ inputs.revision }}
       ORIGIN: https://new.globalconflicts.net
@@ -68,6 +73,7 @@ jobs:
               gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
+            check-player-status) [[ "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]] ;;
             diagnostics|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
@@ -81,6 +87,11 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == check-player-status ]]; then
+            curl -fsS --max-time 45 -H "Authorization: Bearer $token" "$audience/diagnostics/player-status/$PLAYER_HASH" |
+              jq -e '., .verified'
+            exit 0
+          fi
           if [[ "$OPERATION" == check-mission-voting ]]; then
             curl -fsS --max-time 45 -H "Authorization: Bearer $token" "$audience/diagnostics/mission-voting" |
               jq -e '., (.firstPage > 0 and .firstPage == .distinctMissions)'

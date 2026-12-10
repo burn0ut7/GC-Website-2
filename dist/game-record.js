@@ -220,7 +220,7 @@ async function showPlayers(){
   panel.append(pager,retry);
   const state=GCTables.controls(body.closest('table'),{keys,input:search,state:{sort,direction},change:()=>load(0)});
   let version=0,offset=0;
-  async function load(start){
+  async function load(start,refresh=0){
     const request=++version,pageSize=Number(size.value);
     const address=new URLSearchParams();
     if(search.value.trim())address.set('search',search.value.trim());
@@ -245,6 +245,10 @@ async function showPlayers(){
       range.textContent=data.total?number(offset+1)+'–'+number(end)+' of '+number(data.total):'0 of 0';
       if(!end)row(body,[search.value.trim()?'No matching players.':'No players recorded.']).cells[0].colSpan=fields.length;
       previous.disabled=offset===0;next.disabled=data.nextOffset==null;
+      if(data.refreshPending && refresh<25){
+        range.textContent+=' · Updating Discord statuses…';
+        setTimeout(()=>{if(request===version && panel.isConnected && !document.hidden)load(start,refresh+1);},1200);
+      }
     }catch(e){
       if(request!==version)return;
       body.replaceChildren();range.textContent=e.message;retry.hidden=false;retry.onclick=()=>load(start);

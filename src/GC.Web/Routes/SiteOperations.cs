@@ -33,6 +33,7 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/player-status/{hash}", CheckPlayerStatus);
         group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, CancellationToken ct) =>
         {
             var snapshot = (await catalog.Get(db, null, ct))!;
@@ -108,6 +109,40 @@ internal static class SiteOperations
         }
         catch(Exception e) when(!ct.IsCancellationRequested)
         { return Results.Ok(new {error=e.GetType().Name,detail=e.Message}); }
+    }
+
+    // Never put player names, account IDs or the list of assigned roles in workflow logs.
+    private static async Task<IResult> CheckPlayerStatus(string hash, NpgsqlDataSource db, AccountRoles roles,
+        IConfiguration config, CancellationToken ct)
+    {
+        if (hash.Length!=64 || !hash.All(Uri.IsHexDigit)) return Results.BadRequest();
+        await using var query = db.CreateCommand("""
+            SELECT DISTINCT identity FROM gc.mission_players
+            WHERE encode(sha256(convert_to(regexp_replace(regexp_replace(lower(name),'[^a-z0-9]','','g'),'^the',''),'UTF8')),'hex')=$1
+            LIMIT 2
+            """);
+        query.Parameters.AddWithValue(hash);
+        var matches = new List<string>();
+        await using (var rows = await query.ExecuteReaderAsync(ct))
+            while (await rows.ReadAsync(ct)) matches.Add(rows.GetString(0));
+        if (matches.Count!=1 || !Guid.TryParse(matches[0],out var id) ||
+            await SteamAccounts.Resolve(db,id,ct) is not {} account)
+            return Results.Ok(new { verified=false, matches=matches.Count, linked=false });
+        var guild=config["Discord:GuildId"]??"";
+        var lobby=await roles.Lobby(ct);
+        async Task<string?> Status() => (await Participation.Read(db,guild,lobby.Member,matches[0],null,null,
+            "",null,null,false,0,50,ct)).Players.SingleOrDefault()?.Status;
+        var previous=await Status();
+        var live=await roles.Read(db,account.DiscordId,ct,force:true);
+        if (live.Status=="unavailable" || lobby.Member==null)
+            return Results.Ok(new { verified=false, linked=true, unavailable=true });
+        await using var voter=db.CreateCommand("SELECT voter_id FROM gc.playtime_roles WHERE guild_id=$1");
+        voter.Parameters.AddWithValue(guild);
+        var voterId=await voter.ExecuteScalarAsync(ct) as string;
+        var member=live.Roles.Any(r=>r.Id==lobby.Member);
+        var expected=live.Roles.Any(r=>r.Id==voterId) ? "Voter" : member ? "Member" : "New Guy";
+        var current=await Status();
+        return Results.Ok(new { verified=current==expected, linked=true, changed=previous!=current, status=current });
     }
 
     private static async Task<IResult> CheckAdminAudit(NpgsqlDataSource db,CancellationToken ct)

@@ -10,11 +10,40 @@ public static class Participation
         double? CurrentSeconds, bool Linked, long? LastSeen, decimal? Kills, decimal? Deaths,
         decimal? Shots, decimal? Grenades, decimal? BandagesOthers, decimal? WalkMetres,
         decimal? DriveMetres, decimal? LeaderMissions);
-    public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount);
+    public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount, bool RefreshPending = false);
+
+    // Scope display refreshes to the visible page. A status filter also needs stale
+    // matches that would otherwise be hidden by their previous classification.
+    public static async Task<List<string>> StaleSubjects(NpgsqlDataSource db, string guild,
+        string[] visible, string? filteredSearch, DateTime since, CancellationToken ct)
+    {
+        await using var query = db.CreateCommand("""
+            SELECT DISTINCT d.subject
+            FROM gc.verified_game_identities g
+            JOIN gc.external_identities s ON s.provider='steam' AND s.subject=g.steam_id
+            JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
+            LEFT JOIN gc.discord_member_roles r ON r.guild_id=$1 AND r.user_id=d.user_id AND r.subject=d.subject
+            WHERE (r.observed_at IS NULL OR r.observed_at < $2)
+              AND (g.identity::text=ANY($3) OR ($4::text IS NOT NULL AND EXISTS (
+                  SELECT FROM gc.mission_players p WHERE lower(p.identity)=g.identity::text
+                    AND (strpos(lower(p.name),lower($4))>0 OR strpos(lower(p.identity),lower($4))>0)
+                    AND NOT EXISTS (SELECT FROM gc.deleted_sessions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
+              )))
+            ORDER BY d.subject LIMIT 9
+            """);
+        query.Parameters.AddWithValue(guild);
+        query.Parameters.AddWithValue(since);
+        query.Parameters.AddWithValue(visible);
+        query.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)filteredSearch??DBNull.Value);
+        var subjects = new List<string>();
+        await using var rows = await query.ExecuteReaderAsync(ct);
+        while (await rows.ReadAsync(ct)) subjects.Add(rows.GetString(0));
+        return subjects;
+    }
 
     public static async Task<Page> Read(NpgsqlDataSource db, string guild, string? memberId, string? identity,
         long? since, long? before, string search, string? status, string? sort, bool ascending, int offset,
-        int limit, CancellationToken ct)
+        int limit, CancellationToken ct, DateTime? freshSince = null)
     {
         var order = sort switch
         {
@@ -77,10 +106,13 @@ public static class Participation
                 FROM filtered GROUP BY identity
             ), metrics AS (
                 SELECT p.*,d.subject IS NOT NULL AS linked,
-                    CASE WHEN d.subject IS NULL OR NOT r.member THEN 'New Guy'
-                         WHEN r.subject IS NULL OR $6::text IS NULL THEN 'Unknown'
-                         WHEN NOT ($6=ANY(r.role_ids)) THEN 'New Guy'
-                         WHEN v.voter_id=ANY(r.role_ids) THEN 'Voter' ELSE 'Member' END AS status,
+                    -- This is a display of Discord assignments. Only the role worker evaluates thresholds.
+                    CASE WHEN d.subject IS NULL THEN 'New Guy'
+                         WHEN r.subject IS NULL OR r.observed_at < $10 THEN 'Unknown'
+                         WHEN NOT r.member THEN 'New Guy'
+                         WHEN v.voter_id=ANY(r.role_ids) THEN 'Voter'
+                         WHEN $6::text IS NULL THEN 'Unknown'
+                         WHEN $6=ANY(r.role_ids) THEN 'Member' ELSE 'New Guy' END AS status,
                     coalesce(t.eligible,0) AS eligible,coalesce(t.lifetime,0) AS lifetime,coalesce(t.voting,0) AS voting
                 FROM people p CROSS JOIN bounds
                 LEFT JOIN gc.verified_game_identities g ON g.identity::text=lower(p.identity)
@@ -114,6 +146,7 @@ public static class Participation
         query.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)status??DBNull.Value);
         query.Parameters.AddWithValue(limit);
         query.Parameters.AddWithValue(offset);
+        query.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)freshSince??DBNull.Value);
         List<Player> players = [];
         long count = 0, playerCount = 0;
         await using var rows = await query.ExecuteReaderAsync(ct);
