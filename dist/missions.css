@@ -187,3 +187,35 @@
 .session-edit-row {display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin:.4rem 0}
 .session-edit-row label {flex:1 1 10rem}
 .session-edit-form p:empty {display:none}
+
+/* Keep the selected period separate from the fixed Discord qualification window. */
+.directory-tabs {margin:0 0 16px}
+.directory-tabs a {padding:9px 16px;border:1px solid var(--line);border-radius:5px;text-decoration:none;color:var(--ink)}
+.directory-tabs [aria-current] {color:#1c251b;background:var(--accent)}
+.participation-filters,#player-directory #filters.participation-search {
+  display:flex;align-items:end;flex-wrap:wrap;gap:12px
+}
+.participation-search>.table-search {flex:1 1 14rem}
+.participation-filters label {display:grid;gap:6px;color:var(--muted);font-size:14px}
+.participation-filters :is(select,input) {
+  min-height:44px;box-sizing:border-box;background:var(--panel);color:var(--ink);border:1px solid var(--line);
+  font:inherit;padding:8px 12px;border-radius:4px
+}
+.participation-filters label[hidden],#filters .participation-filters label[hidden],
+.player-profile .mission-stats[hidden] {display:none}
+.participation-hint {font-size:14px;color:var(--muted);padding:0 12px;line-height:1.5}
+.community-status {display:inline-block;font-size:14px;font-weight:700;color:var(--muted)}
+.community-status[data-status="New Guy"] {color:#e5c522}
+.community-status[data-status="Member"] {color:#80bdff}
+.community-status[data-status="Voter"] {color:#d9a5ff}
+.participation-status {padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:24px}
+.participation-status h3 {margin:0;display:flex;align-items:center;gap:14px}
+.participation-status>div {display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin-top:16px;font-variant-numeric:tabular-nums}
+.participation-status :is(progress,small) {grid-column:1/-1;width:100%;color:var(--muted)}
+.participation-status progress {height:9px;accent-color:#78b4f6}
+.participation-status>div:last-child progress {accent-color:#b378df}
+@media(max-width:640px){
+  .participation-filters,.participation-filters label {flex:1 1 9rem;min-width:0}
+  .participation-filters :is(select,input) {width:100%;min-width:0}
+  .player-profile section .mission-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

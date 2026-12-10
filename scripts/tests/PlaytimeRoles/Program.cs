@@ -15,6 +15,7 @@ await Sql("CREATE SCHEMA gc");
 await Database.Migrate(db);
 await Sql("""
     INSERT INTO gc.users SELECT gen_random_uuid();
+    INSERT INTO gc.account_preferences(user_id) SELECT id FROM gc.users;
     INSERT INTO gc.external_identities SELECT 'steam','76561198000000001',id,'test',now() FROM gc.users;
     INSERT INTO gc.external_identities SELECT 'discord','42',id,'test',now() FROM gc.users;
     INSERT INTO gc.game_identity_observations(identity,steam_id,server_id,mission_id)
@@ -28,7 +29,7 @@ await Sql("""
     '{"durationSeconds":79000,"playtimeBasis":"connectedDuringGame","population":[{"fromSeconds":0,"players":3},{"fromSeconds":1000,"players":2},{"fromSeconds":2000,"players":4}]}',
     'map',started_at+100,true,true,0 FROM gc.mission_batches;
     INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
-    SELECT server_id,mission_id,1,identity::text,'test','{}',
+    SELECT server_id,mission_id,1,identity::text,'test','{"playSeconds":79000}',
     '{"assignments":[{"fromSeconds":0,"untilSeconds":5000},{"fromSeconds":4000,"untilSeconds":79000}]}'
     FROM gc.game_identity_observations;
     """);
@@ -45,14 +46,41 @@ async Task Check(params string[] writes)
         throw new Exception($"{report} writes {string.Join(',',fake.Writes)}");
 }
 await Sql("UPDATE gc.mission_batches SET header=replace(header,'73200','73199') WHERE stream='history'");
-await Check("POST roles","PUT members/42/roles/20");
+await Check("POST roles");
+async Task<Participation.Player> Profile(string status, long? from=null, long? to=null)
+{
+    var page = await Participation.Read(db,"1","10",null,from,to,"tes",status,"eligibleSeconds",false,0,50,default);
+    if(page.Total!=1 || page.Players.Single().Status!=status) throw new Exception($"Expected {status}");
+    return page.Players.Single();
+}
+if ((await Profile("New Guy")).EligibleSeconds!=71999) throw new Exception("Unexpected pre-promotion hours");
 await Sql("UPDATE gc.mission_batches SET header=replace(header,'73199','73200') WHERE stream='history'");
-await Check("PUT members/42/roles/10");
+fake.DenyMember=true;
+fake.Writes.Clear();
+var denied=await (Task<PlaytimeRoles.Report>)method.Invoke(service,[db,client,"1",CancellationToken.None])!;
+if(denied.Status!="member_forbidden" || !fake.Writes.SequenceEqual(["PUT members/42/roles/10"]))
+    throw new Exception("Failed Member grant must block Voter");
+fake.DenyMember=false;
+await Check("PUT members/42/roles/10","PUT members/42/roles/20");
+var voter=await Profile("Voter");
+if(voter.VotingSeconds!=72000 || voter.PlaySeconds!=79000 || voter.Sessions!=1) throw new Exception(voter.ToString());
+await using(var start=db.CreateCommand("SELECT started_at FROM gc.mission_batches WHERE stream='stats'"))
+{
+    var at=(long)(await start.ExecuteScalarAsync())!;
+    var period=await Profile("Voter",at+500,at+2500);
+    if(period.PlaySeconds!=2000 || period.EligibleSeconds!=1000 || period.VotingSeconds!=72000)
+        throw new Exception(period.ToString());
+}
 await Check();
 fake.Assigned.Remove("10"); // Explicit later moderation is respected.
+await Check("DELETE members/42/roles/20");
+await Profile("New Guy");
 await Check();
+fake.Assigned.Add("10");
+await Check("PUT members/42/roles/20");
 await Sql("UPDATE gc.mission_batches SET started_at=started_at-30*86400");
 await Check("DELETE members/42/roles/20");
+await Profile("Member");
 await Sql("UPDATE gc.mission_batches SET started_at=started_at+30*86400; DELETE FROM gc.playtime_awards");
 fake.Assigned.Add("10");
 await Check("PUT members/42/roles/20");
@@ -84,8 +112,20 @@ await using var app=builder.Build();
 app.UseRateLimiter();
 typeof(PlaytimeRoles).Assembly.GetType("GC.Web.GameAdminAccess")!.GetMethod("Map")!
     .Invoke(null,[app,(Func<HttpContext,IResult?>)(_=>null)]);
+typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlags.NonPublic)!
+    .Invoke(null,[app.MapGroup("/test-directory"),true]);
+typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlags.NonPublic)!
+    .Invoke(null,[app.MapGroup("/test-profile"),false]);
 await app.StartAsync();
 using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
+var directory=await http.GetFromJsonAsync<Participation.Page>("/test-directory/participation?status=Member&direction=asc&sort=eligibleSeconds");
+if(directory?.Players.Single().Status!="Member")throw new Exception("Filter failed");
+if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCode.BadRequest ||
+   (await http.GetAsync("/test-directory/participation?since=100&before=1")).StatusCode!=HttpStatusCode.BadRequest)
+    throw new Exception("Invalid profile or dates accepted");
+var profile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/participation?identity=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+if(profile?.Players.Single().Status!="Member")throw new Exception("Profile status failed");
+Console.WriteLine("Passed participation status, period and directory endpoint checks.");
 async Task Badge(string steam,bool allowed,bool? expected)
 {
     var result=await http.GetFromJsonAsync<JsonElement>($"/api/v1/players/steam/{steam}/game-admin");
@@ -118,6 +158,7 @@ class Fake : HttpMessageHandler, IHttpClientFactory
     public List<string> Writes = [];
     public HashSet<string> Assigned = ["99"];
     public HttpStatusCode Status=HttpStatusCode.OK;
+    public bool DenyMember;
     bool created;
     public HttpClient CreateClient(string name) => new(this,false){BaseAddress=new Uri("https://example.invalid/")};
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
@@ -142,6 +183,7 @@ class Fake : HttpMessageHandler, IHttpClientFactory
             return Json(new {id="20"});
         }
         var id=path.Split('/').Last();
+        if(DenyMember && id=="10")return new(HttpStatusCode.Forbidden);
         if(request.Method==HttpMethod.Put)Assigned.Add(id);
         else if(request.Method==HttpMethod.Delete && id=="20")Assigned.Remove(id);
         else throw new Exception();

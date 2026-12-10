@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game records · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=compact-players-1">
+<html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game records · Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=participation-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
 <script src="/table-controls.js?v=profile-tables-1"></script>
@@ -10,6 +10,21 @@
 <form id="filters" role="search" aria-label="Find players">
   <input class="table-search" name="search" aria-label="Find players" type="search" maxlength="200" placeholder="Find a player">
 </form>
+</template>
+<template id="timeFilters">
+  <div class="participation-filters">
+    <label>Period<select name="period">
+      <option value="all">All time</option><option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+      <option value="year">This year</option><option value="custom">Custom dates</option>
+    </select></label>
+    <label hidden>From<input type="date" name="from"></label>
+    <label hidden>Through<input type="date" name="through"></label>
+    <label hidden>Current status<select name="status">
+      <option value="">All statuses</option><option>New Guy</option><option>Member</option>
+      <option>Voter</option><option>Unknown</option>
+    </select></label>
+  </div>
 </template>
 <template id="playerPager">
 <nav class="catalog-pagination player-pagination" aria-label="Player pages">
@@ -34,4 +49,4 @@
   </div>
 </form>
 </template>
-<script type="module" src="/game-record.js?v=player-leadership-1"></script></body></html>
+<script type="module" src="/game-record.js?v=participation-1"></script></body></html>

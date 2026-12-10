@@ -200,8 +200,8 @@ This measures connection time during play, without an idle-input check.
 
 - At 20 accumulated hours the bot adds Member once. Existing holders keep it.
   A completed promotion is never reissued or revoked by this job.
-- At three hours in the trailing 720 hours the bot grants Voter, independently
-  of Member. It removes Voter below that threshold or on unlink. The bot creates
+- At three hours in the trailing 720 hours the bot grants Voter only to Member
+  holders. Losing Member, falling below three hours or unlinking removes Voter. The bot creates
   Voter in purple (#9B59B6) with no server privileges and stores its Discord ID.
   Configure voting channel permissions in Discord. An unrelated role with the
   same name is never adopted automatically.

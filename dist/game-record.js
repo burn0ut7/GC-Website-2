@@ -67,14 +67,113 @@ async function paginate(parent,load,render,empty,options={}){
   await page();
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
+function communityStatus(value){
+  const badge=el('span',value);
+  badge.className='community-status';
+  badge.dataset.status=value;
+  return badge;
+}
+function timeFilters(parent,directory,change){
+  const controls=$('timeFilters').content.firstElementChild.cloneNode(true);
+  const [period,from,through,status]=controls.querySelectorAll('select,input');
+  const key=directory?'players-period':'profile-period';
+  const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const now=new Date(),start=new Date(now);
+  start.setDate(start.getDate()-29);
+  let saved={};
+  try{saved=JSON.parse(localStorage.getItem(key))||{};}catch{}
+  period.value=(directory&&params.get('period'))||saved.period||(directory?'all':'30');
+  if(!period.value)period.value='all';
+  from.value=(directory&&params.get('from'))||saved.from||localDay(start);
+  through.value=(directory&&params.get('through'))||saved.through||localDay(now);
+  status.parentElement.hidden=!directory;
+  if(directory)status.value=params.get('status')||'';
+  function sync(){
+    from.parentElement.hidden=through.parentElement.hidden=period.value!=='custom';
+    through.min=from.value;
+    from.max=through.value;
+    try{localStorage.setItem(key,JSON.stringify({period:period.value,from:from.value,through:through.value}));}catch{}
+  }
+  controls.onchange=()=>{sync();change();};
+  sync();parent.append(controls);
+  return (query,address)=>{
+    address?.set('period',period.value);
+    if(status.value){query.set('status',status.value);address?.set('status',status.value);}
+    if(period.value==='custom'){
+      if(!from.value||!through.value||from.value>through.value)throw Error('Choose a valid start and end date.');
+      const end=new Date(through.value+'T00:00:00');
+      end.setDate(end.getDate()+1);
+      query.set('since',new Date(from.value+'T00:00:00').getTime()/1000);
+      query.set('before',end.getTime()/1000);
+      address?.set('from',from.value);address?.set('through',through.value);
+    }else if(period.value==='year')query.set('since',new Date(new Date().getFullYear(),0,1).getTime()/1000);
+    else if(period.value!=='all')query.set('since',Math.floor(Date.now()/1000)-Number(period.value)*86400);
+  };
+}
+function participationProfile(view,identity){
+  const community=el('div'),summary=el('div'),feedback=el('p');
+  community.className='participation-status';feedback.setAttribute('role','status');
+  view.append(community,el('h3','Playtime'));
+  const filters=timeFilters(view,false,load);
+  view.append(summary,feedback);
+  const hint=el('small','Eligible time counts match play on dedicated servers with at least three connected players. Current session reflects the latest server report.');
+  view.append(hint);
+  let version=0;
+  async function load(){
+    const request=++version;
+    feedback.textContent='Loading playtime…';
+    try{
+      const query=new URLSearchParams({identity});
+      filters(query);
+      const data=await get(api+'/participation?'+query);
+      if(request!==version)return;
+      const p=data.players[0];
+      if(!p)throw Error('No recorded playtime.');
+      community.replaceChildren();
+      const title=el('h3','Community status ');
+      title.append(communityStatus(p.status));community.append(title);
+      if(p.status==='New Guy'){
+        community.append(el('p',p.linked?'Earn Member with 20 eligible hours.':'Link Steam and Discord to receive roles.'));
+      }else if(p.status==='Unknown')community.append(el('p','Discord status is temporarily unavailable.'));
+      function progress(label,value,goal,detail){
+        const group=el('div'),bar=el('progress');
+        bar.max=goal;bar.value=Math.min(value,goal);bar.setAttribute('aria-label',label);
+        group.append(el('strong',label),el('span',duration(value)+' / '+duration(goal)),bar,el('small',detail));
+        community.append(group);
+      }
+      if(p.status==='New Guy')progress('Member',p.lifetimeEligible,72000,'Lifetime eligible time');
+      if(p.status==='New Guy'){
+        const locked=el('p','Voting unlocks with Member. Eligible time in the last 30 days · '+duration(p.votingSeconds));
+        locked.className='muted';community.append(locked);
+      }else if(p.status==='Unknown')community.append(el('p','Eligible time in the last 30 days · '+duration(p.votingSeconds)));
+      else progress('Voter',p.votingSeconds,10800,'Eligible time in the last 30 days · Requires Member');
+      summary.replaceChildren();
+      cards(summary,[['Total time',duration(p.playSeconds)],['Eligible time',duration(p.eligibleSeconds)],
+        ['Sessions',number(p.sessions)],['Current session',duration(p.currentSeconds)]]);
+      feedback.textContent='';
+    }catch(e){if(request===version){summary.replaceChildren();feedback.textContent=e.message;}}
+  }
+  return load;
+}
 async function showPlayers(){
+  const participation=params.get('view')==='participation';
+  const tabs=el('nav');tabs.className='session-tabs directory-tabs';
+  for(const [label,url,active] of [['Statistics','/players',!participation],['Participation','/players?view=participation',participation]]){
+    const tab=link(label,url);if(active)tab.setAttribute('aria-current','page');tabs.append(tab);
+  }
+  record.append(tabs);
   heading('Player stats','');$('subtitle').hidden=true;
   const panel=el('div');panel.id='player-directory';panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('playerFilters').content.firstElementChild.cloneNode(true);
   const search=form.elements.search;
   search.value=params.get('search')||'';
   const kilometres=n=>n==null?'â€”':number(n/1000);
-  const fields=[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
+  const fields=participation?[
+    ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity)+'#participation')],
+    ['status','Current status',p=>communityStatus(p.status)],
+    ['playSeconds','Total time',p=>duration(p.playSeconds)],['eligibleSeconds','Eligible time',p=>duration(p.eligibleSeconds)],
+    ['sessions','Sessions'],['votingSeconds','Voting time · 30 days',p=>duration(p.votingSeconds)]
+  ]:[['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
     ['playSeconds','Play time',p=>duration(p.playSeconds)],['sessions','Sessions'],['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
     ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
     ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
@@ -84,10 +183,16 @@ async function showPlayers(){
   const sort=keys.includes(requested)?requested:'playSeconds';
   const direction=params.get('direction')==='asc'?'asc':'desc';
   panel.append(form);
+  const filters=participation?timeFilters(form,true,()=>load(0)):null;
+  if(participation){
+    form.classList.add('participation-search');
+    const hint=el('p','The period filters total time, eligible time and sessions. Voting always uses the last 30 days and requires Member. Status reflects the last Discord update.');
+    hint.className='participation-hint';panel.append(hint);
+  }
   const body=table(panel,fields.map(([,label])=>label));
   const heads=body.closest('table').tHead.rows[0].cells;
-  heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
-  heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
+  if(!participation)heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
+  if(!participation)heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
   const pager=$('playerPager').content.firstElementChild.cloneNode(true);
   const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
   const [previous,next]=pager.querySelectorAll('button');
@@ -101,12 +206,14 @@ async function showPlayers(){
     if(search.value.trim())address.set('search',search.value.trim());
     if(state.sort!=='playSeconds')address.set('sort',state.sort);
     if(state.direction!=='desc')address.set('direction',state.direction);
-    window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
+
     const query=new URLSearchParams({search:search.value.trim(),sort:state.sort,direction:state.direction,offset:start,pageSize});
     previous.disabled=next.disabled=true;retry.hidden=true;
     range.textContent='Loadingâ€¦';
     try{
-      const data=await get(api+'/players?'+query);
+      if(filters){address.set('view','participation');filters(query,address);}
+      window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
+      const data=await get(api+(participation?'/participation?':'/players?')+query);
       if(request!==version)return;
       if(start && start>=data.total)return load(Math.max(0,Math.ceil(data.total/pageSize)-1)*pageSize);
       offset=start;
@@ -296,11 +403,11 @@ async function showPlayer(identity){
   const p=await get(api+'/player?identity='+enc(identity));
   heading(p.name||identity,'');$('subtitle').hidden=true;
   record.classList.add('player-profile');
-  if(!ownProfile)record.append(link('All player stats','/players'));
+  if(!ownProfile)record.append(link('All player stats',location.hash==='#participation'?'/players?view=participation':'/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account Â· '+p.accountName));record.append(tags);}
   const {kills,aiKills,deaths,playSeconds}=p.totals;
   const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);
-  cards(record,[['Sessions played',number(p.sessions)],['Time played',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
+  cards(record,[['Sessions played',number(p.sessions)],['All-time playtime',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
   const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Player profile');record.append(tabs);
   const panels=[];
   function panel(label){
@@ -344,6 +451,14 @@ async function showPlayer(identity){
   panels.at(-1)[0].addEventListener('click',refreshRoles);
   document.addEventListener('visibilitychange',refreshRoles);
   setInterval(refreshRoles,20000);
+  const participation=panel('Participation'),participationTab=panels.at(-1)[0];
+  const refreshParticipation=participationProfile(participation,identity);
+  participationTab.addEventListener('click',refreshParticipation);
+  const lifetime=record.querySelector('.mission-stats');
+  for(const [tab] of panels)tab.addEventListener('click',()=>{
+    lifetime.hidden=tab===participationTab;
+  });
+  setInterval(()=>{if(!document.hidden&&!participation.hidden)void refreshParticipation();},60000);
   const statsGrid=profileTable(overall,['Statistic','Category','Total'],'statistics');
   const totals=statsGrid.body;
   for(const [group,fields] of groups){
@@ -373,7 +488,8 @@ async function showPlayer(identity){
       catch(error){container.remove();started=false;$('status').textContent=error.message;}
     });
   }
-  panels[location.hash==='#sessions'?1:0][0].click();
+  if(location.hash==='#participation'||(ownProfile&&!location.hash))participationTab.click();
+  else panels[location.hash==='#sessions'?1:0][0].click();
 }
 
 async function playerRecords(panel,identity){

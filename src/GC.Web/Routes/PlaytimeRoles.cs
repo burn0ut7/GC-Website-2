@@ -150,12 +150,14 @@ public sealed class PlaytimeRoles(IConfiguration config, IServiceProvider servic
             var path = $"members/{person.Subject}";
             try
             {
+                var observed = DateTime.UtcNow;
                 using var response = await client.GetAsync(path,ct);
                 if (response.StatusCode == HttpStatusCode.NotFound)
                 {
                     using var error = await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
                     if (error!.RootElement.GetProperty("code").GetInt32() == 10007)
                     {
+                        await DiscordMemberRoles.Save(db,guild,person.Subject,false,[],observed,ct,null,null);
                         if (person.Tracked) await Save(connection,guild,person.Subject,false,false,ct);
                         continue;
                     }
@@ -164,7 +166,7 @@ public sealed class PlaytimeRoles(IConfiguration config, IServiceProvider servic
                 using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
                 var user = document!.RootElement;
                 if (Id(user.GetProperty("user")) != person.Subject) throw new InvalidDataException();
-                var assigned = user.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToHashSet();
+                var assigned = user.GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToHashSet();
                 if (person.Steam is not null && await SteamAccounts.LinkedDiscordSubject(db,person.Steam,ct) != person.Subject) continue;
 
                 if (person.Promote)
@@ -187,17 +189,27 @@ public sealed class PlaytimeRoles(IConfiguration config, IServiceProvider servic
                     if (assigned.Contains(member))
                         await Save(connection,guild,person.Subject,true,person.Tracked,ct);
                 }
-                if (person.Vote != assigned.Contains(voter))
+                // A successful promotion counts immediately. Failed grants and subsequent
+                // moderation must never leave a non-member with voting permissions.
+                var vote = person.Vote && assigned.Contains(member);
+                if (vote != assigned.Contains(voter))
                 {
                     // Track before granting so an interrupted write can still expire after unlink.
-                    if (person.Vote) await Save(connection,guild,person.Subject,false,true,ct);
-                    using var change = person.Vote ? await client.PutAsync($"{path}/roles/{voter}",null,ct)
+                    if (vote) await Save(connection,guild,person.Subject,false,true,ct);
+                    using var change = vote ? await client.PutAsync($"{path}/roles/{voter}",null,ct)
                         : await client.DeleteAsync($"{path}/roles/{voter}",ct);
                     change.EnsureSuccessStatusCode();
+                    if (vote) assigned.Add(voter);
+                    else assigned.Remove(voter);
                     changes++;
                 }
-                if (person.Tracked != person.Vote)
-                    await Save(connection,guild,person.Subject,false,person.Vote,ct);
+                if (person.Tracked != vote)
+                    await Save(connection,guild,person.Subject,false,vote,ct);
+                var account = user.GetProperty("user");
+                await DiscordMemberRoles.Save(db,guild,person.Subject,true,assigned,observed,ct,
+                    user.TryGetProperty("nick",out var nick) ? nick.GetString() : null,
+                    account.TryGetProperty("global_name",out var name) && name.GetString() is {} display ? display :
+                        account.TryGetProperty("username",out var login) ? login.GetString() : null);
             }
             catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or JsonException)
             {
