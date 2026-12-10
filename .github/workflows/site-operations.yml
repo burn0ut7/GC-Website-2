@@ -14,6 +14,7 @@ on:
           - check-playback
           - check-playback-viewer
           - check-mission-playback
+          - check-mission-voting
           - check-playback-voice
           - check-admin-audit
           - check-aar-replay
@@ -67,7 +68,7 @@ jobs:
               gh release view "web-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" >/dev/null ;;
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
-            diagnostics|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-developer-permissions|update-developer-permissions) ;;
+            diagnostics|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -80,6 +81,11 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == check-mission-voting ]]; then
+            curl -fsS --max-time 45 -H "Authorization: Bearer $token" "$audience/diagnostics/mission-voting" |
+              jq -e '., (.firstPage > 0 and .firstPage == .distinctMissions)'
+            exit 0
+          fi
           if [[ "$OPERATION" == *-developer-permissions ]]; then
             method=GET
             if [[ "$OPERATION" == update-developer-permissions ]]; then method=POST; fi

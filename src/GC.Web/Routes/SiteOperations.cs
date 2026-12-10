@@ -33,6 +33,18 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var page = JsonSerializer.SerializeToElement(await MissionVoting.Candidates(db, 0, ct, localLauncher: true));
+            var rows = page.GetProperty("rows");
+            var ids = new HashSet<Guid>();
+            foreach (var row in rows.EnumerateArray())
+            {
+                var card = JsonSerializer.Deserialize<JsonElement>(row.GetString()!);
+                ids.Add(card.GetProperty("id").GetGuid());
+            }
+            return Results.Ok(new { firstPage = rows.GetArrayLength(), distinctMissions = ids.Count });
+        });
         group.MapGet("/diagnostics/capture", async (NpgsqlDataSource db,CancellationToken ct) =>
         {
             var page = JsonSerializer.SerializeToElement(await MissionCatalog.Sessions(db,null,null,0,ct,status:"incomplete"));
