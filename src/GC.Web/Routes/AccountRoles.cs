@@ -115,6 +115,14 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
+    internal async Task<string?> MemberId(CancellationToken token)
+    {
+        var configured = configuration["Discord:MemberRoleId"];
+        if (string.IsNullOrWhiteSpace(configured))
+            return (await ResolveRoleIds([], ["Member"], false, token)).SingleOrDefault();
+        return await CheckMemberRole(token) == "verified" ? configured : null;
+    }
+
     internal Task<string[]> GameAdminIds(CancellationToken token)
     {
         var pinned = configuration["GameAdmin:DiscordRoleId"];

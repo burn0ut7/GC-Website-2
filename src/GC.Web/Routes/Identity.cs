@@ -134,6 +134,8 @@ public static class Identity
         builder.Services.AddSingleton<DiscordRoleGateway>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordRoleGateway>());
         builder.Services.AddSingleton<AccountRoles>();
+        builder.Services.AddSingleton<PlaytimeRoles>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<PlaytimeRoles>());
         builder.Services.AddHttpClient("discord-roles", client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(3);

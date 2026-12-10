@@ -17,15 +17,16 @@ internal static class GameAdminAccess
                 return Results.Json(new { error = "database_unavailable" }, statusCode: 503);
 
             var subject = await SteamAccounts.LinkedDiscordSubject(database, steamId, ct);
-            if (subject is null) return Results.Ok(new { version = 1, allowed = false });
+            if (subject is null) return Results.Ok(new { version = 1, allowed = false, newGuy = true });
             var ids = await roles.GameAdminIds(ct);
-            if (ids.Length != 1)
-                return Results.Json(new { error = "game_admin_role_unavailable" }, statusCode: 503);
-            var allowed = await discord.HasAnyRole(subject, ids, ct, fresh: false);
-            // Linking can change while the Discord request is in flight.
-            if (allowed)
-                allowed = subject == await SteamAccounts.LinkedDiscordSubject(database, steamId, ct);
-            return Results.Ok(new { version = 1, allowed });
+            var member = await roles.MemberId(ct);
+            var assigned = await discord.ReadRoles(subject, ct);
+            if (subject != await SteamAccounts.LinkedDiscordSubject(database, steamId, ct))
+                return Results.StatusCode(503);
+            var allowed = ids.Length == 1 && assigned?.Contains(ids[0]) == true;
+            if (member is null || assigned is null)
+                return Results.Ok(new { version = 1, allowed });
+            return Results.Ok(new { version = 1, allowed, newGuy = !assigned.Contains(member) });
         }).RequireRateLimiting("game-admin");
     }
 }

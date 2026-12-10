@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Reflection;
+using GC.Infrastructure;
+using GC.Web;
+using Microsoft.Extensions.Logging.Abstractions;
+
+// Run against an empty disposable local database only.
+var connection = new Npgsql.NpgsqlConnectionStringBuilder(args.Single());
+if (connection.Host != "127.0.0.1" || connection.Database != "gc_role_test") throw new ArgumentException();
+await using var db = Database.Open(connection.ConnectionString);
+async Task Sql(string sql) { await using var command = db.CreateCommand(sql); await command.ExecuteNonQueryAsync(); }
+await Sql("CREATE SCHEMA gc");
+await Database.Migrate(db);
+await Sql("""
+    INSERT INTO gc.users SELECT gen_random_uuid();
+    INSERT INTO gc.external_identities SELECT 'steam','76561198000000001',id,'test',now() FROM gc.users;
+    INSERT INTO gc.external_identities SELECT 'discord','42',id,'test',now() FROM gc.users;
+    INSERT INTO gc.game_identity_observations(identity,steam_id,server_id,mission_id)
+    VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','76561198000000001',gen_random_uuid(),gen_random_uuid());
+    INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+    SELECT server_id,mission_id,'history',1,
+    '{"hostKind":"dedicated","observedSeconds":80000,"phases":[{"phase":"BRIEFING","sessionSeconds":0},{"phase":"GAME","sessionSeconds":200},{"phase":"POSTGAME","sessionSeconds":73200}]}',
+    'map',floor(extract(epoch FROM now()))-90000,true,true,0 FROM gc.game_identity_observations;
+    INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+    SELECT server_id,mission_id,'stats',1,
+    '{"durationSeconds":79000,"playtimeBasis":"connectedDuringGame","population":[{"fromSeconds":0,"players":3},{"fromSeconds":1000,"players":2},{"fromSeconds":2000,"players":4}]}',
+    'map',started_at+100,true,true,0 FROM gc.mission_batches;
+    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
+    SELECT server_id,mission_id,1,identity::text,'test','{}',
+    '{"assignments":[{"fromSeconds":0,"untilSeconds":5000},{"fromSeconds":4000,"untilSeconds":79000}]}'
+    FROM gc.game_identity_observations;
+    """);
+var fake = new Fake();
+var config = new ConfigurationManager { ["Discord:GuildId"]="1", ["Discord:BotToken"]="mock" };
+var service = new PlaytimeRoles(config,new EmptyServices(),fake,NullLogger<PlaytimeRoles>.Instance);
+var method = typeof(PlaytimeRoles).GetMethod("Reconcile",BindingFlags.NonPublic|BindingFlags.Instance)!;
+using var client = fake.CreateClient("");
+async Task Check(params string[] writes)
+{
+    fake.Writes.Clear();
+    var report = await (Task<PlaytimeRoles.Report>)method.Invoke(service,[db,client,"1",CancellationToken.None])!;
+    if(report.Status!="ready" || !fake.Writes.Order().SequenceEqual(writes.Order()))
+        throw new Exception($"{report} writes {string.Join(',',fake.Writes)}");
+}
+await Sql("UPDATE gc.mission_batches SET header=replace(header,'73200','73199') WHERE stream='history'");
+await Check("POST roles","PUT members/42/roles/20");
+await Sql("UPDATE gc.mission_batches SET header=replace(header,'73199','73200') WHERE stream='history'");
+await Check("PUT members/42/roles/10");
+await Check();
+fake.Assigned.Remove("10"); // Explicit later moderation is respected.
+await Check();
+await Sql("UPDATE gc.mission_batches SET started_at=started_at-30*86400");
+await Check("DELETE members/42/roles/20");
+await Sql("UPDATE gc.mission_batches SET started_at=started_at+30*86400; DELETE FROM gc.playtime_awards");
+fake.Assigned.Add("10");
+await Check("PUT members/42/roles/20");
+await Sql("DELETE FROM gc.external_identities WHERE provider='steam'");
+await Check("DELETE members/42/roles/20");
+await Sql("""
+    INSERT INTO gc.external_identities SELECT 'steam','76561198000000001',id,'test',now() FROM gc.users;
+    UPDATE gc.mission_players SET details='{"assignments":[{"fromSeconds":2000,"untilSeconds":12800}]}';
+    """);
+await Check("PUT members/42/roles/20");
+await Sql("UPDATE gc.mission_players SET details='{\"assignments\":[{\"fromSeconds\":2000,\"untilSeconds\":12799}]}'");
+await Check("DELETE members/42/roles/20");
+await Sql("UPDATE gc.mission_players SET details='{\"assignments\":[{\"fromSeconds\":2000,\"untilSeconds\":12801}]}'; UPDATE gc.mission_batches SET started_at=floor(extract(epoch FROM now()))-30*86400-2010");
+await Check();
+Console.WriteLine("Passed match, population, overlaps, thresholds, expiry, existing roles and unlink tests.");
+
+var builder = WebApplication.CreateBuilder();
+builder.Logging.ClearProviders();
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Services.AddSingleton(db);
+builder.Services.AddSingleton<IConfiguration>(config);
+builder.Services.AddSingleton<IHttpClientFactory>(fake);
+builder.Services.AddSingleton<DiscordRoleGateway>();
+builder.Services.AddSingleton<AccountRoles>();
+builder.Services.AddSingleton<DiscordDeveloperAccess>();
+builder.Services.AddRateLimiter(o => o.AddConcurrencyLimiter("game-admin",l => l.PermitLimit=2));
+config["GameAdmin:DiscordRoleId"]="99";
+await using var app=builder.Build();
+app.UseRateLimiter();
+typeof(PlaytimeRoles).Assembly.GetType("GC.Web.GameAdminAccess")!.GetMethod("Map")!
+    .Invoke(null,[app,(Func<HttpContext,IResult?>)(_=>null)]);
+await app.StartAsync();
+using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
+async Task Badge(string steam,bool allowed,bool? expected)
+{
+    var result=await http.GetFromJsonAsync<JsonElement>($"/api/v1/players/steam/{steam}/game-admin");
+    if(result.GetProperty("allowed").GetBoolean()!=allowed ||
+        (result.TryGetProperty("newGuy",out var flag) ? flag.GetBoolean() : (bool?)null)!=expected)
+        throw new Exception(result.ToString());
+}
+const string linked="76561198000000001";
+await Badge("76561198000000002",false,true);
+await Badge(linked,true,false);
+fake.Assigned.Remove("10");
+await Badge(linked,true,true);
+fake.Assigned.Clear();
+await Badge(linked,false,true);
+fake.Status=HttpStatusCode.NotFound;
+await Badge(linked,false,true);
+fake.Status=HttpStatusCode.ServiceUnavailable;
+await Badge(linked,false,null);
+await app.StopAsync();
+Console.WriteLine("Passed linked, unlinked, Member, no roles, absent guild member, admin and outage checks.");
+
+class EmptyServices : IServiceProvider { public object? GetService(Type type) => null; }
+
+class Fake : HttpMessageHandler, IHttpClientFactory
+{
+    public List<string> Writes = [];
+    public HashSet<string> Assigned = ["99"];
+    public HttpStatusCode Status=HttpStatusCode.OK;
+    bool created;
+    public HttpClient CreateClient(string name) => new(this,false){BaseAddress=new Uri("https://example.invalid/")};
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        var path=request.RequestUri!.AbsolutePath.Replace("/api/v10/guilds/1/","").TrimStart('/');
+        if (Status!=HttpStatusCode.OK) return new(Status){Content=JsonContent.Create(new {code=10007})};
+        HttpResponseMessage Json(object value) => new(HttpStatusCode.OK){Content=JsonContent.Create(value)};
+        if(request.Method==HttpMethod.Get && path=="roles")
+        {
+            var roles=new List<object>{new {id="10",name="Member",position=1,managed=false,color=255}};
+            if(created)roles.Add(new {id="20",name="Voter",position=1,managed=false,color=0x9B59B6});
+            return Json(roles);
+        }
+        if(request.Method==HttpMethod.Get && path=="members/42")return Json(new {user=new {id="42"},roles=Assigned});
+        Writes.Add($"{request.Method} {path}");
+        if(request.Method==HttpMethod.Post && path=="roles" && !created)
+        {
+            var role=await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+            if(role.GetProperty("permissions").GetString()!="0" || role.GetProperty("color").GetInt32()!=0x9B59B6)throw new Exception();
+            created=true;
+            return Json(new {id="20"});
+        }
+        var id=path.Split('/').Last();
+        if(request.Method==HttpMethod.Put)Assigned.Add(id);
+        else if(request.Method==HttpMethod.Delete && id=="20")Assigned.Remove(id);
+        else throw new Exception();
+        return new(HttpStatusCode.NoContent);
+    }
+}

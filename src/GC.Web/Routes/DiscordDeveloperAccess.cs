@@ -29,7 +29,7 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
         try
         {
             if (!fresh && cache.TryGetValue(key, out var entry) && entry.Until > time.GetUtcNow()) return entry.Allowed;
-            var allowed = await VerifyRole(subject, allowedRoles, token);
+            var allowed = (await ReadRoles(subject, token))?.Overlaps(allowedRoles) == true;
             token.ThrowIfCancellationRequested();
             if (cache.Count >= 1024) cache.Clear();
             cache[key] = (allowed, time.GetUtcNow().AddSeconds(allowed ? 30 : 5));
@@ -38,12 +38,12 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
         finally { gate.Release(); }
     }
 
-    private async Task<bool> VerifyRole(string subject, HashSet<string> allowedRoles, CancellationToken token)
+    internal async Task<HashSet<string>?> ReadRoles(string subject, CancellationToken token)
     {
         var guild = configuration["Discord:GuildId"];
         var credential = configuration["Discord:BotToken"];
         if (!Snowflake(guild) || !Snowflake(subject) || string.IsNullOrWhiteSpace(credential)
-            || time.GetUtcNow().Ticks < Interlocked.Read(ref retryAfterTicks)) return false;
+            || time.GetUtcNow().Ticks < Interlocked.Read(ref retryAfterTicks)) return null;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"https://discord.com/api/v10/guilds/{guild}/members/{subject}");
@@ -55,9 +55,9 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
                 var delay = response.Headers.RetryAfter?.Delta
                     ?? (response.Headers.RetryAfter?.Date - time.GetUtcNow()) ?? TimeSpan.FromSeconds(30);
                 Interlocked.Exchange(ref retryAfterTicks, time.GetUtcNow().AddSeconds(Math.Clamp(delay.TotalSeconds, 1, 3600)).Ticks);
-                return false;
+                return null;
             }
-            if (!response.IsSuccessStatusCode) return false;
+            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound) return null;
             // Bound both body size and the full read duration, not just response headers.
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(3));
@@ -67,19 +67,22 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
             int count;
             while ((count = await body.ReadAsync(block, deadline.Token)) > 0)
             {
-                if (buffer.Length + count > 128 * 1024) return false;
+                if (buffer.Length + count > 128 * 1024) return null;
                 buffer.Write(block, 0, count);
             }
             using var document = JsonDocument.Parse(buffer.ToArray());
             var root = document.RootElement;
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return root.GetProperty("code").GetInt32() is 10007 or 10013 ? [] : null;
             // Verify the response belongs to the requested, server-verified Discord identity.
-            return root.GetProperty("user").GetProperty("id").GetString() == subject
-                && root.GetProperty("roles").EnumerateArray().Any(value => value.GetString() is {} id && allowedRoles.Contains(id));
+            if (root.GetProperty("user").GetProperty("id").GetString() != subject) return null;
+            return root.GetProperty("roles").EnumerateArray().Select(value => value.GetString()!)
+                .ToHashSet(StringComparer.Ordinal);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException
             or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or IOException)
         {
-            return false;
+            return null;
         }
     }
 

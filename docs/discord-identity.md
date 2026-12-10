@@ -182,3 +182,34 @@ Each post goes into a thread titled with the UTC weekday and date. Launches up t
 The Member-readable Discord channel `#admin-logs` and the website session timeline highlight interventions such as GM unit control, player moderation, teleportation, gear spawning and changes to mission rules. A group operation uses its result when the game records one. Discord posts show the actor, action, and target. Blocked attempts remain visible in the website audit. Menu opens, routine checks, pending steps and unattributed inventory callbacks stay in the audit history.
 
 On a session’s **Timeline** or **Admin actions** tab, select **Show routine admin events** to inspect every recorded admin event. New Lobby versions supply a visibility flag and summary. Older recordings use their action, target context and outcome. Website moderation, mission launches, session or dataset deletion and manual restarts also appear in Discord. Background website updates and permission checks stay in the database.
+
+## Lobby labels and playtime roles
+
+The existing server-authenticated Steam game-admin response also includes a boolean
+`newGuy`. Unlinked players, absent guild members and players without Member get
+`true`. Member holders get `false`. A failed Discord lookup omits the field.
+The flag is independent of admin access and of any Discord New Guy role.
+
+Every five minutes the deployed website checks verified Steam links against recorded
+dedicated matches. Only the intersection of the GAME phase, three or more connected
+players, and the player's assignment intervals counts. The latest complete source
+data is required. Deleted sessions are excluded. Overlapping intervals count once.
+This measures connection time during play, without an idle-input check.
+
+- At 20 accumulated hours the bot adds Member once. Existing holders keep it.
+  A completed promotion is never reissued or revoked by this job.
+- At three hours in the trailing 720 hours the bot grants Voter, independently
+  of Member. It removes Voter below that threshold or on unlink. The bot creates
+  Voter in purple (#9B59B6) with no server privileges and stores its Discord ID.
+  Configure voting channel permissions in Discord. An unrelated role with the
+  same name is never adopted automatically.
+
+The bot needs Manage Roles and a position above both roles. The production package
+enables the job for its deployment guild. Override with
+`Discord:PlaytimeRolesEnabled`. Operations diagnostics include `playtimeRoles`
+with status, last check time, candidate count, changes and failures. A 403 means
+the Discord bot cannot perform the operation. Check permissions and role order.
+
+To exercise the endpoint and role transitions with a mock Discord API, use a new
+empty local PostgreSQL database named gc_role_test and run
+`dotnet run --project scripts/tests/PlaytimeRoles -- "Host=127.0.0.1;Database=gc_role_test;Username=postgres"`.

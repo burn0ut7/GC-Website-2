@@ -118,6 +118,7 @@ internal static class Diagnostics
             database, workerLastSeen, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady,
+            playtimeRoles = http.RequestServices.GetRequiredService<PlaytimeRoles>().Latest,
             events = events.Select(e => new { e.TimeUtc, e.Id, description = e.Description.Split(" by GC account ")[0] }),
             patreon = new { campaignId = PatreonClient.ValidId(campaignId) ? campaignId : null, lookup = campaign.Lookup,
                 campaign.CheckedAt, campaign.EarningsCents, campaign.PaidMembers }
