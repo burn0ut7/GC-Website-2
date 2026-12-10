@@ -110,6 +110,33 @@ function timeFilters(parent,directory,change){
     else if(period.value!=='all')query.set('since',Math.floor(Date.now()/1000)-Number(period.value)*86400);
   };
 }
+function recentPlay(identity,box){
+  let pending=false,updated=0;
+  return async function refresh(){
+    if(box.hidden||document.hidden||pending||Date.now()-updated<60000)return;
+    pending=true;
+    try{
+      const since=Math.floor(Date.now()/1000)-30*86400;
+      const data=await get(api+'/participation?'+new URLSearchParams({identity,since}));
+      const player=data.players[0];
+      if(!player)throw Error('No recorded playtime.');
+      const title=el('div');
+      title.append(el('strong','Last 30 days'),communityStatus(player.status));
+      const stats=el('dl');
+      for(const [label,value] of [['Time played',duration(player.playSeconds)],
+          ['Eligible time',duration(player.votingSeconds)],['Sessions',number(player.sessions)]]){
+        const item=el('div');
+        item.append(el('dt',label),el('dd',value));stats.append(item);
+      }
+      box.replaceChildren(title,stats);
+      updated=Date.now();
+    }catch{
+      const retry=el('button','Retry');
+      retry.type='button';retry.onclick=refresh;
+      box.replaceChildren(el('span','Last 30 days unavailable'),retry);
+    }finally{pending=false;}
+  };
+}
 function participationProfile(view,identity){
   const community=el('div'),summary=el('div'),feedback=el('p');
   summary.className='participation-totals';
@@ -165,7 +192,7 @@ async function showPlayers(){
   const kilometres=n=>n==null?'—':number(n/1000);
   const compactTime=n=>n==null?'—':n<60?Math.floor(n)+'s':(n>=3600?Math.floor(n/3600)+'h ':'')+Math.floor(n/60)%60+'m';
   const fields=[
-    ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity)+'#participation')],
+    ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
     ['status','Status',p=>communityStatus(p.status)],
     ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
     ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Sessions'],
@@ -398,6 +425,10 @@ async function showPlayer(identity){
   record.classList.add('player-profile');
   if(!ownProfile)record.append(link('All player stats','/players'));
   if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account · '+p.accountName));record.append(tags);}
+  const recent=el('div','Loading the last 30 days…');
+  recent.className='recent-play';recent.setAttribute('role','group');recent.setAttribute('aria-label','Last 30 days');
+  record.append(recent);
+  const refreshRecent=recentPlay(identity,recent);
   const {kills,aiKills,deaths,playSeconds}=p.totals;
   const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);
   cards(record,[['Sessions played',number(p.sessions)],['All-time playtime',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
@@ -450,8 +481,15 @@ async function showPlayer(identity){
   const lifetime=record.querySelector('.mission-stats');
   for(const [tab] of panels)tab.addEventListener('click',()=>{
     lifetime.hidden=tab===participationTab;
+    recent.hidden=tab===participationTab;
+    void refreshRecent();
   });
-  setInterval(()=>{if(!document.hidden&&!participation.hidden)void refreshParticipation();},60000);
+  document.addEventListener('visibilitychange',refreshRecent);
+  setInterval(()=>{
+    if(document.hidden)return;
+    if(participation.hidden)void refreshRecent();
+    else void refreshParticipation();
+  },60000);
   const statsGrid=profileTable(overall,['Statistic','Category','Total'],'statistics');
   const totals=statsGrid.body;
   for(const [group,fields] of groups){
@@ -481,7 +519,7 @@ async function showPlayer(identity){
       catch(error){container.remove();started=false;$('status').textContent=error.message;}
     });
   }
-  if(location.hash==='#participation'||(ownProfile&&!location.hash))participationTab.click();
+  if(location.hash==='#participation')participationTab.click();
   else panels[location.hash==='#sessions'?1:0][0].click();
 }
 

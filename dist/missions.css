@@ -217,3 +217,23 @@
   .participation-filters :is(select,input) {width:100%;min-width:0}
   .player-profile .participation-totals .mission-stats {gap:4px}
 }
+
+.player-profile .recent-play {
+  display:flex;align-items:center;gap:16px 32px;flex-wrap:wrap;
+  margin:18px 0 0;padding:14px 20px;min-height:48px;
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px
+}
+.player-profile .recent-play[hidden] {display:none}
+.recent-play>div {display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.recent-play dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1 1 25rem;margin:0;gap:12px}
+.recent-play dl>div {padding-left:20px;border-left:1px solid var(--line)}
+.recent-play dt {color:var(--muted);font-size:13px}
+.recent-play dd {margin:3px 0 0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.player-profile .recent-play+.mission-stats {margin-top:16px}
+@media(max-width:700px){
+  .player-profile .recent-play {padding:12px;gap:12px}
+  .recent-play>div {width:100%;justify-content:space-between}
+  .recent-play dl {gap:8px;grid-template-columns:1.25fr 1.25fr 1fr}
+  .recent-play dl>div {padding:0;border:0}
+  .recent-play dd {font-size:15px}
+}
