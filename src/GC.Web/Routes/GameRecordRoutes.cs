@@ -24,7 +24,7 @@ public static class GameRecordRoutes
             {
                 SessionEdits.Result.Saved => Results.NoContent(),
                 SessionEdits.Result.Missing => Results.NotFound(),
-                SessionEdits.Result.Conflict => Results.Conflict(new { error="Session data changed. Reload before editing again." }),
+                SessionEdits.Result.Conflict => Results.Conflict(new { error="The play record changed. Reload before editing again." }),
                 _ => Results.BadRequest(new { error="Check the outcome, winning teams and commander entries." })
             };
         });

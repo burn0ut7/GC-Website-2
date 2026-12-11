@@ -37,16 +37,16 @@
 </nav>
 </template>
 <template id="sessionFilters">
-<form id="filters" role="search" aria-label="Find sessions">
+<form id="filters" role="search" aria-label="Find plays">
   <div class="mission-search">
-    <label>Search sessions<input name="search" type="search" maxlength="200" placeholder="Mission, map, winning team or outcome"></label>
+    <label>Search play history<input name="search" type="search" maxlength="200" placeholder="Mission, map, winning team or outcome"></label>
     <button type="reset">Clear filters</button>
   </div>
   <div class="mission-filter-grid">
     <label>Played<select name="period"><option value="">Any time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option></select></label>
-    <label>Session status<select name="status"><option value="">All statuses</option><option value="running">In progress</option><option value="completed">Completed</option><option value="interrupted">Interrupted</option><option value="idle">Last seen empty</option><option value="incomplete">Incomplete</option><option value="crashed">Crashed</option><option value="recorded">Recorded</option></select></label>
-    <label>Playback<select name="replay"><option value="">All sessions</option><option value="true">Has a replay</option></select></label>
+    <label>Mission status<select name="status"><option value="">All statuses</option><option value="running">In progress</option><option value="completed">Completed</option><option value="interrupted">Interrupted</option><option value="idle">Last seen empty</option><option value="incomplete">Incomplete</option><option value="crashed">Crashed</option><option value="recorded">Recorded</option></select></label>
+    <label>Playback<select name="replay"><option value="">All plays</option><option value="true">Has a replay</option></select></label>
   </div>
 </form>
 </template>
-<script type="module" src="/game-record.js?v=role-refresh-2"></script></body></html>
+<script type="module" src="/game-record.js?v=play-history-1"></script></body></html>

@@ -10,7 +10,7 @@ const link=(text,url)=>{const a=node('a',text);a.href=url;return a;};
 
 const date=value=>value?new Date(value*1000).toLocaleString(): '—';
 
-async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view session history.':r.status===403?'Session history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
+async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view play history.':r.status===403?'Play history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
 
 let sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 

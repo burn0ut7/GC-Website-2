@@ -79,7 +79,7 @@ export function sessionEditor(view,meta,editTag,{players,save,done}){
   const commanderValues=()=>Array.from(entries.values(),read=>read());
   const originalCommanders=JSON.stringify(commanderValues());
   const feedback=element('p');feedback.setAttribute('role','status');
-  const rosterStatus=element('small','Loading session players…');leadership.append(rosterStatus);
+  const rosterStatus=element('small','Loading mission roster…');leadership.append(rosterStatus);
   void players().then(roster=>{
     for(const p of roster){
       addPlayer(p.identity,p.name);

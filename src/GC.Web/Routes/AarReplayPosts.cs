@@ -132,7 +132,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             if(await sending.ExecuteNonQueryAsync(ct)!=1)return;
             using var body=new MultipartFormDataContent();
             body.Add(new StringContent(JsonSerializer.Serialize(new {
-                content=$"**{title}** · 8× replay\n[View session](https://new.globalconflicts.net/sessions/{server}/{session}) · [Interactive replay](https://new.globalconflicts.net/playback?server={server}&recording={recording})",
+                content=$"**{title}** · 8× replay\n[View mission report](https://new.globalconflicts.net/sessions/{server}/{session}) · [Interactive replay](https://new.globalconflicts.net/playback?server={server}&recording={recording})",
                 nonce=Convert.ToBase64String(nonce.ToByteArray()),enforce_nonce=true,allowed_mentions=new {parse=Array.Empty<string>()},
                 attachments=new[]{new {id=0,filename}}
             }),System.Text.Encoding.UTF8,"application/json"),"payload_json");

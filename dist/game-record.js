@@ -125,7 +125,7 @@ function recentPlay(identity,box){
       title.append(el('strong','Last 30 days'),communityStatus(player.status,player.linked));
       const stats=el('dl');
       for(const [label,value] of [['Time played',duration(player.playSeconds)],
-          ['Eligible time',duration(player.votingSeconds)],['Sessions',number(player.sessions)]]){
+          ['Eligible time',duration(player.votingSeconds)],['Missions played',number(player.sessions)]]){
         const item=el('div');
         item.append(el('dt',label),el('dd',value));stats.append(item);
       }
@@ -145,7 +145,7 @@ function participationProfile(view,identity){
   view.append(community,el('h3','Playtime'));
   const filters=timeFilters(view,false,load);
   view.append(summary,feedback);
-  const hint=el('small','Eligible time counts match play on dedicated servers with at least three connected players. Current session reflects the latest server report.');
+  const hint=el('small','Eligible time counts match play on dedicated servers with at least three connected players. Current mission reflects the latest server report.');
   view.append(hint);
   let version=0;
   async function load(){
@@ -178,7 +178,7 @@ function participationProfile(view,identity){
       else progress('Voter',p.votingSeconds,10800,'Eligible time in the last 30 days · Requires Member');
       summary.replaceChildren();
       cards(summary,[['Total time',duration(p.playSeconds)],
-        ['Sessions',number(p.sessions)],['Current session',duration(p.currentSeconds)]]);
+        ['Missions played',number(p.sessions)],['Current mission',duration(p.currentSeconds)]]);
       feedback.textContent='';
     }catch(e){if(request===version){summary.replaceChildren();feedback.textContent=e.message;}}
   }
@@ -196,7 +196,7 @@ async function showPlayers(){
     ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
     ['status','Status',p=>communityStatus(p.status,p.linked)],
     ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
-    ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Sessions'],
+    ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Missions played'],
     ['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
     ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
     ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
@@ -208,11 +208,11 @@ async function showPlayers(){
   panel.append(form);
   const filters=timeFilters(form,true,()=>load(0));
   form.classList.add('participation-search');
-  const hint=el('p','Voting requires Member and 3 eligible hours in the last 30 days. Changing the period only affects session statistics and total time.');
+  const hint=el('p','Voting requires Member and 3 eligible hours in the last 30 days. Changing the period only affects mission statistics and total time.');
   hint.className='participation-hint';panel.append(hint);
   const body=table(panel,fields.map(([,label])=>label));
   const heads=body.closest('table').tHead.rows[0].cells;
-  heads[keys.indexOf('leaderMissions')].title='Sessions in which the player led a group (once per session)';
+  heads[keys.indexOf('leaderMissions')].title='Missions in which the player led a group (once per play)';
   heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
   const pager=$('playerPager').content.firstElementChild.cloneNode(true);
   const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
@@ -273,13 +273,13 @@ function sessionOutcome(meta,status){
   return ['Outcome',labels[meta.outcome]||meta.outcome||'Outcome unrecorded'];
 }
 async function showSessions(){
-  heading('Sessions','');$('subtitle').hidden=true;
+  heading('Play History','');$('subtitle').hidden=true;
   const fields=[['mission','Mission'],['time','Played'],['map','Map'],['players','Players'],['duration','Duration'],['outcome','Outcome']];
   let sort=fields.some(([key])=>key===params.get('sort'))?params.get('sort'):'time';
   let direction=params.get('direction')==='asc'?'asc':'desc',mine=params.get('mine')==='true',cursor=null,version=0;
   const controls=el('div');controls.className='session-scope';
-  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Session scope');
-  const all=el('button','All sessions'),my=el('button','My sessions');tabs.append(all,my);
+  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Play history scope');
+  const all=el('button','All plays'),my=el('button','My plays');tabs.append(all,my);
   controls.append(tabs);record.append(controls);
   const panel=el('div');panel.className='mission-catalog-panel session-catalog';record.append(panel);
   const form=$('sessionFilters').content.firstElementChild.cloneNode(true);
@@ -296,7 +296,7 @@ async function showSessions(){
   let editing=false;
   const body=table(panel,[...fields.map(([,label])=>label),'Replay',...(manage?['Manage']:[])]);
   const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
-  const toggle=el('button','Manage sessions');
+  const toggle=el('button','Manage records');
   if(manage){
     toggle.setAttribute('aria-pressed','false');controls.append(toggle);manageHead.hidden=true;
     toggle.onclick=()=>{editing=!editing;toggle.setAttribute('aria-pressed',String(editing));manageHead.hidden=!editing;
@@ -315,8 +315,8 @@ async function showSessions(){
   const sessionRows=new Map(), deletedSessions=new Set();
   function updateCount(){
     const count=body.rows.length;
-    $('status').textContent=count||cursor!=null?count+' session'+(count===1?'':'s')+(cursor!=null?' shown':''):
-      (mine?'No matching sessions for your linked game account.':'No matching sessions.');
+    $('status').textContent=count||cursor!=null?count+' play'+(count===1?'':'s')+(cursor!=null?' shown':''):
+      (mine?'No matching plays for your linked game account.':'No matching plays.');
   }
   function removeSession(key){
     deletedSessions.add(key);
@@ -336,12 +336,12 @@ async function showSessions(){
   function draw(s){
     const key=s.serverId+'/'+s.missionId;
     if(deletedSessions.has(key)||sessionRows.has(key))return;
-    const m=s.metadata||{},name=s.missionName||m.missionName||'Untitled session',ids=s.recordingIds||[];
+    const m=s.metadata||{},name=s.missionName||m.missionName||'Untitled mission',ids=s.recordingIds||[];
     let play;
     if(ids.length===1)play=link('▶','/playback?'+new URLSearchParams({server:s.serverId,recording:ids[0]}));
     else if(ids.length>1)play=link('▶',sessionUrl({...s,sessionId:s.missionId})+'#playback');
     else {play=el('button','▶');play.disabled=true;}
-    play.className='session-play';play.title=ids.length?'Play '+name:'No replay telemetry has been indexed for this session.';play.setAttribute('aria-label',play.title);
+    play.className='session-play';play.title=ids.length?'Play '+name:'No replay telemetry has been indexed for this play.';play.setAttribute('aria-label',play.title);
     const title=el('div');title.append(link(name,sessionUrl({...s,sessionId:s.missionId})));
     const details=el('small',statusLabels[s.status]||s.status);
     if(s.catalogId){
@@ -360,7 +360,7 @@ async function showSessions(){
     else result.append(el('small',outcomeLabel),el('strong',outcomeValue));
     const tr=row(body,[title,played,s.map||'—',number(s.recordedPlayers),duration(m.observedSeconds),result,play]);
     sessionRows.set(key,tr);
-    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(link('Edit session',sessionUrl({...s,sessionId:s.missionId})+'#edit'),' ',deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
+    if(manage){const cell=tr.insertCell();cell.hidden=!editing;cell.append(link('Edit play record',sessionUrl({...s,sessionId:s.missionId})+'#edit'),' ',deleteControl(s.serverId,s.missionId,name,s.startedAt,()=>removeSession(key)));}
   }
   async function load(reset=false){
     const request=++version;
@@ -390,7 +390,7 @@ async function showSessions(){
       data.sessions.forEach(draw);cursor=data.nextOffset==null?null:body.rows.length;more.hidden=cursor==null;
       updateCount();
       if(steam && steam.connection.status!=='matched'){
-        const messages={not_linked:'Link your Steam account to find your sessions.',awaiting_server:'Your Steam account is linked. Sessions will appear once a server confirms your game identity.',conflict:'Your game identity could not be matched uniquely. Check your linked account.'};
+        const messages={not_linked:'Link your Steam account to find your plays.',awaiting_server:'Your Steam account is linked. Your plays will appear once a server confirms your game identity.',conflict:'Your game identity could not be matched uniquely. Check your linked account.'};
         notice.replaceChildren(document.createTextNode(messages[steam.connection.status]||'Your game identity is not matched yet.'),document.createTextNode(' '),link('Connected accounts','/account.html#connections'));notice.hidden=false;
       }
     }catch(error){if(request===version){$('status').textContent=error.message;more.hidden=cursor==null;}}
@@ -436,7 +436,7 @@ async function showPlayer(identity){
   const refreshRecent=recentPlay(identity,recent);
   const {kills,aiKills,deaths,playSeconds}=p.totals;
   const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);
-  cards(record,[['Sessions played',number(p.sessions)],['All-time playtime',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
+  cards(record,[['Missions played',number(p.sessions)],['All-time playtime',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
   const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Player profile');record.append(tabs);
   const panels=[];
   function panel(label){
@@ -446,10 +446,10 @@ async function showPlayer(identity){
     button.onclick=()=>{for(const [tab,view] of panels){view.hidden=tab!==button;tab.setAttribute('aria-pressed',String(tab===button));}};
     return content;
   }
-  const overall=panel('Overall stats'),history=panel('Sessions played'),records=panel('Records');
+  const overall=panel('Overall stats'),history=panel('Missions played'),records=panel('Records');
   if(ownProfile){
     void get('/api/mission-launch/access').then(access=>{
-      if(access.records)history.querySelector('h2').after(link('Browse my sessions','/sessions?mine=true'));
+      if(access.records)history.querySelector('h2').after(link('Browse my play history','/sessions?mine=true'));
     }).catch(()=>{});
   }
   const roles=panel('Discord roles'),roleList=el('p','Loading roles…'),changed=el('small');
@@ -507,12 +507,12 @@ async function showPlayer(identity){
   await statsGrid.refresh();
   if(!totals.rows.length)overall.append(el('p','No recorded statistics.'));
   async function sessions(view){
-    await loadProfileRows(view,['Session','Mission','Player kills','AI kills','Deaths','Play time','Performance'],'sessions',
+    await loadProfileRows(view,['Played','Mission','Player kills','AI kills','Deaths','Play time','Performance'],'Missions played',
       async offset=>{const data=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:offset??0}));return {items:data.sessions,next:data.nextOffset};},
       (body,s)=>{
         const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.aiKills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);
         tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[5].dataset.sort=s.counters.playSeconds??'';
-      },'No recorded sessions.',['date','mission','kills','aiKills','deaths','playSeconds',null]);
+      },'No missions played.',['date','mission','kills','aiKills','deaths','playSeconds',null]);
   }
   for(const [index,load] of [[1,sessions],[2,view=>playerRecords(view,identity)]]){
     const [button,view]=panels[index];let started=false;
@@ -575,14 +575,14 @@ function canManageSessions(){
   return fetch('/api/session-management/access',{cache:'no-store'}).then(r=>r.status===204).catch(()=>false);
 }
 function deleteControl(server,id,name,startedAt,done){
-  const button=el('button','Delete session');
+  const button=el('button','Delete play record');
   button.type='button';button.className='delete-session';
   const session=name+' ('+date(startedAt)+')';
   let confirming=false;
   function reset(){
     confirming=false;
-    button.textContent='Delete session';
-    button.setAttribute('aria-label','Delete session '+session);
+    button.textContent='Delete play record';
+    button.setAttribute('aria-label','Delete play record '+session);
     button.title='';
   }
   reset();
@@ -603,7 +603,7 @@ function deleteControl(server,id,name,startedAt,done){
     try{
       const csrf=await get('/api/auth/csrf');
       const r=await fetch('/api/session-management/'+enc(server)+'/'+enc(id),{method:'DELETE',headers:{'X-CSRF-TOKEN':csrf.token}});
-      if(!r.ok)throw Error(r.status===403?'You no longer have permission to delete sessions.':'Could not delete the session ('+r.status+').');
+      if(!r.ok)throw Error(r.status===403?'You no longer have permission to delete play records.':'Could not delete the play record ('+r.status+').');
       done();
     }catch(error){$('status').textContent=error.message;}finally{button.disabled=false;}
   };
@@ -621,7 +621,7 @@ async function showSession(server,id){
   const s=await get(api+'/sessions/'+enc(server)+'/'+enc(id)),summary=s.summary||{},meta=s.metadata||summary.streams?.history?.metadata||{};
   const profiles=new Set(s.profileIdentities||[]);
   const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
-  const name=s.missionName||meta.missionName||'Recorded session';
+  const name=s.missionName||meta.missionName||'Recorded mission';
   heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName].filter(Boolean).join(' · '));
   record.classList.add('session-detail');
   const actions=el('div');actions.id='playback';record.append(actions);
@@ -642,11 +642,11 @@ async function showSession(server,id){
   const inspect=sessionInspector();
   void access.then(allowed=>{
     if(!allowed)return;
-    const edit=el('button','Edit session');
+    const edit=el('button','Edit play record');
     edit.onclick=async()=>{
       try{
-        const {sessionEditor}=await import('./session-editor.mjs?v=1');
-        inspect('Edit session',view=>sessionEditor(view,meta,s.editTag,{
+        const {sessionEditor}=await import('./session-editor.mjs?v=2');
+        inspect('Edit play record',view=>sessionEditor(view,meta,s.editTag,{
           players:async()=>{
             const roster=[];let after=null;
             do{
@@ -660,7 +660,7 @@ async function showSession(server,id){
             const r=await fetch('/api/session-management/'+enc(server)+'/'+enc(id),{method:'PUT',
               headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.token},body:JSON.stringify(change)});
             if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||
-              (r.status===403?'You no longer have permission to edit this session.':'Could not save the session ('+r.status+').'));
+              (r.status===403?'You no longer have permission to edit this play record.':'Could not save the play record ('+r.status+').'));
           },
           done:()=>{history.replaceState(null,'',location.pathname+location.search);location.reload();}
         }));
@@ -744,11 +744,11 @@ async function showSession(server,id){
     },type==='admin'&&!showRoutine?'No significant admin actions recorded.':'No events recorded.',{input:search,
       matches:(tr,terms)=>terms.every(term=>tr.dataset.search.includes(term))});
   }
-  const first=panel('Session details',view=>{
+  const first=panel('Mission details',view=>{
     if(meta.description)view.append(el('p',meta.description));
     if(s.status||meta.status)view.append(el('p','Status · '+(s.status==='idle'?'Last seen empty':s.status||meta.status)));
     if(meta.commanders?.length){const leaders=el('p');leaders.append('Commanders · ');meta.commanders.forEach((c,i)=>{if(i)leaders.append(', ');leaders.append(person(c.identity,c.name),c.faction?' ('+factionName(c.factionName||meta.factions?.find(f=>f.key===c.faction)?.name,c.faction)+')':' (Mission CO)');});view.append(leaders);}
-    view.append(el('h3','Session totals'));stats(view,s.totals);
+    view.append(el('h3','Mission totals'));stats(view,s.totals);
     if(meta.phases?.length){view.append(el('h3','Mission phases'));const rows=table(view,['Phase','Elapsed','Local time']);
       for(const phase of meta.phases)row(rows,[phase.phase,elapsed(phase.sessionSeconds),date(phase.at)]);
     }

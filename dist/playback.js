@@ -267,7 +267,7 @@ async function load(recording, selectedSummary) {
   $("recordingDate").textContent = recordingDate(recording);
   if (recording.missionId) {
     const sessionLink = document.createElement("a");
-    sessionLink.textContent = "View session";
+    sessionLink.textContent = "View mission report";
     sessionLink.href = "/sessions/" + encodeURIComponent(recording.serverId) + "/" + encodeURIComponent(recording.missionId);
     $("recordingDate").append(" · ", sessionLink);
   }
