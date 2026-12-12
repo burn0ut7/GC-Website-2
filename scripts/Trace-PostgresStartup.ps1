@@ -10,6 +10,36 @@ $created = $false
 $started = $false
 $probes = @()
 $events = @()
+$sources = @{}
+# Query only the PID in the kernel event, with Windows' limited query access.
+# Verify creation time through the same handle before trusting the image name.
+if (!('GcTraceImage' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+public static class GcTraceImage {
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, StringBuilder path, ref int size);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetProcessTimes(SafeProcessHandle process, out long created, out long exited, out long kernel, out long user);
+    public static string At(uint pid, DateTime eventUtc) {
+        using (var h = OpenProcess(0x1000, false, pid)) {
+            if (h.IsInvalid) return null;
+            long created, exited, kernel, user;
+            if (!GetProcessTimes(h, out created, out exited, out kernel, out user) ||
+                DateTime.FromFileTimeUtc(created) > eventUtc) return null;
+            int size = 32768;
+            var path = new StringBuilder(size);
+            return QueryFullProcessImageName(h, 0, path, ref size) ? path.ToString() : null;
+        }
+    }
+}
+'@
+}
 function Invoke-TraceControl([string[]]$Arguments) {
     $output = & "$env:SystemRoot\System32\logman.exe" @Arguments
     if ($LASTEXITCODE) { throw "Trace controller exited $LASTEXITCODE. $output" }
@@ -50,17 +80,23 @@ try {
                 if ($sourceId -eq $PID) { $sourceName = 'probe-launcher' }
                 elseif ($sourceId -eq $targetId) { $sourceName = 'postgres' }
                 else {
-                    $source = Get-Process -Id $sourceId -ErrorAction SilentlyContinue
-                    if ($source) {
-                        try { if ($source.StartTime -and $source.StartTime.ToUniversalTime() -le $time) { $sourceName = $source.ProcessName } }
-                        finally { $source.Dispose() }
+                    $path = [GcTraceImage]::At($sourceId, $time)
+                    $sourceName = [IO.Path]::GetFileName($path)
+                    if ($path -and !$sources.ContainsKey($sourceId)) {
+                        $version = $null
+                        try { $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path) } catch {}
+                        $services = @(Get-CimInstance Win32_Service -Filter "ProcessId=$sourceId" -ErrorAction SilentlyContinue | ForEach-Object Name)
+                        $sources[$sourceId] = [pscustomobject]@{ creator=$sourceId; image=$sourceName
+                            company=$version.CompanyName; product=$version.ProductName; version=$version.FileVersion; services=$services }
                     }
                 }
-                [pscustomobject]@{ target=$targetId; creator=$sourceId; image=$sourceName; thread=[int]$_.Properties[1].Value }
+                $address = $_.Properties[8].Value
+                $offset = if ($address -is [IntPtr]) { $address.ToInt64() -band 65535 } else { [uint64]$address -band 65535 }
+                [pscustomobject]@{ target=$targetId; creator=$sourceId; image=$sourceName; thread=[int]$_.Properties[1].Value; startLow16=('{0:x4}' -f $offset) }
             }
         })
-    [pscustomobject]@{ status='ok'; utc=[DateTime]::UtcNow.ToString('o'); probes=$probes.Count
-        failures=@($probes | Where-Object Code -ne 0).Count; threads=$events }
+    [pscustomobject]@{ format=2; status='ok'; utc=[DateTime]::UtcNow.ToString('o'); probes=$probes.Count
+        failures=@($probes | Where-Object Code -ne 0).Count; threads=$events; sources=@($sources.Values) }
 } finally {
     if ($started) { & "$env:SystemRoot\System32\logman.exe" stop $name *> $null }
     if ($created) { & "$env:SystemRoot\System32\logman.exe" delete $name *> $null }
