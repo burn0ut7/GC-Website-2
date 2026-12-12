@@ -16,7 +16,7 @@ function Invoke-TraceControl([string[]]$Arguments) {
 }
 try {
     # PLA enforces the time and disk bounds even if this shell exits during collection.
-    Invoke-TraceControl @('create','trace',$name,'-p','Microsoft-Windows-Kernel-Process','0x20','4',
+    Invoke-TraceControl @('create','trace',$name,'-p','Microsoft-Windows-Kernel-Process','0x20','0xff',
         '-o',$etl,'-f','bincirc','-max','8','-rf','00:00:20')
     $created = $true
     Invoke-TraceControl @('start',$name)
@@ -38,7 +38,8 @@ try {
     $logs = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.etl')
     if ($logs.Count -ne 1) { throw "Expected one trace file, found $($logs.Count)." }
     $etl = $logs[0].FullName
-    $events = @(Get-WinEvent -FilterHashtable @{Path=$etl;ProviderName='Microsoft-Windows-Kernel-Process';Id=3} -Oldest |
+    $events = @(Get-WinEvent -Path $etl -Oldest |
+        Where-Object { $_.ProviderName -eq 'Microsoft-Windows-Kernel-Process' -and $_.Id -eq 3 } |
         ForEach-Object {
             $targetId = [int]$_.Properties[0].Value
             $time = $_.TimeCreated.ToUniversalTime()
