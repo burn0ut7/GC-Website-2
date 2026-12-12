@@ -1,0 +1,17 @@
+name: Verify PostgreSQL trace prototype
+on:
+  push:
+    branches: [codex/postgres-thread-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $bin = Join-Path $env:ProgramFiles 'PostgreSQL\17\bin'
+          $report = & ./scripts/Trace-PostgresStartup.ps1 -Bin $bin
+          $report | ConvertTo-Json -Depth 4
+          if ($report.probes -ne 12 -or $report.failures -or !$report.threads.Count) { throw 'Incomplete trace.' }
