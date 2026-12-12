@@ -24,7 +24,7 @@ try {
         # Collect a short standalone trace once per cluster after a recorded native crash.
         # This runs under the enrolled launch identity. IIS only reads the resulting summary.
         $traceRoot = Get-WebsiteDataRoot
-        $traceReport = Join-Path $traceRoot 'postgres-probe-threads.json'
+        $traceReport = Join-Path $traceRoot 'postgres-probe-threads-v2.json'
         $traceBin = Join-Path $traceRoot 'tools\pgsql\bin'
         if ((Test-Path -LiteralPath (Join-Path $traceRoot 'setup.xml')) -and
             (Test-Path -LiteralPath (Join-Path $traceBin 'postgres.exe')) -and

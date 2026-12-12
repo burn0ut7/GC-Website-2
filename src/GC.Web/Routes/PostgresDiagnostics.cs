@@ -20,8 +20,9 @@ internal static class PostgresDiagnostics
         });
     }
 
-    private sealed record TraceThread(int Target, int Creator, string? Image, int Thread);
-    private sealed record TraceReport(string Status, DateTime Utc, int Probes, int Failures, TraceThread[] Threads);
+    private sealed record TraceThread(int Target, int Creator, string? Image, int Thread, string? StartLow16);
+    private sealed record TraceSource(int Creator, string Image, string? Company, string? Product, string? Version, string[] Services);
+    private sealed record TraceReport(string Status, DateTime Utc, int Probes, int Failures, TraceThread[] Threads, TraceSource[]? Sources);
 
     private static object ReadProbe(string? data)
     {
@@ -29,7 +30,8 @@ internal static class PostgresDiagnostics
             return new { status = "not_configured" };
         try
         {
-            using var stream = File.OpenRead(Path.Combine(root.FullName, "postgres-probe-threads.json"));
+            var path = Path.Combine(root.FullName, "postgres-probe-threads-v2.json");
+            using var stream = File.OpenRead(File.Exists(path) ? path : Path.Combine(root.FullName, "postgres-probe-threads.json"));
             if (stream.Length > 256 * 1024) return new { status = "oversize" };
             using var reader = new StreamReader(stream);
             return (object?)JsonSerializer.Deserialize<TraceReport>(reader.ReadToEnd(), JsonSerializerOptions.Web)
