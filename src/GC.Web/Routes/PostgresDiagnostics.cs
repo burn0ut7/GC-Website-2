@@ -1,0 +1,82 @@
+using System.Diagnostics.Eventing.Reader;
+using System.Security;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace GC.Web;
+
+internal static class PostgresDiagnostics
+{
+    internal static IResult Report(HttpContext http, IConfiguration config)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new
+        {
+            startup = StartupLogs(config["Storage:DataDirectory"]),
+            applicationErrors = ApplicationErrors()
+        });
+    }
+
+    // Return only supervisor-generated signals. SQL and client detail can appear in the same file.
+    private static object StartupLogs(string? data)
+    {
+        if (string.IsNullOrEmpty(data) || !Path.IsPathFullyQualified(data) || Directory.GetParent(data) is not {} root)
+            return new { status = "not_configured" };
+        try
+        {
+            var folder = new DirectoryInfo(Path.Combine(root.FullName, "postgres-logs"));
+            var files = folder.EnumerateFiles("gc-startup-*.log")
+                .Where(f => Regex.IsMatch(f.Name, @"^gc-startup-\d{8}-\d{6}-\d{7}\.log$"))
+                .OrderByDescending(f => f.Name, StringComparer.Ordinal).Take(12);
+            var logs = new List<object>();
+            foreach (var file in files)
+            {
+                using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var length = stream.Length;
+                stream.Position = Math.Max(0, length - 65536);
+                using var reader = new StreamReader(stream);
+                if (stream.Position > 0) reader.ReadLine();
+                var signals = new List<string>();
+                while (stream.Position <= length && reader.ReadLine() is {} line)
+                {
+                    var match = Regex.Match(line, @"^[^\r\n]{0,90}\[\d+\] LOG:  ((?:[\w -]+ process|background worker ""[\w -]+"") \(PID \d+\) was terminated by exception 0x[0-9A-Fa-f]+|shutting down due to startup process failure|database system is ready to accept connections)\s*$");
+                    if (match.Success) signals.Add(match.Groups[1].Value);
+                }
+                logs.Add(new { file.Name, bytes = length, signals = signals.TakeLast(10) });
+            }
+            return new { status = "ok", logs };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+        { return new { status = e.GetType().Name }; }
+    }
+
+    private static object ApplicationErrors()
+    {
+        if (!OperatingSystem.IsWindows()) return new { status = "not_windows" };
+        try
+        {
+            var query = new EventLogQuery("Application", PathType.LogName,
+                "*[System[Provider[@Name='Application Error'] and EventID=1000] and EventData[Data='postgres.exe']]")
+                { ReverseDirection = true };
+            using var reader = new EventLogReader(query);
+            var faults = new List<object>();
+            while (faults.Count < 20)
+            {
+                using var record = reader.ReadEvent();
+                if (record is null) break;
+                var fields = XDocument.Parse(record.ToXml()).Descendants()
+                    .Where(e => e.Name.LocalName == "Data").ToArray();
+                string? Field(string name, int index) =>
+                    fields.FirstOrDefault(e => (string?)e.Attribute("Name") == name)?.Value ??
+                    fields.ElementAtOrDefault(index)?.Value;
+                if (!string.Equals(Field("AppName", 0), "postgres.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                faults.Add(new { utc = record.TimeCreated?.ToUniversalTime(), version = Field("AppVersion", 1),
+                    module = Path.GetFileName(Field("ModuleName", 3)), moduleVersion = Field("ModuleVersion", 4),
+                    code = Field("ExceptionCode", 6), offset = Field("FaultingOffset", 7), pid = Field("ProcessId", 8) });
+            }
+            return new { status = "ok", faults };
+        }
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or SecurityException)
+        { return new { status = e.GetType().Name }; }
+    }
+}

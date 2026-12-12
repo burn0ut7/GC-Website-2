@@ -155,7 +155,7 @@ function Set-CheckoutConfigPath($next, $settingsPath) {
 # Only skip host provisioning when all changes since the serving DLL are web or cutover files.
 function Test-WebOnlyRelease($checkout, $liveSha, $nextSha) {
     if ($liveSha -notmatch '^[0-9a-f]{40}$' -or $nextSha -notmatch '^[0-9a-f]{40}$') { return $false }
-    & git -C $checkout diff --quiet --no-ext-diff $liveSha $nextSha -- . ':(exclude)dist' ':(exclude)src/GC.Web' ':(exclude)docs' ':(exclude)scripts/Launch-Local.ps1' ':(exclude)scripts/Checkout-Iis.ps1'
+    & git -C $checkout diff --quiet --no-ext-diff $liveSha $nextSha -- . ':(exclude)dist' ':(exclude)src/GC.Web' ':(exclude)docs' ':(exclude)scripts/Launch-Local.ps1' ':(exclude)scripts/Checkout-Iis.ps1' ':(exclude).github/workflows/site-operations.yml'
     if ($LASTEXITCODE -gt 1) { throw 'Could not compare the live and requested website revisions.' }
     return ($LASTEXITCODE -eq 0)
 }

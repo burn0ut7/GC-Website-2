@@ -33,6 +33,7 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
+        group.MapGet("/diagnostics/postgres", PostgresDiagnostics.Report);
         group.MapGet("/diagnostics/player-status/{hash}", CheckPlayerStatus);
         group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, CancellationToken ct) =>
         {
