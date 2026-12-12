@@ -4,7 +4,8 @@ param([Parameter(Mandatory)][string]$Bin)
 $ErrorActionPreference = 'Stop'
 $exe = (Get-Item -LiteralPath (Join-Path $Bin 'postgres.exe')).FullName
 $name = 'GcPgTrace-' + [guid]::NewGuid().ToString('N')
-$etl = Join-Path ([IO.Path]::GetTempPath()) "$name.etl"
+$folder = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) $name)).FullName
+$etl = Join-Path $folder 'probe.etl'
 $created = $false
 $started = $false
 $probes = @()
@@ -34,6 +35,9 @@ try {
     }
     Invoke-TraceControl @('stop',$name)
     $started = $false
+    $logs = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.etl')
+    if ($logs.Count -ne 1) { throw "Expected one trace file, found $($logs.Count)." }
+    $etl = $logs[0].FullName
     $events = @(Get-WinEvent -FilterHashtable @{Path=$etl;ProviderName='Microsoft-Windows-Kernel-Process';Id=3} -Oldest |
         ForEach-Object {
             $targetId = [int]$_.Properties[0].Value
@@ -59,5 +63,6 @@ try {
 } finally {
     if ($started) { & "$env:SystemRoot\System32\logman.exe" stop $name *> $null }
     if ($created) { & "$env:SystemRoot\System32\logman.exe" delete $name *> $null }
-    [IO.File]::Delete($etl)
+    foreach ($file in (Get-ChildItem -LiteralPath $folder -File -Filter '*.etl')) { $file.Delete() }
+    [IO.Directory]::Delete($folder)
 }
