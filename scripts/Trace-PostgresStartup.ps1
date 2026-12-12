@@ -90,8 +90,9 @@ try {
                             company=$version.CompanyName; product=$version.ProductName; version=$version.FileVersion; services=$services }
                     }
                 }
-                $address = $_.Properties[8].Value
-                $offset = if ($address -is [IntPtr]) { $address.ToInt64() -band 65535 } else { [uint64]$address -band 65535 }
+                $xml = [xml]$_.ToXml()
+                $address = ($xml.Event.EventData.Data | Where-Object Name -eq 'Win32StartAddr').'#text'
+                $offset = [uint64]$address -band 65535
                 [pscustomobject]@{ target=$targetId; creator=$sourceId; image=$sourceName; thread=[int]$_.Properties[1].Value; startLow16=('{0:x4}' -f $offset) }
             }
         })
