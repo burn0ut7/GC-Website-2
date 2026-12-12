@@ -13,8 +13,39 @@ internal static class PostgresDiagnostics
         return Results.Ok(new
         {
             startup = StartupLogs(config["Storage:DataDirectory"]),
-            applicationErrors = ApplicationErrors()
+            applicationErrors = ApplicationErrors(),
+            remoteThreads = RemoteThreads(config["Storage:DataDirectory"])
         });
+    }
+
+    // Sysmon can attribute externally created threads to a source executable if its event 8 was enabled.
+    private static object RemoteThreads(string? data)
+    {
+        if (!OperatingSystem.IsWindows()) return new { status = "not_windows" };
+        if (string.IsNullOrEmpty(data) || !Path.IsPathFullyQualified(data) || Directory.GetParent(data) is not {} root)
+            return new { status = "not_configured" };
+        var target = Path.Combine(root.FullName, "tools", "pgsql", "bin", "postgres.exe");
+        if (target.Contains('\'')) return new { status = "unsupported_path" };
+        try
+        {
+            var query = new EventLogQuery("Microsoft-Windows-Sysmon/Operational", PathType.LogName,
+                $"*[System[EventID=8] and EventData[Data[@Name='TargetImage']='{target}']]")
+                { ReverseDirection = true };
+            using var reader = new EventLogReader(query);
+            var threads = new List<object>();
+            while (threads.Count < 20)
+            {
+                using var record = reader.ReadEvent();
+                if (record is null) break;
+                var dataFields = XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data");
+                string? Field(string name) => dataFields.FirstOrDefault(e => (string?)e.Attribute("Name") == name)?.Value;
+                threads.Add(new { utc = record.TimeCreated?.ToUniversalTime(), source = Path.GetFileName(Field("SourceImage")),
+                    targetPid = Field("TargetProcessId"), threadId = Field("NewThreadId") });
+            }
+            return new { status = "ok", threads };
+        }
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or SecurityException)
+        { return new { status = e.GetType().Name }; }
     }
 
     // Return only supervisor-generated signals. SQL and client detail can appear in the same file.
