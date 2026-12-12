@@ -21,7 +21,8 @@ internal static class PostgresDiagnostics
     }
 
     private sealed record TraceThread(int Target, int Creator, string? Image, int Thread, string? StartLow16);
-    private sealed record TraceSource(int Creator, string Image, string? Company, string? Product, string? Version, string[] Services);
+    private sealed record TraceSource(int Creator, string Image, string? Company, string? Product, string? Version, string[] Services,
+        bool? WindowsSystemImage, string? Parent, string? ComId, string? ComName);
     private sealed record TraceReport(string Status, DateTime Utc, int Probes, int Failures, TraceThread[] Threads, TraceSource[]? Sources);
 
     private static object ReadProbe(string? data)

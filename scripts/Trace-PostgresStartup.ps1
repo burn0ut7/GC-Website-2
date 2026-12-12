@@ -86,8 +86,22 @@ try {
                         $version = $null
                         try { $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path) } catch {}
                         $services = @(Get-CimInstance Win32_Service -Filter "ProcessId=$sourceId" -ErrorAction SilentlyContinue | ForEach-Object Name)
+                        $info = Get-CimInstance Win32_Process -Filter "ProcessId=$sourceId" -ErrorAction SilentlyContinue
+                        $parent = $null
+                        $comId = $null
+                        $comName = $null
+                        if ($info -and $info.CreationDate -and $info.CreationDate.ToUniversalTime() -le $time) {
+                            $parent = [IO.Path]::GetFileName([GcTraceImage]::At($info.ParentProcessId,$info.CreationDate.ToUniversalTime()))
+                            if ($sourceName -eq 'dllhost.exe' -and $info.CommandLine -match '(?i)/processid:(\{[a-f0-9-]{36}\})') {
+                                $comId = $Matches[1]
+                                $key = Get-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\AppID\$comId" -ErrorAction SilentlyContinue
+                                if ($key) { $comName = $key.GetValue('') }
+                            }
+                        }
                         $sources[$sourceId] = [pscustomobject]@{ creator=$sourceId; image=$sourceName
-                            company=$version.CompanyName; product=$version.ProductName; version=$version.FileVersion; services=$services }
+                            company=$version.CompanyName; product=$version.ProductName; version=$version.FileVersion; services=$services
+                            windowsSystemImage=($path -in @("$env:windir\System32\$sourceName","$env:windir\SysWOW64\$sourceName"))
+                            parent=$parent; comId=$comId; comName=$comName }
                     }
                 }
                 $xml = [xml]$_.ToXml()
