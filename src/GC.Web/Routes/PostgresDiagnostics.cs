@@ -1,5 +1,6 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Security;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -14,8 +15,28 @@ internal static class PostgresDiagnostics
         {
             startup = StartupLogs(config["Storage:DataDirectory"]),
             applicationErrors = ApplicationErrors(),
-            remoteThreads = RemoteThreads(config["Storage:DataDirectory"])
+            remoteThreads = RemoteThreads(config["Storage:DataDirectory"]),
+            probe = ReadProbe(config["Storage:DataDirectory"])
         });
+    }
+
+    private sealed record TraceThread(int Target, int Creator, string? Image, int Thread);
+    private sealed record TraceReport(string Status, DateTime Utc, int Probes, int Failures, TraceThread[] Threads);
+
+    private static object ReadProbe(string? data)
+    {
+        if (string.IsNullOrEmpty(data) || !Path.IsPathFullyQualified(data) || Directory.GetParent(data) is not {} root)
+            return new { status = "not_configured" };
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(root.FullName, "postgres-probe-threads.json"));
+            if (stream.Length > 256 * 1024) return new { status = "oversize" };
+            using var reader = new StreamReader(stream);
+            return (object?)JsonSerializer.Deserialize<TraceReport>(reader.ReadToEnd(), JsonSerializerOptions.Web)
+                ?? new { status = "empty" };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        { return new { status = e.GetType().Name }; }
     }
 
     // Sysmon can attribute externally created threads to a source executable if its event 8 was enabled.

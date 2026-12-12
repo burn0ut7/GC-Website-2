@@ -21,6 +21,23 @@ try {
         if (!$ReleaseLock) { $iisLock = [IO.File]::Open((Join-Path $locks.FullName 'iis-launch.lock'),'OpenOrCreate','Write','None') }
         $iisTarget = Get-CheckoutIisSite $root
         if (!$iisTarget) { throw 'The IIS site changed during startup.' }
+        # Collect a short standalone trace once per cluster after a recorded native crash.
+        # This runs under the enrolled launch identity. IIS only reads the resulting summary.
+        $traceRoot = Get-WebsiteDataRoot
+        $traceReport = Join-Path $traceRoot 'postgres-probe-threads.json'
+        $traceBin = Join-Path $traceRoot 'tools\pgsql\bin'
+        if ((Test-Path -LiteralPath (Join-Path $traceRoot 'setup.xml')) -and
+            (Test-Path -LiteralPath (Join-Path $traceBin 'postgres.exe')) -and
+            !(Test-Path -LiteralPath $traceReport)) {
+            try {
+                $recentFault = Get-WinEvent -LogName Application -FilterXPath "*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= 86400000]] and EventData[Data='postgres.exe' and Data='c0000005']]" -MaxEvents 1 -ErrorAction SilentlyContinue
+                if ($recentFault) {
+                    $result = & (Join-Path $PSScriptRoot 'Trace-PostgresStartup.ps1') -Bin $traceBin
+                    $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$traceReport.tmp" -Encoding UTF8
+                    [IO.File]::Move("$traceReport.tmp",$traceReport)
+                }
+            } catch { Write-Warning "PostgreSQL trace: $($_.Exception.Message)" }
+        }
         if ($ReleasePackage -and $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
             $liveDll = Join-Path $iisTarget.Path 'GC.Web.dll'
             $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($liveDll).ProductVersion
