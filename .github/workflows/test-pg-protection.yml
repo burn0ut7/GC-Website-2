@@ -23,16 +23,26 @@ jobs:
               Get-ProcessMitigation -Name $item | ForEach-Object { $_.ProcessName; $_.DynamicCode | Format-List * }
             }
           }
-          Show-Policy
-          Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
-          Set-ProcessMitigation -Name $path -Remove -Disable BlockDynamicCode,AllowThreadsToOptOut,AuditDynamicCode
-          Show-Policy
-          if ((Get-ProcessMitigation -Name $path).DynamicCode.BlockDynamicCode -eq 'ON') {
-            Set-ProcessMitigation -Name $path -Disable BlockDynamicCode
-          }
-          Show-Policy
-          if ((Get-ProcessMitigation -Name $path).DynamicCode.BlockDynamicCode -eq 'ON') { throw 'Rollback failed' }
-          Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
+          $root = $env:GC_WEBSITE_DATA
+          $cluster = Join-Path $root 'postgres-data'
+          & "$bin/initdb.exe" -U postgres -D $cluster -A trust --locale=C
+          if ($LASTEXITCODE) { throw 'Initialization failed.' }
+          & "$bin/pg_ctl.exe" -D $cluster -l "$root/test.log" -o "-p 55122 -h 127.0.0.1" -w start
+          if ($LASTEXITCODE) { throw 'Server failed.' }
+          try {
+            & ./scripts/Protect-ManagedPostgres.ps1 -DataRoot $root -Port 55122
+            $report = Get-Content "$root/postgres-protection.json" -Raw
+            $report
+            $guard = $report | ConvertFrom-Json
+            if ($guard.status -ne 'protected' -or $guard.connections -ne 8 -or $guard.traced -ne 12 -or $guard.failures) { throw 'Guard failed.' }
+            $client = Start-Process "$bin/psql.exe" -NoNewWindow -ArgumentList '-X -w -h 127.0.0.1 -p 55122 -U postgres -c "select pg_sleep(4)"' -PassThru
+            Start-Sleep 1
+            $sessions = @(Get-Process postgres | Where-Object Path -eq $path | ForEach-Object { (Get-ProcessMitigation -Id $_.Id).DynamicCode.BlockDynamicCode })
+            $sessions
+            if ($sessions -notcontains 'ON') { throw 'No protected backend.' }
+            $client.WaitForExit()
+            if ($client.ExitCode) { throw 'Connection failed.' }
+          } finally { & "$bin/pg_ctl.exe" -D $cluster -m fast -w stop }
           Show-Policy
           Test-PostgresRuntime $bin $env:GC_WEBSITE_DATA
           $test = Start-Process powershell.exe -ArgumentList ('-NoProfile -File "./scripts/tests/Test-PostgresStartup.ps1" -Bin "' + $bin + '"') -NoNewWindow -PassThru
