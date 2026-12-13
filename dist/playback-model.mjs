@@ -379,53 +379,40 @@ export function shotAt(shot, time, ttl = 3000) {
     return { from: last.data.position, to: last.data.position, confirmed: contact,
       evidence: contact ? "Recorded grenade contact" : "Sampled grenade position", actor: d.entity };
   }
-  const impact = shot.points.findLast(
-    (p) => p.timeMs <= time && ["impact", "detonation"].includes(p.type),
+  // Look ahead within this projectile only. Activity and damage still use event time.
+  const contacts = shot.points.filter(p => p.type === "impact" || p.type === "detonation");
+  const hits = contacts.length ? contacts : shot.points.filter(
+    p => p.type === "damage" && p.data.position?.some(v => v !== 0),
   );
-  const damage = shot.points.findLast(
-    (p) =>
-      p.timeMs <= time &&
-      // Legacy engine damage callbacks can supply an unset zero vector.
-      p.type === "damage" &&
-      p.data.position?.some((v) => v !== 0),
-  );
-  const hit = impact ?? damage;
-  const contacts = shot.points.filter(
-    (p) => p.timeMs <= time && ["impact", "detonation"].includes(p.type),
-  );
-  const previousContact = contacts.length > 1 ? contacts.at(-2) : null;
-  if (hit && time - hit.timeMs <= ttl)
-    return {
-      from:
-        impact && previousContact ? previousContact.data.position : d.origin,
-      to: hit.data.position,
-      confirmed: hit.type !== "damage",
-      evidence:
-        hit.type === "damage"
-          ? "Recorded damage point"
-          : "Recorded contact · connecting segment, not flight path",
-      actor: d.entity,
-    };
-  if (time - r.timeMs > ttl) return null;
-  const v = d.velocity,
-    len = Math.hypot(v[0], v[2]);
-  if (!len)
+  if (!hits.length) {
+    // Unlinked shots only get a brief initial direction cue, never a guessed landing.
+    const age = time - r.timeMs;
+    if (age > 150 || !d.velocity) return null;
+    const speed = Math.hypot(...d.velocity);
+    if (!speed) return null;
+    const seconds = Math.min(age / 1000, 60 / speed);
     return {
       from: d.origin,
-      to: d.origin,
-      confirmed: false,
-      evidence: "Shot origin; direction unavailable",
-      actor: d.entity,
+      to: d.origin.map((v, i) => v + d.velocity[i] * seconds),
+      confirmed: false, evidence: "Initial direction only · landing unknown", actor: d.entity,
     };
+  }
+
+  // Keep the completed segment on the contact frame, then start the next leg.
+  let index = hits.findIndex(p => p.timeMs >= time);
+  if (index < 0) index = hits.length - 1;
+  const hit = hits[index], previous = hits[index - 1];
+  const from = previous?.data.position ?? d.origin;
+  const start = Math.max(r.timeMs, previous?.timeMs ?? r.timeMs);
+  const end = Math.max(start, hit.timeMs);
+  if (time - end > ttl) return null;
+  const progress = time >= end ? 1 : (time - start) / (end - start);
   return {
-    from: d.origin,
-    to: [
-      d.origin[0] + (v[0] / len) * 60,
-      d.origin[1],
-      d.origin[2] + (v[2] / len) * 60,
-    ],
-    confirmed: false,
-    evidence: "Initial direction only · landing unknown",
+    from,
+    to: from.map((v, i) => v + (hit.data.position[i] - v) * progress),
+    confirmed: progress === 1 && hit.type !== "damage",
+    evidence: progress < 1 ? "Interpolated flight" :
+      hit.type === "damage" ? "Recorded damage point" : "Recorded contact",
     actor: d.entity,
   };
 }

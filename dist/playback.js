@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=vehicle-crew-1";
+} from "./playback-model.mjs?v=shot-flight-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -120,7 +120,6 @@ let loadedUntil = 0;
 let eventCursor = -2;
 const checked = (id) => {
   if (id === "icons" || id === "interpolate") return true;
-  if (id === "directions") return false;
   if (id === "terrainTrees" || id === "terrainBushes") id = "vegetation";
   if (id === "mapShapes" || id === "mapMarkers") id = "annotations";
   return $(id).checked;
@@ -351,7 +350,7 @@ async function load(recording, selectedSummary) {
       (info.recordTypes.impact ?? 0) + (info.recordTypes.detonation ?? 0);
     $("shotCoverage").textContent = impacts
       ? `Server shot positions · ${impacts} recorded contacts / detonations`
-      : "Shot positions sampled · no impacts recorded";
+      : "No recorded impacts · unlinked shots show initial direction only";
     $("coverage").textContent = JSON.stringify(
       {
         status: info.status,
@@ -1440,8 +1439,7 @@ function paintRecordingAtClock() {
         state = actor && eventActorAt(model, actor, shot.shot);
       if (!ray || !state || !visible(state) || !ray.from || !ray.to) continue;
       const from = screen(ray.from),
-        to = screen(ray.to),
-        direction = ray.evidence.includes("direction");
+        to = screen(ray.to);
       if (shot.shot.type === "grenade") {
         ctx.fillStyle = ray.confirmed ? "#ff624e" : "#ffdd74";
         ctx.beginPath();
@@ -1449,25 +1447,12 @@ function paintRecordingAtClock() {
         ctx.fill();
         continue;
       }
-      ctx.fillStyle = "#ffdd74";
-      ctx.beginPath();
-      ctx.arc(...from, 3, 0, Math.PI * 2);
-      ctx.fill();
-      if (direction && !checked("directions")) continue;
-      ctx.strokeStyle = direction ? "#ffdd74" : "#ff9b62";
-      ctx.lineWidth = 2;
-      ctx.setLineDash(direction ? [5, 5] : []);
+      ctx.strokeStyle = "#ff3030";
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(...from);
       ctx.lineTo(...to);
       ctx.stroke();
-      ctx.setLineDash([]);
-      if (ray.confirmed) {
-        ctx.fillStyle = "#ff624e";
-        ctx.beginPath();
-        ctx.arc(...to, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
   if (checked("explosions"))
     drawExplosions(ctx, model.explosions, clock, screen, view.scale);
