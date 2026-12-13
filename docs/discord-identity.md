@@ -258,7 +258,7 @@ shows the last status and activity sent by the bot in this gateway session.
 ### Member game chat
 
 The signed GC site operations workflow uses `setup-game-chat` to create
-`#game-chat` with Member and bot access. The channel topic discloses the relay.
+`#game-chat` below Arma Reforger General with public reading and Member-only posting. The channel topic discloses the relay.
 `check-game-chat` reports permissions, message content intent and whether the
 game has polled in the past ten seconds. The relay pauses if the channel name,
 topic or access rules no longer match. Discord administrators can bypass
