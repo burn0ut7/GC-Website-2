@@ -49,16 +49,22 @@ test("no extrapolation through gaps or missing directions", () => {
 
 test("GC prefab families take priority over misleading editor icons and resource IDs", () => {
   for(const [shape,names] of Object.entries({
-    helicopter:["UH1H","GC_AUS_MH60_armed","Mi8MT","Mi24P","AH64D","AH6M","Gazelle"],
+    helicopter:["UH1H","GC_AUS_MH60_armed","Mi8MT","Gazelle"],
+    cobra:["AH1S","AH-1W","Cobra"], apache:["AH64D","AH-64","Apache"],
+    littlebird:["MH6M","AH6M"], hind:["Mi24P","Mi-24V"],
     car:["UAZ469","M151A2"], truck:["M923A1_tanker","Ural4320_tanker"], humvee:["M1025","M1151_armed_BTR"],
-    apc:["BTR70"],lav:["LAV25A2","Stryker"],bmp:["BMP1","GC_ZagoriaBMP2"],bradley:["M2A3"],
+    apc:["BTR70"],lav:["LAV25A2","Stryker"],bmp:["BMP1"],bmp2:["GC_ZagoriaBMP2"],bradley:["M2A3"],
     abrams:["M1A1","M1A3"],tank:["T-72A","T90M2"],carrier:["M113"],boat:["RHIB"],bike:["Motorbike"],
   })) for(const name of names)
     assert.equal(vehicleShape({prefab:"{F22AF00000000000}Prefabs/Vehicles/"+name+".et",iconName:"EditableEntity_Vehicle_Offroad"}),shape,name);
   assert.equal(vehicleShape({iconName:"EditableEntity_Vehicle_Helicopter"}),"helicopter");
 });
 
-test("canvas rotates the mount relative to a rotated hull", () => {
+test("canvas rotates the mount relative to a rotated hull", t => {
+  if (!globalThis.Path2D) {
+    globalThis.Path2D = class {};
+    t.after(() => { delete globalThis.Path2D; });
+  }
   const rotations=[];
   const ctx=new Proxy({rotate:r=>rotations.push(r)}, {get:(obj,key)=>obj[key]??(()=>{})});
   drawVehicle(ctx,[0,0],90,"#abc",{shape:"humvee"},[0]);

@@ -20,16 +20,16 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=crew-2";
+} from "./playback-model.mjs?v=silhouettes-3";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
-import { vehicleShape } from "./playback-vehicles.mjs?v=crew-2";
+import { vehicleShape } from "./playback-vehicles.mjs?v=silhouettes-3";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=crew-2";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=silhouettes-3";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=crew-2";
-import { drawExplosions } from "./playback-explosions.mjs?v=crew-2";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=silhouettes-3";
+import { drawExplosions } from "./playback-explosions.mjs?v=silhouettes-3";
 import {
   prepareTopography,
   drawTopography,

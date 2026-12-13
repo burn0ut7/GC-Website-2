@@ -1,4 +1,4 @@
-import { drawVehicle } from "./playback-vehicles.mjs?v=crew-2";
+import { drawVehicle } from "./playback-vehicles.mjs?v=silhouettes-3";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
 
 export const deadUnitOpacity = 0.5;

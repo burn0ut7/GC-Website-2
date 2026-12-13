@@ -1,4 +1,4 @@
-import {vehicleShape, vehicleLength} from './playback-vehicles.mjs?v=crew-2';
+import {vehicleShape, vehicleLength} from './playback-vehicles.mjs?v=silhouettes-3';
 // Artwork is drawn at these screen radii. World scale changes a single canvas
 // transform, clamped so the symbol stays visible and stops growing at full size.
 export function unitSymbolSize(kind, icon, scale, worldScale) {

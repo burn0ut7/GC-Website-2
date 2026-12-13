@@ -15,7 +15,8 @@ This audit covers 413 distinct vehicle-related prefab references in GC Missions 
 | Tracked carrier | M113, M113A2/A3 |
 | Separate tracked fighting vehicle profiles | BMP-1/2 and M2A2/A3 Bradley |
 | Angular and round tank profiles | M1A1 Abrams and T-72A/B, T-90M2, T-14. M1A3 is an additional name match, absent from the audited layers. |
-| Helicopter | UH-1H, UH/MH-60, AH-1, AH-64, AH/MH-6, Mi-8, Mi-24, Gazelle |
+| Utility helicopter | UH-1H, UH/MH-60, Mi-8, Gazelle |
+| Separate helicopter profiles | AH-1 Cobra, AH-64 Apache, AH/MH-6 Little Bird, Mi-24 Hind |
 | Other silhouettes | Motorbike, RHIB, fixed-wing aircraft, standalone mounts |
 
 The most common known faction among living occupants determines the vehicle color and faction filter. Ties use the first matching rider in recording order. Empty vehicles use their own recorded faction.
