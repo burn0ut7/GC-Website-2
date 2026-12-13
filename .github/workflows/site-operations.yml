@@ -193,7 +193,7 @@ jobs:
             if [[ "$OPERATION" == refresh-missions ]]; then
               status=$(curl -fsS --max-time 5 "$ORIGIN/api/catalog/status?check=$GITHUB_RUN_ID-$i" || true)
               if jq -e --argjson requested "$requested" '
-                [.sources[] | select(.branch != "local")] | length > 0 and all(.[];
+                [.sources[] | select(.branch != "local" and .repository != "local/manual")] | length > 0 and all(.[];
                   .error == null and (.succeededAt | sub("\\.[0-9]+";"") | sub("\\+00:00$";"Z") | fromdateiso8601) >= $requested)
               ' <<< "$status" >/dev/null; then echo "Mission sources refreshed."; exit 0; fi
             else
