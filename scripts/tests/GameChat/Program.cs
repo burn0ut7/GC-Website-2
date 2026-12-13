@@ -2,6 +2,12 @@ using GC.Web;
 using System.Text.Json;
 using static GC.Web.GameChat;
 
+if (args is ["--warnings",var port,var archive])
+{
+    await WarningTests.Run(int.Parse(port),archive);
+    return;
+}
+
 var chat=new GameChat();
 var now=DateTime.UtcNow;
 var session=Guid.NewGuid();

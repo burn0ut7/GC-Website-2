@@ -93,11 +93,14 @@ public static class MissionProjection
                     var actor=new[]{Field("actorName"),Field("actor"),"Server"}.First(x=>x.Length>0);
                     var target=new[]{Field("targetName"),Field("target"),context,"Session"}.First(x=>x.Length>0);
                     await using var post=Command(work,"""
-                        INSERT INTO gc.admin_action_posts(source_key,occurred_at,origin,actor,action,target,outcome,feed_visible,display_summary)
+                        INSERT INTO gc.admin_action_posts(source_key,occurred_at,origin,actor,action,target,outcome,feed_visible,display_summary,warning_due,warning_queued_at)
                         VALUES($1,to_timestamp($2+$3),'Game',$4,$5,
                             coalesce(nullif(gc.named_admin_event($10,$11,$8::jsonb)->>'targetName',''),$6),
-                            $7,gc.visible_admin_event($8::jsonb),nullif($9,'')) ON CONFLICT DO NOTHING
-                        """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome,entry.GetRawText(),Field("adminSummary"),work.Server,batch.Id);
+                            $7,gc.visible_admin_event($8::jsonb),nullif($9,''),
+                            CASE WHEN $12 THEN now() END, CASE WHEN $12 THEN now() END)
+                        ON CONFLICT DO NOTHING
+                        """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome,entry.GetRawText(),Field("adminSummary"),work.Server,batch.Id,
+                        work.FromGameServer && action=="player-warn" && outcome=="Warning dispatched.");
                     await post.ExecuteNonQueryAsync(token);
                 }
             }
@@ -123,7 +126,7 @@ public static class MissionProjection
                         if (steam.ValueKind != JsonValueKind.String) throw new InvalidDataException("Invalid Steam ID.");
                         if (!string.IsNullOrEmpty(steam.GetString()))
                             await SteamAccounts.Observe(work.Connection,work.Transaction,work.Server,batch.Id,
-                                player.GetProperty("identity").GetString()!,steam.GetString()!,token);
+                                player.GetProperty("identity").GetString()!,steam.GetString()!,token,work.FromGameServer);
                     }
                     // Optional counters remain absent, not invented zeroes.
                     var counterNames=new[]{"playSeconds","walkMetres","driveMetres","pilotMetres","radioSecondsClientReported","shots","grenades","bandagesOthers","kills","deaths","commanderMissions","leaderMissions","teamKills","aiKills","deathsByPlayers","deathsByAI"};

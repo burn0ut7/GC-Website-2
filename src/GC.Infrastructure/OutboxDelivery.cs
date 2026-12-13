@@ -91,7 +91,7 @@ public static class OutboxDelivery
                         if(batch.Stream!=source.Key||batch.FileName!=filename||
                             (batch.Stream=="history"&&batch.Root.GetProperty("serverId").GetGuid()!=server))
                             throw new InvalidDataException("Outbox identity mismatch.");
-                        if(!await Intake.Receive(database,archive,server,batch.Stream,batch.Id,batch.Revision,bytes,token))
+                        if(!await Intake.Receive(database,archive,server,batch.Stream,batch.Id,batch.Revision,bytes,token,fromGameServer:true))
                         {await Failure(database,server,source.Key,filename,"revision_conflict",token);continue;}
                         // Durable archive + receipt precede acknowledgement. Restart replays safely.
                         // Unlike the old importer, source payloads are retained for all four streams.

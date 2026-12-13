@@ -27,7 +27,7 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         await query.ExecuteNonQueryAsync();
     }
 
-    static HttpClient Client(IHttpClientFactory clients,IConfiguration config)
+    internal static HttpClient Client(IHttpClientFactory clients,IConfiguration config)
     {
         var token=config["Discord:BotToken"];
         if (string.IsNullOrWhiteSpace(token)) throw new InvalidOperationException("Discord bot token is missing.");

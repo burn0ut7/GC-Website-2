@@ -184,7 +184,7 @@ internal static class SiteOperations
         return Results.Ok(new { verified=current==expected, linked=true, changed=previous!=current, status=current });
     }
 
-    private static async Task<IResult> CheckAdminAudit(NpgsqlDataSource db,CancellationToken ct)
+    private static async Task<IResult> CheckAdminAudit(NpgsqlDataSource db,GameWarnings warnings,CancellationToken ct)
     {
         // Operational counts only. Player names, identities, audit details and moderation reasons stay private.
         await using var query=db.CreateCommand("""
@@ -215,7 +215,8 @@ internal static class SiteOperations
         await rows.NextResultAsync(ct);
         while(await rows.ReadAsync(ct)) actions.Add(new {action=rows.GetString(0),recorded=rows.GetInt64(1),
             eligibleForDiscord=rows.GetInt64(2),posted=rows.GetInt64(3),lastSeen=Time(4),confirmedLegacyGrants=rows.GetInt64(5)});
-        return Results.Ok(new {pipeline,actions});
+        await rows.CloseAsync();
+        return Results.Ok(new {pipeline,actions,warnings=await warnings.Status(ct)});
     }
 
     private static async Task<IResult> CheckSession(Guid server, Guid mission, NpgsqlDataSource db, AarReplayPosts replayWorker, CancellationToken ct)

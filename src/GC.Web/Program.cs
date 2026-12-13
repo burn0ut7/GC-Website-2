@@ -93,6 +93,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddSingleton<AarReplayPosts>();
     builder.Services.AddHostedService(sp=>sp.GetRequiredService<AarReplayPosts>());
     builder.Services.AddHostedService<AdminActionFeed>();
+    builder.Services.AddSingleton<GameWarnings>();
+    builder.Services.AddHostedService(sp=>sp.GetRequiredService<GameWarnings>());
     static void ConfigureDiscord(HttpClient client)
     {
         client.BaseAddress = new Uri("https://discord.com/api/v10/");

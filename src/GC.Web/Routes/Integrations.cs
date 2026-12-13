@@ -75,7 +75,7 @@ public static class Integrations
                 await memory.WriteAsync(buffer.AsMemory(0, length), context.RequestAborted);
             }
             if (memory.Length == 0) return Results.BadRequest();
-            var accepted = await Intake.Receive(database, archive!, server, stream, recording, revision, memory.ToArray(), context.RequestAborted);
+            var accepted = await Intake.Receive(database, archive!, server, stream, recording, revision, memory.ToArray(), context.RequestAborted,fromGameServer:true);
             return accepted ? Results.Json(new { status = "accepted" }, statusCode: 202) : Results.Conflict(new { error = "revision_conflict" });
         }).RequireRateLimiting("intake");
         app.MapGet("/api/v1/players/{identity:guid}/account", async (HttpContext context, Guid identity) =>

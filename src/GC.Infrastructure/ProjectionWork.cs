@@ -12,6 +12,7 @@ internal sealed class ProjectionWork : IAsyncDisposable
     public Guid Recording { get; private set; }
     public string Stream { get; private set; } = "";
     public int Revision { get; private set; }
+    public bool FromGameServer { get; private set; }
     private int length, attempts;
     private string filename = "", checksum = "";
     private ProjectionWork(NpgsqlConnection connection, NpgsqlTransaction transaction) { Connection=connection; Transaction=transaction; }
@@ -24,7 +25,7 @@ internal sealed class ProjectionWork : IAsyncDisposable
         {
             work = new ProjectionWork(connection, await connection.BeginTransactionAsync(token));
             await using var query = new NpgsqlCommand("""
-                SELECT server_id,recording_id,stream,revision,byte_count,archive_name,sha256,attempts
+                SELECT server_id,recording_id,stream,revision,byte_count,archive_name,sha256,attempts,from_game_server
                 FROM gc.ingest_receipts WHERE stream=ANY($1) AND status='received_unvalidated' AND next_attempt_at<=now()
                 ORDER BY received_at,revision FOR UPDATE SKIP LOCKED LIMIT 1
                 """, connection, work.Transaction);
@@ -34,6 +35,7 @@ internal sealed class ProjectionWork : IAsyncDisposable
             work.Server=reader.GetGuid(0); work.Recording=reader.GetGuid(1); work.Stream=reader.GetString(2);
             work.Revision=reader.GetInt32(3); work.length=reader.GetInt32(4); work.filename=reader.GetString(5);
             work.checksum=reader.GetString(6); work.attempts=reader.GetInt32(7);
+            work.FromGameServer=reader.GetBoolean(8);
             return work;
         }
         catch { if (work is not null) await work.DisposeAsync(); else await connection.DisposeAsync(); throw; }

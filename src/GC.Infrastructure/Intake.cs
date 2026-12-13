@@ -9,7 +9,7 @@ public static class Intake
     public static bool ValidStream(string stream) => stream is "stats" or "session" or "history" or "telemetry";
 
     public static async Task<bool> Receive(NpgsqlDataSource database, string archiveRoot, Guid server, string stream,
-        Guid recording, int revision, byte[] bytes, CancellationToken token)
+        Guid recording, int revision, byte[] bytes, CancellationToken token, bool fromGameServer=false)
     {
         if (!ValidStream(stream) || server == Guid.Empty || recording == Guid.Empty || revision < 0 || bytes.Length == 0 || bytes.Length > LobbyBatch.MaximumBytes(stream))
             throw new ArgumentException("Invalid batch envelope.");
@@ -41,12 +41,13 @@ public static class Intake
             }
             // A crash before this insert leaves a recoverable orphan, never an acknowledged missing file.
             await using var insert = database.CreateCommand("""
-                INSERT INTO gc.ingest_receipts(server_id, stream, recording_id, revision, sha256, byte_count, archive_name)
-                VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING
+                INSERT INTO gc.ingest_receipts(server_id, stream, recording_id, revision, sha256, byte_count, archive_name, from_game_server)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING
                 """);
             insert.Parameters.AddWithValue(server); insert.Parameters.AddWithValue(stream);
             insert.Parameters.AddWithValue(recording); insert.Parameters.AddWithValue(revision);
             insert.Parameters.AddWithValue(hash); insert.Parameters.AddWithValue(bytes.Length); insert.Parameters.AddWithValue(archiveName);
+            insert.Parameters.AddWithValue(fromGameServer);
             await insert.ExecuteNonQueryAsync(token);
             await using var verify = database.CreateCommand("SELECT sha256 FROM gc.ingest_receipts WHERE server_id=$1 AND stream=$2 AND recording_id=$3 AND revision=$4");
             verify.Parameters.AddWithValue(server); verify.Parameters.AddWithValue(stream);
