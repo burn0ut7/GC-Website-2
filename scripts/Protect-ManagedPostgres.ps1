@@ -24,7 +24,7 @@ function Enable-WebsitePostgresProtection {
     $report.status = 'cluster_mismatch'
     $data = Join-Path $DataRoot 'postgres-data'
     $marker = @(Get-Content -LiteralPath (Join-Path $data 'postmaster.pid') -TotalCount 8)
-    if ($marker.Count -lt 8 -or $marker[1] -ne $data -or $marker[3] -ne "$Port") { return }
+    if ($marker.Count -lt 8 -or [IO.Path]::GetFullPath($marker[1]) -ne $data -or $marker[3] -ne "$Port") { return }
     $server = Get-Process -Id ([int]$marker[0])
     if ($server.Path -ne $exe -or [Math]::Abs(([DateTimeOffset]$server.StartTime).ToUnixTimeSeconds() - [long]$marker[2]) -gt 5) { return }
     $report.status = 'unavailable'
