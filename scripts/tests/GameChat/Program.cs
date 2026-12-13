@@ -34,3 +34,37 @@ Check(order.Select(c=>c.Id).SequenceEqual(["1","3","2","4"]));
 Check(order.Select(c=>c.Index).SequenceEqual([5,6,7,8]));
 Check(Order(order,"1","3").SequenceEqual(order));
 Console.WriteLine("Channel positioning and duplicate positions passed.");
+
+var offline=new GameChat();
+Task<GamePresence> Down()=>Task.FromResult(GamePresence.Offline);
+var line=new Line("Member","hello");
+Check(offline.Enqueue(1,now,line,now)==false);
+Check(await offline.ShouldRemove(1,now,Down));
+Check(!await offline.ShouldRemove(1,now,()=>Task.FromResult(GamePresence.Unknown)));
+Check(!await offline.ShouldRemove(1,now,()=>Task.FromResult(GamePresence.Online("Empty",0))));
+Check(offline.Enqueue(1,now,line,now)==null);
+Check(offline.Enqueue(2,now.AddMinutes(-1),line,now)==null);
+Check(!await offline.ShouldRemove(1,now,async ()=>{
+    var first=await offline.Exchange(new(session,Guid.NewGuid(),[]),Send,now.AddSeconds(1),default);
+    Check(first.Messages.Length==0);
+    return GamePresence.Offline;
+}));
+var received=now.AddSeconds(3);
+Check(offline.Enqueue(3,received,line,received)==true);
+Check(await offline.ShouldRemove(3,received,Down));
+var delivered=await offline.Exchange(new(session,Guid.NewGuid(),[]),Send,now.AddSeconds(2),default);
+Check(delivered.Messages.Length==1);
+Check(!await offline.ShouldRemove(3,received,Down));
+int privateCount=0,publicCount=0;
+Task Private() { privateCount++; return Task.CompletedTask; }
+Task Blocked()=>Task.FromException(new InvalidOperationException("DM unavailable"));
+Task Temporary() { publicCount++; return Task.CompletedTask; }
+await offline.Notify(1,now,Private,Temporary,default);
+await offline.Notify(1,now.AddSeconds(1),Private,Temporary,default);
+Check(privateCount==1 && publicCount==0);
+await offline.Notify(2,now,Blocked,Temporary,default);
+await offline.Notify(3,now.AddSeconds(2),Blocked,Temporary,default);
+Check(publicCount==1);
+await offline.Notify(2,now.AddSeconds(31),Blocked,Temporary,default);
+Check(publicCount==2);
+Console.WriteLine("Confirmed offline rejection, reconnect and delivery protection, private notices and throttled fallback.");

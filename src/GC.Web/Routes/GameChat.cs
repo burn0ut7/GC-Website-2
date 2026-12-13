@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Discord;
 using Discord.WebSocket;
+using Npgsql;
 
 namespace GC.Web;
 
@@ -13,6 +14,7 @@ internal sealed class GameChat
     const string Name="game-chat";
     const string Topic="Live link to GC Lobby Global chat. Your Discord display name and text are shared in-game with players who can use Global.";
     const ulong Read=(1UL<<10)|(1UL<<16), Access=Read|(1UL<<11);
+    const ulong BotAccess=Access|(1UL<<13); // Manage Messages only in game-chat.
     const ulong Post=(1UL<<11)|(1UL<<35)|(1UL<<36)|(1UL<<38);
     internal sealed record Line(string Name,string Text);
     internal sealed record Request(Guid Session,Guid Batch,Line[] Messages);
@@ -25,6 +27,9 @@ internal sealed class GameChat
     Reply? last;
     DateTime seen;
     ulong newest;
+    ulong lastDelivered;
+    readonly Dictionary<ulong,DateTime> notices=new();
+    DateTime nextPublicNotice;
     internal bool ContentEnabled { get; private set; }
 
     internal async Task<bool> CheckIntent(IHttpClientFactory clients,string token,CancellationToken ct)
@@ -41,7 +46,8 @@ internal sealed class GameChat
         var roles=c.PermissionOverwrites;
         return roles.Any(o=>o.TargetType==PermissionTarget.Role && o.TargetId==Guild && o.Permissions.DenyValue==Post && o.Permissions.AllowValue==Read)
             && roles.Any(o=>o.TargetType==PermissionTarget.Role && o.TargetId==Member && o.Permissions.AllowValue==Access && o.Permissions.DenyValue==0)
-            && roles.Any(o=>o.TargetType==PermissionTarget.User && o.TargetId==c.Guild.CurrentUser.Id && o.Permissions.AllowValue==Access);
+            && roles.Any(o=>o.TargetType==PermissionTarget.User && o.TargetId==c.Guild.CurrentUser.Id
+                && o.Permissions.AllowValue is Access or BotAccess && o.Permissions.DenyValue==0);
     }
 
     static SocketTextChannel? Channel(SocketGuild? guild)
@@ -99,7 +105,7 @@ internal sealed class GameChat
                 var rules=new[] {
                     new {id=Guild.ToString(),type=0,allow=Read.ToString(),deny=Post.ToString()},
                     new {id=Member.ToString(),type=0,allow=Access.ToString(),deny="0"},
-                    new {id=guild.CurrentUser.Id.ToString(),type=1,allow=Access.ToString(),deny="0"}
+                    new {id=guild.CurrentUser.Id.ToString(),type=1,allow=BotAccess.ToString(),deny="0"}
                 };
                 using var response=await client.PostAsJsonAsync($"guilds/{Guild}/channels",
                     new {name=Name,type=0,topic=Topic,parent_id=category.Id.ToString(),position=general.Position+1,
@@ -109,6 +115,14 @@ internal sealed class GameChat
             }
         }
         var room=Channel(guild);
+        bool CanRemove()=>Channel(guild) is {} channel && guild.CurrentUser.GetPermissions(channel).ManageMessages;
+        if (room!=null && HttpMethods.IsPost(http.Request.Method) && !CanRemove())
+        {
+            using var edit=await client.PutAsJsonAsync($"channels/{room.Id}/permissions/{guild.CurrentUser.Id}",
+                new {type=1,allow=BotAccess.ToString(),deny="0"},ct);
+            if (!edit.IsSuccessStatusCode) return Results.Conflict(new {error="Cannot manage game-chat messages",edit.StatusCode});
+            for (int i=0;i<20 && !CanRemove();i++) await Task.Delay(250,ct);
+        }
         var order=await ReadOrder();
         var anchor=general.Id.ToString();
         var target=room?.Id.ToString();
@@ -121,12 +135,14 @@ internal sealed class GameChat
             if (!move.IsSuccessStatusCode) return Results.Conflict(new {error="Channel move failed",move.StatusCode});
             order=await ReadOrder();
         }
+        var presence=await GamePresence.Read(http.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct);
         bool active;
         lock(chat.sync) active=DateTime.UtcNow-chat.seen<TimeSpan.FromSeconds(10);
         return Results.Ok(new {channel=room?.Id.ToString(),category=category.Name,below=general.Name,
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
-            gameConnected=active,verified=Placed() && chat.ContentEnabled});
+            gameConnected=active,serverOffline=presence==GamePresence.Offline,
+            canRemove=CanRemove(),verified=Placed() && chat.ContentEnabled && CanRemove()});
     }
 
     internal static string Clean(string? raw,int limit)
@@ -137,25 +153,93 @@ internal sealed class GameChat
         return value[..(char.IsHighSurrogate(value[limit-1]) ? limit-1 : limit)]+"…";
     }
 
-    internal Task Receive(SocketMessage msg)
+    internal Task Receive(SocketMessage msg,NpgsqlDataSource db,ILogger logger,CancellationToken ct)
     {
         if (msg is SocketUserMessage user && user.Source==MessageSource.User && !user.Author.IsBot
             && user.Channel is SocketTextChannel room && room.Name==Name && Channel(room.Guild)?.Id==room.Id
             && user.Author is SocketGuildUser author && author.Roles.Any(r=>r.Id==Member))
-            Enqueue(user.Id,user.Timestamp.UtcDateTime,new(author.DisplayName,user.CleanContent),DateTime.UtcNow);
+        {
+            var now=DateTime.UtcNow;
+            var queued=Enqueue(user.Id,user.Timestamp.UtcDateTime,new(author.DisplayName,user.CleanContent),now);
+            if (queued.HasValue)
+                _=CheckOffline(user,room,db,queued.Value,now,logger,ct);
+        }
         return Task.CompletedTask;
     }
 
-    internal void Enqueue(ulong id,DateTime sent,Line line,DateTime now)
+    // Null means ignore. A recent poll may be the last one before shutdown,
+    // so recheck undelivered messages when their delivery window ends.
+    internal bool? Enqueue(ulong id,DateTime sent,Line line,DateTime now)
     {
         var text=Clean(line.Text,300);
-        if (text.Length==0 || now-sent>TimeSpan.FromSeconds(10)) return;
+        if (now-sent>TimeSpan.FromSeconds(10)) return null;
         lock(sync)
         {
-            if (now-seen>TimeSpan.FromSeconds(10) || id<=newest) return;
+            if (id<=newest) return null;
             newest=id;
+            if (now-seen>TimeSpan.FromSeconds(10)) return false;
+            if (text.Length==0) return null;
             if(inbox.Count>=24) inbox.Dequeue();
             inbox.Enqueue((sent,id,new(Clean(line.Name,48),text)));
+            return true;
+        }
+    }
+
+    internal async Task<bool> ShouldRemove(ulong id,DateTime received,Func<Task<GamePresence>> status)
+    {
+        // A poll that started before the Discord event may still have collected
+        // the message. Check the delivery watermark as well as the poll time.
+        bool Pending() { lock(sync) return seen<received && id>lastDelivered; }
+        return Pending() && await status()==GamePresence.Offline && Pending();
+    }
+
+    async Task CheckOffline(SocketUserMessage message,SocketTextChannel room,NpgsqlDataSource db,
+        bool queued,DateTime received,ILogger logger,CancellationToken ct)
+    {
+        try
+        {
+            if (queued) await Task.Delay(TimeSpan.FromSeconds(10),ct);
+            if (!await ShouldRemove(message.Id,received,()=>GamePresence.Read(db,ct))
+                || Channel(room.Guild)?.Id!=room.Id) return;
+
+            var options=new RequestOptions { CancelToken=ct };
+            try { await message.DeleteAsync(options); }
+            catch (Discord.Net.HttpException e) when (e.HttpCode==System.Net.HttpStatusCode.NotFound) { return; }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Offline chat deletion failed ({Cause})",e.GetType().Name);
+            }
+            await Notify(message.Author.Id,DateTime.UtcNow,
+                () => message.Author.SendMessageAsync("The Arma Reforger server is offline. Your #game-chat message wasn’t delivered to the game. Please resend it when the server is online.",
+                    options:options,allowedMentions:AllowedMentions.None),
+                async () =>
+                {
+                    var notice=await room.SendMessageAsync("The Arma Reforger server is offline. Please try again when it’s online.",
+                        flags:MessageFlags.SuppressNotification,allowedMentions:AllowedMentions.None,options:options);
+                    try { await Task.Delay(TimeSpan.FromSeconds(10),ct); }
+                    finally { await notice.DeleteAsync(); }
+                },ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception e) { logger.LogWarning("Offline chat check failed ({Cause})",e.GetType().Name); }
+    }
+
+    internal async Task Notify(ulong author,DateTime now,Func<Task> direct,Func<Task> temporary,CancellationToken ct)
+    {
+        lock(sync)
+        {
+            foreach (var id in notices.Where(p=>p.Value<=now).Select(p=>p.Key).ToArray()) notices.Remove(id);
+            if (!notices.TryAdd(author,now.AddSeconds(30))) return;
+        }
+        try { await direct(); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            lock(sync)
+            {
+                if (now<nextPublicNotice) return;
+                nextPublicNotice=now.AddSeconds(15);
+            }
+            await temporary();
         }
     }
 
@@ -184,7 +268,11 @@ internal sealed class GameChat
                 session=request.Session;
                 var lines=new List<Line>();
                 while(lines.Count<4 && inbox.TryDequeue(out var item))
-                    if(now-item.Time<=TimeSpan.FromSeconds(10)) lines.Add(item.Line);
+                {
+                    if(now-item.Time>TimeSpan.FromSeconds(10)) continue;
+                    lines.Add(item.Line);
+                    lastDelivered=item.Id;
+                }
                 return last=new(request.Batch,lines.ToArray());
             }
         }

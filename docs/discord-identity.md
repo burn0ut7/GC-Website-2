@@ -272,3 +272,10 @@ every 1.5 seconds, retrying the same batch on transient failures. Only current
 text is relayed. No attachments, edits, bot output or historical messages are
 imported. Queues are bounded, in memory and expire after ten seconds. Only
 players eligible for GC Lobby Global receive the Discord rows.
+
+When the host confirms the game process has stopped, the bot removes new
+Member posts in this channel and privately asks the sender to retry when
+online. It needs Manage Messages in this channel. If Discord refuses a DM,
+a silent generic notice appears for ten seconds. Notices are limited to one
+per sender every 30 seconds and one public fallback every 15 seconds. A missed
+chat poll alone does not authorize deletion. Old messages are never scanned.
