@@ -27,7 +27,8 @@ internal static class PostgresDiagnostics
 
     private sealed record ProtectionReport(string Status, DateTime Utc, int Probes, int Failures,
         int Traced, int External, int Connections, bool? ScanRequested, bool? ScanCompleted,
-        int? Guarded, int? Older, int? Unconfirmed, int? Matching, string? Isolation, int? Faults, bool? Stopped);
+        int? Guarded, int? Older, int? Unconfirmed, int? Matching, string? Isolation, int? Faults, bool? Stopped,
+        int? CodeBlocks, int? ServingCodeBlocks, DateTime? LastBlockUtc, bool? BlockSampleLimited);
 
     // A snapshot from the deployment task. Do not forward arbitrary contents from disk to Actions.
     private static object Protection(string? data, string name = "postgres-protection.json")

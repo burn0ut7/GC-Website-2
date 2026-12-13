@@ -135,6 +135,44 @@ function Test-WebsitePostgresWorkload {
     }
 }
 
+function Measure-WebsitePostgresBlocks($processStarts, [DateTime]$from) {
+    # Event 2 is enforcement. Event 1 is audit-only. Never save event text,
+    # command lines, paths or process IDs in the deployment report.
+    $filter = @{
+        LogName = 'Microsoft-Windows-Security-Mitigations/KernelMode'
+        ProviderName = 'Microsoft-Windows-Security-Mitigations'
+        Id = 2
+        StartTime = $from
+    }
+    try {
+        $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents 513 -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound,*') { throw }
+        $events = @()
+    }
+    $blocks = 0
+    $live = 0
+    $last = $null
+    foreach ($event in ($events | Select-Object -First 512)) {
+        $fields = ([xml]$event.ToXml()).Event.EventData.Data
+        $path = ($fields | Where-Object Name -eq 'ProcessPath').'#text'
+        if (!$path -or [IO.Path]::GetFileName($path) -ne 'postgres.exe') { continue }
+        $caller = [int]($fields | Where-Object Name -eq 'CallingProcessId').'#text'
+        $time = $event.TimeCreated.ToUniversalTime()
+        # Windows may use a native device path. Bind those events to a
+        # verified member of this cluster and rule out recycled process IDs.
+        $current = $processStarts.ContainsKey($caller) -and $time -ge $processStarts[$caller]
+        if (!$current -and $path -ne $exe) { continue }
+        if ($current) { $live++ }
+        $blocks++
+        if (!$last) { $last = $time.ToString('o') }
+    }
+    $report.codeBlocks = $blocks
+    $report.servingCodeBlocks = $live
+    $report.lastBlockUtc = $last
+    $report.blockSampleLimited = $events.Count -gt 512
+}
+
 function Measure-WebsitePostgresProtection {
     # A crashed or unrelated cluster can leave processes with the same executable
     # path. Count only this verified supervisor and its current children.
@@ -149,6 +187,7 @@ function Measure-WebsitePostgresProtection {
     $report.guarded = 0
     $report.older = 0
     $report.unconfirmed = 0
+    $processStarts = @{}
     $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($server.Id) AND Name='postgres.exe'" -ErrorAction Stop)
     foreach ($processId in @($server.Id) + @($children | ForEach-Object ProcessId)) {
         $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
@@ -157,6 +196,7 @@ function Measure-WebsitePostgresProtection {
             if ($process.Path -ne $exe -or $process.StartTime -lt $server.StartTime) { continue }
             $policy = Get-ProcessMitigation -Id $process.Id -ErrorAction Stop
             if ($process.HasExited) { continue }
+            $processStarts[[int]$process.Id] = $process.StartTime.ToUniversalTime()
             if ($process.StartTime.ToUniversalTime() -lt $since) { $report.older++ }
             if ($policy.DynamicCode.BlockDynamicCode -eq 'ON') { $report.guarded++ }
             else { $report.unconfirmed++ }
@@ -164,6 +204,8 @@ function Measure-WebsitePostgresProtection {
     }
     if (!$server.HasExited -and (Get-Content -LiteralPath $pidFile -TotalCount 1) -eq $marker[0]) {
         $report.status = 'sampled'
+        try { Measure-WebsitePostgresBlocks $processStarts $server.StartTime }
+        catch { Write-Warning 'Windows enforcement events were unavailable.' }
     }
 }
 
