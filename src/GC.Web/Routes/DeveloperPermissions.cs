@@ -81,7 +81,16 @@ internal static class DeveloperPermissions
         int? answers=null;
         try
         {
-            await DiscordPolls.Resolve(db,guild,ct);
+            var resolved=await DiscordPolls.Resolve(db,guild,ct);
+            var staff=new DiscordPolls.Row("Staff");
+            staff.Add(resolved,[resolved.Moderator,resolved.Voter,resolved.Member]);
+            var voters=new DiscordPolls.Row("Eligible");
+            voters.Add(resolved,[resolved.Voter,resolved.Member]);
+            voters.Add(resolved,[resolved.Member]);
+            voters.Add(resolved,[resolved.Admin,resolved.Member]);
+            if (staff.Moderators!=1 || voters.Voters!=1 || voters.Members!=1 || voters.Admins!=1 ||
+                !DiscordPolls.Format([staff,voters],true).Contains("Winner · Eligible"))
+                throw new DiscordPolls.PollError("Production role scoring failed.");
             var messages=await room.GetMessagesAsync(100).FlattenAsync();
             var poll=messages.OfType<IUserMessage>().FirstOrDefault(m=>m.Poll!=null);
             if (poll!=null)

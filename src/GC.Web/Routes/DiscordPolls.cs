@@ -41,6 +41,9 @@ internal sealed class DiscordPolls(NpgsqlDataSource db, DiscordSocketClient clie
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             var options = new RequestOptions { CancelToken=timeout.Token };
+            if (command.User is not SocketGuildUser caller || command.Channel is not SocketGuildChannel channel
+                || !caller.GetPermissions(channel).ReadMessageHistory)
+                throw new PollError("You need permission to read channel history.");
             var message = selected ?? (id == 0 ? null : await command.Channel.GetMessageAsync(id, options:options) as IUserMessage);
             if (message?.Poll is null)
                 throw new PollError("No readable poll found in this channel. Try Apps → Count votes on the poll itself.");
@@ -74,8 +77,8 @@ internal sealed class DiscordPolls(NpgsqlDataSource db, DiscordSocketClient clie
             throw new PollError("The website's Voter role is unavailable.");
         ulong Role(ulong id, string name) => guild.GetRole(id)?.Id ??
             throw new PollError($"The {name} role is unavailable.");
-        return new(Role(1449981020144402583,"Admin"), Role(1475620468408189080,"Game Moderator"),
-            Role(1449994769005678603,"Member"), voter);
+        return new(Role(635885925003690006,"Admin"), Role(1212840904394809424,"Arma GM"),
+            Role(746545788930359358,"Member"), voter);
     }
 
     internal sealed class Row(string label)

@@ -224,8 +224,8 @@ channel. Omitting both switches gives a public breakdown without scores. If the
 bot cannot read the poll by ID, use the message action.
 
 Each selection counts in one group using current roles, in order of precedence
-Admin, Game Moderator, Voter, Member. Staff and Member IDs follow the legacy
-GC count command. Voter uses the role managed by website playtime sync. Each
+Admin, Game Moderator, Voter, Member. Staff and Member IDs use the production
+GC roles (Admin, Arma GM and Member). Voter uses the role managed by website playtime sync. Each
 Admin vote earns one point. Strict majorities of the Game Moderator and Voter
 selections each earn one additional point. Members are informational.
 Multi-select ballots count once per selected answer. Ties and zero scores do
