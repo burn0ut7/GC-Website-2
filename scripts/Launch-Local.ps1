@@ -61,22 +61,6 @@ try {
                     if (!(Test-CheckoutRelease 'https://new.globalconflicts.net' $liveSha $direct)) {
                         throw 'The serving website or its database is unavailable. The website-only deployment stopped before the IIS switch.'
                     }
-                    # Bind the single cutover to the successful host trial. Other web
-                    # releases can legitimately change the serving SHA between these steps.
-                    $trialPath = Join-Path $traceRoot 'postgres-protection-workload.json'
-                    if ($DatabaseSettings.Port -and [DateTimeOffset]::UtcNow -lt [DateTimeOffset]'2026-12-13T15:37:18Z' -and
-                        (Test-Path -LiteralPath $trialPath) -and
-                        !(Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-activation.json')) -and
-                        !(Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-activation.started')) -and
-                        (Get-Content -LiteralPath $trialPath -Raw | ConvertFrom-Json).utc -eq '2026-12-13T13:37:18.1282939Z') {
-                        $gameRunning = @(Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue).Count -gt 0
-                        Write-Host "Game server running before website protection activation: $gameRunning"
-                        $maintenance = [IO.FileStream]::new((Join-Path $root 'artifacts\maintenance-state\active'),[IO.FileMode]::CreateNew,
-                            [IO.FileAccess]::Write,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete),4096,[IO.FileOptions]::DeleteOnClose)
-                        try {
-                            & (Join-Path $PSScriptRoot 'Protect-ManagedPostgres.ps1') -DataRoot $traceRoot -Port $DatabaseSettings.Port -ActivationTask "GC Website Database - $($iisTarget.Name)" -OwnerPassword $DatabaseSettings.postgres
-                        } finally { $maintenance.Dispose() }
-                    }
                     Write-Host 'Installing website-only package. Keeping the worker running.'
                     Publish-CheckoutIisSite $iisTarget $root $false $ExpectedSha $ReleasePackage -ReuseSlotSettings
                     $workerTask = Get-ScheduledTask -TaskPath '\' -TaskName "GC Website Worker - $($iisTarget.Name)" -ErrorAction Stop
