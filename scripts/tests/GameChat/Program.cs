@@ -29,3 +29,8 @@ for(ulong i=5;i<45;i++) Receive(i);
 Check((await Poll()).Messages.Length==4);
 Check(Format([new(new string('*',48),new string('*',300)),new(new string('_',48),new string('_',300))]).Length<=2000);
 Console.WriteLine("Game chat direction, retries, expiry, sessions, bounds and escaping passed.");
+var order=Order([new("3",5),new("1",5),new("2",5),new("4",10)],"1","3");
+Check(order.Select(c=>c.Id).SequenceEqual(["1","3","2","4"]));
+Check(order.Select(c=>c.Index).SequenceEqual([5,6,7,8]));
+Check(Order(order,"1","3").SequenceEqual(order));
+Console.WriteLine("Channel positioning and duplicate positions passed.");

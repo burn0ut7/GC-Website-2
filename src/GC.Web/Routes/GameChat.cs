@@ -50,6 +50,19 @@ internal sealed class GameChat
         return matches is [var room] && Correct(room) ? room : null;
     }
 
+    internal sealed record Position(string Id,int Index);
+    internal static Position[] Order(Position[] current,string general,string target)
+    {
+        // Discord breaks position ties by snowflake. Give each sibling its own
+        // position, retaining the relative order of every pre-existing channel.
+        var ordered=current.OrderBy(c=>c.Index).ThenBy(c=>ulong.Parse(c.Id)).ToList();
+        var chat=ordered.Single(c=>c.Id==target);
+        ordered.Remove(chat);
+        ordered.Insert(ordered.FindIndex(c=>c.Id==general)+1,chat);
+        var index=current.Min(c=>c.Index);
+        return ordered.Select(c=>new Position(c.Id,index++)).ToArray();
+    }
+
     internal static async Task<IResult> Setup(HttpContext http,DiscordRoleGateway gateway,GameChat chat,
         IHttpClientFactory clients,IConfiguration config,CancellationToken ct)
     {
@@ -67,12 +80,20 @@ internal sealed class GameChat
         if (generals.Length!=1) return Results.Conflict(new {error="Cannot uniquely identify General",category=category.Name,
             matches=Rooms().Select(c=>c.Name)});
         var general=generals[0];
-        bool Placed()=>Rooms().SkipWhile(c=>c.Id!=general.Id).Skip(1).FirstOrDefault()?.Id==Channel(guild)?.Id && Channel(guild)!=null;
+        using var client=clients.CreateClient("discord-aar");
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
+        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason","GC%20Lobby%20Global%20chat");
+        var path=$"guilds/{Guild}/channels";
+        async Task<Position[]> ReadOrder()
+        {
+            var channels=await client.GetFromJsonAsync<JsonElement[]>(path,ct) ?? [];
+            return channels.Where(c=>c.GetProperty("type").GetInt32() is 0 or 5 or 15 or 16
+                    && c.TryGetProperty("parent_id",out var parent) && parent.GetString()==category.Id.ToString())
+                .Select(c=>new Position(c.GetProperty("id").GetString()!,c.GetProperty("position").GetInt32()))
+                .OrderBy(c=>c.Index).ThenBy(c=>ulong.Parse(c.Id)).ToArray();
+        }
         if (HttpMethods.IsPost(http.Request.Method))
         {
-            using var client=clients.CreateClient("discord-aar");
-            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
-            client.DefaultRequestHeaders.Add("X-Audit-Log-Reason","GC%20Lobby%20Global%20chat");
             if (!guild.Channels.Any(c=>c.Name==Name))
             {
                 var rules=new[] {
@@ -86,20 +107,25 @@ internal sealed class GameChat
                 if (!response.IsSuccessStatusCode) return Results.Conflict(new {error="Channel creation failed",response.StatusCode});
                 for(int i=0;i<20 && Channel(guild)==null;i++) await Task.Delay(250,ct);
             }
-            if (Channel(guild) is {} target && !Placed())
-            {
-                var position=general.Position+(target.Position<general.Position ? 0 : 1);
-                using var move=await client.PatchAsJsonAsync($"guilds/{Guild}/channels",
-                    new[]{new { id=target.Id.ToString(),parent_id=category.Id.ToString(),position,lock_permissions=false }},ct);
-                if (!move.IsSuccessStatusCode) return Results.Conflict(new {error="Channel move failed",move.StatusCode});
-                for(int i=0;i<20 && !Placed();i++) await Task.Delay(250,ct);
-            }
         }
         var room=Channel(guild);
+        var order=await ReadOrder();
+        var anchor=general.Id.ToString();
+        var target=room?.Id.ToString();
+        bool Placed()=>target!=null && order.SkipWhile(c=>c.Id!=anchor).Skip(1).FirstOrDefault()?.Id==target;
+        if (HttpMethods.IsPost(http.Request.Method) && target!=null && !Placed()
+            && order.Any(c=>c.Id==anchor) && order.Any(c=>c.Id==target))
+        {
+            var changes=Order(order,anchor,target).Select(c=>new {id=c.Id,position=c.Index});
+            using var move=await client.PatchAsJsonAsync(path,changes,ct);
+            if (!move.IsSuccessStatusCode) return Results.Conflict(new {error="Channel move failed",move.StatusCode});
+            order=await ReadOrder();
+        }
         bool active;
         lock(chat.sync) active=DateTime.UtcNow-chat.seen<TimeSpan.FromSeconds(10);
         return Results.Ok(new {channel=room?.Id.ToString(),category=category.Name,below=general.Name,
-            directlyBelow=Placed(),publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
+            directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
+            publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,verified=Placed() && chat.ContentEnabled});
     }
 
