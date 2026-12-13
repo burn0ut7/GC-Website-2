@@ -46,6 +46,11 @@ try {
                 }
             } catch { Write-Warning "PostgreSQL application protection: $($_.Exception.Message)" }
         }
+        if ($ReleasePackage -and $DatabaseSettings.Port -and (Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-protection.json'))) {
+            try {
+                & (Join-Path $PSScriptRoot 'Protect-ManagedPostgres.ps1') -DataRoot $traceRoot -Port $DatabaseSettings.Port -Verify
+            } catch { Write-Warning "Could not complete PostgreSQL protection verification." }
+        }
         if ($ReleasePackage -and $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
             $liveDll = Join-Path $iisTarget.Path 'GC.Web.dll'
             $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($liveDll).ProductVersion
