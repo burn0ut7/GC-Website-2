@@ -1,5 +1,6 @@
 # Called only by the managed deployment task. Never run from a web request.
-param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][ValidateRange(1,65535)][int]$Port, [switch]$Verify)
+param([Parameter(Mandatory)][string]$DataRoot, [Parameter(Mandatory)][ValidateRange(1,65535)][int]$Port,
+    [switch]$Verify, [string]$ActivationTask, [Security.SecureString]$OwnerPassword)
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $DataRoot 'tools\pgsql\bin'
 $exe = Join-Path $bin 'postgres.exe'
@@ -134,8 +135,73 @@ function Test-WebsitePostgresWorkload {
     }
 }
 
-if ($Verify) {
-    $output = Join-Path $DataRoot 'postgres-protection-workload.json'
+function Complete-WebsitePostgresProtection {
+    # One transition from the verified test release. Require a recent matching
+    # snapshot, an idle dedicated cluster and a healthy enrolled startup task.
+    $trial = Get-Content -LiteralPath (Join-Path $DataRoot 'postgres-protection-workload.json') -Raw | ConvertFrom-Json
+    $report.status = 'preflight'
+    if ($trial.isolation -ne 'completed' -or $trial.connections -ne 64 -or $trial.faults -ne 0 -or !$trial.stopped -or
+        !$trial.guarded -or $trial.unconfirmed -or !$OwnerPassword -or
+        [DateTimeOffset]::Parse($trial.utc).UtcDateTime -lt [DateTime]::UtcNow.AddHours(-2)) { return }
+    if ((Get-ProcessMitigation -Name $exe).DynamicCode.BlockDynamicCode -ne 'ON') { return }
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $ActivationTask -ErrorAction Stop
+    if ($task.State -notin 'Ready','Running') { return }
+    $manifest = Get-ChildItem -LiteralPath (Join-Path $DataRoot 'backups') -Filter 'website-*.dump.manifest' -File |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (!$manifest -or $manifest.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-24)) { return }
+    $dump = $manifest.FullName.Substring(0,$manifest.FullName.Length - '.manifest'.Length)
+    if ((Get-Content -LiteralPath $manifest.FullName -TotalCount 1) -ne ('dump-sha256 ' + (Get-FileHash -LiteralPath $dump).Hash)) { return }
+    $data = Join-Path $DataRoot 'postgres-data'
+    $pidFile = Join-Path $data 'postmaster.pid'
+    $ctl = Join-Path $bin 'pg_ctl.exe'
+    $restart = $false
+    Start-WebsiteDatabase $bin $DataRoot $Port $ActivationTask
+    $guard = [IO.File]::Open((Join-Path $DataRoot 'postgres-recovery.lock'),'OpenOrCreate','Write','None')
+    try {
+        $marker = @(Get-Content -LiteralPath $pidFile -TotalCount 8)
+        if ($marker.Count -lt 8 -or [IO.Path]::GetFullPath($marker[1]) -ne $data -or $marker[3] -ne "$Port" -or $marker[7].Trim() -ne 'ready') { return }
+        $server = Get-Process -Id ([int]$marker[0])
+        if ($server.Path -ne $exe -or [Math]::Abs(([DateTimeOffset]$server.StartTime).ToUnixTimeSeconds() - [long]$marker[2]) -gt 5) { return }
+        $oldStart = $server.StartTime
+        if ($oldStart.ToUniversalTime() -ge $since) { $report.status = 'already_started'; return }
+        $report.status = 'busy'
+        $query = @'
+SELECT NOT pg_is_in_recovery() AND NOT EXISTS (SELECT FROM pg_prepared_xacts)
+ AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE pid <> pg_backend_pid()
+ AND (backend_type IN ('walsender','parallel worker') OR (backend_type='client backend'
+ AND (datname IS DISTINCT FROM 'gc_website2' OR usename NOT IN ('gc_worker','gc_web')
+ OR state IS DISTINCT FROM 'idle' OR xact_start IS NOT NULL))))
+'@
+        $prior = $env:PGPASSWORD
+        $timeout = $env:PGCONNECT_TIMEOUT
+        try {
+            $env:PGPASSWORD = Read-LocalSecret $OwnerPassword
+            $env:PGCONNECT_TIMEOUT = '3'
+            for ($i=0;$i -lt 10;$i++) {
+                $idle = & (Join-Path $bin 'psql.exe') -X -w -qAt -h 127.0.0.1 -p $Port -U postgres -d gc_website2 -v ON_ERROR_STOP=1 -c $query
+                if ($LASTEXITCODE) { return }
+                if ($idle -ceq 't') { break }
+                Start-Sleep -Seconds 1
+            }
+        } finally { $env:PGPASSWORD = $prior; $env:PGCONNECT_TIMEOUT = $timeout }
+        if ($idle -cne 't' -or $server.HasExited -or (Get-Content -LiteralPath $pidFile -TotalCount 1) -ne $marker[0]) { return }
+        $report.status = 'restarting'
+        [IO.File]::Open((Join-Path $DataRoot 'postgres-activation.started'),'CreateNew','Write','None').Dispose()
+        $restart = $true
+        & $ctl -D $data -m fast -w -t 60 stop | Out-Host
+    } finally {
+        $guard.Dispose()
+        if ($restart) { Start-WebsiteDatabase $bin $DataRoot $Port $ActivationTask }
+    }
+    $next = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile -TotalCount 1))
+    if ($next.Path -eq $exe -and $next.StartTime -gt $oldStart -and
+        (Get-ProcessMitigation -Id $next.Id).DynamicCode.BlockDynamicCode -eq 'ON' -and (Test-WebsitePostgresListener)) {
+        $report.status = 'activated'
+    }
+}
+
+if ($Verify -or $ActivationTask) {
+    $output = Join-Path $DataRoot $(if ($ActivationTask) { 'postgres-activation.json' } else { 'postgres-protection-workload.json' })
     if (Test-Path -LiteralPath $output) { return }
     $original = Get-Content -LiteralPath (Join-Path $DataRoot 'postgres-protection.json') -Raw | ConvertFrom-Json
     if ($original.status -ne 'protected' -or !(Test-WebsitePostgresPackage)) { return }
@@ -144,6 +210,9 @@ if ($Verify) {
     $report.older = 0
     $report.unconfirmed = 0
     $since = [DateTimeOffset]::Parse($original.utc).UtcDateTime
+    if ($ActivationTask) {
+        try { Complete-WebsitePostgresProtection } catch { Write-Warning 'Could not confirm activation. Check the database task.' }
+    }
     foreach ($process in (Get-Process -Name postgres -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)) {
         try {
             if ($process.StartTime.ToUniversalTime() -lt $since) { $report.older++; continue }
@@ -152,7 +221,9 @@ if ($Verify) {
             else { $report.unconfirmed++ }
         } catch { $report.unconfirmed++ }
     }
-    try { Test-WebsitePostgresWorkload } catch { Write-Warning 'Isolated PostgreSQL check did not complete.' }
+    if ($Verify) {
+        try { Test-WebsitePostgresWorkload } catch { Write-Warning 'Isolated PostgreSQL check did not complete.' }
+    }
     $report.utc = [DateTime]::UtcNow.ToString('o')
     $temp = "$output.$([guid]::NewGuid()).tmp"
     $report | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8

@@ -18,6 +18,7 @@ internal static class PostgresDiagnostics
             protection = Protection(config["Storage:DataDirectory"]),
             verification = Protection(config["Storage:DataDirectory"], "postgres-protection-check.json"),
             workload = Protection(config["Storage:DataDirectory"], "postgres-protection-workload.json"),
+            activation = Protection(config["Storage:DataDirectory"], "postgres-activation.json"),
             remoteThreads = RemoteThreads(config["Storage:DataDirectory"]),
             probe = ReadProbe(config["Storage:DataDirectory"])
         });
@@ -40,7 +41,8 @@ internal static class PostgresDiagnostics
             if (report?.Isolation is not (null or "initializing" or "starting" or "policy_check" or "testing" or "completed"))
                 return new { status = "invalid" };
             if (report?.Status is "package_mismatch" or "cluster_mismatch" or "unavailable" or "policy_check"
-                or "existing_policy" or "policy_install" or "protected" or "trace_unavailable" or "rollback_pending" or "rolled_back" or "sampled")
+                or "existing_policy" or "policy_install" or "protected" or "trace_unavailable" or "rollback_pending" or "rolled_back" or "sampled"
+                or "preflight" or "busy" or "already_started" or "restarting" or "activated")
                 return report;
             return new { status = "invalid" };
         }
