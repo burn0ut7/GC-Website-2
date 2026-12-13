@@ -94,6 +94,8 @@ builder.Services.AddQuartz("GC", options =>
 builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 builder.Services.AddHostedService<CatalogRefreshListener>();
 if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLauncher>();
+if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost && deliveryEnabled)
+    builder.Services.AddHostedService<GameHostMonitor>();
 var host = builder.Build();
 var source = host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();
 var startup = System.Diagnostics.Stopwatch.StartNew();

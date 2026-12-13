@@ -235,3 +235,22 @@ Run GC site operations with `setup-polls` to register both guild commands and
 grant Developer view, history, send and application command access to polls.
 Use `check-polls` to verify without edits. Both try counting a recent readable
 poll without posting results. A null answers field means none was available.
+
+### Discord game server presence
+
+On the Windows game host the delivery worker samples the dedicated server process
+every 10 seconds. Migration 042 stores one observation with the process start and
+profile server ID. The web host reads this observation and projected GC Lobby
+history every 15 seconds over the existing Discord gateway. The bot sends only
+changes and refreshes its activity after reconnecting. No game profile access is
+needed by IIS.
+
+- Green shows the current mission and connected player count, including zero.
+- Red shows Server offline when a fresh host observation finds no game process.
+- Amber covers startup, mission end or unavailable data. Offline and amber states
+  clear the previous mission and count. A host observation expires after 45
+  seconds and occupied history after 100 seconds. GC Lobby pauses periodic
+  history when empty, so zero stays valid for the same running process.
+
+Use the signed site operations diagnostics report to check gamePresence. It
+shows the last status and activity sent by the bot in this gateway session.

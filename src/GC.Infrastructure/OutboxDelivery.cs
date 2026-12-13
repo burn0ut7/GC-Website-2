@@ -8,18 +8,24 @@ public static class OutboxDelivery
     public static readonly IReadOnlyDictionary<string,string> Folders=new Dictionary<string,string>
     { ["stats"]="Lobby2Stats",["session"]="Lobby2SessionLogs",["history"]="Lobby2History",["telemetry"]="Lobby2Telemetry" };
 
-    public static async Task<int> Deliver(NpgsqlDataSource database,string profile,string archive,Guid? expectedServer,CancellationToken token,bool localLaunchProfile=false)
+    public static async Task<Guid?> ProfileServer(string profile,Guid? expectedServer,CancellationToken token)
     {
-        if(!Path.IsPathFullyQualified(profile)||!Path.IsPathFullyQualified(archive)||expectedServer==Guid.Empty)
-            throw new ArgumentException("Delivery requires absolute paths and a server identity.");
         var identityPath=Path.Combine(profile,"Lobby2History","server-id.txt");
         // A new game profile creates its identity when mission history starts.
-        if (!File.Exists(identityPath)) return 0;
+        if (!File.Exists(identityPath)) return null;
         RejectLink(profile);
         RejectLink(Path.GetDirectoryName(identityPath)!);RejectLink(identityPath);
         if(!Guid.TryParse((await File.ReadAllTextAsync(identityPath,token)).Trim(),out var server)||server==Guid.Empty||
             (expectedServer.HasValue && expectedServer.Value!=server))
             throw new InvalidDataException("Profile server identity does not match delivery configuration.");
+        return server;
+    }
+
+    public static async Task<int> Deliver(NpgsqlDataSource database,string profile,string archive,Guid? expectedServer,CancellationToken token,bool localLaunchProfile=false)
+    {
+        if(!Path.IsPathFullyQualified(profile)||!Path.IsPathFullyQualified(archive)||expectedServer==Guid.Empty)
+            throw new ArgumentException("Delivery requires absolute paths and a server identity.");
+        if (await ProfileServer(profile,expectedServer,token) is not Guid server) return 0;
         if(localLaunchProfile)
         {
             await using var bind=database.CreateCommand("""

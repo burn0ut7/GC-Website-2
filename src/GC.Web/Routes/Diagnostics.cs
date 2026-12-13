@@ -119,6 +119,7 @@ internal static class Diagnostics
             database, workerLastSeen, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady,
+            gamePresence = new { status=gateway.PublishedPresence?.Status.ToString(), activity=gateway.PublishedPresence?.Text },
             linkedRoleEvents = new { gateway.Connected, gateway.Changes.WaitingPlayers },
             newGuyColor = (await roles.Lobby(ct)).NewGuyColor?.ToString("X6"),
             playtimeRoles = http.RequestServices.GetRequiredService<PlaytimeRoles>().Latest,

@@ -9,6 +9,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
     ILogger<DiscordRoleGateway> logger) : BackgroundService
 {
     internal SocketGuild? PollGuild { get; private set; }
+    internal GamePresence? PublishedPresence { get; private set; }
     private long liveSince;
     internal GameAdminChanges Changes { get; } = new();
     internal bool Connected => Interlocked.Read(ref liveSince) != 0;
@@ -46,6 +47,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         }
         Task State(bool available)
         {
+            PublishedPresence = null;
             PollGuild = available ? client.GetGuild(guildId) : null;
             Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
             Interlocked.Increment(ref catalogVersion);
@@ -91,7 +93,34 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                 await client.LoginAsync(TokenType.Bot, token);
                 await client.StartAsync();
                 // Discord.Net handles resumable disconnects. Retry terminal disconnects slowly.
-                do { await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken); }
+                do
+                {
+                    if (Connected)
+                    {
+                        var session = Interlocked.Read(ref liveSince);
+                        GamePresence next;
+                        try { next = await GamePresence.Read(db,stoppingToken); }
+                        catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                        {
+                            logger.LogWarning("Game status read failed ({Cause})",e.GetType().Name);
+                            next = GamePresence.Unknown;
+                        }
+                        if (next != PublishedPresence && session == Interlocked.Read(ref liveSince))
+                        {
+                            try
+                            {
+                                await next.Publish(client,PublishedPresence);
+                                if (session == Interlocked.Read(ref liveSince)) PublishedPresence = next;
+                            }
+                            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                            {
+                                PublishedPresence = null;
+                                logger.LogWarning("Discord presence update failed ({Cause})",e.GetType().Name);
+                            }
+                        }
+                    }
+                    await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                }
                 while (client.ConnectionState != ConnectionState.Disconnected);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
