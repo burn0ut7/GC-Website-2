@@ -8,6 +8,7 @@ namespace GC.Web;
 public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider services,
     ILogger<DiscordRoleGateway> logger) : BackgroundService
 {
+    internal SocketGuild? PollGuild { get; private set; }
     private long liveSince;
     internal GameAdminChanges Changes { get; } = new();
     internal bool Connected => Interlocked.Read(ref liveSince) != 0;
@@ -45,6 +46,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         }
         Task State(bool available)
         {
+            PollGuild = available ? client.GetGuild(guildId) : null;
             Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
             Interlocked.Increment(ref catalogVersion);
             if (available) Changes.Invalidate();
@@ -69,6 +71,9 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                 logger.LogWarning("Discord role update could not be saved ({Cause}).", e.GetType().Name);
             }
         }
+        var polls = new DiscordPolls(db, client, guildId, logger, stoppingToken);
+        client.SlashCommandExecuted += polls.Slash;
+        client.MessageCommandExecuted += polls.Menu;
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
         client.GuildUnavailable += g => g.Id == guildId ? State(false) : Task.CompletedTask;
         client.Disconnected += _ => State(false);

@@ -23,6 +23,8 @@ on:
           - check-capture
           - check-session
           - admin-action-channel
+          - check-polls
+          - setup-polls
           - check-developer-permissions
           - update-developer-permissions
       server:
@@ -75,7 +77,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             check-player-status) [[ "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]] ;;
-            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-developer-permissions|update-developer-permissions) ;;
+            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-polls|setup-polls|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -100,6 +102,14 @@ jobs:
           if [[ "$OPERATION" == check-mission-voting ]]; then
             curl -fsS --max-time 45 -H "Authorization: Bearer $token" "$audience/diagnostics/mission-voting" |
               jq -e '., (.firstPage > 0 and .firstPage == .distinctMissions)'
+            exit 0
+          fi
+          if [[ "$OPERATION" == check-polls || "$OPERATION" == setup-polls ]]; then
+            method=GET
+            if [[ "$OPERATION" == setup-polls ]]; then method=POST; fi
+            result=$(curl -sS --max-time 150 -X "$method" -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/polls")
+            jq . <<< "$result"
+            jq -e '.verified' <<< "$result" >/dev/null
             exit 0
           fi
           if [[ "$OPERATION" == *-developer-permissions ]]; then

@@ -215,3 +215,23 @@ the Discord bot cannot perform the operation. Check permissions and role order.
 To exercise the endpoint and role transitions with a mock Discord API, use a new
 empty local PostgreSQL database named gc_role_test and run
 `dotnet run --project scripts/tests/PlaytimeRoles -- "Host=127.0.0.1;Database=gc_role_test;Username=postgres"`.
+
+### Discord poll counts
+
+Use Apps → Count votes on a native Discord poll for a private weighted result.
+Alternatively use `/count messageid:<id> weighted:true ephemeral:true` in the same
+channel. Omitting both switches gives a public breakdown without scores. If the
+bot cannot read the poll by ID, use the message action.
+
+Each selection counts in one group using current roles, in order of precedence
+Admin, Game Moderator, Voter, Member. Staff and Member IDs follow the legacy
+GC count command. Voter uses the role managed by website playtime sync. Each
+Admin vote earns one point. Strict majorities of the Game Moderator and Voter
+selections each earn one additional point. Members are informational.
+Multi-select ballots count once per selected answer. Ties and zero scores do
+not produce a winner.
+
+Run GC site operations with `setup-polls` to register both guild commands and
+grant Developer view, history, send and application command access to polls.
+Use `check-polls` to verify without edits. Both try counting a recent readable
+poll without posting results. A null answers field means none was available.

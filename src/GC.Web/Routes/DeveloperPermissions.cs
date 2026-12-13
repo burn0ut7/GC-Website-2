@@ -1,3 +1,4 @@
+using Discord;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -32,6 +33,71 @@ internal static class DeveloperPermissions
         return permissions;
     }
 
+    internal static async Task<IResult> Polls(HttpContext http, IConfiguration config, IHttpClientFactory clients,
+        DiscordRoleGateway gateway, IServiceProvider services, CancellationToken ct)
+    {
+        var guild=gateway.PollGuild;
+        if (guild?.Id.ToString()!=Guild || config["Discord:GuildId"]!=Guild)
+            return Results.Conflict(new {error="Production Discord gateway unavailable."});
+        var pin=config["Discord:DeveloperRoleId"];
+        var roles=guild.Roles.Where(r=>!r.IsManaged && r.Name.Trim().Equals("Developer",StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(pin)||r.Id.ToString()==pin)).ToArray();
+        var rooms=guild.TextChannels.Where(c=>Regex.IsMatch(c.Name,@"^[^\p{L}\p{N}]*polls?[^\p{L}\p{N}]*$",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)).ToArray();
+        if (roles.Length!=1 || rooms.Length!=1)
+            return Results.Conflict(new {error="Cannot uniquely resolve Developer or polls.",roles=roles.Length,
+                channels=guild.Channels.Where(c=>c.Name.Contains("poll",StringComparison.OrdinalIgnoreCase)).Select(c=>c.Name)});
+        var room=rooms[0];
+        var role=roles[0];
+        var id=role.Id.ToString();
+        using var client=clients.CreateClient("discord-aar");
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
+        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString("Developer access to polls"));
+        var path=$"channels/{room.Id}";
+        var before=await client.GetFromJsonAsync<JsonElement>(path,ct);
+        var rule=Override(before,id);
+        const ulong access=Announce | (1UL<<16) | (1UL<<31);
+        var baseline=role.Permissions.RawValue | guild.EveryoneRole.Permissions.RawValue;
+        var missing=access & ~ChannelPermissions(baseline,before,id);
+        if (HttpMethods.IsPost(http.Request.Method))
+        {
+            if (missing!=0)
+            {
+                using var edit=await client.PutAsJsonAsync($"{path}/permissions/{id}",new {type=0,
+                    allow=(Bits(rule,"allow")|missing).ToString(),deny=(Bits(rule,"deny")&~missing).ToString()},ct);
+                if (!edit.IsSuccessStatusCode) return Results.Conflict(new {error="Discord denied polls access update.",edit.StatusCode});
+            }
+            foreach (var command in DiscordPolls.Commands()) await guild.CreateApplicationCommandAsync(command);
+        }
+        var live=await client.GetFromJsonAsync<JsonElement>(path,ct);
+        var after=Override(live,id);
+        var preserved=(Bits(after,"allow") & ~missing)==(Bits(rule,"allow") & ~missing)
+            && (Bits(after,"deny") & ~missing)==(Bits(rule,"deny") & ~missing);
+        var developerAccess=(ChannelPermissions(baseline,live,id)&access)==access;
+        var commands=await guild.GetApplicationCommandsAsync();
+        var registered=commands.Any(c=>c.Name=="count") && commands.Any(c=>c.Name==DiscordPolls.Action);
+        var db=services.GetRequiredService<Npgsql.NpgsqlDataSource>();
+        string? error=null;
+        int? answers=null;
+        try
+        {
+            await DiscordPolls.Resolve(db,guild,ct);
+            var messages=await room.GetMessagesAsync(100).FlattenAsync();
+            var poll=messages.OfType<IUserMessage>().FirstOrDefault(m=>m.Poll!=null);
+            if (poll!=null)
+            {
+                var rows=await DiscordPolls.Count(db,guild,poll,ct);
+                _=DiscordPolls.Format(rows,true);
+                answers=rows.Count;
+            }
+        }
+        catch (DiscordPolls.PollError e) { error=e.Message; }
+        catch (Exception e) { error=e.GetType().Name; }
+        return Results.Ok(new {channel=room.Name,developerAccess,preserved,registered,answers,error,
+            roleMatches=guild.Roles.Where(r=>Regex.IsMatch(r.Name,@"^(admin|game moderator|arma gm|member|voter)s?$",RegexOptions.IgnoreCase))
+                .Select(r=>new {r.Name,id=r.Id.ToString()}),
+            verified=developerAccess && preserved && registered && error==null});
+    }
     internal static async Task<IResult> Run(HttpContext http, IConfiguration config, IHttpClientFactory clients, CancellationToken ct)
     {
         if (config["Discord:GuildId"]!=Guild || string.IsNullOrWhiteSpace(config["Discord:BotToken"]))
