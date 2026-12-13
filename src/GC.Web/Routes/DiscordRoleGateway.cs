@@ -107,6 +107,18 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         client.UserLeft += (g,u) => Save(g.Id, u.Id, false, [], null, null);
         client.GuildMemberUpdated += (_,u) => Save(u.Guild.Id, u.Id, true,
             ((IGuildUser)u).RoleIds, u.Nickname, u.GlobalName ?? u.Username);
+        // A partial cache could make a shared nickname appear unique. Request only
+        // the GC guild, outside the gateway event handler that processes chunks.
+        async Task DownloadChatMembers(SocketGuild guild)
+        {
+            try { await guild.DownloadUsersAsync(); }
+            catch (Exception e)
+            {
+                logger.LogWarning("Game chat member download failed ({Cause})",e.GetType().Name);
+            }
+        }
+        Task download=Task.CompletedTask;
+        var nextDownload=DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -118,6 +130,12 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                 {
                     if (Connected)
                     {
+                        if (chat.ContentEnabled && PollGuild is {Id:GameChat.Guild,HasAllMembers:false} guild &&
+                            download.IsCompleted && DateTime.UtcNow>=nextDownload)
+                        {
+                            nextDownload=DateTime.UtcNow.AddMinutes(2);
+                            download=DownloadChatMembers(guild);
+                        }
                         var session = Interlocked.Read(ref liveSince);
                         GamePresence next;
                         try { next = await GamePresence.Read(db,stoppingToken); }

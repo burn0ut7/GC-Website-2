@@ -23,7 +23,10 @@ internal sealed class GameChat
     const ulong Post=(1UL<<11)|(1UL<<35)|(1UL<<36)|(1UL<<38);
     internal sealed record Line(string Name,string Text,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWriting)]
-        string? SteamId=null);
+        string? SteamId=null)
+    {
+        [JsonIgnore] internal string[]? MentionIds { get; init; }
+    }
     internal sealed record Request(Guid Session,Guid Batch,Line[] Messages);
     internal sealed record Reply(Guid Batch,Line[] Messages);
 
@@ -34,6 +37,7 @@ internal sealed class GameChat
     Reply? last;
     Guid sendingSession, sendingBatch;
     int nextLine;
+    volatile string? lastAvatarStatus;
     DateTime seen;
     ulong newest;
     ulong lastDelivered;
@@ -147,7 +151,11 @@ internal sealed class GameChat
         }
         var hook=room!=null && CanHook() ? await FindHook(room,HttpMethods.IsPost(http.Request.Method),ct) : null;
         var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
-        bool? probe=null,linkedAvatar=null,authorAndText=null,avatarAccepted=null,avatarVisible=null;
+        var directory=GameChatMentions.FromGuild(guild);
+        // Dry-run a real name without sending or disclosing any member's identity.
+        bool mentionsReady=directory!=null && guild.Users.Where(u=>!u.IsBot).Any(u=>
+            Format(new("Test","@"+u.Username),directory).MentionIds is [var id] && id==u.Id.ToString());
+        bool? probe=null,linkedAvatar=null,authorAndText=null,avatarAccepted=null,avatarVisible=null,mentionVerified=null;
         if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]=="true" && hook!=null && room!=null)
         {
             // Check a link privately. Never use a player's photo on a synthetic post.
@@ -158,7 +166,10 @@ internal sealed class GameChat
                 """);
             if (await sample.ExecuteScalarAsync(ct) is string steam)
                 linkedAvatar=await Avatar(steam,db,gateway,ct)!=null;
-            var example=Format(new("GC Relay Test","Temporary game chat avatar test."));
+            // The live probe can only mention our own bot, never a human or a role.
+            var testNames=new GameChatMentions();
+            testNames.Add(guild.CurrentUser.Id,"RelayTest");
+            var example=Format(new("GC Relay Test","Temporary game chat mention test for @RelayTest."),testNames);
             var avatar=guild.CurrentUser.GetAvatarUrl(ImageFormat.Png,128)?.Split('?')[0]
                 ?? guild.IconUrl?.Split('?')[0] ?? guild.CurrentUser.GetDefaultAvatarUrl();
             var result=await PostLine(clients,hook,example,ct,avatar);
@@ -174,7 +185,8 @@ internal sealed class GameChat
                     var message=await ((IMessageChannel)room).GetMessageAsync(result.Id,CacheMode.AllowDownload,new RequestOptions {CancelToken=ct});
                     avatarVisible=message?.Author.Id==hook.Id && !string.IsNullOrEmpty(message.Author.AvatarId);
                 }
-                probe=result.Matched && result.UsedAvatar && avatarVisible==true;
+                mentionVerified=result.MentionsMatched && example.MentionIds is [var recipient] && recipient==guild.CurrentUser.Id.ToString();
+                probe=result.Matched && result.UsedAvatar && avatarVisible==true && mentionVerified==true;
             }
             finally { await room.DeleteMessageAsync(result.Id); }
         }
@@ -185,6 +197,7 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,serverOffline=presence==GamePresence.Offline,
+            mentionsReady,mentionVerified,chat.lastAvatarStatus,
             canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
     }
@@ -303,12 +316,12 @@ internal sealed class GameChat
         return hooks is [var hook] && Owned(hook) ? hook : null;
     }
 
-    internal static Line Format(Line line)
+    internal static Line Format(Line line,GameChatMentions? directory=null)
     {
         var name=Clean(line.Name,79);
-        var text=Clean(line.Text,300);
-        return new(name.Length==0 ? "GC Player" : name,Discord.Format.Sanitize(text).Replace("@","@\u200b"),
-            SteamAccounts.ValidId(line.SteamId) ? line.SteamId : null);
+        var (text,users)=GameChatMentions.Render(Clean(line.Text,300),directory);
+        return new(name.Length==0 ? "GC Player" : name,text,
+            SteamAccounts.ValidId(line.SteamId) ? line.SteamId : null) { MentionIds=users };
     }
 
     static Task<string?> Avatar(string? steam,NpgsqlDataSource db,DiscordRoleGateway gateway,CancellationToken ct)
@@ -337,14 +350,15 @@ internal sealed class GameChat
     internal static object Payload(Line line,string? avatar=null)
     {
         var post=new Dictionary<string,object> {
-            ["username"]=line.Name,["content"]=line.Text,["allowed_mentions"]=new {parse=Array.Empty<string>()},
+            ["username"]=line.Name,["content"]=line.Text,
+            ["allowed_mentions"]=new {parse=Array.Empty<string>(),users=line.MentionIds ?? [],roles=Array.Empty<string>()},
             ["flags"]=(int)MessageFlags.SuppressEmbeds
         };
         if (avatar!=null) post["avatar_url"]=avatar;
         return post;
     }
 
-    static async Task<(ulong Id,bool Matched,bool HasAvatar,bool UsedAvatar)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
+    static async Task<(ulong Id,bool Matched,bool HasAvatar,bool UsedAvatar,bool MentionsMatched)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
     {
         using var client=clients.CreateClient("game-chat-webhook");
         var path=$"webhooks/{hook.Id}/{hook.Token}?wait=true";
@@ -361,10 +375,14 @@ internal sealed class GameChat
             message.GetProperty("author").GetProperty("username").GetString()==line.Name &&
             message.GetProperty("content").GetString()==line.Text,
             message.GetProperty("author").TryGetProperty("avatar",out var image) && !string.IsNullOrEmpty(image.GetString()),
-            avatar!=null);
+            avatar!=null,
+            message.TryGetProperty("mentions",out var mentions) &&
+            mentions.EnumerateArray().Select(m=>m.GetProperty("id").GetString()).ToHashSet().SetEquals(line.MentionIds ?? []) &&
+            message.GetProperty("mention_roles").GetArrayLength()==0 && !message.GetProperty("mention_everyone").GetBoolean());
     }
 
-    internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct)
+    internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct,
+        Func<GameChatMentions?>? members=null)
     {
         await sending.WaitAsync(ct);
         try
@@ -382,9 +400,10 @@ internal sealed class GameChat
                 sendingBatch=request.Batch;
                 nextLine=0;
             }
+            var directory=request.Messages.Any(m=>m.Text?.Contains('@')==true) ? members?.Invoke() : null;
             for (;nextLine<request.Messages.Length;nextLine++)
             {
-                var line=Format(request.Messages[nextLine]);
+                var line=Format(request.Messages[nextLine],directory);
                 if (line.Text.Length>0) await send(line);
             }
             lock(sync)
@@ -425,8 +444,10 @@ internal sealed class GameChat
         {
             hook ??= await FindHook(room,false,ct) ?? throw new InvalidOperationException("Game chat webhook unavailable.");
             var avatar=await Avatar(line.SteamId,http.RequestServices.GetRequiredService<NpgsqlDataSource>(),gateway,ct);
-            await PostLine(http.RequestServices.GetRequiredService<IHttpClientFactory>(),hook,line,ct,avatar);
+            var sent=await PostLine(http.RequestServices.GetRequiredService<IHttpClientFactory>(),hook,line,ct,avatar);
+            lastAvatarStatus=line.SteamId==null ? "no_steam_id" : avatar==null ? "unresolved" :
+                !sent.UsedAvatar ? "image_rejected" : sent.HasAvatar ? "confirmed" : "image_unconfirmed";
         }
-        return Results.Ok(await Exchange(request,Send,DateTime.UtcNow,ct));
+        return Results.Ok(await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild)));
     }
 }
