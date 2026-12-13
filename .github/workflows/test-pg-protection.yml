@@ -1,0 +1,42 @@
+name: Windows PostgreSQL application protection test
+on:
+  push:
+    branches: [codex/postgres-protection]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $env:GC_WEBSITE_DATA = Join-Path $env:RUNNER_TEMP 'GC website'
+          . ./scripts/Local-Database.ps1
+          $bin = Install-PortablePostgres
+          $path = Join-Path $bin 'postgres.exe'
+          $other = Join-Path $env:ProgramFiles 'PostgreSQL\17\bin\postgres.exe'
+          function Show-Policy {
+            foreach ($item in $path,$other,'postgres.exe') {
+              Write-Host "Policy for $item"
+              Get-ProcessMitigation -Name $item | ForEach-Object { $_.ProcessName; $_.DynamicCode | Format-List * }
+            }
+          }
+          Show-Policy
+          Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
+          Show-Policy
+          Test-PostgresRuntime $bin $env:GC_WEBSITE_DATA
+          $test = Start-Process powershell.exe -ArgumentList ('-NoProfile -File "./scripts/tests/Test-PostgresStartup.ps1" -Bin "' + $bin + '"') -NoNewWindow -PassThru
+          for ($i=0;$i -lt 60 -and !$test.HasExited;$i++) {
+            $server = Get-Process postgres -ErrorAction SilentlyContinue | Where-Object Path -eq $path | Select-Object -First 1
+            if ($server) {
+              $policy = (Get-ProcessMitigation -Id $server.Id -ErrorAction SilentlyContinue).DynamicCode
+              if ($policy) { $policy | Format-List *; break }
+            }
+            Start-Sleep -Milliseconds 250
+          }
+          $test.WaitForExit()
+          if ($test.ExitCode -or $policy.BlockDynamicCode -ne 'ON') { throw 'Process check failed' }
+          Set-ProcessMitigation -Name $path -Remove -Enable BlockDynamicCode
+          Show-Policy
