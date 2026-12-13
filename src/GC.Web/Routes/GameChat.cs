@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Discord;
+using Discord.Rest;
 using Discord.WebSocket;
 using Npgsql;
 
@@ -14,7 +15,9 @@ internal sealed class GameChat
     const string Name="game-chat";
     const string Topic="Live link to GC Lobby Global chat. Your Discord display name and text are shared in-game with players who can use Global.";
     const ulong Read=(1UL<<10)|(1UL<<16), Access=Read|(1UL<<11);
-    const ulong BotAccess=Access|(1UL<<13); // Manage Messages only in game-chat.
+    const ulong BotAccess=Access|(1UL<<13);
+    const ulong RelayAccess=BotAccess|(ulong)ChannelPermission.ManageWebhooks;
+    const string HookName="GC Lobby Global";
     const ulong Post=(1UL<<11)|(1UL<<35)|(1UL<<36)|(1UL<<38);
     internal sealed record Line(string Name,string Text);
     internal sealed record Request(Guid Session,Guid Batch,Line[] Messages);
@@ -25,6 +28,8 @@ internal sealed class GameChat
     readonly SemaphoreSlim sending=new(1,1);
     Guid session;
     Reply? last;
+    Guid sendingSession, sendingBatch;
+    int nextLine;
     DateTime seen;
     ulong newest;
     ulong lastDelivered;
@@ -47,7 +52,7 @@ internal sealed class GameChat
         return roles.Any(o=>o.TargetType==PermissionTarget.Role && o.TargetId==Guild && o.Permissions.DenyValue==Post && o.Permissions.AllowValue==Read)
             && roles.Any(o=>o.TargetType==PermissionTarget.Role && o.TargetId==Member && o.Permissions.AllowValue==Access && o.Permissions.DenyValue==0)
             && roles.Any(o=>o.TargetType==PermissionTarget.User && o.TargetId==c.Guild.CurrentUser.Id
-                && o.Permissions.AllowValue is Access or BotAccess && o.Permissions.DenyValue==0);
+                && o.Permissions.AllowValue is Access or BotAccess or RelayAccess && o.Permissions.DenyValue==0);
     }
 
     static SocketTextChannel? Channel(SocketGuild? guild)
@@ -105,7 +110,7 @@ internal sealed class GameChat
                 var rules=new[] {
                     new {id=Guild.ToString(),type=0,allow=Read.ToString(),deny=Post.ToString()},
                     new {id=Member.ToString(),type=0,allow=Access.ToString(),deny="0"},
-                    new {id=guild.CurrentUser.Id.ToString(),type=1,allow=BotAccess.ToString(),deny="0"}
+                    new {id=guild.CurrentUser.Id.ToString(),type=1,allow=RelayAccess.ToString(),deny="0"}
                 };
                 using var response=await client.PostAsJsonAsync($"guilds/{Guild}/channels",
                     new {name=Name,type=0,topic=Topic,parent_id=category.Id.ToString(),position=general.Position+1,
@@ -116,12 +121,13 @@ internal sealed class GameChat
         }
         var room=Channel(guild);
         bool CanRemove()=>Channel(guild) is {} channel && guild.CurrentUser.GetPermissions(channel).ManageMessages;
-        if (room!=null && HttpMethods.IsPost(http.Request.Method) && !CanRemove())
+        bool CanHook()=>Channel(guild) is {} channel && guild.CurrentUser.GetPermissions(channel).ManageWebhooks;
+        if (room!=null && HttpMethods.IsPost(http.Request.Method) && (!CanRemove() || !CanHook()))
         {
             using var edit=await client.PutAsJsonAsync($"channels/{room.Id}/permissions/{guild.CurrentUser.Id}",
-                new {type=1,allow=BotAccess.ToString(),deny="0"},ct);
-            if (!edit.IsSuccessStatusCode) return Results.Conflict(new {error="Cannot manage game-chat messages",edit.StatusCode});
-            for (int i=0;i<20 && !CanRemove();i++) await Task.Delay(250,ct);
+                new {type=1,allow=RelayAccess.ToString(),deny="0"},ct);
+            if (!edit.IsSuccessStatusCode) return Results.Conflict(new {error="Cannot manage game-chat webhook",edit.StatusCode});
+            for (int i=0;i<20 && (!CanRemove() || !CanHook());i++) await Task.Delay(250,ct);
         }
         var order=await ReadOrder();
         var anchor=general.Id.ToString();
@@ -135,6 +141,15 @@ internal sealed class GameChat
             if (!move.IsSuccessStatusCode) return Results.Conflict(new {error="Channel move failed",move.StatusCode});
             order=await ReadOrder();
         }
+        var hook=room!=null && CanHook() ? await FindHook(room,HttpMethods.IsPost(http.Request.Method),ct) : null;
+        bool? probe=null;
+        if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]=="true" && hook!=null && room!=null)
+        {
+            var example=Format(new("GC Relay Test","Temporary game chat relay test."));
+            var result=await PostLine(clients,hook,example,ct);
+            await room.DeleteMessageAsync(result.Id);
+            probe=result.Matched;
+        }
         var presence=await GamePresence.Read(http.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct);
         bool active;
         lock(chat.sync) active=DateTime.UtcNow-chat.seen<TimeSpan.FromSeconds(10);
@@ -142,7 +157,8 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,serverOffline=presence==GamePresence.Offline,
-            canRemove=CanRemove(),verified=Placed() && chat.ContentEnabled && CanRemove()});
+            canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,
+            verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
     }
 
     internal static string Clean(string? raw,int limit)
@@ -243,14 +259,49 @@ internal sealed class GameChat
         }
     }
 
-    internal static string Format(Line[] lines)
+    static async Task<RestWebhook?> FindHook(SocketTextChannel room,bool create,CancellationToken ct)
     {
-        static string Plain(string value) => Discord.Format.Sanitize(value).Replace("@","@\u200b");
-        return string.Join("\n",lines.Where(x=>!string.IsNullOrWhiteSpace(x.Text))
-            .Select(x=>$"**{Plain(Clean(x.Name,48))}** · {Plain(Clean(x.Text,300))}"));
+        if (Channel(room.Guild)?.Id!=room.Id) return null;
+        var options=new RequestOptions { CancelToken=ct };
+        bool Owned(RestWebhook h)=>h.Type==WebhookType.Incoming && h.Name==HookName &&
+            h.GuildId==Guild && h.ChannelId==room.Id && h.Creator?.Id==room.Guild.CurrentUser.Id &&
+            !string.IsNullOrEmpty(h.Token);
+        var hooks=(await room.GetWebhooksAsync(options)).Where(h=>h.Name==HookName).ToArray();
+        if (hooks.Length==0 && create)
+        {
+            await room.CreateWebhookAsync(HookName,options:options);
+            return await FindHook(room,false,ct);
+        }
+        return hooks is [var hook] && Owned(hook) ? hook : null;
     }
 
-    internal async Task<Reply> Exchange(Request request,Func<string,Task> send,DateTime now,CancellationToken ct)
+    internal static Line Format(Line line)
+    {
+        var name=Clean(line.Name,79);
+        var text=Clean(line.Text,300);
+        return new(name.Length==0 ? "GC Player" : name,Discord.Format.Sanitize(text).Replace("@","@\u200b"));
+    }
+
+    internal static object Payload(Line line)=>new {
+        username=line.Name,content=line.Text,allowed_mentions=new {parse=Array.Empty<string>()},
+        flags=(int)MessageFlags.SuppressEmbeds
+    };
+
+    static async Task<(ulong Id,bool Matched)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct)
+    {
+        using var client=clients.CreateClient("game-chat-webhook");
+        using var response=await client.PostAsJsonAsync($"webhooks/{hook.Id}/{hook.Token}?wait=true",Payload(line),ct);
+        response.EnsureSuccessStatusCode();
+        var message=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        if (message.GetProperty("channel_id").GetString()!=hook.ChannelId.ToString() ||
+            message.GetProperty("webhook_id").GetString()!=hook.Id.ToString())
+            throw new InvalidOperationException("Unexpected game chat webhook response.");
+        return (ulong.Parse(message.GetProperty("id").GetString()!),
+            message.GetProperty("author").GetProperty("username").GetString()==line.Name &&
+            message.GetProperty("content").GetString()==line.Text);
+    }
+
+    internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct)
     {
         await sending.WaitAsync(ct);
         try
@@ -260,8 +311,19 @@ internal sealed class GameChat
                 if(session!=request.Session || now-seen>TimeSpan.FromSeconds(10)) inbox.Clear();
                 if(session==request.Session && last?.Batch==request.Batch) return last;
             }
-            var text=Format(request.Messages);
-            if(text.Length>0) await send(text);
+            // Lobby retries the same batch after a failed request. Resume after
+            // each confirmed Discord post even if the second player hit a limit.
+            if (sendingSession!=request.Session || sendingBatch!=request.Batch)
+            {
+                sendingSession=request.Session;
+                sendingBatch=request.Batch;
+                nextLine=0;
+            }
+            for (;nextLine<request.Messages.Length;nextLine++)
+            {
+                var line=Format(request.Messages[nextLine]);
+                if (line.Text.Length>0) await send(line);
+            }
             lock(sync)
             {
                 seen=now;
@@ -295,7 +357,12 @@ internal sealed class GameChat
             request.Messages.Length>2 || request.Messages.Any(x=>x==null || string.IsNullOrWhiteSpace(x.Name)))
             return Results.BadRequest();
         http.Response.Headers.CacheControl="no-store";
-        return Results.Ok(await Exchange(request,text=>room.SendMessageAsync(text,allowedMentions:AllowedMentions.None,
-            flags:MessageFlags.SuppressEmbeds,options:new RequestOptions {CancelToken=ct}),DateTime.UtcNow,ct));
+        RestWebhook? hook=null;
+        async Task Send(Line line)
+        {
+            hook ??= await FindHook(room,false,ct) ?? throw new InvalidOperationException("Game chat webhook unavailable.");
+            await PostLine(http.RequestServices.GetRequiredService<IHttpClientFactory>(),hook,line,ct);
+        }
+        return Results.Ok(await Exchange(request,Send,DateTime.UtcNow,ct));
     }
 }

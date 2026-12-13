@@ -4,8 +4,8 @@ using static GC.Web.GameChat;
 var chat=new GameChat();
 var now=DateTime.UtcNow;
 var session=Guid.NewGuid();
-var sent=new List<string>();
-Task Send(string text) { sent.Add(text); return Task.CompletedTask; }
+var sent=new List<Line>();
+Task Send(Line text) { sent.Add(text); return Task.CompletedTask; }
 void Check(bool result) { if(!result) throw new Exception("Chat invariant failed"); }
 Task<Reply> Poll() => chat.Exchange(new(session,Guid.NewGuid(),[]),Send,now,default);
 void Receive(ulong id) => chat.Enqueue(id,now,new("Alice","Hello\n<test>"),now);
@@ -16,7 +16,7 @@ Receive(2);
 var batch=new Request(session,Guid.NewGuid(),[new("Bob","@everyone <@123>")]);
 var response=await chat.Exchange(batch,Send,now,default);
 Check(response.Messages is [{Name:"Alice",Text:"Hello ‹test›"}]);
-Check(sent.Count==1 && !sent[0].Contains("@everyone") && !sent[0].Contains("<@"));
+Check(sent.Count==1 && sent[0].Name=="Bob" && !sent[0].Text.Contains("@everyone") && !sent[0].Text.Contains("<@"));
 Check(await chat.Exchange(batch,Send,now,default)==response && sent.Count==1);
 Check((await Poll()).Messages.Length==0);
 Receive(3);
@@ -27,7 +27,21 @@ now=now.AddSeconds(12);
 Check((await Poll()).Messages.Length==0);
 for(ulong i=5;i<45;i++) Receive(i);
 Check((await Poll()).Messages.Length==4);
-Check(Format([new(new string('*',48),new string('*',300)),new(new string('_',48),new string('_',300))]).Length<=2000);
+Check(Format(new(new string('*',48),new string('*',300))).Text.Length<=2000);
+var pair=new Request(session,Guid.NewGuid(),[new("Gray","hello"),new("Jane","hi")]);
+try
+{
+    await chat.Exchange(pair,x=>x.Name=="Jane" ? throw new HttpRequestException() : Send(x),now,default);
+    throw new Exception("Expected second post to fail");
+}
+catch(HttpRequestException) {}
+await chat.Exchange(pair,Send,now,default);
+await chat.Exchange(pair,Send,now,default);
+Check(sent.Skip(1).SequenceEqual(pair.Messages));
+var post=System.Text.Json.JsonSerializer.SerializeToElement(Payload(sent[1]));
+Check(post.GetProperty("username").GetString()=="Gray" && post.GetProperty("content").GetString()=="hello");
+Check(post.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0);
+Console.WriteLine("Separate webhook authors, plain message body and partial batch retry passed.");
 Console.WriteLine("Game chat direction, retries, expiry, sessions, bounds and escaping passed.");
 var order=Order([new("3",5),new("1",5),new("2",5),new("4",10)],"1","3");
 Check(order.Select(c=>c.Id).SequenceEqual(["1","3","2","4"]));

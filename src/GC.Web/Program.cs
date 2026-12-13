@@ -93,12 +93,17 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddSingleton<AarReplayPosts>();
     builder.Services.AddHostedService(sp=>sp.GetRequiredService<AarReplayPosts>());
     builder.Services.AddHostedService<AdminActionFeed>();
-    builder.Services.AddHttpClient("discord-aar", client =>
+    static void ConfigureDiscord(HttpClient client)
     {
         client.BaseAddress = new Uri("https://discord.com/api/v10/");
         client.Timeout = TimeSpan.FromSeconds(8);
         client.DefaultRequestHeaders.UserAgent.ParseAdd("DiscordBot (https://new.globalconflicts.net, 1.0)");
-    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    }
+    builder.Services.AddHttpClient("discord-aar", ConfigureDiscord)
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    // Discord includes the webhook secret in the request path.
+    builder.Services.AddHttpClient("game-chat-webhook", ConfigureDiscord).RemoveAllLoggers()
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<WebsitePageErrors>();
