@@ -8,6 +8,62 @@ const spawn = {sequence:1, type:"spawn", timeMs:0, data:{entity:"v", kind:"vehic
   position:[0,0,0], anglesDegrees:[0,90,0], faction:"CIV", prefab:"M1025.et"}};
 const at = (model, time) => actorAt(model, model.actors.get("v"), time);
 
+const engine = (sequence,timeMs,engineOn) => ({sequence,timeMs,type:"engine-state",data:{entity:"v",engineOn}});
+
+test("engine time advances only between transitions across pages, stops, and backward seeks", () => {
+  const model=buildModel([{...spawn,data:{...spawn.data,engineOn:false}},engine(2,150,true)]);
+  assert.equal(at(model,100).engineOn,false);
+  assert.equal(at(model,150).engineOn,true);
+  assert.equal(at(model,650).engineMs,500);
+  appendRecords(model,[engine(3,1150,false),engine(4,5150,true)]);
+  assert.equal(at(model,1150).engineOn,false);
+  assert.equal(at(model,5150).engineMs,1000);
+  assert.equal(at(model,5650).engineMs,1500);
+  assert.equal(at(model,5650).engineMs,1500);
+  assert.equal(at(model,4000).engineMs,1000);
+  assert.equal(at(model,650).engineMs,500);
+  assert.equal(model.events.length,0);
+  assert.equal(model.actors.get("v").positions.length,1);
+});
+
+test("running at spawn is supported, motion alone never implies engine state", () => {
+  const moving={...spawn,data:{...spawn.data,velocity:[20,0,0]}};
+  assert.equal(at(buildModel([moving]),5000).engineOn,null);
+  const model=buildModel([{...moving,data:{...moving.data,engineOn:true}}]);
+  assert.equal(at(model,5000).engineMs,5000);
+  appendRecords(model,[{sequence:3,type:"state",timeMs:6000,data:{entity:"v",position:[1,2,3]}}]);
+  assert.equal(at(model,7000).engineOn,null);
+  appendRecords(model,[engine(4,8000,true),{sequence:5,type:"death",timeMs:9000,data:{entity:"v"}}]);
+  assert.equal(at(model,8100).engineOn,true);
+  assert.equal(at(model,9100).engineOn,null);
+});
+
+test("only the rotor changes heading, only running ground vehicles emit exhaust", t => {
+  if (!globalThis.Path2D) {
+    globalThis.Path2D = class {};
+    t.after(() => { delete globalThis.Path2D; });
+  }
+  function render(shape,on,elapsed) {
+    const angles=[],puffs=[];
+    const ctx=new Proxy({globalAlpha:1,rotate:r=>angles.push(r),arc:(...args)=>puffs.push(args)},
+      {get:(obj,key)=>obj[key]??(()=>{})});
+    drawVehicle(ctx,[0,0],90,"#abc",{shape},[0],on,elapsed);
+    return {angles,puffs};
+  }
+  for (const shape of ["helicopter","littlebird","cobra","apache","hind"]) {
+    const a=render(shape,true,500), b=render(shape,true,1000);
+    assert.equal(a.puffs.length,0);
+    assert.equal(a.angles[0],Math.PI/2);
+    assert.equal(a.angles.at(-1),-Math.PI/2);
+    assert.notDeepEqual(a.angles,b.angles);
+    assert.deepEqual(b.angles,render(shape,false,1000).angles);
+  }
+  assert.equal(render("humvee",false,500).puffs.length,0);
+  assert.equal(render("humvee",true,500).puffs.length,2);
+  assert.notDeepEqual(render("humvee",true,500).puffs,render("humvee",true,1000).puffs);
+  assert.equal(render("turret",true,500).puffs.length,0);
+});
+
 test("living occupants override the vehicle faction until exit or death, including on rewind", () => {
   const model = buildModel([spawn,
     {sequence:2,type:"spawn",timeMs:0,data:{entity:"p",kind:"player",faction:"US"}},

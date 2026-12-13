@@ -187,6 +187,14 @@ export function appendRecords(model, rows) {
     const previousVehicle = row.type === "seat" && actor?.states.at(-1)?.data.vehicle;
     if (actor) {
       if (row.type === "turret-state") (actor.turrets ??= []).push(row);
+      if (actor.kind === "vehicle" && (row.type === "spawn" || row.type === "engine-state") &&
+          typeof d.engineOn === "boolean") {
+        // Integrate once per change so the rotor can stop in place and seek in either direction.
+        const changes = actor.engines ??= [];
+        const last = changes.at(-1);
+        const elapsed = last ? last.elapsed + (last.on ? row.timeMs - last.timeMs : 0) : 0;
+        changes.push({ timeMs: row.timeMs, on: d.engineOn, elapsed });
+      }
       if (d.vehicle && actor.kind !== "vehicle") {
         if (!model.riders.has(d.vehicle)) model.riders.set(d.vehicle, new Set());
         model.riders.get(d.vehicle).add(actor);
@@ -326,12 +334,17 @@ export function actorAt(
     data.kind === "vehicle" ? "vehicle" : wasPlayer ? "player" : "ai";
   const vehicle = data.vehicle && actor.kind !== "vehicle" ? model.actors.get(data.vehicle) : null;
   const carrier = vehicle?.kind === "vehicle" ? actorAt(model, vehicle, time, interpolate) : null;
+  const engine = actor.engines?.[latest(actor.engines, time)];
+  const known = engine && !dead && !despawn && !gap &&
+    !model.gaps.some(g => g.data.untilMs > engine.timeMs && g.data.untilMs <= time);
   return {
     id: actor.id,
     carrier,
     data,
     position: carrier?.position ?? p,
     heading: facing,
+    engineOn: known ? engine.on : null,
+    engineMs: known ? engine.elapsed + (engine.on ? time - engine.timeMs : 0) : 0,
     status,
     dead,
     kind,

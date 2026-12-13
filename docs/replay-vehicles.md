@@ -22,3 +22,9 @@ This audit covers 413 distinct vehicle-related prefab references in GC Missions 
 The most common known faction among living occupants determines the vehicle color and faction filter. Ties use the first matching rider in recording order. Empty vehicles use their own recorded faction.
 
 GC Lobby main d4727d5 already emits replacement turret-state snapshots. The viewer uses world direction, matches mounts by manager, slot and seat, and interpolates the shortest turn between continuous observations up to one second apart. Mount offsets are symbolic. The viewer omits the direction indicator when a recording lacks valid observations.
+
+## Engine activity
+
+GC Lobby includes a boolean `engineOn` in the existing vehicle spawn record when a vehicle controller is available. Each subsequent native start or stop produces one `engine-state` record with the same recording-local `entity` and the new `engineOn` value. These records use the session clock and stay out of the activity feed. There is no engine heartbeat, RPM stream or rotor telemetry.
+
+The viewer adds up running time at each transition. It uses the replay clock to turn the rotor behind the fuselage or draw two fading exhaust puffs behind a motor vehicle. Animation speed is illustrative. Pause, seek, and video export use the same calculation. A stopped rotor holds its last angle. Select the vehicle to see Engine on or Engine off. Older recordings and vehicles without a controller have no engine indication. After missing telemetry, the viewer waits for a known state before resuming the effect.

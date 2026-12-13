@@ -91,7 +91,31 @@ function paint(ctx, d, color, edge = 0) {
   ctx.fill(path);
 }
 
-export function drawVehicle(ctx, point, heading, color, icon, turrets) {
+// Tail offsets in the same local coordinates as the silhouettes. Only draw
+// motor vehicles with an exhaust cue. No particles or timers survive a frame.
+const exhaust = {
+  bmp:14, bmp2:14, bradley:12, carrier:11, abrams:15, tank:14,
+  apc:16, lav:14, scout:12, humvee:11, car:10, truck:15, bike:11, boat:15,
+};
+
+function drawExhaust(ctx, tail, engineMs) {
+  ctx.save();
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = "#e5e9e7";
+  ctx.strokeStyle = "#344046";
+  ctx.lineWidth = .9;
+  for (let i = 0; i < 2; i++) {
+    const age = (engineMs / 1900 + i * .5) % 1;
+    ctx.globalAlpha = alpha * .62 * (1 - age);
+    ctx.beginPath();
+    ctx.arc(-2 - age * 2, tail + 1 + age * 10, 1.6 + age * 2, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawVehicle(ctx, point, heading, color, icon, turrets, engineOn = false, engineMs = 0) {
   const shape = vehicleShape(icon);
   const [body, inset] = artwork[shape] ?? artwork.vehicle;
   const radians = Math.PI / 180;
@@ -104,12 +128,16 @@ export function drawVehicle(ctx, point, heading, color, icon, turrets) {
     ctx.save();
     ctx.translate(0,-4);
     if (shape === "littlebird") ctx.scale(.72,.72);
+    if (engineOn) ctx.globalAlpha *= .66;
+    if (engineMs) ctx.rotate(engineMs * .0011);
     ctx.rotate(shape === "cobra" ? 1.12 : shape === "hind" ? .45 : .78);
     for (let i=0;i<rotors[shape];i++) {
       paint(ctx,"M-.6 0V-17H.6V0Z",color,1.25);
       ctx.rotate(2*Math.PI/rotors[shape]);
     }
     ctx.restore();
+  } else if (engineOn && exhaust[shape]) {
+    drawExhaust(ctx, exhaust[shape], engineMs);
   }
   paint(ctx,body,color,2);
   if (inset) paint(ctx,inset,ink);

@@ -20,15 +20,15 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=silhouettes-3";
+} from "./playback-model.mjs?v=engines-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
-import { vehicleShape } from "./playback-vehicles.mjs?v=silhouettes-3";
+import { vehicleShape } from "./playback-vehicles.mjs?v=engines-1";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=silhouettes-3";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=engines-1";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=silhouettes-3";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=engines-1";
 import { drawExplosions } from "./playback-explosions.mjs?v=silhouettes-3";
 import {
   prepareTopography,
@@ -1199,6 +1199,7 @@ function update() {
     [d.stance != null ? (["Standing", "Crouched", "Prone"][d.stance] ?? "") : "",
       d.vehicle ? (vehicle?.name ?? "In vehicle") : "",
       d.weaponPrefab ? label(d.weaponPrefab) : ""].filter(Boolean).join(" · "),
+    state.engineOn == null ? "" : state.engineOn ? "Engine on" : "Engine off",
     crew ? (crew.length ? [`Occupants (${crew.length})`, ...crew].join("\n") : "No recorded occupants") : "",
     state.gap ? "Recording gap" : "",
   ].filter(Boolean).join("\n");

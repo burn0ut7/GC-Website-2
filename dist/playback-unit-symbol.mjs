@@ -1,4 +1,4 @@
-import { drawVehicle } from "./playback-vehicles.mjs?v=silhouettes-3";
+import { drawVehicle } from "./playback-vehicles.mjs?v=engines-1";
 import { drawVoiceGlyph } from "./playback-voice.mjs";
 
 export const deadUnitOpacity = 0.5;
@@ -15,7 +15,7 @@ export function drawUnitSymbol(ctx, position, state, color, icon, role, woundedB
   const baseAlpha = ctx.globalAlpha;
   if (state.dead) ctx.globalAlpha = baseAlpha * deadUnitOpacity;
   if (state.kind === "vehicle") {
-    drawVehicle(ctx, [0, 0], state.heading, color, icon, state.turrets);
+    drawVehicle(ctx, [0, 0], state.heading, color, icon, state.turrets, state.engineOn, state.engineMs);
   } else {
     // Only the facing arrow rotates. The unit dot and role or voice symbol stay upright.
     if (facing && Number.isFinite(state.heading)) {
