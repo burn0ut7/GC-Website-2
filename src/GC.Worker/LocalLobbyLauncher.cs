@@ -105,6 +105,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     throw new InvalidDataException("The worker could not find the GC Lobby scripts directory or the Reforger server installation on this host.");
                 await EnsureLauncher(batch,ct);
                 Directory.CreateDirectory(directory);
+                await LobbyLauncherInstall.PrepareConsoleBatch(batch,directory,ct);
                 var parameters=new { Mission=scenario,WorkerDirectory=directory };
                 var assignment=new Dictionary<string,string> {["scenario"]=scenario};
                 if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
@@ -116,16 +117,15 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                 await File.WriteAllTextAsync(FileInRun("assignment.json"),JsonSerializer.Serialize(assignment),ct);
                 if (IsDesktopSession())
                 {
-                    var cmd=Path.Combine(Environment.SystemDirectory,"cmd.exe");
-                    // Keep the process environment private. Only a fixed batch path and fixed job switch reach cmd.
-                    var info=new ProcessStartInfo(cmd){WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=false};
-                    // START opens a separate visible console on the interactive worker's desktop.
-                    info.Arguments=$"/d /v:off /c start \"GC Lobby mission\" /wait \"{cmd}\" /d /v:off /c {batch} --website-launch";
+                    var shell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+                    var info=new ProcessStartInfo(shell){WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true};
+                    foreach(var arg in new[]{"-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",
+                        Path.Combine(AppContext.BaseDirectory,"Start-DesktopMission.ps1"),"-RequestId",job.RequestId.ToString("N")})
+                        info.ArgumentList.Add(arg);
                     info.Environment.Clear();
                     foreach(var key in new[]{"SystemRoot","WINDIR","PATH","PATHEXT","COMSPEC","TEMP","TMP","USERPROFILE","LOCALAPPDATA",
                         "APPDATA","USERNAME","USERDOMAIN","HOMEDRIVE","HOMEPATH","ProgramData","ProgramFiles","ProgramFiles(x86)","SystemDrive"})
                         if(Environment.GetEnvironmentVariable(key) is {} value)info.Environment[key]=value;
-                    info.Environment["GC_LOBBY_JOB"]=FileInRun("parameters.json");
                     launcher=Process.Start(info)??throw new InvalidDataException("Windows could not open the GC Lobby launcher.");
                 }
                 else
@@ -169,10 +169,10 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     if (activity.Failure is { } reason) throw new InvalidDataException(reason);
                     if (received) return;
                     if(desktopExited)throw new InvalidDataException("The desktop mission launcher exited before confirming startup. Check the launcher transcript on the game host.");
-                    if (!recovering && launcher is null && !File.Exists(FileInRun("desktop-started")) &&
+                    if (!recovering && !File.Exists(FileInRun("desktop-started")) &&
                         DateTime.UtcNow - started > TimeSpan.FromSeconds(30))
                         throw new InvalidDataException("The mission console did not open. Sign in to the game host with the website worker account and retry.");
-                    if(exited)throw new InvalidDataException($"Start-GCMission.bat exited before confirming startup (exit code {launcher!.ExitCode}). Check the console and verify the host has the current GC Lobby launcher.");
+                    if(exited)throw new InvalidDataException($"Desktop mission launcher exited before confirming startup (exit code {launcher!.ExitCode}). Check the console and verify the host has the current GC Lobby launcher.");
                     if(DateTime.UtcNow-started>Deadline)throw new InvalidDataException("Start-GCMission.bat timed out waiting for mission startup.");
                     await Task.Delay(500,ct);
                 }

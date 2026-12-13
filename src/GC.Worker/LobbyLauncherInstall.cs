@@ -47,4 +47,16 @@ internal static class LobbyLauncherInstall
         }
         finally { if (staging is not null && File.Exists(staging)) File.Delete(staging); }
     }
+
+    // The pinned batch spawns a background "pause" on failure (including a replaced server).
+    // The shared console already retains output. Leave the installed standalone batch intact.
+    internal static async Task PrepareConsoleBatch(string path, string directory, CancellationToken ct)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, ct);
+        if (Convert.ToHexString(SHA256.HashData(bytes)) is not (Digest or CheckoutDigest))
+            throw new InvalidDataException("GC Lobby launcher changed before desktop handoff.");
+        const string pause = """start "" /b "%ComSpec%" /d /c pause <CON >CON 2>&1""";
+        var script = System.Text.Encoding.UTF8.GetString(bytes).Replace(pause, "rem Shared console stays open.");
+        await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
+    }
 }
