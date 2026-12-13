@@ -5,12 +5,27 @@ namespace GC.Web;
 
 internal static class GameAdminAccess
 {
-    private static IResult NewPlayer(bool allowed, int? color) => color is {} newGuyColor
-        ? Results.Ok(new { version = 1, allowed, newGuy = true, newGuyColor })
-        : Results.Ok(new { version = 1, allowed, newGuy = true });
-
     public static void Map(WebApplication app, Func<HttpContext, IResult?> authorizeServer)
     {
+        var gateway = app.Services.GetRequiredService<DiscordRoleGateway>();
+        var changes = gateway.Changes;
+        app.MapPost("/api/v1/players/game-admin/changes", async (HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (authorizeServer(context) is {} denial) return denial;
+            if (!context.Request.HasJsonContentType() || context.Request.ContentLength > 16384)
+                return Results.BadRequest();
+            // Reforger streams chunked POSTs. Bound the actual bytes before parsing.
+            var body = new byte[16385];
+            var count = await context.Request.Body.ReadAtLeastAsync(body, body.Length, false, ct);
+            if (count == body.Length) return Results.BadRequest();
+            WatchRequest? request;
+            try { request = System.Text.Json.JsonSerializer.Deserialize<WatchRequest>(body.AsSpan(0, count), System.Text.Json.JsonSerializerOptions.Web); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
+            if (request?.Watches is not { Length: > 0 and <= 256 } watches) return Results.BadRequest();
+            return Results.Ok(new { version = 1, changed = await changes.Wait(watches, ct) });
+        }).RequireRateLimiting("game-admin-changes");
+
         app.MapGet("/api/v1/players/steam/{steamId}/game-admin", async
             (HttpContext context, string steamId, AccountRoles roles, DiscordDeveloperAccess discord, CancellationToken ct) =>
         {
@@ -20,17 +35,40 @@ internal static class GameAdminAccess
             if (context.RequestServices.GetService<NpgsqlDataSource>() is not {} database)
                 return Results.Json(new { error = "database_unavailable" }, statusCode: 503);
 
-            var subject = await SteamAccounts.LinkedDiscordSubject(database, steamId, ct);
-            var lobby = await roles.Lobby(ct);
-            if (subject is null) return NewPlayer(false, lobby.NewGuyColor);
-            var assigned = await discord.ReadRoles(subject, ct);
-            if (subject != await SteamAccounts.LinkedDiscordSubject(database, steamId, ct))
+            var requested = context.Request.Query["watch"] == "1";
+            var watch = requested ? changes.Start(steamId) : Guid.Empty;
+            try
+            {
+                var subject = await SteamAccounts.LinkedDiscordSubject(database, steamId, ct);
+                if (requested && subject != null) changes.Bind(watch, subject);
+                var lobby = await roles.Lobby(ct);
+                if (requested && !lobby.CatalogAvailable) return Results.StatusCode(503);
+                var assigned = subject == null ? null : await discord.ReadRoles(subject, ct);
+                if (subject != null && ((requested && assigned == null)
+                    || subject != await SteamAccounts.LinkedDiscordSubject(database, steamId, ct)))
+                    return Results.StatusCode(503);
+                var allowed = lobby.Admin is {} admin && assigned?.Contains(admin) == true;
+                var result = new Dictionary<string, object> { ["version"] = 1, ["allowed"] = allowed };
+                if (subject == null || (lobby.Member != null && assigned != null))
+                {
+                    var newGuy = subject == null || !assigned!.Contains(lobby.Member!);
+                    result["newGuy"] = newGuy;
+                    if (newGuy && lobby.NewGuyColor is {} color) result["newGuyColor"] = color;
+                }
+                if (requested)
+                {
+                    if (!changes.Complete(watch, lobby.Admin, lobby.Member, assigned)) return Results.StatusCode(503);
+                    result["watch"] = watch;
+                }
+                return Results.Ok(result);
+            }
+            catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+            {
+                app.Logger.LogWarning("Game access lookup unavailable ({Cause})", ex.GetType().Name);
                 return Results.StatusCode(503);
-            var allowed = lobby.Admin is {} admin && assigned?.Contains(admin) == true;
-            if (lobby.Member is null || assigned is null)
-                return Results.Ok(new { version = 1, allowed });
-            if (!assigned.Contains(lobby.Member)) return NewPlayer(allowed, lobby.NewGuyColor);
-            return Results.Ok(new { version = 1, allowed, newGuy = false });
+            }
         }).RequireRateLimiting("game-admin");
     }
+
+    private sealed record WatchRequest(Guid[]? Watches);
 }

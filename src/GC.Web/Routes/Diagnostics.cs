@@ -113,11 +113,13 @@ internal static class Diagnostics
         }
         var campaignId = config["Patreon:CampaignId"];
         var campaign = await totals.Read(campaignId, ct);
+        var gateway = http.RequestServices.GetRequiredService<DiscordRoleGateway>();
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             database, workerLastSeen, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady,
+            linkedRoleEvents = new { gateway.Connected, gateway.Changes.WaitingPlayers },
             newGuyColor = (await roles.Lobby(ct)).NewGuyColor?.ToString("X6"),
             playtimeRoles = http.RequestServices.GetRequiredService<PlaytimeRoles>().Latest,
             events = events.Select(e => new { e.TimeUtc, e.Id, description = e.Description.Split(" by GC account ")[0] }),

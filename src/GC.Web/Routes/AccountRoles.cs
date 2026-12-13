@@ -117,7 +117,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
-    internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor);
+    internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor, bool CatalogAvailable);
 
     internal async Task<LobbyRoles> Lobby(CancellationToken token)
     {
@@ -147,7 +147,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             .Select(r => r.Color).ToArray();
         var memberId = Resolve(member,"Member");
         return new(Resolve(admin,"Arma GM"), roles.Any(r => r.Id == memberId) ? memberId : null,
-            colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null);
+            colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null, roles.Length > 0);
     }
 
     internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)

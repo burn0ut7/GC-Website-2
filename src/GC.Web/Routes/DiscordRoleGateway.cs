@@ -9,6 +9,8 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
     ILogger<DiscordRoleGateway> logger) : BackgroundService
 {
     private long liveSince;
+    internal GameAdminChanges Changes { get; } = new();
+    internal bool Connected => Interlocked.Read(ref liveSince) != 0;
     public DateTime FreshSince(DateTime now)
     {
         var ticks = Interlocked.Read(ref liveSince);
@@ -27,26 +29,38 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMembers,
             AlwaysDownloadUsers = false, MessageCacheSize = 0
         });
-        Task Catalog(SocketRole role)
+        bool Relevant(SocketRole role) => role.Id.ToString() == config["GameAdmin:DiscordRoleId"]
+            || role.Id.ToString() == config["Discord:MemberRoleId"]
+            || role.Name.Trim().Equals("Arma GM", StringComparison.OrdinalIgnoreCase)
+            || role.Name.Trim().Equals("Member", StringComparison.OrdinalIgnoreCase)
+            || role.Name.Trim().Equals("New Guy", StringComparison.OrdinalIgnoreCase);
+        Task Catalog(SocketRole role, SocketRole? previous)
         {
-            if (role.Guild.Id == guildId) Interlocked.Increment(ref catalogVersion);
+            if (role.Guild.Id == guildId)
+            {
+                Interlocked.Increment(ref catalogVersion);
+                if (Relevant(role) || (previous != null && Relevant(previous))) Changes.Invalidate();
+            }
             return Task.CompletedTask;
         }
         Task State(bool available)
         {
             Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
             Interlocked.Increment(ref catalogVersion);
+            if (available) Changes.Invalidate();
             return Task.CompletedTask;
         }
         async Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles, string? nickname, string? accountName)
         {
             if (guild != guildId) return;
+            var assigned = roles.Select(id => id.ToString()).ToHashSet(StringComparer.Ordinal);
+            Changes.MemberChanged(user.ToString(), assigned);
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 deadline.CancelAfter(TimeSpan.FromSeconds(2));
                 await DiscordMemberRoles.Save(db, guild.ToString(), user.ToString(), member,
-                    roles.Select(id => id.ToString()), DateTime.UtcNow, deadline.Token, nickname, accountName);
+                    assigned, DateTime.UtcNow, deadline.Token, nickname, accountName);
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
@@ -58,9 +72,9 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
         client.GuildUnavailable += g => g.Id == guildId ? State(false) : Task.CompletedTask;
         client.Disconnected += _ => State(false);
-        client.RoleCreated += Catalog;
-        client.RoleUpdated += (_, role) => Catalog(role);
-        client.RoleDeleted += Catalog;
+        client.RoleCreated += role => Catalog(role, null);
+        client.RoleUpdated += (previous, role) => Catalog(role, previous);
+        client.RoleDeleted += role => Catalog(role, null);
         client.UserJoined += u => Save(u.Guild.Id, u.Id, true, ((IGuildUser)u).RoleIds, u.Nickname, u.GlobalName ?? u.Username);
         client.UserLeft += (g,u) => Save(g.Id, u.Id, false, [], null, null);
         client.GuildMemberUpdated += (_,u) => Save(u.Guild.Id, u.Id, true,

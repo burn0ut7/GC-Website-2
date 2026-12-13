@@ -75,7 +75,8 @@ public static class SteamLink
         group.MapDelete("",async (HttpContext http,[Microsoft.AspNetCore.Mvc.FromServices] NpgsqlDataSource db,IAntiforgery csrf)=>
         {
             if(!await Csrf(http,csrf))return Results.BadRequest();
-            await SteamAccounts.Disconnect(db,User(http),http.RequestAborted);
+            var steam = await SteamAccounts.Disconnect(db,User(http),http.RequestAborted);
+            if (steam != null) http.RequestServices.GetRequiredService<DiscordRoleGateway>().Changes.Invalidate(steam);
             return Results.NoContent();
         });
         app.MapGet("/auth/steam/callback",async (HttpContext http,[Microsoft.AspNetCore.Mvc.FromServices] NpgsqlDataSource db,IHttpClientFactory clients)=>
@@ -100,7 +101,9 @@ public static class SteamLink
                 if(!response.IsSuccessStatusCode)return Finish("failed");
                 var body=await response.Content.ReadAsStringAsync(http.RequestAborted);
                 if(!body.Split('\n').Select(l=>l.TrimEnd('\r')).Contains("is_valid:true",StringComparer.Ordinal))return Finish("failed");
-                return Finish(await SteamAccounts.Complete(db,User(http),Hash(state),steam,http.RequestAborted));
+                var result = await SteamAccounts.Complete(db,User(http),Hash(state),steam,http.RequestAborted);
+                if (result == "linked") http.RequestServices.GetRequiredService<DiscordRoleGateway>().Changes.Invalidate(steam);
+                return Finish(result);
             } catch(Exception error) when(error is HttpRequestException or TaskCanceledException) { return Finish("failed"); }
         }).RequireAuthorization();
     }

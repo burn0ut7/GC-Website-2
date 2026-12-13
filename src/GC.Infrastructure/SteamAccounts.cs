@@ -50,14 +50,16 @@ public static class SteamAccounts
         await tx.CommitAsync(token);
         return result;
     }
-    public static async Task Disconnect(NpgsqlDataSource db,Guid user,CancellationToken token)
+    public static async Task<string?> Disconnect(NpgsqlDataSource db,Guid user,CancellationToken token)
     {
         await using var connection=await db.OpenConnectionAsync(token);
         await using var tx=await connection.BeginTransactionAsync(token);
         await Lock(connection,tx,user,token);
-        await using var command=new NpgsqlCommand("WITH cleanup AS (DELETE FROM gc.steam_link_challenges WHERE user_id=$1) DELETE FROM gc.external_identities WHERE provider='steam' AND user_id=$1",connection,tx);
-        command.Parameters.AddWithValue(user);await command.ExecuteNonQueryAsync(token);
+        await using var command=new NpgsqlCommand("WITH cleanup AS (DELETE FROM gc.steam_link_challenges WHERE user_id=$1) DELETE FROM gc.external_identities WHERE provider='steam' AND user_id=$1 RETURNING subject",connection,tx);
+        command.Parameters.AddWithValue(user);
+        var steam = await command.ExecuteScalarAsync(token) as string;
         await tx.CommitAsync(token);
+        return steam;
     }
 
     public static async Task Observe(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid server, Guid mission,

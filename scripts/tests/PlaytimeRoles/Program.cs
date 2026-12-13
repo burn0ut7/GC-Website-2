@@ -99,19 +99,22 @@ Console.WriteLine("Passed match, population, overlaps, thresholds, expiry, exist
 
 var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders();
-builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Services.AddSingleton(db);
 builder.Services.AddSingleton<IConfiguration>(config);
 builder.Services.AddSingleton<IHttpClientFactory>(fake);
 builder.Services.AddSingleton<DiscordRoleGateway>();
 builder.Services.AddSingleton<AccountRoles>();
 builder.Services.AddSingleton<DiscordDeveloperAccess>();
-builder.Services.AddRateLimiter(o => o.AddConcurrencyLimiter("game-admin",l => l.PermitLimit=2));
+builder.Services.AddRateLimiter(o => {
+    o.AddConcurrencyLimiter("game-admin",l => l.PermitLimit=2);
+    o.AddConcurrencyLimiter("game-admin-changes",l => l.PermitLimit=8);
+});
 config["GameAdmin:DiscordRoleId"]="99";
 await using var app=builder.Build();
+app.Urls.Add("http://127.0.0.1:0");
 app.UseRateLimiter();
 typeof(PlaytimeRoles).Assembly.GetType("GC.Web.GameAdminAccess")!.GetMethod("Map")!
-    .Invoke(null,[app,(Func<HttpContext,IResult?>)(_=>null)]);
+    .Invoke(null,[app,(Func<HttpContext,IResult?>)(ctx=>ctx.Request.Headers.ContainsKey("Deny") ? Results.Unauthorized() : null)]);
 typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlags.NonPublic)!
     .Invoke(null,[app.MapGroup("/test-directory"),true]);
 typeof(PlayerProfileRoutes).GetMethod("MapReads",BindingFlags.Static|BindingFlags.NonPublic)!
@@ -197,6 +200,53 @@ fake.Status=HttpStatusCode.NotFound;
 await Badge(linked,false,true);
 fake.Status=HttpStatusCode.ServiceUnavailable;
 await Badge(linked,false,null);
+const string changesPath="/api/v1/players/game-admin/changes";
+const string watchPath=$"/api/v1/players/steam/{linked}/game-admin?watch=1";
+if ((await http.GetAsync(watchPath)).StatusCode!=HttpStatusCode.ServiceUnavailable)
+    throw new Exception("Discord failure returned an authoritative decision");
+fake.Status=HttpStatusCode.OK;
+var gateway=app.Services.GetRequiredService<DiscordRoleGateway>();
+var changes=typeof(DiscordRoleGateway).GetProperty("Changes",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(gateway)!;
+void Change(string? steam) => changes.GetType().GetMethod("Invalidate")!.Invoke(changes,[steam]);
+void MemberChange(string subject,params string[] ids) => changes.GetType().GetMethod("MemberChanged")!
+    .Invoke(changes,[subject,ids.ToHashSet()]);
+async Task<Guid> Watch(string path) => (await http.GetFromJsonAsync<JsonElement>(path)).GetProperty("watch").GetGuid();
+async Task<Guid[]> WaitForChange(params Guid[] watches)
+{
+    var body=JsonContent.Create(new { watches });
+    using var response=await http.PostAsync(changesPath,body);
+    response.EnsureSuccessStatusCode();
+    return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("changed").Deserialize<Guid[]>()!;
+}
+http.DefaultRequestHeaders.Add("Deny","1");
+if ((await http.PostAsync(changesPath,null)).StatusCode!=HttpStatusCode.Unauthorized ||
+    (await http.GetAsync(watchPath)).StatusCode!=HttpStatusCode.Unauthorized) throw new Exception("Unauthorized");
+http.DefaultRequestHeaders.Remove("Deny");
+if ((await http.PostAsync(changesPath,new StringContent("{}",System.Text.Encoding.UTF8,"application/json"))).StatusCode!=HttpStatusCode.BadRequest)
+    throw new Exception("Malformed watch accepted");
+var first=await Watch(watchPath);
+var second=await Watch(watchPath.Replace(linked,"76561198000000002"));
+var baseline=fake.MemberReads;
+var waiting=WaitForChange(first,second);
+await Task.Delay(100);
+MemberChange("123","99");
+MemberChange("42","77");
+await Task.Delay(100);
+if (waiting.IsCompleted) throw new Exception("Unrelated update woke server");
+MemberChange("42","99");
+if (!(await waiting.WaitAsync(TimeSpan.FromSeconds(2))).SequenceEqual([first])) throw new Exception("Discord change");
+if (!(await WaitForChange(first,second)).SequenceEqual([first])) throw new Exception("Missed event between waits");
+Change("76561198000000002");
+if (!(await WaitForChange(second)).SequenceEqual([second])) throw new Exception("Steam change");
+if (fake.MemberReads!=baseline) throw new Exception("Notification read Discord");
+var member=await Watch(watchPath);
+MemberChange("42","10");
+if ((await WaitForChange(member)).Single()!=member) throw new Exception("Member update");
+var valid=await Watch(watchPath);
+if ((await WaitForChange(valid)).Length!=0) throw new Exception("Idle notification");
+Change(null);
+if (!(await WaitForChange(valid)).SequenceEqual([valid])) throw new Exception("Reconnect");
+Console.WriteLine("Passed access authorization, outage, idle wait, Discord, Steam and reconnect checks.");
 await app.StopAsync();
 Console.WriteLine("Passed linked, unlinked, Member, no roles, absent guild member, admin and outage checks.");
 
