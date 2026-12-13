@@ -65,48 +65,85 @@ function Test-WebsitePostgresTrace {
         $report.failures = $trace.failures
         $report.traced = @($trace.threads | Where-Object image -eq 'probe-launcher' | Select-Object -ExpandProperty target -Unique).Count
         $report.external = @($trace.threads | Where-Object { $_.creator -ne $_.target -and $_.image -ne 'probe-launcher' }).Count
-        if ($Verify) {
-            $baseline = Get-Content -LiteralPath (Join-Path $DataRoot 'postgres-probe-threads-v2.json') -Raw | ConvertFrom-Json
-            $known = @($baseline.sources | Where-Object { $_.comId } | ForEach-Object comId)
-            $matching = @($trace.sources | Where-Object { $_.comId -in $known } | ForEach-Object creator)
-            $report.matching = @($trace.threads | Where-Object { $_.creator -in $matching }).Count
-        }
     } catch { $report.status = 'trace_unavailable' }
 }
 
+# Exercise newly created processes on the same host without connecting to
+# the serving cluster or reading any website backups or configuration.
+function Test-WebsitePostgresWorkload {
+    $folder = Join-Path $DataRoot ('postgres-check-' + [guid]::NewGuid().ToString('N'))
+    $cluster = Join-Path $folder 'cluster'
+    $password = Join-Path $folder 'password.tmp'
+    $log = Join-Path $folder 'server.log'
+    $ctl = Join-Path $bin 'pg_ctl.exe'
+    $saved = $env:PGPASSWORD
+    $timeout = $env:PGCONNECT_TIMEOUT
+    $report.isolation = 'initializing'
+    $report.faults = 0
+    $report.stopped = $false
+    $started = $false
+    New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
+    try {
+        $env:PGPASSWORD = [guid]::NewGuid().ToString('N')
+        $env:PGCONNECT_TIMEOUT = '4'
+        [IO.File]::WriteAllText($password, $env:PGPASSWORD)
+        & (Join-Path $bin 'initdb.exe') -D $cluster -U postgres -A scram-sha-256 -E UTF8 --locale=C "--pwfile=$password" *> $null
+        if ($LASTEXITCODE) { return }
+        [IO.File]::Delete($password)
+        $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+        try { $socket.Start(); $testPort = $socket.LocalEndpoint.Port } finally { $socket.Stop() }
+        if ($testPort -eq $Port) { return }
+        $report.isolation = 'starting'
+        $started = $true
+        $controller = Start-Process $ctl -ArgumentList @('-D',('"'+$cluster+'"'),'-l',('"'+$log+'"'),'-o',('"-h 127.0.0.1 -p '+$testPort+'"'),'-w','-t','30','start') -WindowStyle Hidden -PassThru
+        $null = $controller.Handle
+        if (!$controller.WaitForExit(35000) -or $controller.ExitCode) { return }
+        $marker = @(Get-Content -LiteralPath (Join-Path $cluster 'postmaster.pid') -TotalCount 4)
+        if ([IO.Path]::GetFullPath($marker[1]) -ne $cluster -or $marker[3] -ne "$testPort") { return }
+        $report.isolation = 'policy_check'
+        if ((Get-ProcessMitigation -Id ([int]$marker[0])).DynamicCode.BlockDynamicCode -ne 'ON') { return }
+        $report.isolation = 'testing'
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        for ($i=0; $i -lt 64; $i++) {
+            if ($timer.Elapsed.TotalSeconds -gt 75) { return }
+            $value = & (Join-Path $bin 'psql.exe') -h 127.0.0.1 -p $testPort -U postgres -d postgres -X -w -qAt -v ON_ERROR_STOP=1 -c 'SELECT sum(i) FROM generate_series(1,1000) i'
+            if ($LASTEXITCODE -or $value -ne '500500') { return }
+            $report.connections++
+            Start-Sleep -Milliseconds 250
+        }
+        $report.isolation = 'completed'
+    } finally {
+        $env:PGPASSWORD = $saved
+        $env:PGCONNECT_TIMEOUT = $timeout
+        if (Test-Path -LiteralPath $password) { [IO.File]::Delete($password) }
+        $report.stopped = !$started -or (& {
+            $ErrorActionPreference = 'Continue'
+            & $ctl -D $cluster status *> $null
+            if (!$LASTEXITCODE) { & $ctl -D $cluster -m fast -w -t 30 stop *> $null }
+            & $ctl -D $cluster status *> $null
+            $LASTEXITCODE -eq 3
+        })
+        if (Test-Path -LiteralPath $log) {
+            $report.faults = @(Select-String -LiteralPath $log -Pattern 'terminated by exception|PANIC:|reinitializing').Count
+        }
+        if ($report.stopped -and $report.isolation -eq 'completed' -and !$report.faults -and
+            [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($folder)) -eq $DataRoot -and
+            !((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $folder -Recurse -Force
+        }
+    }
+}
+
 if ($Verify) {
-    $output = Join-Path $DataRoot 'postgres-protection-check.json'
+    $output = Join-Path $DataRoot 'postgres-protection-workload.json'
     if (Test-Path -LiteralPath $output) { return }
     $original = Get-Content -LiteralPath (Join-Path $DataRoot 'postgres-protection.json') -Raw | ConvertFrom-Json
     if ($original.status -ne 'protected' -or !(Test-WebsitePostgresPackage)) { return }
     $report.status = 'sampled'
-    $report.scanRequested = $false
-    $report.scanCompleted = $false
     $report.guarded = 0
     $report.older = 0
     $report.unconfirmed = 0
     $since = [DateTimeOffset]::Parse($original.utc).UtcDateTime
-    # A single, incident-specific quick scan. Use existing Defender policy and
-    # never accept commands, scan paths or settings from the web application.
-    if ($original.utc -eq '2026-12-13T13:20:40.6560136Z' -and $original.external -gt 0) {
-        $marker = Join-Path $DataRoot 'postgres-protection-scan.started'
-        if (!(Test-Path -LiteralPath $marker)) {
-            [IO.File]::Open($marker,'CreateNew','Write','None').Dispose()
-            try {
-                $state = Get-MpComputerStatus -ErrorAction Stop
-                if ($state.AntivirusEnabled -and $state.AMServiceEnabled -and $state.AMRunningMode -eq 'Normal') {
-                    $start = [DateTime]::UtcNow.AddSeconds(-1)
-                    $job = Start-MpScan -ScanType QuickScan -AsJob -ErrorAction Stop
-                    $report.scanRequested = $true
-                    $done = Wait-Job -Job $job -Timeout 180
-                    if ($done.State -eq 'Completed') {
-                        $end = (Get-MpComputerStatus -ErrorAction Stop).QuickScanEndTime
-                        $report.scanCompleted = $end -and $end.ToUniversalTime() -ge $start
-                    }
-                }
-            } catch { Write-Warning 'Quick scan could not be confirmed.' }
-        }
-    }
     foreach ($process in (Get-Process -Name postgres -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)) {
         try {
             if ($process.StartTime.ToUniversalTime() -lt $since) { $report.older++; continue }
@@ -115,8 +152,8 @@ if ($Verify) {
             else { $report.unconfirmed++ }
         } catch { $report.unconfirmed++ }
     }
+    try { Test-WebsitePostgresWorkload } catch { Write-Warning 'Isolated PostgreSQL check did not complete.' }
     $report.utc = [DateTime]::UtcNow.ToString('o')
-    Test-WebsitePostgresTrace
     $temp = "$output.$([guid]::NewGuid()).tmp"
     $report | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8
     [IO.File]::Move($temp,$output)

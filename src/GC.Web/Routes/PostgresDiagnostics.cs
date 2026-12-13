@@ -16,7 +16,8 @@ internal static class PostgresDiagnostics
             startup = StartupLogs(config["Storage:DataDirectory"]),
             applicationErrors = ApplicationErrors(),
             protection = Protection(config["Storage:DataDirectory"]),
-            verification = Protection(config["Storage:DataDirectory"], true),
+            verification = Protection(config["Storage:DataDirectory"], "postgres-protection-check.json"),
+            workload = Protection(config["Storage:DataDirectory"], "postgres-protection-workload.json"),
             remoteThreads = RemoteThreads(config["Storage:DataDirectory"]),
             probe = ReadProbe(config["Storage:DataDirectory"])
         });
@@ -24,19 +25,20 @@ internal static class PostgresDiagnostics
 
     private sealed record ProtectionReport(string Status, DateTime Utc, int Probes, int Failures,
         int Traced, int External, int Connections, bool? ScanRequested, bool? ScanCompleted,
-        int? Guarded, int? Older, int? Unconfirmed, int? Matching);
+        int? Guarded, int? Older, int? Unconfirmed, int? Matching, string? Isolation, int? Faults, bool? Stopped);
 
     // A snapshot from the deployment task. Do not forward arbitrary contents from disk to Actions.
-    private static object Protection(string? data, bool verification = false)
+    private static object Protection(string? data, string name = "postgres-protection.json")
     {
         if (string.IsNullOrEmpty(data) || !Path.IsPathFullyQualified(data) || Directory.GetParent(data) is not {} root)
             return new { status = "not_configured" };
         try
         {
-            using var stream = File.OpenRead(Path.Combine(root.FullName,
-                verification ? "postgres-protection-check.json" : "postgres-protection.json"));
+            using var stream = File.OpenRead(Path.Combine(root.FullName, name));
             if (stream.Length > 4096) return new { status = "oversize" };
             var report = JsonSerializer.Deserialize<ProtectionReport>(stream, JsonSerializerOptions.Web);
+            if (report?.Isolation is not (null or "initializing" or "starting" or "policy_check" or "testing" or "completed"))
+                return new { status = "invalid" };
             if (report?.Status is "package_mismatch" or "cluster_mismatch" or "unavailable" or "policy_check"
                 or "existing_policy" or "policy_install" or "protected" or "trace_unavailable" or "rollback_pending" or "rolled_back" or "sampled")
                 return report;
