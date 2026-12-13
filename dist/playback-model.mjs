@@ -144,7 +144,7 @@ export function latest(rows, time) {
   return lo - 1;
 }
 export function buildModel(records, players = [], startMs) {
-  const model = { startMs, actors: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
+  const model = { startMs, actors: new Map(), riders: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
     explosions: [], events: [], gaps: [], factions: new Set(), previous: null,
     names: new Map(players.map(p => [p.identity, p.name])) };
   appendRecords(model, [...records].sort((a,b) => a.sequence - b.sequence));
@@ -186,6 +186,11 @@ export function appendRecords(model, rows) {
     const actor = actors.get(d.entity);
     const previousVehicle = row.type === "seat" && actor?.states.at(-1)?.data.vehicle;
     if (actor) {
+      if (row.type === "turret-state") (actor.turrets ??= []).push(row);
+      if (d.vehicle && actor.kind !== "vehicle") {
+        if (!model.riders.has(d.vehicle)) model.riders.set(d.vehicle, new Set());
+        model.riders.get(d.vehicle).add(actor);
+      }
       if (["voice-start", "voice-refresh", "voice-stop"].includes(row.type))
         actor.voice[d.channel]?.push(row);
       if (["death", "despawn"].includes(row.type) ||
@@ -331,7 +336,8 @@ export function actorAt(
     dead,
     kind,
     name: actorNameAt(model, actor, time),
-    faction: factionKey(data),
+    faction: (kind === "vehicle" && crewFaction(model, actor.id, time)) || factionKey(data),
+    turrets: kind === "vehicle" && !dead && !gap ? turretHeadings(model, actor, time, interpolate) : null,
     inferred,
     gap,
     voice: !dead && !despawn && !gap && data.playerIdentity
@@ -339,10 +345,53 @@ export function actorAt(
     lastTime: prev?.timeMs ?? actor.spawn.timeMs,
   };
 }
+function crewFaction(model, id, time) {
+  const counts = new Map();
+  for (const person of model.riders.get(id) ?? []) {
+    const state = person.states[latest(person.states, time)];
+    if (state?.data.vehicle !== id || state.despawn || state.status === "dead") continue;
+    const key = factionKey(state.data);
+    if (key !== "Unknown") counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let result, best = 0;
+  for (const [key, count] of counts) {
+    if (count > best) { best = count; result = key; }
+  }
+  return result;
+}
+
+function turretYaw(mount) {
+  const [x,,z] = mount?.direction ?? [];
+  if (!mount?.directionAvailable || !mount.hasWeapon || !(Math.hypot(x,z) > 1e-6)) return null;
+  return (Math.atan2(x,z) * 180 / Math.PI + 360) % 360;
+}
+
+function turretHeadings(model, actor, time, interpolate) {
+  if (!actor.turrets) return null;
+  const i = latest(actor.turrets, time);
+  const a = actor.turrets[i], b = actor.turrets[i + 1];
+  if (!a?.data.available || model.gaps.some(g => g.data.fromMs >= a.timeMs && g.data.untilMs <= time)) return [];
+  const blend = interpolate && b?.data.available && b.timeMs - a.timeMs <= 1000 &&
+    !model.gaps.some(g => g.data.fromMs <= b.timeMs && g.data.untilMs >= a.timeMs);
+  const angles = [];
+  for (const mount of a.data.turrets ?? []) {
+    const yaw = turretYaw(mount);
+    if (yaw === null) continue;
+    const next = blend ? turretYaw(b.data.turrets?.find(t =>
+      t.managerId === mount.managerId && t.slotId === mount.slotId &&
+      t.seatIndex === mount.seatIndex && t.compartmentType === mount.compartmentType)) : null;
+    if (next === null) angles.push(yaw);
+    else {
+      const fraction = (time - a.timeMs) / (b.timeMs - a.timeMs);
+      angles.push((yaw + (((next - yaw + 540) % 360) - 180) * fraction + 360) % 360);
+    }
+  }
+  return angles;
+}
+
 export function vehicleOccupants(model, vehicleId, time) {
   const occupants = [];
-  for (const actor of model.actors.values()) {
-    if (actor.kind === "vehicle") continue;
+  for (const actor of model.riders.get(vehicleId) ?? []) {
     const state = actor.states[latest(actor.states, time)];
     if (state?.data.vehicle === vehicleId && !state.despawn)
       occupants.push(actorNameAt(model, actor, time));

@@ -20,15 +20,16 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=shot-flight-1";
+} from "./playback-model.mjs?v=crew-2";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
+import { vehicleShape } from "./playback-vehicles.mjs?v=crew-2";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=world-labels-1";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=crew-2";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=casualty-hover-1";
-import { drawExplosions } from "./playback-explosions.mjs";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=crew-2";
+import { drawExplosions } from "./playback-explosions.mjs?v=crew-2";
 import {
   prepareTopography,
   drawTopography,
@@ -1378,8 +1379,8 @@ function paintRecordingAtClock() {
     if (state.carrier?.position && visible(state.carrier) && (showIcon || livingLabelSize)) continue;
     const color = colorFor(state.faction, state.dead);
     const p = screen(state.position);
-    const icon = actorIcon(state.data);
-    const image = iconImage(icon);
+    const icon = state.kind === "vehicle" ? {shape: actor.shape ??= vehicleShape(state.data)} : actorIcon(state.data);
+    const image = state.kind === "vehicle" ? null : iconImage(icon);
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale);
     const radius = sizing.radius;
     const hitRadius = Math.max(6, radius + 3);

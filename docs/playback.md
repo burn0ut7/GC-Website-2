@@ -1,5 +1,7 @@
 # Local playback
 
+[Vehicle inventory, crew colors and turret playback](replay-vehicles.md)
+
 ## Exporting a recording
 
 Once the full recording and map have loaded, choose **Export video**, set the
@@ -60,9 +62,9 @@ The map uses GC Lobby's amber spectator badge for unconscious characters and a w
 - The viewer loads bounded, cancellable pages and retains actor and event indexes for the buffered timeline. Missing sequence intervals are marked as gaps.
 - Actor states are precomputed for binary-search seeking, including backward seeks, ownership, seats, death and despawn. Interpolation only joins adjacent continuous samples within one second and never crosses a recorded gap. Paths show only recorded samples in the previous 3 seconds. Last-known positions remain visible until despawn; absent telemetry is not proof of an actor's current state.
 - Players are sampled regularly. Current Lobby2 captures AI incidentally during combat, not a complete AI census. Vehicle transforms and seat changes are supported, but this walking/shooting capture contains no vehicle entry; vehicle behavior has synthetic model coverage only.
-- Shots now default to sampled projectile-position dots. Optional direction hints show 60-metre velocity rays; the arbitrary length is not flight distance or a confirmed landing. These sampled positions are not verified muzzle locations. Actual linked impact/detonation records are supported with endpoint markers. A matching projectile ID and nonzero damage position can produce a damage line, explicitly distinct from a terrain impact. Legacy damage zero vectors are treated as unset. No time/proximity matching invents projectile attribution.
+- Shots draw thin red lines from launch to contact, interpolated by replay time. Unlinked shots display only a brief velocity cue.
 - Hand-grenade markers appear at observed projectile samples and confirmed contacts. Older recordings with only a throw event still show the throw in Activity.
-- The Explosions layer marks each recorded detonation for one second. A circle shows its configured explosive-damage radius at map scale when the recording supplies `blastRadiusM`. Events without that measurement show only the recorded position, including older events with a decal-derived `visualSize`.
+- Explosions stay visible for 1.5 seconds. The perimeter and metre label use blastRadiusM at map scale. This is the configured game damage radius. Fireball size and fragmentation can differ. Events without a measurement show "Radius unknown" and no circle.
 - This capture has 59 shots, 26 damage events, three deaths and all three stance values. Its damage projectile IDs are empty, its hit positions are zero, and coverage explicitly says impacts=false. Exact bullet landings cannot be recovered from it. Future precise landing capture needs an authoritative engine collision hook and schema evidence; the UI already accepts those event types.
 - AI labels use the editable component display name recorded in the spawn event’s optional `roleName` field. Older captures use prefab and icon metadata where available. Vehicle names use readable prefab names. AI entity IDs distinguish otherwise identical units. Arma identities are not automatically matched to Discord accounts.
 - Viewing does not change recordings, stats, Lobby2 files or server state. There are no browser-to-game calls or test-login bypasses in the shipped app.

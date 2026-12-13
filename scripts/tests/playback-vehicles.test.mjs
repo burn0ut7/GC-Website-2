@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { actorAt, buildModel, appendRecords } from "../../dist/playback-model.mjs";
+import { vehicleShape, drawVehicle } from "../../dist/playback-vehicles.mjs";
+import { drawExplosions } from "../../dist/playback-explosions.mjs";
+
+const spawn = {sequence:1, type:"spawn", timeMs:0, data:{entity:"v", kind:"vehicle",
+  position:[0,0,0], anglesDegrees:[0,90,0], faction:"CIV", prefab:"M1025.et"}};
+const at = (model, time) => actorAt(model, model.actors.get("v"), time);
+
+test("living occupants override the vehicle faction until exit or death, including on rewind", () => {
+  const model = buildModel([spawn,
+    {sequence:2,type:"spawn",timeMs:0,data:{entity:"p",kind:"player",faction:"US"}},
+    {sequence:3,type:"seat",timeMs:100,data:{entity:"p",vehicle:"v"}},
+    {sequence:4,type:"seat",timeMs:200,data:{entity:"p",vehicle:""}},
+    {sequence:5,type:"seat",timeMs:300,data:{entity:"p",vehicle:"v"}},
+    {sequence:6,type:"death",timeMs:400,data:{entity:"p"}},
+  ]);
+  assert.deepEqual([50,150,250,350,450,120].map(t=>at(model,t).faction),["CIV","US","CIV","US","CIV","US"]);
+  assert.equal(actorAt(model,model.actors.get("p"),150).carrier.faction,"US");
+});
+
+function snapshot(sequence,timeMs,angles) {
+  return {sequence,timeMs,type:"turret-state",data:{entity:"v",available:true,
+    turrets:angles.map((angle,slotId)=>({managerId:1,slotId,seatIndex:slotId,compartmentType:2,
+      directionAvailable:true,hasWeapon:true,direction:[Math.sin(angle*Math.PI/180),0,Math.cos(angle*Math.PI/180)]}))}};
+}
+test("world turret angles cross north independently of the chassis, matching seats across snapshots", () => {
+  const model=buildModel([spawn,snapshot(2,100,[350,70])]);
+  const next=snapshot(3,300,[10,90]);
+  next.data.turrets.reverse();
+  appendRecords(model,[next,snapshot(4,400,[])]);
+  assert.equal(at(model,200).heading,90);
+  assert.deepEqual(at(model,200).turrets,[0,80]);
+  assert.deepEqual(at(model,400).turrets,[]);
+  assert.deepEqual(at(model,50).turrets,[]);
+  assert.deepEqual(at(model,100).turrets,[350,70]);
+  assert.deepEqual(at(buildModel([spawn,snapshot(2,100,[90]),snapshot(3,5100,[180])]),300).turrets,[90]);
+});
+
+test("no extrapolation through gaps or missing directions", () => {
+  const model=buildModel([spawn,snapshot(2,100,[30]),snapshot(4,300,[90])]);
+  assert.equal(at(model,200).turrets,null);
+  const missing=snapshot(5,500,[80]);
+  missing.data.turrets[0].directionAvailable=false;
+  appendRecords(model,[missing]);
+  assert.deepEqual(at(model,500).turrets,[]);
+});
+
+test("GC prefab families take priority over misleading editor icons and resource IDs", () => {
+  for(const [shape,names] of Object.entries({
+    helicopter:["UH1H","GC_AUS_MH60_armed","Mi8MT","Mi24P","AH64D","AH6M","Gazelle"],
+    car:["UAZ469","M151A2"], truck:["M923A1_tanker","Ural4320_tanker"], humvee:["M1025","M1151_armed_BTR"],
+    apc:["BTR70"],lav:["LAV25A2","Stryker"],bmp:["BMP1","GC_ZagoriaBMP2"],bradley:["M2A3"],
+    abrams:["M1A1","M1A3"],tank:["T-72A","T90M2"],carrier:["M113"],boat:["RHIB"],bike:["Motorbike"],
+  })) for(const name of names)
+    assert.equal(vehicleShape({prefab:"{F22AF00000000000}Prefabs/Vehicles/"+name+".et",iconName:"EditableEntity_Vehicle_Offroad"}),shape,name);
+  assert.equal(vehicleShape({iconName:"EditableEntity_Vehicle_Helicopter"}),"helicopter");
+});
+
+test("canvas rotates the mount relative to a rotated hull", () => {
+  const rotations=[];
+  const ctx=new Proxy({rotate:r=>rotations.push(r)}, {get:(obj,key)=>obj[key]??(()=>{})});
+  drawVehicle(ctx,[0,0],90,"#abc",{shape:"humvee"},[0]);
+  assert.deepEqual(rotations,[Math.PI/2,-Math.PI/2]);
+});
+
+test("blast circles use recorded metres at every zoom, unknown sizes have no perimeter", () => {
+  const events=[3,9,undefined].map(blastRadiusM=>({timeMs:100,data:{position:[1,2],blastRadiusM,visualSize:99}}));
+  for (const scale of [.25,4]) {
+    const radii=[],labels=[];
+    const ctx=new Proxy({globalAlpha:1,arc:(x,y,r)=>radii.push(r),fillText:t=>labels.push(t)}, {get:(obj,key)=>obj[key]??(()=>{})});
+    for(const t of [0,600,1700]) drawExplosions(ctx,events,t,p=>p,scale);
+    assert.deepEqual(radii,[3*scale,9*scale]);
+    assert.deepEqual(labels,["r 3 m","r 9 m","Radius unknown"]);
+  }
+});
