@@ -77,7 +77,7 @@ jobs:
           [[ "$run" =~ ^[0-9]+$ ]]
           # The run and its jobs can become visible at different times. Only the run result is needed.
           for i in {1..150}; do
-            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // empty' || true)
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // empty') || result=''
             if [[ -n "$result" ]]; then
               echo "Deployment run $run concluded with $result."
               [[ "$result" == success ]] && exit 0

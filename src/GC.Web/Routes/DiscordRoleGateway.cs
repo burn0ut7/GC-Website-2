@@ -15,7 +15,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         var client=liveClient;
         if (client==null) return null;
         var user=await client.GetUserAsync(id,new RequestOptions { CancelToken=ct, RetryMode=RetryMode.AlwaysFail });
-        return user?.GetAvatarUrl(ImageFormat.Png,128) ?? user?.GetDefaultAvatarUrl();
+        return user?.GetAvatarUrl(ImageFormat.Png,128)?.Split('?')[0] ?? user?.GetDefaultAvatarUrl();
     }
     internal GamePresence? PublishedPresence { get; private set; }
     private long liveSince;

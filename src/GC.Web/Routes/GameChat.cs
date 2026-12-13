@@ -147,10 +147,10 @@ internal sealed class GameChat
         }
         var hook=room!=null && CanHook() ? await FindHook(room,HttpMethods.IsPost(http.Request.Method),ct) : null;
         var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
-        bool? probe=null,linkedAvatar=null;
+        bool? probe=null,linkedAvatar=null,authorAndText=null,avatarAccepted=null,avatarVisible=null;
         if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]=="true" && hook!=null && room!=null)
         {
-            // Check an actual link privately. Only the bot's own picture goes on the test post.
+            // Check a link privately. Never use a player's photo on a synthetic post.
             await using var sample=db.CreateCommand("""
                 SELECT s.subject FROM gc.external_identities s
                 JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
@@ -159,10 +159,24 @@ internal sealed class GameChat
             if (await sample.ExecuteScalarAsync(ct) is string steam)
                 linkedAvatar=await Avatar(steam,db,gateway,ct)!=null;
             var example=Format(new("GC Relay Test","Temporary game chat avatar test."));
-            var avatar=await gateway.ProfileAvatar(guild.CurrentUser.Id,ct);
+            var avatar=guild.CurrentUser.GetAvatarUrl(ImageFormat.Png,128)?.Split('?')[0]
+                ?? guild.IconUrl?.Split('?')[0] ?? guild.CurrentUser.GetDefaultAvatarUrl();
             var result=await PostLine(clients,hook,example,ct,avatar);
-            await room.DeleteMessageAsync(result.Id);
-            probe=result.Matched && avatar!=null && result.HasAvatar;
+            try
+            {
+                authorAndText=result.Matched;
+                avatarAccepted=result.UsedAvatar;
+                avatarVisible=result.HasAvatar;
+                if (!result.HasAvatar && result.UsedAvatar)
+                {
+                    // Allow Discord to finish fetching the CDN image before reading back.
+                    await Task.Delay(1200,ct);
+                    var message=await ((IMessageChannel)room).GetMessageAsync(result.Id,CacheMode.AllowDownload,new RequestOptions {CancelToken=ct});
+                    avatarVisible=message?.Author.Id==hook.Id && !string.IsNullOrEmpty(message.Author.AvatarId);
+                }
+                probe=result.Matched && result.UsedAvatar && avatarVisible==true;
+            }
+            finally { await room.DeleteMessageAsync(result.Id); }
         }
         var presence=await GamePresence.Read(db,ct);
         bool active;
@@ -171,7 +185,7 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,serverOffline=presence==GamePresence.Offline,
-            canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,
+            canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
     }
 
@@ -330,7 +344,7 @@ internal sealed class GameChat
         return post;
     }
 
-    static async Task<(ulong Id,bool Matched,bool HasAvatar)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
+    static async Task<(ulong Id,bool Matched,bool HasAvatar,bool UsedAvatar)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
     {
         using var client=clients.CreateClient("game-chat-webhook");
         var path=$"webhooks/{hook.Id}/{hook.Token}?wait=true";
@@ -346,7 +360,8 @@ internal sealed class GameChat
         return (ulong.Parse(message.GetProperty("id").GetString()!),
             message.GetProperty("author").GetProperty("username").GetString()==line.Name &&
             message.GetProperty("content").GetString()==line.Text,
-            message.GetProperty("author").TryGetProperty("avatar",out var image) && !string.IsNullOrEmpty(image.GetString()));
+            message.GetProperty("author").TryGetProperty("avatar",out var image) && !string.IsNullOrEmpty(image.GetString()),
+            avatar!=null);
     }
 
     internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct)
