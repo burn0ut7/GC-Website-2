@@ -25,6 +25,10 @@ jobs:
           }
           Show-Policy
           Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
+          Set-ProcessMitigation -Name $path -Reset
+          Show-Policy
+          if ((Get-ProcessMitigation -Name $path).DynamicCode.BlockDynamicCode -eq 'ON') { throw 'Rollback failed' }
+          Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
           Show-Policy
           Test-PostgresRuntime $bin $env:GC_WEBSITE_DATA
           $test = Start-Process powershell.exe -ArgumentList ('-NoProfile -File "./scripts/tests/Test-PostgresStartup.ps1" -Bin "' + $bin + '"') -NoNewWindow -PassThru
@@ -38,5 +42,5 @@ jobs:
           }
           $test.WaitForExit()
           if ($test.ExitCode -or $policy.BlockDynamicCode -ne 'ON') { throw 'Process check failed' }
-          Set-ProcessMitigation -Name $path -Remove -Enable BlockDynamicCode
+          Set-ProcessMitigation -Name $path -Reset
           Show-Policy
