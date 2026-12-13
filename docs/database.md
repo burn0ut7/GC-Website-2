@@ -76,6 +76,12 @@ On a host with matching PostgreSQL tools, use the backup role with read access t
 
 For a recoverable site snapshot, pause website and worker writes, dump the database, and snapshot the corresponding archive, maps, authentication keys, private configuration and pending game files. Resume services after the snapshot. Keep encrypted off-host copies, including your production role provisioning and credentials. PostgreSQL dumps omit cluster-wide roles. Preserve the Windows service identity or its key recovery material for DPAPI-protected application keys.
 
+## Windows process protection
+
+The enrolled checkout updater checks for a PostgreSQL access violation in the last 24 hours. On the affected managed installation it can enable Windows Arbitrary Code Guard for the full path of the bundled PostgreSQL 17.12 executable. It verifies the package fingerprint and running cluster first and leaves existing application policies alone. IIS has no permission to change this setting. The setting persists across restarts and affects newly created processes. Existing processes keep their previous settings until they exit. Recheck compatibility before changing distributions or enabling JIT compilation.
+
+The first attempt records a snapshot in `postgres-protection.json` under the managed data root. The authenticated `check-postgres` operation returns it under `protection`. Compare its UTC time with fresh Application errors. The separate `probe` entry is the earlier baseline. A failed trace leaves the policy in place. If every version probe fails or the listener rejects every check, the installer turns off only the setting it just enabled. Review the snapshot and Windows Exploit Protection settings before retrying. A successful probe does not establish host integrity. Investigate any evidence of process tampering independently.
+
 ## Restore and verify
 
 After IIS enrollment, one Windows scheduled task owns database startup. Boot, periodic checks, interactive launches and package deployments all use that task. An unenrolled checkout runs the same procedure directly. A stopped cluster starts through pg_ctl with the saved data directory, port and a fresh log in data/postgres-logs. Windows pg_ctl starts the server with a restricted token. The launcher grants the installing account modify access to this log directory. For a running cluster, the task checks the PID file, executable, process start time, port and readiness before setup connects and applies migrations. Package deployments refresh the installed database task helper.

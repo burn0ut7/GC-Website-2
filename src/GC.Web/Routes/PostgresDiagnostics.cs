@@ -15,9 +15,33 @@ internal static class PostgresDiagnostics
         {
             startup = StartupLogs(config["Storage:DataDirectory"]),
             applicationErrors = ApplicationErrors(),
+            protection = Protection(config["Storage:DataDirectory"]),
             remoteThreads = RemoteThreads(config["Storage:DataDirectory"]),
             probe = ReadProbe(config["Storage:DataDirectory"])
         });
+    }
+
+    private sealed record ProtectionReport(string Status, DateTime Utc, int Probes, int Failures,
+        int Traced, int External, int Connections);
+
+    // A snapshot from the deployment task. Do not forward arbitrary contents from disk to Actions.
+    private static object Protection(string? data)
+    {
+        if (string.IsNullOrEmpty(data) || !Path.IsPathFullyQualified(data) || Directory.GetParent(data) is not {} root)
+            return new { status = "not_configured" };
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(root.FullName, "postgres-protection.json"));
+            if (stream.Length > 4096) return new { status = "oversize" };
+            var report = JsonSerializer.Deserialize<ProtectionReport>(stream, JsonSerializerOptions.Web);
+            if (report?.Status is "package_mismatch" or "cluster_mismatch" or "unavailable" or "policy_check"
+                or "existing_policy" or "policy_install" or "protected" or "trace_unavailable" or "rollback_pending" or "rolled_back")
+                return report;
+            return new { status = "invalid" };
+        }
+        catch (FileNotFoundException) { return new { status = "not_recorded" }; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        { return new { status = e.GetType().Name }; }
     }
 
     private sealed record TraceThread(int Target, int Creator, string? Image, int Thread, string? StartLow16);

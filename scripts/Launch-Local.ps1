@@ -26,17 +26,25 @@ try {
         $traceRoot = Get-WebsiteDataRoot
         $traceReport = Join-Path $traceRoot 'postgres-probe-threads-v2.json'
         $traceBin = Join-Path $traceRoot 'tools\pgsql\bin'
-        if ((Test-Path -LiteralPath (Join-Path $traceRoot 'setup.xml')) -and
-            (Test-Path -LiteralPath (Join-Path $traceBin 'postgres.exe')) -and
-            !(Test-Path -LiteralPath $traceReport)) {
+        $needsTrace = !(Test-Path -LiteralPath $traceReport)
+        # Only the enrolled package updater can opt the affected installation into
+        # per-image exploit protection. Never grant the IIS pool policy access.
+        $needsProtection = $ReleasePackage -and $DatabaseSettings.Port -and $env:GC_POSTGRES_BIN -and
+            [IO.Path]::GetFullPath($env:GC_POSTGRES_BIN).TrimEnd('\') -eq $traceBin -and
+            !(Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-protection.json'))
+        if (($needsTrace -or $needsProtection) -and (Test-Path -LiteralPath (Join-Path $traceRoot 'setup.xml')) -and
+            (Test-Path -LiteralPath (Join-Path $traceBin 'postgres.exe'))) {
             try {
                 $recentFault = Get-WinEvent -LogName Application -FilterXPath "*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= 86400000]] and EventData[Data='postgres.exe' and Data='c0000005']]" -MaxEvents 1 -ErrorAction SilentlyContinue
-                if ($recentFault) {
+                if ($recentFault -and $needsTrace) {
                     $result = & (Join-Path $PSScriptRoot 'Trace-PostgresStartup.ps1') -Bin $traceBin
                     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$traceReport.tmp" -Encoding UTF8
                     [IO.File]::Move("$traceReport.tmp",$traceReport)
                 }
-            } catch { Write-Warning "PostgreSQL trace: $($_.Exception.Message)" }
+                if ($recentFault -and $needsProtection) {
+                    & (Join-Path $PSScriptRoot 'Protect-ManagedPostgres.ps1') -DataRoot $traceRoot -Port $DatabaseSettings.Port
+                }
+            } catch { Write-Warning "PostgreSQL application protection: $($_.Exception.Message)" }
         }
         if ($ReleasePackage -and $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
             $liveDll = Join-Path $iisTarget.Path 'GC.Web.dll'
