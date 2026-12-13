@@ -152,6 +152,8 @@ internal sealed class GameChat
         var hook=room!=null && CanHook() ? await FindHook(room,HttpMethods.IsPost(http.Request.Method),ct) : null;
         var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
         var directory=GameChatMentions.FromGuild(guild);
+        var mentionHash=http.Request.Query["mentionHash"].ToString();
+        var mentionMatch=mentionHash.Length==64 ? directory?.Check(mentionHash) ?? "incomplete" : null;
         // Dry-run a real name without sending or disclosing any member's identity.
         bool mentionsReady=directory!=null && guild.Users.Where(u=>!u.IsBot).Any(u=>
             Format(new("Test","@"+u.Username),directory).MentionIds is [var id] && id==u.Id.ToString());
@@ -197,7 +199,7 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,serverOffline=presence==GamePresence.Offline,
-            mentionsReady,mentionVerified,chat.lastAvatarStatus,
+            mentionsReady,mentionMatch,mentionVerified,chat.lastAvatarStatus,
             canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
     }

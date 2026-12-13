@@ -1,4 +1,5 @@
 using System.Text;
+using System.Security.Cryptography;
 using Discord.WebSocket;
 
 namespace GC.Web;
@@ -31,6 +32,18 @@ internal sealed class GameChatMentions
         var key=GameChat.Clean(alias,64);
         if (key.Length==0 || key.All(char.IsAsciiDigit) || key.StartsWith('&') || key.StartsWith('!')) return;
         if (!names.TryAdd(key,id) && names[key]!=id) names[key]=0;
+    }
+
+    // Operator-only dry run. Keep both the requested name and member IDs out of deployment logs.
+    internal string Check(string hash)
+    {
+        foreach (var (alias,id) in names)
+        {
+            if (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(alias.ToLowerInvariant())))!=hash) continue;
+            if (id==0) return "ambiguous";
+            return Render("@"+alias,this).Users is [var target] && target==id.ToString() ? "unique" : "blocked";
+        }
+        return "unknown";
     }
 
     static bool Boundary(string text,int end)

@@ -34,7 +34,7 @@ on:
         description: Server UUID for playback or session checks
         type: string
       player_hash:
-        description: SHA-256 of the normalized player name or arma-gm for a linked GM sample
+        description: SHA-256 of normalized player name, lowercase Discord name for check-game-chat, or arma-gm for a linked GM sample
         type: string
       recording:
         description: Recording UUID for playback checks, catalog UUID for check-mission-playback, or session UUID for check-session
@@ -111,6 +111,10 @@ jobs:
             method=GET
             if [[ "$OPERATION" == setup-* ]]; then method=POST; fi
             target=${OPERATION#*-}
+            if [[ "$OPERATION" == check-game-chat && -n "$PLAYER_HASH" ]]; then
+              [[ "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]]
+              target="game-chat?mentionHash=$PLAYER_HASH"
+            fi
             if [[ "$OPERATION" == probe-game-chat ]]; then method=POST; target='game-chat?probe=true'; fi
             result=$(curl -sS --max-time 150 -X "$method" -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$target")
             jq . <<< "$result"
