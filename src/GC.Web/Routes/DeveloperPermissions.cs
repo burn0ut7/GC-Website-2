@@ -82,13 +82,17 @@ internal static class DeveloperPermissions
         try
         {
             var resolved=await DiscordPolls.Resolve(db,guild,ct);
+            var badges=await services.GetRequiredService<AccountRoles>().Lobby(ct);
+            if (badges.ArmaGm?.Id!=resolved.Moderator.ToString())
+                throw new DiscordPolls.PollError("The player badge and poll use different Arma GM roles.");
             var staff=new DiscordPolls.Row("Staff");
             staff.Add(resolved,[resolved.Moderator,resolved.Voter,resolved.Member]);
             var voters=new DiscordPolls.Row("Eligible");
             voters.Add(resolved,[resolved.Voter,resolved.Member]);
             voters.Add(resolved,[resolved.Member]);
             voters.Add(resolved,[resolved.Admin,resolved.Member]);
-            if (staff.Moderators!=1 || voters.Voters!=1 || voters.Members!=1 || voters.Admins!=1 ||
+            if (staff is not { Moderators:1, Voters:0, Members:0, Admins:0 } ||
+                voters is not { Moderators:0, Voters:1, Members:1, Admins:1 } ||
                 !DiscordPolls.Format([staff,voters],true).Contains("Winner · Eligible"))
                 throw new DiscordPolls.PollError("Production role scoring failed.");
             var messages=await room.GetMessagesAsync(100).FlattenAsync();

@@ -135,6 +135,21 @@ fake.Assigned.Add("20");
 await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
 var voted=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?search=tes");
 if(voted?.Players.Single().Status!="Voter")throw new Exception("Stale Member did not become Voter");
+fake.Assigned.Add("40");
+await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+var gm=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Arma%20GM&sort=status");
+if(gm?.Players.Single() is not {Status:"Arma GM",StatusColor:0x00A7BC})throw new Exception("GM filter or Discord color failed");
+var gmProfile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/participation?identity=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+if(gmProfile?.Players.Single() is not {Status:"Arma GM",StatusColor:0x00A7BC})throw new Exception("GM profile failed");
+if((await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Voter"))?.Total!=0)
+    throw new Exception("GM also appeared as Voter");
+var verifyGm=typeof(PlayerProfileRoutes).Assembly.GetType("GC.Web.SiteOperations")!
+    .GetMethod("CheckPlayerStatus",BindingFlags.NonPublic|BindingFlags.Static)!;
+var gmResult=await (Task<IResult>)verifyGm.Invoke(null,["arma-gm",db,app.Services.GetRequiredService<AccountRoles>(),config,default(CancellationToken)])!;
+var gmCheck=JsonSerializer.SerializeToElement(((IValueHttpResult)gmResult).Value);
+if(!gmCheck.GetProperty("verified").GetBoolean() || gmCheck.GetProperty("color").GetString()!="00A7BC")
+    throw new Exception(gmCheck.ToString());
+fake.Assigned.Remove("40");
 fake.Assigned.Remove("10");
 await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
 var assignedOnly=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Voter&before=1");
@@ -270,6 +285,7 @@ class Fake : HttpMessageHandler, IHttpClientFactory
         {
             var roles=new List<object>{new {id="10",name="Member",position=1,managed=false,color=255}};
             roles.Add(new {id="30",name="New Guy",position=3,managed=false,color=0xF1C40F});
+            roles.Add(new {id="40",name="Arma GM",position=4,managed=false,color=0x00A7BC});
             if(created)roles.Add(new {id="20",name="Voter",position=1,managed=false,color=0x9B59B6});
             return Json(roles);
         }

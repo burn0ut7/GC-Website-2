@@ -22,3 +22,11 @@ Check(Format([a,b],true).Contains("Winner · First"));
 Check(!Format([a,b],false).Contains("Winner") && Format([a,b],false).Contains("Members 50 | Voters 1"));
 Console.WriteLine("Poll scoring passed.");
 Check(Commands().Length==2);
+// A GM with Voter and Member must not cancel the other side's Voter majority.
+var gm=new Row("Moderator");
+var voter=new Row("Voter");
+gm.Add(roles,[3,4,2]);
+voter.Add(roles,[4,3]);
+Check(gm is { Moderators:1, Admins:0, Voters:0, Members:0 });
+Check(Format([gm,voter],true).Contains("Tie · 1 pts each"));
+Console.WriteLine("GM + Voter + Member counted once as GM, preserving the Voter majority.");

@@ -9,7 +9,7 @@ public static class Participation
         double EligibleSeconds, long Sessions, double LifetimeEligible, double VotingSeconds,
         double? CurrentSeconds, bool Linked, long? LastSeen, decimal? Kills, decimal? Deaths,
         decimal? Shots, decimal? Grenades, decimal? BandagesOthers, decimal? WalkMetres,
-        decimal? DriveMetres, decimal? LeaderMissions);
+        decimal? DriveMetres, decimal? LeaderMissions, int? StatusColor = null);
     public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount, bool RefreshPending = false);
 
     // Scope display refreshes to the visible page. A status filter also needs stale
@@ -43,7 +43,7 @@ public static class Participation
 
     public static async Task<Page> Read(NpgsqlDataSource db, string guild, string? memberId, string? identity,
         long? since, long? before, string search, string? status, string? sort, bool ascending, int offset,
-        int limit, CancellationToken ct, DateTime? freshSince = null)
+        int limit, CancellationToken ct, DateTime? freshSince = null, string? gmId = null, int? gmColor = null)
     {
         var order = sort switch
         {
@@ -110,6 +110,7 @@ public static class Participation
                     CASE WHEN d.subject IS NULL THEN 'New Guy'
                          WHEN r.subject IS NULL OR r.observed_at < $10 THEN 'Unknown'
                          WHEN NOT r.member THEN 'New Guy'
+                         WHEN $11::text=ANY(r.role_ids) THEN 'Arma GM'
                          WHEN v.voter_id=ANY(r.role_ids) THEN 'Voter'
                          WHEN $6::text IS NULL THEN 'Unknown'
                          WHEN $6=ANY(r.role_ids) THEN 'Member' ELSE 'New Guy' END AS status,
@@ -147,6 +148,7 @@ public static class Participation
         query.Parameters.AddWithValue(limit);
         query.Parameters.AddWithValue(offset);
         query.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)freshSince??DBNull.Value);
+        query.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)gmId??DBNull.Value);
         List<Player> players = [];
         long count = 0, playerCount = 0;
         await using var rows = await query.ExecuteReaderAsync(ct);
@@ -158,7 +160,8 @@ public static class Participation
             if (!rows.IsDBNull(0)) players.Add(new(rows.GetString(0),rows.GetString(1),rows.GetString(2),
                 rows.GetDouble(3),rows.GetDouble(4),rows.GetInt64(5),rows.GetDouble(6),rows.GetDouble(7),
                 rows.IsDBNull(8)?null:rows.GetDouble(8),rows.GetBoolean(9),rows.IsDBNull(11)?null:rows.GetInt64(11),
-                Metric(12),Metric(13),Metric(14),Metric(15),Metric(16),Metric(17),Metric(18),Metric(19)));
+                Metric(12),Metric(13),Metric(14),Metric(15),Metric(16),Metric(17),Metric(18),Metric(19),
+                rows.GetString(2)=="Arma GM" ? gmColor : null));
         }
         return new(players,count,offset+limit<count ? offset+limit : null,playerCount);
     }

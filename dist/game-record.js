@@ -67,11 +67,13 @@ async function paginate(parent,load,render,empty,options={}){
   await page();
   if(options.input?.value && table.isConnected)await controls.refresh();
 }
-function communityStatus(value,linked){
+function communityStatus({status:value,linked,statusColor}){
   const badge=el('span',value);
   badge.className='community-status';
   badge.dataset.status=value;
-  if(value==='New Guy')badge.title=linked?'No Member or Voter role on Discord.':'No verified Discord link. See Discord roles on the player profile.';
+  if(value==='Arma GM' && Number.isInteger(statusColor) && statusColor>0 && statusColor<=0xffffff)
+    badge.style.color='#'+statusColor.toString(16).padStart(6,'0');
+  if(value==='New Guy')badge.title=linked?'No Member, Voter or Arma GM role on Discord.':'No verified Discord link. See Discord roles on the player profile.';
   return badge;
 }
 function timeFilters(parent,directory,change){
@@ -122,7 +124,7 @@ function recentPlay(identity,box){
       const player=data.players[0];
       if(!player)throw Error('No recorded playtime.');
       const title=el('div');
-      title.append(el('strong','Last 30 days'),communityStatus(player.status,player.linked));
+      title.append(el('strong','Last 30 days'),communityStatus(player));
       const stats=el('dl');
       for(const [label,value] of [['Time played',duration(player.playSeconds)],
           ['Eligible time',duration(player.votingSeconds)],['Missions played',number(player.sessions)]]){
@@ -160,7 +162,7 @@ function participationProfile(view,identity){
       if(!p)throw Error('No recorded playtime.');
       community.replaceChildren();
       const title=el('h3','Community status ');
-      title.append(communityStatus(p.status,p.linked));community.append(title);
+      title.append(communityStatus(p));community.append(title);
       if(p.status==='New Guy'){
         community.append(el('p',p.linked?'Earn Member with 20 eligible hours.':'Link Steam and Discord to receive roles.'));
       }else if(p.status==='Unknown')community.append(el('p','Discord status is temporarily unavailable.'));
@@ -194,7 +196,7 @@ async function showPlayers(){
   const compactTime=n=>n==null?'—':n<60?Math.floor(n)+'s':(n>=3600?Math.floor(n/3600)+'h ':'')+Math.floor(n/60)%60+'m';
   const fields=[
     ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
-    ['status','Status',p=>communityStatus(p.status,p.linked)],
+    ['status','Status',communityStatus],
     ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
     ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Missions played'],
     ['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
@@ -208,7 +210,7 @@ async function showPlayers(){
   panel.append(form);
   const filters=timeFilters(form,true,()=>load(0));
   form.classList.add('participation-search');
-  const hint=el('p','Voting requires Member and 3 eligible hours in the last 30 days. Changing the period only affects mission statistics and total time.');
+  const hint=el('p','The Voter role requires Member and 3 eligible hours in the last 30 days. Changing the period only affects mission statistics and total time.');
   hint.className='participation-hint';panel.append(hint);
   const body=table(panel,fields.map(([,label])=>label));
   const heads=body.closest('table').tHead.rows[0].cells;

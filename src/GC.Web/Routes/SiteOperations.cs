@@ -118,7 +118,40 @@ internal static class SiteOperations
     private static async Task<IResult> CheckPlayerStatus(string hash, NpgsqlDataSource db, AccountRoles roles,
         IConfiguration config, CancellationToken ct)
     {
-        if (hash.Length!=64 || !hash.All(Uri.IsHexDigit)) return Results.BadRequest();
+        if (hash!="arma-gm" && (hash.Length!=64 || !hash.All(Uri.IsHexDigit))) return Results.BadRequest();
+        var guild=config["Discord:GuildId"]??"";
+        var lobby=await roles.Lobby(ct);
+        if (hash=="arma-gm")
+        {
+            if (lobby.ArmaGm is not {} gm) return Results.Ok(new { verified=false, reason="role_unavailable" });
+            // Prefer an overlapping assignment, without exposing a player's identity.
+            await using var sample=db.CreateCommand("""
+                SELECT p.identity,d.subject
+                FROM gc.discord_member_roles r
+                JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=r.user_id AND d.subject=r.subject
+                JOIN gc.external_identities s ON s.provider='steam' AND s.user_id=d.user_id
+                JOIN gc.verified_game_identities g ON g.steam_id=s.subject
+                JOIN gc.mission_players p ON lower(p.identity)=g.identity::text
+                LEFT JOIN gc.playtime_roles v ON v.guild_id=r.guild_id
+                WHERE r.guild_id=$1 AND r.member AND $2=ANY(r.role_ids)
+                  AND NOT EXISTS (SELECT FROM gc.deleted_sessions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
+                ORDER BY (v.voter_id=ANY(r.role_ids)) DESC, r.observed_at DESC LIMIT 1
+                """);
+            sample.Parameters.AddWithValue(guild);
+            sample.Parameters.AddWithValue(gm.Id);
+            string identity,subject;
+            await using (var row=await sample.ExecuteReaderAsync(ct))
+            {
+                if(!await row.ReadAsync(ct)) return Results.Ok(new {verified=false,reason="no_linked_gm",color=gm.Color.ToString("X6")});
+                identity=row.GetString(0);
+                subject=row.GetString(1);
+            }
+            var assigned=await roles.Read(db,subject,ct,force:true);
+            var badge=(await Participation.Read(db,guild,lobby.Member,identity,null,null,"","Arma GM","status",true,
+                0,50,ct,roles.FreshSince,gm.Id,gm.Color)).Players.SingleOrDefault();
+            return Results.Ok(new { verified=badge?.Status=="Arma GM" && assigned.Roles.Any(r=>r.Id==gm.Id && r.Color==badge.StatusColor),
+                status=badge?.Status,color=badge?.StatusColor?.ToString("X6") });
+        }
         await using var query = db.CreateCommand("""
             SELECT DISTINCT identity FROM gc.mission_players
             WHERE encode(sha256(convert_to(regexp_replace(regexp_replace(lower(name),'[^a-z0-9]','','g'),'^the',''),'UTF8')),'hex')=$1
@@ -130,10 +163,8 @@ internal static class SiteOperations
         await using (var rows = await query.ExecuteReaderAsync(ct))
             while (await rows.ReadAsync(ct)) matches.Add(rows.GetString(0));
         if (matches.Count!=1) return Results.Ok(new { verified=false, matches=matches.Count });
-        var guild=config["Discord:GuildId"]??"";
-        var lobby=await roles.Lobby(ct);
         async Task<string?> Status() => (await Participation.Read(db,guild,lobby.Member,matches[0],null,null,
-            "",null,null,false,0,50,ct)).Players.SingleOrDefault()?.Status;
+            "",null,null,false,0,50,ct,gmId:lobby.ArmaGm?.Id)).Players.SingleOrDefault()?.Status;
         var previous=await Status();
         if (!Guid.TryParse(matches[0],out var id) || await SteamAccounts.Resolve(db,id,ct) is not {} account)
         {
@@ -147,7 +178,8 @@ internal static class SiteOperations
         voter.Parameters.AddWithValue(guild);
         var voterId=await voter.ExecuteScalarAsync(ct) as string;
         var member=live.Roles.Any(r=>r.Id==lobby.Member);
-        var expected=live.Roles.Any(r=>r.Id==voterId) ? "Voter" : member ? "Member" : "New Guy";
+        var expected=live.Roles.Any(r=>r.Id==lobby.ArmaGm?.Id) ? "Arma GM" :
+            live.Roles.Any(r=>r.Id==voterId) ? "Voter" : member ? "Member" : "New Guy";
         var current=await Status();
         return Results.Ok(new { verified=current==expected, linked=true, changed=previous!=current, status=current });
     }

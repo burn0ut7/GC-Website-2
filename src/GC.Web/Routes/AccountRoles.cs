@@ -117,7 +117,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds([admin, developer], names.ToArray(), fresh, token, knownRoles);
     }
 
-    internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor, bool CatalogAvailable);
+    internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor, bool CatalogAvailable, Role? ArmaGm);
 
     internal async Task<LobbyRoles> Lobby(CancellationToken token)
     {
@@ -146,8 +146,10 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         var colors = roles.Where(r => r.Name.Trim().Equals("New Guy",StringComparison.OrdinalIgnoreCase))
             .Select(r => r.Color).ToArray();
         var memberId = Resolve(member,"Member");
+        // The game admin permission can be configured independently of the Discord GM badge.
+        var gmId = Resolve(configuration["Discord:GameMasterRoleId"],"Arma GM");
         return new(Resolve(admin,"Arma GM"), roles.Any(r => r.Id == memberId) ? memberId : null,
-            colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null, roles.Length > 0);
+            colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null, roles.Length > 0, roles.FirstOrDefault(r=>r.Id==gmId));
     }
 
     internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)

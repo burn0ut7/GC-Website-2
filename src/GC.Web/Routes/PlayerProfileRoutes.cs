@@ -52,7 +52,7 @@ public static class PlayerProfileRoutes
         {
             if ((!admin && string.IsNullOrEmpty(identity)) || identity?.Length is 0 or >256 || search?.Length>200 ||
                 since is <0 or >253402300799 || before is <0 or >253402300799 || since>=before ||
-                status is not (null or "New Guy" or "Member" or "Voter" or "Unknown") ||
+                status is not (null or "New Guy" or "Member" or "Voter" or "Arma GM" or "Unknown") ||
                 sort is not (null or "name" or "sessions" or "leaderMissions" or "playSeconds" or "deaths" or "grenades"
                     or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
                     or "status" or "eligibleSeconds" or "votingSeconds") ||
@@ -61,7 +61,8 @@ public static class PlayerProfileRoutes
             var guild = config["Discord:GuildId"]??"";
             var cutoff = roles.FreshSince;
             Task<Participation.Page> Read() => Participation.Read(db,guild,lobby.Member,identity,
-                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct,cutoff);
+                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct,cutoff,
+                lobby.ArmaGm?.Id,lobby.ArmaGm?.Color);
             if (identity != null)
             {
                 if (Guid.TryParse(identity,out var id) && await SteamAccounts.Resolve(db,id,ct) is {} account)
