@@ -1,15 +1,21 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=manual-1">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=manual-2">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-<link rel="modulepreload" href="/missions.js?v=manual-1">
+<link rel="modulepreload" href="/missions.js?v=manual-2">
 <script src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
-<section id="catalog">
-  <div class="mission-heading"><h1>Missions</h1><button id="addMission" hidden>Add manual mission</button></div>
   <dialog id="manualDialog" aria-labelledby="manualTitle">
     <form id="manualForm">
       <h2 id="manualTitle">Add manual mission</h2>
+      <details id="importMission">
+        <summary>Import a Reforger server config</summary>
+        <small>Paste JSON or choose a file. Only the scenario ID, mod IDs and player limit are copied. The original config stays on this device.</small>
+        <input id="missionFile" type="file" accept=".json,application/json" aria-label="Choose server JSON">
+        <textarea id="missionJson" rows="4" autocomplete="off" spellcheck="false" aria-label="Server configuration JSON" placeholder="Paste the full config or its game section"></textarea>
+        <button type="button" id="applyMission">Fill mission fields</button>
+        <div role="alert" id="importError"></div>
+      </details>
       <label>Mission name<input name="name" required maxlength="200" placeholder="Prop Hunt" autofocus></label>
       <label>Scenario ID (mission header)<input name="scenarioId" required maxlength="512" spellcheck="false" placeholder="{0123456789ABCDEF}Missions/Example.conf"></label>
       <label>Workshop mods<textarea name="mods" rows="4" maxlength="24000" spellcheck="false" placeholder="One mod ID per line, comma-separated IDs or a JSON mods array"></textarea>
@@ -23,6 +29,9 @@
       <footer><button type="button" id="cancelManual">Cancel</button><button type="submit">Save mission</button></footer>
     </form>
   </dialog>
+<section id="catalog">
+  <div class="mission-heading"><h1>Missions</h1><button id="addMission" hidden>Add manual mission</button></div>
+  <p id="manualAccess" role="status" hidden></p>
   <div class="mission-catalog-panel">
     <form id="filters" role="search" aria-label="Mission catalog">
       <div class="mission-search">
@@ -71,7 +80,8 @@
 </section>
 <section id="detail" hidden>
   <header class="mission-heading"><div><h1><span id="missionName"></span> <span id="missionAuthor"></span></h1><p id="missionMeta" class="muted"></p></div>
-    <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> <span id="loadAction">Load mission</span></button></header>
+    <div class="mission-actions"><button type="button" id="addFromDetail" hidden>Add manual mission</button>
+    <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> <span id="loadAction">Load mission</span></button></div></header>
 
 
   <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
@@ -94,4 +104,4 @@
   <progress id="serverUpdateProgress" aria-label="Server update progress" max="100" hidden></progress>
 </div><ol id="launchLog" aria-label="Mission launch history" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="silentLoad" aria-label="No, launch without posting to Discord">No</button><button type="button" id="confirmLoad" aria-label="Yes, launch and post to Discord">Yes</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=manual-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=manual-2"></script></body></html>

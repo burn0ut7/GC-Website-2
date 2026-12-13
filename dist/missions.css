@@ -257,3 +257,11 @@
 #manualError:empty{display:none}
 #manualForm footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 #manualForm button[type=submit]{background:var(--accent);color:#202319;font-weight:600}
+.mission-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end}
+.mission-actions #addFromDetail{background:transparent;color:var(--ink);border-color:var(--line)}
+#manualForm #importMission{padding:0 0 10px}
+#importMission summary{color:var(--accent)}
+#importMission[open]>:not(summary,:empty){display:block;margin-top:10px}
+#importMission input[type=file]{font-size:14px;padding:8px}
+#importError{color:#ffb4a9}
+@media(max-width:580px){.mission-actions{justify-content:flex-start}}

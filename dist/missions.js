@@ -1,3 +1,4 @@
+import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
@@ -215,26 +216,69 @@ async function showCatalogIssues() {
 async function enableManualMissions() {
   const endpoint='/api/mission-launch/manual';
   const access=await fetch(endpoint,{cache:'no-store'}).catch(()=>null);
-  if(access?.status!==204)return;
+  const direct=!missionId && new URLSearchParams(location.search).get('add')==='manual';
+  if(access?.status!==204) {
+    if(direct) {
+      const message=$('manualAccess');
+      message.hidden=false;
+      if(access?.status===401)message.append(link('Sign in','/account.html'),' with a Developer, Game Master or Admin account to add a mission.');
+      else message.textContent=access?.status===403?'Adding a mission requires Developer, Game Master or Admin access.':'Could not verify mission access. Refresh to try again.';
+    }
+    return;
+  }
   const dialog=$('manualDialog'),form=$('manualForm'),error=$('manualError');
-  $('addMission').hidden=false;
-  $('addMission').onclick=()=>dialog.showModal();
+  const add=$(missionId?'addFromDetail':'addMission');
+  add.hidden=false;
+  add.onclick=()=>dialog.showModal();
   $('cancelManual').onclick=()=>dialog.close();
+  function clearConfig() {
+    $('missionFile').value='';
+    $('missionJson').value='';
+    $('importError').textContent='';
+  }
+  dialog.onclose=()=>{
+    clearConfig();
+    if(direct)history.replaceState(null,'','/missions');
+  };
+  $('missionFile').onchange=async ()=>{
+    const file=$('missionFile').files[0];
+    if(!file)return;
+    $('missionJson').value='';
+    $('importError').textContent='';
+    if(file.size>1024*1024) {
+      $('importError').textContent='Choose a JSON file under 1 MB or paste just the game section.';
+      return;
+    }
+    try {
+      const text=await file.text();
+      if(dialog.open && file===$('missionFile').files[0])$('missionJson').value=text;
+    } catch { $('importError').textContent='Could not read the file.'; }
+  };
+  $('applyMission').onclick=()=>{
+    try {
+      const config=readMissionConfig($('missionJson').value);
+      form.elements.scenarioId.value=config.scenarioId;
+      form.elements.mods.value=config.modIds.join('\n');
+      form.elements.maxPlayers.value=config.maxPlayers;
+      clearConfig();
+      $('importMission').open=false;
+      error.textContent='';
+      form.elements.namedItem('name').focus();
+    } catch(e) { $('importError').textContent=e.message; }
+  };
+  if(direct)dialog.showModal();
   form.onsubmit=async event=>{
     event.preventDefault();
     const submit=form.querySelector('[type=submit]');
     submit.disabled=true;
     error.textContent='';
     try {
-      const {name,scenarioId,mods,missionType,maxPlayers}=Object.fromEntries(new FormData(form));
-      const raw=mods.trim();
-      let modIds=raw.split(/[\s,;]+/).filter(Boolean);
-      if(raw.startsWith('[')) {
-        try { modIds=JSON.parse(raw).map(item=>typeof item==='string'?item:item.modId); }
-        catch { throw Error('Enter a JSON array of mod IDs or objects with a modId.'); }
+      if($('missionJson').value.trim() || $('missionFile').files.length) {
+        $('importMission').open=true;
+        throw Error('Select Fill mission fields to apply your config before saving.');
       }
-      if(modIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{16}$/i.test(id)))
-        throw Error('Each Workshop ID must have 16 hexadecimal characters.');
+      const {name,scenarioId,mods,missionType,maxPlayers}=Object.fromEntries(new FormData(form));
+      const modIds=workshopIds(mods);
       const {token}=await get('/api/auth/csrf');
       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},
         body:JSON.stringify({name,scenarioId,modIds,missionType,maxPlayers:maxPlayers?Number(maxPlayers):null})});
@@ -246,8 +290,8 @@ async function enableManualMissions() {
 }
 
 async function start() {
+  void enableManualMissions();
   if(!missionId) {
-    void enableManualMissions();
     const bootstrap=$('catalogBootstrap');
     if(bootstrap) {
       try {
