@@ -61,8 +61,14 @@ try {
                     if (!(Test-CheckoutRelease 'https://new.globalconflicts.net' $liveSha $direct)) {
                         throw 'The serving website or its database is unavailable. The website-only deployment stopped before the IIS switch.'
                     }
-                    if ($liveSha -eq 'f2bce42ef94370501a3e88f603875ce4a0109152' -and $DatabaseSettings.Port -and
-                        (Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-protection-workload.json'))) {
+                    # Bind the single cutover to the successful host trial. Other web
+                    # releases can legitimately change the serving SHA between these steps.
+                    $trialPath = Join-Path $traceRoot 'postgres-protection-workload.json'
+                    if ($DatabaseSettings.Port -and [DateTimeOffset]::UtcNow -lt [DateTimeOffset]'2026-12-13T15:37:18Z' -and
+                        (Test-Path -LiteralPath $trialPath) -and
+                        !(Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-activation.json')) -and
+                        !(Test-Path -LiteralPath (Join-Path $traceRoot 'postgres-activation.started')) -and
+                        (Get-Content -LiteralPath $trialPath -Raw | ConvertFrom-Json).utc -eq '2026-12-13T13:37:18.1282939Z') {
                         $gameRunning = @(Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue).Count -gt 0
                         Write-Host "Game server running before website protection activation: $gameRunning"
                         $maintenance = [IO.FileStream]::new((Join-Path $root 'artifacts\maintenance-state\active'),[IO.FileMode]::CreateNew,
