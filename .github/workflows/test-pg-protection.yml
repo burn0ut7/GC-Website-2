@@ -25,10 +25,10 @@ jobs:
           }
           Show-Policy
           Set-ProcessMitigation -Name $path -Enable BlockDynamicCode
-          Set-ProcessMitigation -Name $path -Remove -Disable BlockDynamicCode
+          Set-ProcessMitigation -Name $path -Remove -Disable BlockDynamicCode,AllowThreadsToOptOut,AuditDynamicCode
           Show-Policy
           if ((Get-ProcessMitigation -Name $path).DynamicCode.BlockDynamicCode -eq 'ON') {
-            Set-ProcessMitigation -Name $path -Remove
+            Set-ProcessMitigation -Name $path -Disable BlockDynamicCode
           }
           Show-Policy
           if ((Get-ProcessMitigation -Name $path).DynamicCode.BlockDynamicCode -eq 'ON') { throw 'Rollback failed' }
@@ -46,5 +46,5 @@ jobs:
           }
           $test.WaitForExit()
           if ($test.ExitCode -or $policy.BlockDynamicCode -ne 'ON') { throw 'Process check failed' }
-          Set-ProcessMitigation -Name $path -Remove
+          Set-ProcessMitigation -Name $path -Disable BlockDynamicCode
           Show-Policy
