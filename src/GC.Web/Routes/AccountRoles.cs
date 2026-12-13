@@ -179,7 +179,15 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids, names.ToArray(), fresh, token, knownRoles);
     }
 
-    private void AddEventStaffRoles(List<string?> ids, List<string> names)
+    internal Task<string[]> ManualMissionIds(bool fresh, CancellationToken token)
+    {
+        var ids = new List<string?>();
+        var names = new List<string>();
+        AddEventStaffRoles(ids, names, includePR: false);
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
+    }
+
+    private void AddEventStaffRoles(List<string?> ids, List<string> names, bool includePR = true)
     {
         void AddRole(string setting, params string[] aliases)
         {
@@ -189,7 +197,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         AddRole("Discord:DeveloperRoleId", "Developer");
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
-        AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
+        if (includePR) AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
     }
 
     internal Task<string[]> MissionLaunchIds(bool fresh, CancellationToken token)

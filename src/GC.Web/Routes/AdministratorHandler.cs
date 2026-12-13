@@ -30,6 +30,8 @@ public sealed class SessionDeletionRequirement : AdministratorRequirement { publ
 
 public sealed class EventManagementRequirement : AdministratorRequirement { public const string Policy = "manage-events"; }
 
+public sealed class ManualMissionRequirement : AdministratorRequirement { }
+
 public sealed class MissionLaunchRequirement : AdministratorRequirement { }
 
 // Resolve authority on every request; no privileged role is cached in the login cookie.
@@ -68,10 +70,13 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;
         }
-        if (requirement is MissionLaunchRequirement)
+        if (requirement is MissionLaunchRequirement or ManualMissionRequirement)
         {
             var refresh=context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
-            var ids=await services.GetRequiredService<AccountRoles>().MissionLaunchIds(refresh,cancellation);
+            var roles = services.GetRequiredService<AccountRoles>();
+            var ids = requirement is ManualMissionRequirement
+                ? await roles.ManualMissionIds(refresh, cancellation)
+                : await roles.MissionLaunchIds(refresh, cancellation);
             if(await access.HasAnyRole(discord.Subject,ids,cancellation,refresh))context.Succeed(requirement);
             return;
         }

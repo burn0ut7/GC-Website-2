@@ -120,18 +120,21 @@ public static class MissionSelection
                 throw new InvalidOperationException("A launch is already pending");
         }
         string scenario, metadata, repository, sourceHash;
-        string? resolvedWorld,terrainAddon;
+        string? resolvedWorld,terrainAddon,owner;
+        string[] dependencies;
         var eligibility = fromVote ? MissionVoting.Eligible : "m.available";
         await using (var mission = new NpgsqlCommand($"""
             SELECT scenario_guid,scenario_path,metadata->'data',repository,source_hash,
                 metadata->'repositoryFacts'->>'resolvedWorld',metadata->'repositoryFacts'->'terrain'->>'addonId',
-                {MissionCatalog.VerifiedRuntimeSql}
+                {MissionCatalog.VerifiedRuntimeSql},metadata->'repositoryFacts'->>'ownerId',
+                metadata->'repositoryFacts'->'packDependencies'
             FROM gc.catalog_missions m WHERE id=$1 AND {eligibility} FOR SHARE
             """, connection, transaction))
         {
             mission.Parameters.AddWithValue(request.MissionId);
             await using var reader = await mission.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) throw new ArgumentException("Mission unavailable");
+            if (reader.IsDBNull(0)) throw new ArgumentException("Mission has no valid scenario");
             var guid = reader.GetString(0); var path = reader.GetString(1);
             if (guid.Length != 16 || !guid.All(Uri.IsHexDigit) || !path.EndsWith(".conf", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Mission has no valid scenario");
@@ -141,9 +144,9 @@ public static class MissionSelection
                 throw new ArgumentException("The runtime addon list has not been verified for this mission.");
             resolvedWorld=reader.IsDBNull(5)?null:reader.GetString(5);
             terrainAddon=reader.IsDBNull(6)?null:reader.GetString(6);
+            owner = reader.IsDBNull(8) ? null : reader.GetString(8);
+            dependencies = reader.IsDBNull(9) ? [] : JsonSerializer.Deserialize<string[]>(reader.GetString(9)) ?? [];
         }
-        if(server==MissionLaunchQueue.LocalLobby && !repository.Equals(MissionVoting.LocalRepository,StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The local GC Lobby launcher supports GC missions only.");
         if(managedLauncher && resolvedWorld is not null)
         {
             // The importer verified this on-disk path against the header's world GUID.
@@ -157,6 +160,12 @@ public static class MissionSelection
         var addons = parsed.RootElement.TryGetProperty("requiredAddonIds", out var declared)
             ? declared.Deserialize<string[]>() ?? [] : [];
         if(managedLauncher && terrainAddon is not null) addons=addons.Append(terrainAddon).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (!repository.Equals(MissionVoting.LocalRepository, StringComparison.OrdinalIgnoreCase))
+        {
+            if (owner is { Length: > 0 }) addons = addons.Append(owner).ToArray();
+            addons = addons.Concat(dependencies).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(id => id?.ToUpperInvariant() is not ("5614BBCCBB55ED1C" or "58D0FB3206B6F859" or "6566A2D70498DA6B")).ToArray();
+        }
         if (addons.Length > 128 || addons.Any(x => x is null || x.Length != 16 || !x.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid addon metadata");
         var manifest = JsonSerializer.Serialize(new {

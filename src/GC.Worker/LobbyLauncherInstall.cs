@@ -50,13 +50,50 @@ internal static class LobbyLauncherInstall
 
     // The pinned batch spawns a background "pause" on failure (including a replaced server).
     // The shared console already retains output. Leave the installed standalone batch intact.
-    internal static async Task PrepareConsoleBatch(string path, string directory, CancellationToken ct)
+    internal static async Task PrepareConsoleBatch(string path, string directory, CancellationToken ct, bool native = false)
     {
         var bytes = await File.ReadAllBytesAsync(path, ct);
         if (Convert.ToHexString(SHA256.HashData(bytes)) is not (Digest or CheckoutDigest))
             throw new InvalidDataException("GC Lobby launcher changed before desktop handoff.");
         const string pause = """start "" /b "%ComSpec%" /d /c pause <CON >CON 2>&1""";
         var script = System.Text.Encoding.UTF8.GetString(bytes).Replace(pause, "rem Shared console stays open.");
+        if (native) script = NativeBatch(script);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
+    }
+
+    // Adapt only the per-request copy of the hash-pinned launcher. Keep its profile
+    // lock, host config, Steam update, stop handling and nonce-bound log checks.
+    private static string NativeBatch(string script)
+    {
+        void ReplaceSection(string start, string end, string body)
+        {
+            int first = script.IndexOf(start, StringComparison.Ordinal);
+            int last = first < 0 ? -1 : script.IndexOf(end, first, StringComparison.Ordinal);
+            if (last < 0) throw new InvalidDataException("Unexpected launcher format for native missions.");
+            script = script[..first] + body + "\r\n" + script[last..];
+        }
+
+        ReplaceSection("$metadata = $null", "if (!$Config) {", """
+            $NativeScenario = $true
+            $assignment = Get-Content -LiteralPath (Join-Path $WorkerDirectory 'assignment.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            $scenario = $assignment.scenario
+            if ($scenario -ne $Mission) { throw 'Scenario differs from the launch request.' }
+            $resource = Get-Resource $scenario '.conf'
+            $world = $assignment.world
+            $coverage = 'Workshop roots and engine dependencies'
+            $required = @(foreach ($id in $assignment.requiredAddonIds) { Get-AddonGuid $id })
+            if ($assignment.briefingLaunchId) {
+                $briefingLaunchId = [guid]::ParseExact($assignment.briefingLaunchId, 'D').ToString('D')
+            }
+            # Workshop headers need no loose project. When available, bind readiness
+            # to the imported world as well as this launch's unique engine log.
+            $marker = if ($world) { [regex]::Escape(($world -replace '^\{[0-9a-f]{16}\}', '')) } else { '\S' }
+            $nativeReadyPattern = '(?is)WORLD +: Entities load [^\r\n]*?' + $marker +
+                '.*?NETWORK +: Starting RPL server, listening on address .*?DEFAULT +: Entered online game state\.'
+            """);
+        // A native mission owns its mod list. The host's GC pack can change
+        // game modes or conflict with third-party scripts.
+        ReplaceSection("foreach ($entry in $template.game.mods)", "$baseline = @($entries.Keys)", "");
+        return script;
     }
 }

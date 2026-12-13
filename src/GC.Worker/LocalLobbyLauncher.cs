@@ -97,17 +97,22 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
         Process? launcher=null;
         try
         {
-            if(!job.Manifest.GetProperty("source").GetProperty("repository").GetString()!.Equals("Global-Conflicts-ArmA/gc-reforger-missions",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("This launcher only accepts GC Lobby missions.");
+            var native = !job.Manifest.GetProperty("source").GetProperty("repository").GetString()!.Equals("Global-Conflicts-ArmA/gc-reforger-missions",StringComparison.OrdinalIgnoreCase);
             if(!recovering)
             {
                 if(!LobbyLauncherInstall.IsGameHost)
                     throw new InvalidDataException("The worker could not find the GC Lobby scripts directory or the Reforger server installation on this host.");
                 await EnsureLauncher(batch,ct);
                 Directory.CreateDirectory(directory);
-                await LobbyLauncherInstall.PrepareConsoleBatch(batch,directory,ct);
+                await LobbyLauncherInstall.PrepareConsoleBatch(batch,directory,ct,native);
                 var parameters=new { Mission=scenario,WorkerDirectory=directory };
-                var assignment=new Dictionary<string,string> {["scenario"]=scenario};
+                var assignment=new Dictionary<string,object> {["scenario"]=scenario};
+                if (native)
+                {
+                    assignment["requiredAddonIds"] = job.Manifest.GetProperty("requiredAddonIds");
+                    if (job.Manifest.GetProperty("metadata").TryGetProperty("world", out var world))
+                        assignment["world"] = world;
+                }
                 if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
                 {
                     if(binding.GetGuid()!=job.RequestId) throw new InvalidDataException("Invalid event briefing launch binding.");

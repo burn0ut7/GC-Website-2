@@ -1,6 +1,6 @@
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
-import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=tag-order-1';
+import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
@@ -40,7 +40,7 @@ function catalogRow(m) {
   if(labels.length)name.append(node('small',labels.join(' · ')));
   const size=node('td');
   displayPackSize(size,m.modpackSize);
-  row.append(name,...[missionTypes[m.type]||'—',m.map||'—',m.author||'—',
+  row.append(name,...[missionTypes[m.type]||m.type||'—',m.map||'—',m.author||'—',
     playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
   return row;
 }
@@ -127,6 +127,12 @@ let catalogTag=null,checkingCatalog=false,lastCatalogCheck=0;
 function applyCatalog(data,tag) {
   const first=!missionBrowser;
   const nextBrowser=createMissionBrowser(data);
+  const types=filters.elements.type;
+  const known=new Set(Array.from(types.options,option=>option.value));
+  for(const {type} of data.missions)if(type && !known.has(type)) {
+    types.append(new Option(type,type));
+    known.add(type);
+  }
   for(const [name,options] of Object.entries(nextBrowser.options)) {
     const select=filters.elements.namedItem(name);
     const prior=Array.from(select.options).slice(1);
@@ -206,8 +212,42 @@ async function showCatalogIssues() {
   }
 }
 
+async function enableManualMissions() {
+  const endpoint='/api/mission-launch/manual';
+  const access=await fetch(endpoint,{cache:'no-store'}).catch(()=>null);
+  if(access?.status!==204)return;
+  const dialog=$('manualDialog'),form=$('manualForm'),error=$('manualError');
+  $('addMission').hidden=false;
+  $('addMission').onclick=()=>dialog.showModal();
+  $('cancelManual').onclick=()=>dialog.close();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=true;
+    error.textContent='';
+    try {
+      const {name,scenarioId,mods,missionType,maxPlayers}=Object.fromEntries(new FormData(form));
+      const raw=mods.trim();
+      let modIds=raw.split(/[\s,;]+/).filter(Boolean);
+      if(raw.startsWith('[')) {
+        try { modIds=JSON.parse(raw).map(item=>typeof item==='string'?item:item.modId); }
+        catch { throw Error('Enter a JSON array of mod IDs or objects with a modId.'); }
+      }
+      if(modIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{16}$/i.test(id)))
+        throw Error('Each Workshop ID must have 16 hexadecimal characters.');
+      const {token}=await get('/api/auth/csrf');
+      const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},
+        body:JSON.stringify({name,scenarioId,modIds,missionType,maxPlayers:maxPlayers?Number(maxPlayers):null})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok || !result.id)throw Error(result.error || 'Could not save the mission. Check your sign-in and permissions.');
+      location.assign('/missions?id='+encodeURIComponent(result.id));
+    } catch(e) { error.textContent=e.message; submit.disabled=false; }
+  };
+}
+
 async function start() {
   if(!missionId) {
+    void enableManualMissions();
     const bootstrap=$('catalogBootstrap');
     if(bootstrap) {
       try {
@@ -231,7 +271,7 @@ async function start() {
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
       import('./mission-addons.mjs?v=verified-runtime-1'),
-      import('./mission-presentation.mjs?v=detail-header-1')
+      import('./mission-presentation.mjs?v=manual-detail-header-1')
     ]);
     ({addonGroups,isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
@@ -282,7 +322,7 @@ async function showMods(m) {
     const mods = new Map(fallback.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
     for (const mod of workshop)
       if (mod.name !== mod.id || !mods.has(mod.id)) mods.set(mod.id, mod);
-    const items = [...mods.values()].filter(isMissionSpecificMod).sort((a,b) => a.name.localeCompare(b.name));
+    const items = [...mods.values()].filter(mod => m.repository?.toLowerCase() !== 'global-conflicts-arma/gc-reforger-missions' || isMissionSpecificMod(mod)).sort((a,b) => a.name.localeCompare(b.name));
     $('requiredMods').replaceChildren(...items.map(addon => {
       const row = node('li');
       row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
@@ -325,6 +365,7 @@ async function showMission(m) {
     for(const value of values){const item=node('li');item.append(value);list.append(item);}
     target.append(section);
   }
+  if(meta.sourceKind==='manual')facts('Scenario ID',[m.scenarioId]);
   facts('Factions',factions.map(key=>missionFactionName(key,meta)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
@@ -420,7 +461,7 @@ const playOrder=GCTables.controls($('playsTable'),{keys:['date','duration','play
 $('playStatus').onchange=()=>plays();
 $('playDates').onchange=()=>plays();
 
-const states={queued:'Queued. Waiting for the GC Lobby launcher…',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
+const states={queued:'Queued. Waiting for the mission launcher…',running:'Starting mission…',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
 const oldCheck='Checking for server updates and installing any available updates.';
 const oldCurrent='Arma Reforger Server is up to date.';
 function showServerUpdate(report) {

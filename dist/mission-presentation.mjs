@@ -1,6 +1,6 @@
 import english from './faction-names.en.json?v=faction-labels-1' with {type:'json'};
 
-import {missionTypes, orderedMissionTags} from './mission-types.mjs?v=tag-order-1';
+import {missionTypes, orderedMissionTags} from './mission-types.mjs?v=manual-1';
 export {missionTypes};
 
 export function mapName(metadata, maps) {

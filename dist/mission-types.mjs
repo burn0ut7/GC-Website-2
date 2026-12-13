@@ -1,4 +1,4 @@
-export const missionTypes = {COOP:'CO-OP',TVT:'TVT',COTVT:'COTVT',TRNG:'Training',LOL:'LOL',TEST:'Testing',BROKEN:'Broken'};
+export const missionTypes = {__proto__:null,COOP:'CO-OP',TVT:'TVT',COTVT:'COTVT',TRNG:'Training',LOL:'LOL',TEST:'Testing',BROKEN:'Broken'};
 
 export function orderedMissionTags(type, era, factions, startTime, extras) {
   const labels = new Map();

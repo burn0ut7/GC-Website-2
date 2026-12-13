@@ -127,6 +127,7 @@ public static class Identity
             options.AddPolicy(MapManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new MapManagementRequirement()));
             options.AddPolicy(SessionDeletionRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new SessionDeletionRequirement()));
             options.AddPolicy(EventManagementRequirement.Policy, policy => policy.RequireAuthenticatedUser().AddRequirements(new EventManagementRequirement()));
+            options.AddPolicy("manual-mission", policy => policy.RequireAuthenticatedUser().AddRequirements(new ManualMissionRequirement()));
             options.AddPolicy("mission-launch", policy => policy.RequireAuthenticatedUser().AddRequirements(new MissionLaunchRequirement()));
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();

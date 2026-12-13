@@ -14,7 +14,8 @@ await using (var seed = db.CreateCommand("""
     INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
     SELECT gen_random_uuid(),repository,guid,'0123456789ABCDEF','Missions/Test.conf','Test','Test','',ARRAY[]::text[],
         '{"data":{"addonCoverage":"runtime"}}','fixture'
-    FROM gc.catalog_sources CROSS JOIN (VALUES ('5C50C66D8367E646'),('A16'),('5C50C66D8367E64Z')) AS scenarios(guid);
+    FROM gc.catalog_sources CROSS JOIN (VALUES ('5C50C66D8367E646'),('A16'),('5C50C66D8367E64Z')) AS scenarios(guid)
+    WHERE branch='dev';
     """)) await seed.ExecuteNonQueryAsync();
 var clock = new TestClock();
 var catalog = new GameMissionCatalog(true, clock);
@@ -36,7 +37,7 @@ await using (var more = db.CreateCommand("""
     INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
     SELECT gen_random_uuid(),repository,upper(lpad(to_hex(n),16,'0')),'0123456789ABCDEF','Missions/More.conf',
         'TVT (16-24) Sample ' || n,'Test',repeat('é"',1600),ARRAY['Night','TVT','Test Mod','0123456789ABCDEF'],'{"data":{"missionType":"TVT","mods":["Test Mod"],"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
-    FROM gc.catalog_sources CROSS JOIN generate_series(1,110) n;
+    FROM gc.catalog_sources CROSS JOIN generate_series(1,110) n WHERE branch='dev';
     """)) await more.ExecuteNonQueryAsync();
 clock.Now += TimeSpan.FromMinutes(1);
 var changed = (await catalog.Get(db, null, default))!;
@@ -110,6 +111,37 @@ if (second.GetProperty("revision").GetString() != pinned || legacy.GetProperty("
     throw new Exception("Unexpected snapshot or legacy voting response");
 await app.StopAsync();
 Console.WriteLine("HTTP authentication, continuation, expiry and legacy voting passed.");
+
+var manual = new ManualMissions.Input("Prop Hunt", "{1234567890ABCDEF}Missions/Prop Hunt.conf",
+    ["1234567890abcdef","1234567890ABCDEF"], "Prop Hunt");
+var creator = Guid.NewGuid();
+var manualId = await ManualMissions.Create(db, manual, creator, default);
+foreach (var bad in new[] { manual, manual with { ScenarioId = "{1111111111111111}../Other.conf" },
+    manual with { ScenarioId = "{1111111111111111}Other.conf", ModIds = ["invalid"] } })
+{
+    try { await ManualMissions.Create(db, bad, creator, default); throw new Exception("Invalid or duplicate manual entry accepted"); }
+    catch (ArgumentException) { }
+}
+await using (var training = db.CreateCommand("""
+    INSERT INTO gc.catalog_sources(repository,branch) VALUES ('Global-Conflicts-ArmA/gc-reforger-training','master');
+    INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
+    VALUES ('16f0f387-1caf-4591-a22b-c176a53e2747','Global-Conflicts-ArmA/gc-reforger-training','EF7893ED38F56317',
+        'EFFF7BC9EEE34B5D','Missions/TheLocalPub/GCTC_ProvingGrounds.conf','Proving Grounds','','','{}',
+        '{"data":{"requiredAddonIds":[]},"repositoryFacts":{"ownerId":"6579047172DCEBB4","packDependencies":["623555110E2B2CA0","6156F2F771D5D73D"]}}','fixture')
+    """)) await training.ExecuteNonQueryAsync();
+foreach (var (id, expected) in new[] { (manualId, new[] { "1234567890ABCDEF" }),
+    (Guid.Parse("16f0f387-1caf-4591-a22b-c176a53e2747"), new[] { "6579047172DCEBB4","623555110E2B2CA0","6156F2F771D5D73D" }) })
+{
+    var request = new MissionSelection.Launch(Guid.NewGuid(), id, "fixture");
+    await MissionSelection.QueueStatus(db, MissionLaunchQueue.LocalLobby, request, default, true);
+    await using var query = db.CreateCommand("SELECT manifest->'requiredAddonIds' FROM gc.mission_launch_requests WHERE request_id=$1");
+    query.Parameters.AddWithValue(request.RequestId);
+    if (!JsonSerializer.Deserialize<string[]>((string)(await query.ExecuteScalarAsync())!)!.SequenceEqual(expected))
+        throw new Exception("Wrong Workshop roots");
+}
+await MissionCatalog.Browse(db, [], default);
+await MissionCatalog.Detail(db, manualId, default);
+Console.WriteLine("Manual entry validation, catalog reads, training and third-party launch plans passed.");
 
 sealed class TestClock : TimeProvider
 {

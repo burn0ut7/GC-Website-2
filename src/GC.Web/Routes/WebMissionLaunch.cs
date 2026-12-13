@@ -39,6 +39,16 @@ public static class WebMissionLaunch
         group.MapGet("/access", async (HttpContext http, IAuthorizationService auth) =>
             Results.Ok(new { configured = server!=Guid.Empty, local, allowed = (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
                 records = (await auth.AuthorizeAsync(http.User, http, SessionReadRequirement.Policy)).Succeeded }));
+        group.MapGet("/manual", () => Results.NoContent()).RequireAuthorization("manual-mission");
+        group.MapPost("/manual", async (ManualMissions.Input input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
+        {
+            try { await csrf.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(new { error = "Refresh the page and try again." }); }
+            if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var creator)) return Results.Unauthorized();
+            if (http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            try { return Results.Ok(new { id = await ManualMissions.Create(db, input, creator, ct) }); }
+            catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
+        }).RequireAuthorization("manual-mission").RequireRateLimiting("intake");
         group.MapPost("/{id:guid}", async (Guid id, Submission input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {
             try { await csrf.ValidateRequestAsync(http); }
