@@ -254,3 +254,21 @@ needed by IIS.
 
 Use the signed site operations diagnostics report to check gamePresence. It
 shows the last status and activity sent by the bot in this gateway session.
+
+### Member game chat
+
+The signed GC site operations workflow uses `setup-game-chat` to create
+`#game-chat` with Member and bot access. The channel topic discloses the relay.
+`check-game-chat` reports permissions, message content intent and whether the
+game has polled in the past ten seconds. The relay pauses if the channel name,
+topic or access rules no longer match. Discord administrators can bypass
+channel permissions, but the bot checks Member on each inbound user message.
+
+GC Lobby uses its existing dedicated website configuration to POST
+`/api/game/chat` with the game control bearer key. Each request supplies session
+and batch UUIDs and up to two messages with name and text. The response echoes
+the batch and includes up to four Discord messages. A single game server polls
+every 1.5 seconds, retrying the same batch on transient failures. Only current
+text is relayed. No attachments, edits, bot output or historical messages are
+imported. Queues are bounded, in memory and expire after ten seconds. Only
+players eligible for GC Lobby Global receive the Discord rows.

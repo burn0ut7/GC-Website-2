@@ -114,6 +114,10 @@ public static class Integrations
                     if(faction["markerEdits"] is JsonArray edits) edits.Clear();
             return Results.Text(snapshot.ToJsonString(),"application/json");
         });
+        app.MapPost("/api/game/chat", async (HttpContext http,GameChat chat,DiscordRoleGateway gateway)=>{
+            if(AuthorizeGameControl(http) is {} denial) return denial;
+            return await chat.Handle(http,gateway);
+        });
         var localGame = gameServer == MissionLaunchQueue.LocalLobby;
         var managedGameLauncher = localGame || !string.IsNullOrEmpty(workerKey);
         var voting = app.MapGroup("/api/v1/catalog/voting").RequireRateLimiting("intake");

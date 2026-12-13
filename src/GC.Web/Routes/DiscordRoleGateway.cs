@@ -27,8 +27,19 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         var db = services.GetService<NpgsqlDataSource>();
         var token = config["Discord:BotToken"];
         if (db is null || string.IsNullOrWhiteSpace(token) || !ulong.TryParse(config["Discord:GuildId"], out var guildId)) return;
+        var chat=services.GetRequiredService<GameChat>();
+        var intents=GatewayIntents.Guilds | GatewayIntents.GuildMembers;
+        try
+        {
+            if (guildId==GameChat.Guild && await chat.CheckIntent(services.GetRequiredService<IHttpClientFactory>(),token,stoppingToken))
+                intents |= GatewayIntents.GuildMessages | GatewayIntents.MessageContent;
+        }
+        catch(Exception e) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Discord chat intent check failed ({Cause})",e.GetType().Name);
+        }
         using var client = new DiscordSocketClient(new DiscordSocketConfig {
-            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMembers,
+            GatewayIntents = intents,
             AlwaysDownloadUsers = false, MessageCacheSize = 0
         });
         bool Relevant(SocketRole role) => role.Id.ToString() == config["GameAdmin:DiscordRoleId"]
@@ -74,6 +85,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             }
         }
         var polls = new DiscordPolls(db, client, guildId, logger, stoppingToken);
+        client.MessageReceived += chat.Receive;
         client.SlashCommandExecuted += polls.Slash;
         client.MessageCommandExecuted += polls.Menu;
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;

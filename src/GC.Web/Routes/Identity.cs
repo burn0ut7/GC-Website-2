@@ -131,6 +131,7 @@ public static class Identity
         });
         builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AdministratorHandler>();
         builder.Services.AddSingleton<DiscordDeveloperAccess>();
+        builder.Services.AddSingleton<GameChat>();
         builder.Services.AddSingleton<DiscordRoleGateway>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordRoleGateway>());
         builder.Services.AddSingleton<AccountRoles>();
