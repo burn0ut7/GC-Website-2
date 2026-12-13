@@ -35,7 +35,7 @@ Console.WriteLine("Valid ballot and winner accepted, malformed scenario IDs excl
 await using (var more = db.CreateCommand("""
     INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
     SELECT gen_random_uuid(),repository,upper(lpad(to_hex(n),16,'0')),'0123456789ABCDEF','Missions/More.conf',
-        'Sample ' || n,'Test',repeat('é"',1600),ARRAY['Sample'],'{"data":{"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
+        'TVT (16-24) Sample ' || n,'Test',repeat('é"',1600),ARRAY['Night','TVT','Test Mod','0123456789ABCDEF'],'{"data":{"missionType":"TVT","mods":["Test Mod"],"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
     FROM gc.catalog_sources CROSS JOIN generate_series(1,110) n;
     """)) await more.ExecuteNonQueryAsync();
 clock.Now += TimeSpan.FromMinutes(1);
@@ -62,6 +62,12 @@ do
         if (!seen.Add(id) || id != Id(details[i])) throw new Exception("Duplicate or mismatched detail");
         if (cards[i].GetString() == "") continue;
         if (id != Id(cards[i])) throw new Exception("Mismatched vote card");
+        var sample = JsonSerializer.Deserialize<JsonElement>(cards[i].GetString()!);
+        if (sample.GetProperty("name").GetString()!.Contains("Sample") &&
+            (sample.GetProperty("author").GetString() != "Test" || sample.GetProperty("missionType").GetString() != "TVT" ||
+             sample.GetProperty("tags").GetString() != "Night" || !sample.GetProperty("mods").GetString()!.Contains("Test Mod") ||
+             sample.GetProperty("minPlayers").GetInt32() != 16 || sample.GetProperty("maxPlayers").GetInt32() != 24))
+            throw new Exception("Incorrect ballot fields");
         ballots++;
     }
     var next = batch.GetProperty("nextOffset").GetInt32();
@@ -82,6 +88,7 @@ builder.Configuration["MissionLaunch:ServerId"] = MissionLaunchQueue.LocalLobby.
 builder.Configuration["MissionLaunch:WorkerKey"] = Guid.NewGuid().ToString("N");
 builder.Services.AddSingleton(db);
 builder.Services.AddSingleton(catalog);
+builder.Services.AddSingleton<DiscordRoleGateway>();
 // The integration route group also maps unrelated catalog and Discord handlers.
 foreach (var name in new[] { "CatalogBrowseCache", "MissionMods", "AccountRoles", "DiscordDeveloperAccess" })
     builder.Services.AddSingleton(typeof(Integrations).Assembly.GetType("GC.Web." + name, true)!, _ => throw new NotSupportedException());

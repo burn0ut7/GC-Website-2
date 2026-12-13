@@ -52,11 +52,15 @@ public sealed class GameMissionCatalog(bool localLauncher, TimeProvider clock)
             SELECT m.id, m.scenario_guid, m.scenario_path, m.name, m.description, m.tags,
                 coalesce(m.metadata->'data'->>'previewResource',''), coalesce(p.total,0), p.latest,
                 m.max_players, m.metadata->'data'->>'minPlayers', m.available, m.listed,
-                coalesce(({MissionVoting.Eligible}) AND (NOT $1 OR lower(m.repository)=lower($2)),false),
-                m.metadata->'data'->'requiredAddonIds'
+                coalesce(({MissionVoting.Eligible}) AND (NOT $3 OR lower(m.repository)=lower($4)),false),
+                m.metadata->'data'->'requiredAddonIds', m.author, meta.data->>'missionType',
+                labels.names, mods.names, player_range.min_players, player_range.max_players
             FROM gc.catalog_missions m LEFT JOIN plays p ON p.catalog_id=m.id
+            {MissionCatalog.BrowseFields}
+            {MissionCatalog.PlayerRangeFields}
             ORDER BY m.name,m.id
             """);
+        MissionCatalog.AddBrowseParameters(query, []);
         query.Parameters.AddWithValue(localLauncher);
         query.Parameters.AddWithValue(MissionVoting.LocalRepository);
         var entries = new List<Entry>();

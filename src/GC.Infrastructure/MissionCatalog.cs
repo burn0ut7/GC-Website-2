@@ -32,7 +32,7 @@ public static class MissionCatalog
         """;
 
     // Older missions often put their intended group size in the title alone.
-    private static readonly string PlayerRangeFields = $$"""
+    internal static readonly string PlayerRangeFields = $$"""
         CROSS JOIN LATERAL (
             SELECT (m.metadata->'data'->>'minPlayers')::int configured_min,
                 regexp_match(m.name,'{{MissionModePrefix}}\(([0-9]{1,5})[[:space:]]*[-–—][[:space:]]*([0-9]{1,5})\)[[:space:]]+[^[:space:]]','i') title_range
@@ -52,7 +52,7 @@ public static class MissionCatalog
         """;
 
     // Read the categorized metadata alongside legacy tags already stored by the importer.
-    private static readonly string BrowseFields = $$"""
+    internal static readonly string BrowseFields = $$"""
         CROSS JOIN LATERAL (SELECT m.metadata->'data' AS data, m.metadata->'repositoryFacts' AS facts) meta
         CROSS JOIN LATERAL (
             SELECT coalesce(nullif(meta.data->>'map',''),nullif(meta.facts->'terrain'->>'name',''),
@@ -272,7 +272,7 @@ public static class MissionCatalog
             tags=reader.GetFieldValue<string[]>(2),mods=reader.GetFieldValue<string[]>(3)};
     }
 
-    private static void AddBrowseParameters(NpgsqlCommand query, SessionMapIdentity[] maps)
+    internal static void AddBrowseParameters(NpgsqlCommand query, SessionMapIdentity[] maps)
     {
         query.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(maps));
         query.Parameters.AddWithValue(NpgsqlDbType.Jsonb,EnglishFactionNames);
