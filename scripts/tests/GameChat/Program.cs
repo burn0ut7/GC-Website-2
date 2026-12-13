@@ -1,4 +1,5 @@
 using GC.Web;
+using System.Text.Json;
 using static GC.Web.GameChat;
 
 var chat=new GameChat();
@@ -42,6 +43,37 @@ var post=System.Text.Json.JsonSerializer.SerializeToElement(Payload(sent[1]));
 Check(post.GetProperty("username").GetString()=="Gray" && post.GetProperty("content").GetString()=="hello");
 Check(post.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0);
 Console.WriteLine("Separate webhook authors, plain message body and partial batch retry passed.");
+const string steam="76561198000000001";
+const string picture="https://cdn.discordapp.com/avatars/123/0123456789abcdef0123456789abcdef.png?size=128";
+var mixed=JsonSerializer.Deserialize<Request>("""
+    {"session":"01a270bf-ddef-870a-8400-000000007730","batch":"01a270bf-e9cd-844f-8400-00000002c432",
+     "messages":[{"steamId":"76561198000000001","name":"Probe","text":"Linked"},
+                 {"name":"Probe","text":"Unlinked","avatar_url":"https://invalid.example","discordId":"123"}]}
+    """,JsonSerializerOptions.Web)!;
+var posts=new List<JsonElement>();
+bool connected=true;
+int lookups=0;
+Task<string?> Linked(string id,CancellationToken ct)
+{
+    lookups++;
+    return Task.FromResult<string?>(connected && id==steam ? "123" : null);
+}
+Task<string?> Profile(ulong id,CancellationToken ct)=>Task.FromResult(id==123 ? picture : null);
+async Task SendAvatar(Line x)
+{
+    var avatar=await ResolveAvatar(x.SteamId,Linked,Profile,default);
+    posts.Add(JsonSerializer.SerializeToElement(Payload(x,avatar)));
+}
+await chat.Exchange(mixed,SendAvatar,now,default);
+Check(posts.Count==2 && lookups==1 && posts[0].GetProperty("avatar_url").GetString()==picture);
+Check(posts[0].GetProperty("username").GetString()=="Probe" && posts[0].GetProperty("content").GetString()=="Linked");
+Check(!posts[1].TryGetProperty("avatar_url",out _) && !posts[0].GetRawText().Contains(steam));
+Check(!JsonSerializer.Serialize(new Reply(mixed.Batch,mixed.Messages),JsonSerializerOptions.Web).Contains("steamId"));
+Check(await ResolveAvatar("123",Linked,Profile,default)==null && lookups==1);
+Check(await ResolveAvatar(steam,Linked,(_,_)=>throw new HttpRequestException(),default)==null);
+connected=false;
+Check(await ResolveAvatar(steam,Linked,Profile,default)==null);
+Console.WriteLine("Linked, unlinked, identical names, invalid IDs, failed lookup and private Steam IDs passed.");
 Console.WriteLine("Game chat direction, retries, expiry, sessions, bounds and escaping passed.");
 var order=Order([new("3",5),new("1",5),new("2",5),new("4",10)],"1","3");
 Check(order.Select(c=>c.Id).SequenceEqual(["1","3","2","4"]));

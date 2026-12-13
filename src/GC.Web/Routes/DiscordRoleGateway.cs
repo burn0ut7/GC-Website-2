@@ -9,6 +9,14 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
     ILogger<DiscordRoleGateway> logger) : BackgroundService
 {
     internal SocketGuild? PollGuild { get; private set; }
+    private DiscordSocketClient? liveClient;
+    internal async Task<string?> ProfileAvatar(ulong id,CancellationToken ct)
+    {
+        var client=liveClient;
+        if (client==null) return null;
+        var user=await client.GetUserAsync(id,new RequestOptions { CancelToken=ct, RetryMode=RetryMode.AlwaysFail });
+        return user?.GetAvatarUrl(ImageFormat.Png,128) ?? user?.GetDefaultAvatarUrl();
+    }
     internal GamePresence? PublishedPresence { get; private set; }
     private long liveSince;
     internal GameAdminChanges Changes { get; } = new();
@@ -59,6 +67,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         Task State(bool available)
         {
             PublishedPresence = null;
+            liveClient = available ? client : null;
             PollGuild = available ? client.GetGuild(guildId) : null;
             Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
             Interlocked.Increment(ref catalogVersion);

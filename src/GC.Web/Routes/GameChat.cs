@@ -1,9 +1,11 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Discord;
 using Discord.Rest;
 using Discord.WebSocket;
+using GC.Infrastructure;
 using Npgsql;
 
 namespace GC.Web;
@@ -19,7 +21,9 @@ internal sealed class GameChat
     const ulong RelayAccess=BotAccess|(ulong)ChannelPermission.ManageWebhooks;
     const string HookName="GC Lobby Global";
     const ulong Post=(1UL<<11)|(1UL<<35)|(1UL<<36)|(1UL<<38);
-    internal sealed record Line(string Name,string Text);
+    internal sealed record Line(string Name,string Text,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWriting)]
+        string? SteamId=null);
     internal sealed record Request(Guid Session,Guid Batch,Line[] Messages);
     internal sealed record Reply(Guid Batch,Line[] Messages);
 
@@ -142,22 +146,32 @@ internal sealed class GameChat
             order=await ReadOrder();
         }
         var hook=room!=null && CanHook() ? await FindHook(room,HttpMethods.IsPost(http.Request.Method),ct) : null;
-        bool? probe=null;
+        var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
+        bool? probe=null,linkedAvatar=null;
         if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]=="true" && hook!=null && room!=null)
         {
-            var example=Format(new("GC Relay Test","Temporary game chat relay test."));
-            var result=await PostLine(clients,hook,example,ct);
+            // Check an actual link privately. Only the bot's own picture goes on the test post.
+            await using var sample=db.CreateCommand("""
+                SELECT s.subject FROM gc.external_identities s
+                JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
+                WHERE s.provider='steam' AND d.avatar_hash IS NOT NULL LIMIT 1
+                """);
+            if (await sample.ExecuteScalarAsync(ct) is string steam)
+                linkedAvatar=await Avatar(steam,db,gateway,ct)!=null;
+            var example=Format(new("GC Relay Test","Temporary game chat avatar test."));
+            var avatar=await gateway.ProfileAvatar(guild.CurrentUser.Id,ct);
+            var result=await PostLine(clients,hook,example,ct,avatar);
             await room.DeleteMessageAsync(result.Id);
-            probe=result.Matched;
+            probe=result.Matched && avatar!=null && result.HasAvatar;
         }
-        var presence=await GamePresence.Read(http.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct);
+        var presence=await GamePresence.Read(db,ct);
         bool active;
         lock(chat.sync) active=DateTime.UtcNow-chat.seen<TimeSpan.FromSeconds(10);
         return Results.Ok(new {channel=room?.Id.ToString(),category=category.Name,below=general.Name,
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active,serverOffline=presence==GamePresence.Offline,
-            canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,
+            canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
     }
 
@@ -279,18 +293,51 @@ internal sealed class GameChat
     {
         var name=Clean(line.Name,79);
         var text=Clean(line.Text,300);
-        return new(name.Length==0 ? "GC Player" : name,Discord.Format.Sanitize(text).Replace("@","@\u200b"));
+        return new(name.Length==0 ? "GC Player" : name,Discord.Format.Sanitize(text).Replace("@","@\u200b"),
+            SteamAccounts.ValidId(line.SteamId) ? line.SteamId : null);
     }
 
-    internal static object Payload(Line line)=>new {
-        username=line.Name,content=line.Text,allowed_mentions=new {parse=Array.Empty<string>()},
-        flags=(int)MessageFlags.SuppressEmbeds
-    };
+    static Task<string?> Avatar(string? steam,NpgsqlDataSource db,DiscordRoleGateway gateway,CancellationToken ct)
+        => ResolveAvatar(steam,(id,token)=>SteamAccounts.LinkedDiscordSubject(db,id,token),gateway.ProfileAvatar,ct);
 
-    static async Task<(ulong Id,bool Matched)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct)
+    internal static async Task<string?> ResolveAvatar(string? steam,Func<string,CancellationToken,Task<string?>> linked,
+        Func<ulong,CancellationToken,Task<string?>> profile,CancellationToken ct)
+    {
+        if (!SteamAccounts.ValidId(steam)) return null;
+        // Resolve each send afresh so unlinking takes effect on the next message.
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            var subject=await linked(steam!,timeout.Token);
+            if (!ulong.TryParse(subject,out var id) || id==0) return null;
+            return await profile(id,timeout.Token);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested &&
+            e is OperationCanceledException or TimeoutException or NpgsqlException or HttpRequestException or Discord.Net.HttpException)
+        {
+            return null;
+        }
+    }
+
+    internal static object Payload(Line line,string? avatar=null)
+    {
+        var post=new Dictionary<string,object> {
+            ["username"]=line.Name,["content"]=line.Text,["allowed_mentions"]=new {parse=Array.Empty<string>()},
+            ["flags"]=(int)MessageFlags.SuppressEmbeds
+        };
+        if (avatar!=null) post["avatar_url"]=avatar;
+        return post;
+    }
+
+    static async Task<(ulong Id,bool Matched,bool HasAvatar)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
     {
         using var client=clients.CreateClient("game-chat-webhook");
-        using var response=await client.PostAsJsonAsync($"webhooks/{hook.Id}/{hook.Token}?wait=true",Payload(line),ct);
+        var path=$"webhooks/{hook.Id}/{hook.Token}?wait=true";
+        using var response=await client.PostAsJsonAsync(path,Payload(line,avatar),ct);
+        // A rejected image must not drop the text. Never resend an ambiguous result.
+        if (avatar!=null && response.StatusCode==System.Net.HttpStatusCode.BadRequest)
+            return await PostLine(clients,hook,line,ct,null);
         response.EnsureSuccessStatusCode();
         var message=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         if (message.GetProperty("channel_id").GetString()!=hook.ChannelId.ToString() ||
@@ -298,7 +345,8 @@ internal sealed class GameChat
             throw new InvalidOperationException("Unexpected game chat webhook response.");
         return (ulong.Parse(message.GetProperty("id").GetString()!),
             message.GetProperty("author").GetProperty("username").GetString()==line.Name &&
-            message.GetProperty("content").GetString()==line.Text);
+            message.GetProperty("content").GetString()==line.Text,
+            message.GetProperty("author").TryGetProperty("avatar",out var image) && !string.IsNullOrEmpty(image.GetString()));
     }
 
     internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct)
@@ -361,7 +409,8 @@ internal sealed class GameChat
         async Task Send(Line line)
         {
             hook ??= await FindHook(room,false,ct) ?? throw new InvalidOperationException("Game chat webhook unavailable.");
-            await PostLine(http.RequestServices.GetRequiredService<IHttpClientFactory>(),hook,line,ct);
+            var avatar=await Avatar(line.SteamId,http.RequestServices.GetRequiredService<NpgsqlDataSource>(),gateway,ct);
+            await PostLine(http.RequestServices.GetRequiredService<IHttpClientFactory>(),hook,line,ct,avatar);
         }
         return Results.Ok(await Exchange(request,Send,DateTime.UtcNow,ct));
     }
