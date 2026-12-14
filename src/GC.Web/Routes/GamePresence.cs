@@ -11,6 +11,7 @@ internal sealed record GamePresence(UserStatus Status, string Text, bool Playing
 {
     internal static readonly GamePresence Unknown = new(UserStatus.Idle,"Server status unavailable");
     internal static readonly GamePresence Offline = new(UserStatus.DoNotDisturb,"Server offline");
+    internal static readonly GamePresence Waiting = new(UserStatus.Online,"Server online · Waiting for mission data");
 
     internal static async Task<GamePresence> Read(NpgsqlDataSource db,CancellationToken token,Guid? activeSession=null)
     {
@@ -19,7 +20,7 @@ internal sealed record GamePresence(UserStatus Status, string Text, bool Playing
         await using var command=db.CreateCommand("""
             SELECT h.process_started_at,now()-h.process_started_at,b.finished,
                    b.header::jsonb->>'missionName',b.header::jsonb->>'connectedPlayers',
-                   now()-r.received_at,b.header::jsonb #>> '{phases,-1,phase}',b.mission_id
+                   now()-r.received_at,b.header::jsonb #>> '{phases,-1,phase}',b.mission_id,h.max_players
             FROM gc.game_host_status h
             LEFT JOIN LATERAL (
                 SELECT mission_id,revision,header,finished FROM gc.mission_batches
@@ -34,38 +35,41 @@ internal sealed record GamePresence(UserStatus Status, string Text, bool Playing
         await using var row=await command.ExecuteReaderAsync(token);
         if (!await row.ReadAsync(token)) return Unknown;
         if (row.IsDBNull(0)) return Offline;
+        // The fresh host check determines the dot, even between missions.
         if (row.IsDBNull(2)) return row.GetTimeSpan(1)<TimeSpan.FromMinutes(3)
-            ? new(UserStatus.Idle,"Server starting") : Unknown;
+            ? new(UserStatus.Online,"Server starting") : Waiting;
         var session=row.GetGuid(7);
-        if (activeSession!=null && session!=activeSession) return Unknown;
-        if (row.GetBoolean(2)) return new(UserStatus.Idle,"Mission ended");
+        if (activeSession!=null && session!=activeSession) return Waiting;
+        if (row.GetBoolean(2)) return new(UserStatus.Online,"Server online · Mission ended");
         if (row.IsDBNull(4) || !int.TryParse(row.GetString(4),out var count) || count<0 || row.IsDBNull(5))
-            return Unknown;
+            return Waiting;
         var phase=row.IsDBNull(6) ? null : row.GetString(6);
         // Occupied snapshots stop at mission end. A live poll for the same
         // session confirms a long debrief. Empty servers can also stay silent.
         if (count>0 && row.GetTimeSpan(5)>TimeSpan.FromSeconds(100) &&
-            !(phase=="POSTGAME" && activeSession==session)) return Unknown;
-        return Online(row.IsDBNull(3) ? "" : row.GetString(3),count,phase,session);
+            !(phase=="POSTGAME" && activeSession==session)) return Waiting;
+        return Online(row.IsDBNull(3) ? "" : row.GetString(3),count,phase,session,
+            row.IsDBNull(8) ? null : row.GetInt32(8));
     }
 
-    internal static GamePresence Online(string mission,int count,string? phase=null,Guid? session=null)
+    internal static GamePresence Online(string mission,int count,string? phase=null,Guid? session=null,int? capacity=null)
     {
         var label=phase switch {
             "PREGAME"=>"Preview", "SLOTTING"=>"Slotting", "BRIEFING"=>"Briefing",
             "GAME"=>"Game", "POSTGAME"=>"Debrief", _=>null
         };
-        var prefix=label==null ? "" : label+" · ";
         var title=Regex.Replace(mission,@"[\s\p{Cc}]+"," ").Trim();
         if (title.Length==0) title="Arma Reforger";
-        var suffix=$" · {count} " + (count==1 ? "player" : "players");
-        var limit=128-prefix.Length-suffix.Length;
+        var suffix=capacity is >0 && capacity>=count ? $" ({count}/{capacity})" :
+            $" · {count} " + (count==1 ? "player" : "players");
+        if (label!=null) suffix+=" · "+label;
+        var limit=128-suffix.Length;
         if (title.Length>limit)
         {
             var end=StringInfo.ParseCombiningCharacters(title).Last(i=>i<limit);
             title=title[..end].TrimEnd()+"…";
         }
-        return new(UserStatus.Online,prefix+title+suffix,true,label,count,session);
+        return new(UserStatus.Online,title+suffix,true,label,count,session);
     }
 
     internal async Task Publish(DiscordSocketClient client, GamePresence? previous)

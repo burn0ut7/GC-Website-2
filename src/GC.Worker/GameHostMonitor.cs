@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using GC.Infrastructure;
 using Npgsql;
 using NpgsqlTypes;
@@ -11,6 +12,9 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        var profile=config["Delivery:ProfilePath"]!;
+        DateTime? sampledStart=null;
+        int? capacity=null;
         do
         {
             try
@@ -18,15 +22,21 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                 var started = ServerStart();
                 Guid? server = null;
                 if (started.HasValue)
-                    server = await OutboxDelivery.ProfileServer(config["Delivery:ProfilePath"]!,
+                    server = await OutboxDelivery.ProfileServer(profile,
                         Guid.TryParse(config["Ingest:ServerId"],out var id) ? id : null,token);
+                if (started!=sampledStart)
+                {
+                    capacity=started is DateTime start ? ReadCapacity(profile,start) : null;
+                    sampledStart=started;
+                }
                 await using var command = database.CreateCommand("""
-                    INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id) VALUES(now(),$1,$2)
+                    INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players) VALUES(now(),$1,$2,$3)
                     ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                        process_started_at=excluded.process_started_at,server_id=excluded.server_id
+                        process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players
                     """);
                 command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
                 command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
+                command.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)capacity ?? DBNull.Value);
                 await command.ExecuteNonQueryAsync(token);
             }
             catch (Exception e) when (!token.IsCancellationRequested)
@@ -34,6 +44,28 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                 logger.LogWarning("Game host status unavailable ({Cause})",e.GetType().Name);
             }
         } while (await timer.WaitForNextTickAsync(token));
+    }
+
+    // The launcher writes the private config beside the capture profile just
+    // before starting the server. Never publish its contents or reuse an old launch.
+    internal static int? ReadCapacity(string profile,DateTime started)
+    {
+        try
+        {
+            var root=Directory.GetParent(Path.TrimEndingDirectorySeparator(profile));
+            if (root==null || !File.Exists(Path.Combine(root.FullName,"gc-launch.active"))) return null;
+            var file=new FileInfo(Path.Combine(root.FullName,"gc-launch.generated.json"));
+            if (!file.Exists || file.Length>2*1024*1024 || file.LastWriteTimeUtc>started ||
+                started-file.LastWriteTimeUtc>TimeSpan.FromMinutes(1)) return null;
+            using var stream=file.OpenRead();
+            using var json=JsonDocument.Parse(stream);
+            if (json.RootElement.ValueKind==JsonValueKind.Object && json.RootElement.TryGetProperty("game",out var game)
+                && game.ValueKind==JsonValueKind.Object && game.TryGetProperty("maxPlayers",out var limit)
+                && limit.ValueKind==JsonValueKind.Number && limit.TryGetInt32(out var count) && count>0)
+                return count;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return null;
     }
 
     private static DateTime? ServerStart()

@@ -199,7 +199,9 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active.HasValue,serverOffline=presence==GamePresence.Offline,
-            presence.Phase,activity=gateway.PublishedPresence?.Text,chatStatus=expected,statusVerified,
+            bot=guild.CurrentUser.Username,botStatus=gateway.PublishedPresence?.Status.ToString(),
+            playing=gateway.PublishedPresence?.Playing,presence.Phase,activity=gateway.PublishedPresence?.Text,
+            chatStatus=expected,statusVerified,
             mentionsReady,mentionMatch,mentionVerified,chat.lastAvatarStatus,
             canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});

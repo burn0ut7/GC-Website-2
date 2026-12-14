@@ -1,5 +1,6 @@
 using GC.Infrastructure;
 using GC.Web;
+using GC.Worker;
 using Npgsql;
 using Discord;
 
@@ -22,14 +23,14 @@ await Sql("CREATE SCHEMA gc");
 await Database.Migrate(db);
 await Check(GamePresence.Unknown);
 await Sql("INSERT INTO gc.game_host_status(checked_at) VALUES(now())");
-await Check(GamePresence.Offline);
+await Check(new(UserStatus.DoNotDisturb,"Server offline"));
 await Sql("""
     UPDATE gc.game_host_status SET server_id=gen_random_uuid(),process_started_at=now()-interval '1 minute';
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
     SELECT server_id,gen_random_uuid(),'history',0,'{"missionName":"Old","connectedPlayers":12}','',
         extract(epoch from now())::bigint-500,false,false,0 FROM gc.game_host_status;
     """);
-await Check(new(UserStatus.Idle,"Server starting"));
+await Check(new(UserStatus.Online,"Server starting"));
 await Sql("""
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
     SELECT server_id,'fa2bb39c-8c1b-4d6c-a056-6150d060a690','history',0,'{"missionName":"  Hill   72 ","connectedPlayers":1}','',
@@ -39,7 +40,8 @@ await Sql("""
     """);
 var session=Guid.Parse("fa2bb39c-8c1b-4d6c-a056-6150d060a690");
 await Check(new(UserStatus.Online,"Hill 72 · 1 player",true,null,1,session));
-await Check(GamePresence.Unknown,Guid.NewGuid());
+await Check(GamePresence.Waiting,Guid.NewGuid());
+await Sql("UPDATE gc.game_host_status SET max_players=100");
 foreach (var (phase,label) in new[] { ("PREGAME","Preview"),("SLOTTING","Slotting"),("BRIEFING","Briefing"),
     ("GAME","Game"),("POSTGAME","Debrief"),("UNKNOWN",null) })
 {
@@ -48,21 +50,52 @@ foreach (var (phase,label) in new[] { ("PREGAME","Preview"),("SLOTTING","Slottin
             "phases":[{"phase":"GAME"},{"phase":"{{phase}}"}]}'
         WHERE mission_id='{{session}}';
         """);
-    var prefix=label==null ? "" : label+" · ";
-    await Check(new(UserStatus.Online,prefix+"Hill 72 · 1 player",true,label,1,session));
+    var suffix=label==null ? "" : " · "+label;
+    await Check(new(UserStatus.Online,"Hill 72 (1/100)"+suffix,true,label,1,session));
 }
 await Sql("UPDATE gc.ingest_receipts SET received_at=now()-interval '5 minutes'");
-await Check(GamePresence.Unknown);
+await Check(GamePresence.Waiting);
 await Sql("""UPDATE gc.mission_batches SET header='{"missionName":"Hill 72","connectedPlayers":1,"phases":[{"phase":"POSTGAME"}]}'""");
-await Check(GamePresence.Unknown);
-await Check(new(UserStatus.Online,"Debrief · Hill 72 · 1 player",true,"Debrief",1,session),session);
+await Check(GamePresence.Waiting);
+await Check(new(UserStatus.Online,"Hill 72 (1/100) · Debrief",true,"Debrief",1,session),session);
 await Sql("UPDATE gc.mission_batches SET header='{\"missionName\":\"Hill 72\",\"connectedPlayers\":0}'");
-await Check(new(UserStatus.Online,"Hill 72 · 0 players",true,null,0,session));
+await Check(new(UserStatus.Online,"Hill 72 (0/100)",true,null,0,session));
 await Sql("UPDATE gc.mission_batches SET finished=true");
-await Check(new(UserStatus.Idle,"Mission ended"));
+await Check(new(UserStatus.Online,"Server online · Mission ended"));
 await Sql("UPDATE gc.game_host_status SET process_started_at=null");
 await Check(GamePresence.Offline);
 await Sql("UPDATE gc.game_host_status SET checked_at=now()-interval '1 minute'");
 await Check(GamePresence.Unknown);
-var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45,"BRIEFING").Text;
-if (text.Length>128 || !text.StartsWith("Briefing · ") || !text.EndsWith("… · 45 players") || text.Contains('�')) throw new Exception(text);
+var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45,"BRIEFING",capacity:80).Text;
+if (text.Length>128 || !text.EndsWith("… (45/80) · Briefing") || text.Contains('�')) throw new Exception(text);
+if (GamePresence.Online("GCTC (1-90) Proving Grounds",0,"PREGAME",capacity:100).Text
+    !="GCTC (1-90) Proving Grounds (0/100) · Preview") throw new Exception("Activity layout");
+if (GamePresence.Online("Hill",3,"GAME",capacity:2).Text!="Hill · 3 players · Game")
+    throw new Exception("Invalid capacity");
+
+var root=Directory.CreateTempSubdirectory("gc-presence-");
+var profile=root.CreateSubdirectory("profile").FullName;
+var config=Path.Combine(root.FullName,"gc-launch.generated.json");
+var marker=Path.Combine(root.FullName,"gc-launch.active");
+try
+{
+    File.WriteAllText(config,"""{"game":{"maxPlayers":96,"password":"unused"}}""");
+    var start=File.GetLastWriteTimeUtc(config).AddSeconds(1);
+    if (GameHostMonitor.ReadCapacity(profile,start)!=null) throw new Exception("Missing active launch");
+    File.WriteAllText(marker,"Launch");
+    if (GameHostMonitor.ReadCapacity(profile,start)!=96 || GameHostMonitor.ReadCapacity(profile,start.AddMinutes(2))!=null
+        || GameHostMonitor.ReadCapacity(profile,start.AddSeconds(-2))!=null) throw new Exception("Launch association");
+    foreach (var invalid in new[]{"{","{}","""{"game":{"maxPlayers":0}}""","""{"game":{"maxPlayers":"bad"}}"""})
+    {
+        File.WriteAllText(config,invalid);
+        if (GameHostMonitor.ReadCapacity(profile,DateTime.UtcNow.AddSeconds(1))!=null) throw new Exception("Bad config");
+    }
+    Console.WriteLine("Server capacity, active launch, fallback and activity layout passed.");
+}
+finally
+{
+    File.Delete(config);
+    File.Delete(marker);
+    Directory.Delete(profile);
+    root.Delete();
+}
