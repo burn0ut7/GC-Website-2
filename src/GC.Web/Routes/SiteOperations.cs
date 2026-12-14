@@ -31,6 +31,7 @@ internal static class SiteOperations
     internal static void Map(WebApplication app)
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
+        group.MapMethods("/admin-game-chat", ["GET","POST"], AdminGameChat.Setup);
         group.MapMethods("/game-chat", ["GET","POST"], GameChat.Setup);
         group.MapMethods("/polls", ["GET","POST"], DeveloperPermissions.Polls);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);

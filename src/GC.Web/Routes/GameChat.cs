@@ -27,7 +27,7 @@ internal sealed class GameChat
     {
         [JsonIgnore] internal string[]? MentionIds { get; init; }
     }
-    internal sealed record Request(Guid Session,Guid Batch,Line[] Messages);
+    internal sealed record Request(Guid Session,Guid Batch,Line[] Messages,AdminGameChat.Post[]? AdminMessages=null);
     internal sealed record Reply(Guid Batch,Line[] Messages);
 
     readonly object sync=new();
@@ -450,6 +450,13 @@ internal sealed class GameChat
             lastAvatarStatus=line.SteamId==null ? "no_steam_id" : avatar==null ? "unresolved" :
                 !sent.UsedAvatar ? "image_rejected" : sent.HasAvatar ? "confirmed" : "image_unconfirmed";
         }
-        return Results.Ok(await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild)));
+        var admin=request.AdminMessages;
+        if(admin is {Length:>2} || admin?.Any(x=>x==null || x.Player==Guid.Empty ||
+            string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.Text))==true) return Results.BadRequest();
+        var reply=await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild));
+        if(admin==null) return Results.Ok(reply);
+        var adminMessages=await http.RequestServices.GetRequiredService<AdminGameChat>()
+            .Handle(gateway.PollGuild,request.Session,request.Batch,admin,ct);
+        return Results.Ok(new {reply.Batch,reply.Messages,adminMessages});
     }
 }

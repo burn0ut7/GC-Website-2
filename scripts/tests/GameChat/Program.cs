@@ -159,3 +159,41 @@ Check(publicCount==1);
 await offline.Notify(2,now.AddSeconds(31),Blocked,Temporary,default);
 Check(publicCount==2);
 Console.WriteLine("Confirmed offline rejection, reconnect and delivery protection, private notices and throttled fallback.");
+
+var staff=new AdminGameChat(null!,null!,null!,Microsoft.Extensions.Logging.Abstractions.NullLogger<AdminGameChat>.Instance);
+var p1=new AdminGameChat.Post("Same","@everyone <@&123>",Guid.NewGuid());
+var p2=p1 with {Player=Guid.NewGuid()};
+var pings=new List<bool>();
+bool authenticated=true;
+Task<AdminGameChat.Delivery[]> ExchangeAdmin(Guid id,params AdminGameChat.Post[] posts) =>
+    staff.Exchange(session,id,posts,123,(_,ping,_)=>{
+        pings.Add(ping);
+        return Task.FromResult((ulong)pings.Count);
+    },actor=>Task.FromResult(authenticated && actor=="42"),default);
+bool StaffMessage(ulong id,ulong? target=null) =>
+    staff.QueueMessage(id,123,DateTime.UtcNow,42,"Staff","hello",target,DateTime.UtcNow);
+var firstAdmin=Guid.NewGuid();
+await ExchangeAdmin(firstAdmin,p1,p1);
+await ExchangeAdmin(firstAdmin,p1,p1);
+await ExchangeAdmin(Guid.NewGuid(),p1,p1);
+await ExchangeAdmin(Guid.NewGuid(),p1,p2);
+await ExchangeAdmin(Guid.NewGuid(),p1);
+Check(pings.SequenceEqual([true,false,false,false,false,true,true]));
+Check(StaffMessage(100) && StaffMessage(101,6) && !StaffMessage(102,999));
+var dispatch=Guid.NewGuid();
+var deliveries=await ExchangeAdmin(dispatch,p1);
+Check(pings.Last() && deliveries.Length==2 && deliveries[0].Target=="" && deliveries[1].Target==p2.Player.ToString());
+authenticated=false;
+Check((await ExchangeAdmin(dispatch,p1)).Length==0);
+Check(StaffMessage(103,1) && (await ExchangeAdmin(Guid.NewGuid())).Length==0);
+session=Guid.NewGuid();
+await ExchangeAdmin(Guid.NewGuid());
+Check(!StaffMessage(104,1));
+foreach(var ping in new[]{true,false})
+{
+    var payloadJson=JsonSerializer.SerializeToElement(AdminGameChat.Payload(p1,ping,firstAdmin,0));
+    var mentions=payloadJson.GetProperty("allowed_mentions");
+    Check(mentions.GetProperty("parse").GetArrayLength()==0 && mentions.GetProperty("roles").GetArrayLength()==(ping?1:0));
+    Check(!payloadJson.GetProperty("content").GetString()!.Contains("<@&123>"));
+}
+Console.WriteLine("Confirmed Admin speaker runs, retries, role revocation, targeted replies, session isolation and mention limits.");
