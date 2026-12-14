@@ -190,11 +190,30 @@ Check(StaffMessage(103,1) && (await ExchangeAdmin(Guid.NewGuid())).Length==0);
 session=Guid.NewGuid();
 await ExchangeAdmin(Guid.NewGuid());
 Check(!StaffMessage(104,1));
+var adminRequest=JsonSerializer.Deserialize<Request>("""
+    {"messages":[],"adminMessages":[
+        {"player":"11111111-1111-1111-1111-111111111111","name":"Player_1","text":"hello","steamId":"76561198000000001"},
+        {"player":"22222222-2222-2222-2222-222222222222","name":"Player_2","text":"hello","avatar_url":"https://invalid.example"}]}
+    """,JsonSerializerOptions.Web)!;
+connected=true;
+foreach(var entry in adminRequest.AdminMessages!)
+{
+    var (adminLine,role)=AdminGameChat.FormatPost(entry,false);
+    var image=await ResolveAvatar(entry.SteamId,Linked,Profile,default);
+    var json=JsonSerializer.SerializeToElement(Payload(adminLine,image,role));
+    Check(json.GetProperty("username").GetString()==entry.Name && json.GetProperty("content").GetString()=="hello");
+    Check(entry.Name=="Player_1" ? json.GetProperty("avatar_url").GetString()==picture : !json.TryGetProperty("avatar_url",out _));
+    Check(!json.GetRawText().Contains(steam) && !json.GetRawText().Contains(entry.Player.ToString()));
+}
 foreach(var ping in new[]{true,false})
 {
-    var payloadJson=JsonSerializer.SerializeToElement(AdminGameChat.Payload(p1,ping,firstAdmin,0));
+    var (adminLine,role)=AdminGameChat.FormatPost(p1,ping);
+    var payloadJson=JsonSerializer.SerializeToElement(Payload(adminLine,null,role));
+    Check(payloadJson.GetProperty("username").GetString()=="Same" && !adminLine.Text.Contains("Same"));
+    Check(adminLine.Text.StartsWith("<@&1212840904394809424> ")==ping && role==(ping ? "1212840904394809424" : null));
     var mentions=payloadJson.GetProperty("allowed_mentions");
+    Check(mentions.GetProperty("users").GetArrayLength()==0);
     Check(mentions.GetProperty("parse").GetArrayLength()==0 && mentions.GetProperty("roles").GetArrayLength()==(ping?1:0));
     Check(!payloadJson.GetProperty("content").GetString()!.Contains("<@&123>"));
 }
-Console.WriteLine("Confirmed Admin speaker runs, retries, role revocation, targeted replies, session isolation and mention limits.");
+Console.WriteLine("Confirmed Admin authors, linked and legacy posts, speaker runs, retries, role revocation, targeted replies, session isolation and mention limits.");

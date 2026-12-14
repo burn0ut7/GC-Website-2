@@ -160,14 +160,7 @@ internal sealed class GameChat
         bool? probe=null,linkedAvatar=null,authorAndText=null,avatarAccepted=null,avatarVisible=null,mentionVerified=null;
         if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]=="true" && hook!=null && room!=null)
         {
-            // Check a link privately. Never use a player's photo on a synthetic post.
-            await using var sample=db.CreateCommand("""
-                SELECT s.subject FROM gc.external_identities s
-                JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
-                WHERE s.provider='steam' AND d.avatar_hash IS NOT NULL LIMIT 1
-                """);
-            if (await sample.ExecuteScalarAsync(ct) is string steam)
-                linkedAvatar=await Avatar(steam,db,gateway,ct)!=null;
+            linkedAvatar=await CheckLinkedAvatar(db,gateway,ct);
             // The live probe can only mention our own bot, never a human or a role.
             var testNames=new GameChatMentions();
             testNames.Add(guild.CurrentUser.Id,"RelayTest");
@@ -302,18 +295,22 @@ internal sealed class GameChat
         }
     }
 
-    static async Task<RestWebhook?> FindHook(SocketTextChannel room,bool create,CancellationToken ct)
+    static Task<RestWebhook?> FindHook(SocketTextChannel room,bool create,CancellationToken ct)
+        => OwnedHook(room,HookName,()=>Channel(room.Guild)?.Id==room.Id,create,ct);
+
+    internal static async Task<RestWebhook?> OwnedHook(SocketTextChannel room,string name,Func<bool> valid,bool create,CancellationToken ct)
     {
-        if (Channel(room.Guild)?.Id!=room.Id) return null;
+        if (room.Guild.Id!=Guild || !valid()) return null;
         var options=new RequestOptions { CancelToken=ct };
-        bool Owned(RestWebhook h)=>h.Type==WebhookType.Incoming && h.Name==HookName &&
+        bool Owned(RestWebhook h)=>h.Type==WebhookType.Incoming && h.Name==name &&
             h.GuildId==Guild && h.ChannelId==room.Id && h.Creator?.Id==room.Guild.CurrentUser.Id &&
             !string.IsNullOrEmpty(h.Token);
-        var hooks=(await room.GetWebhooksAsync(options)).Where(h=>h.Name==HookName).ToArray();
+        var hooks=(await room.GetWebhooksAsync(options)).Where(h=>h.Name==name).ToArray();
+        if (!valid()) return null;
         if (hooks.Length==0 && create)
         {
-            await room.CreateWebhookAsync(HookName,options:options);
-            return await FindHook(room,false,ct);
+            await room.CreateWebhookAsync(name,options:options);
+            return await OwnedHook(room,name,valid,false,ct);
         }
         return hooks is [var hook] && Owned(hook) ? hook : null;
     }
@@ -326,7 +323,20 @@ internal sealed class GameChat
             SteamAccounts.ValidId(line.SteamId) ? line.SteamId : null) { MentionIds=users };
     }
 
-    static Task<string?> Avatar(string? steam,NpgsqlDataSource db,DiscordRoleGateway gateway,CancellationToken ct)
+    internal static async Task<bool> CheckLinkedAvatar(NpgsqlDataSource db,DiscordRoleGateway gateway,CancellationToken ct)
+    {
+        // Check a link privately. Never use a player's photo on a synthetic post.
+        await using var sample=db.CreateCommand("""
+            SELECT s.subject FROM gc.external_identities s
+            JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
+            WHERE s.provider='steam' AND d.avatar_hash IS NOT NULL LIMIT 1
+            """);
+        if (await sample.ExecuteScalarAsync(ct) is string steam)
+            return await Avatar(steam,db,gateway,ct)!=null;
+        return false;
+    }
+
+    internal static Task<string?> Avatar(string? steam,NpgsqlDataSource db,DiscordRoleGateway gateway,CancellationToken ct)
         => ResolveAvatar(steam,(id,token)=>SteamAccounts.LinkedDiscordSubject(db,id,token),gateway.ProfileAvatar,ct);
 
     internal static async Task<string?> ResolveAvatar(string? steam,Func<string,CancellationToken,Task<string?>> linked,
@@ -349,25 +359,26 @@ internal sealed class GameChat
         }
     }
 
-    internal static object Payload(Line line,string? avatar=null)
+    internal static object Payload(Line line,string? avatar=null,string? role=null)
     {
         var post=new Dictionary<string,object> {
             ["username"]=line.Name,["content"]=line.Text,
-            ["allowed_mentions"]=new {parse=Array.Empty<string>(),users=line.MentionIds ?? [],roles=Array.Empty<string>()},
+            ["allowed_mentions"]=new {parse=Array.Empty<string>(),users=line.MentionIds ?? [],roles=role==null ? Array.Empty<string>() : new[]{role}},
             ["flags"]=(int)MessageFlags.SuppressEmbeds
         };
         if (avatar!=null) post["avatar_url"]=avatar;
         return post;
     }
 
-    static async Task<(ulong Id,bool Matched,bool HasAvatar,bool UsedAvatar,bool MentionsMatched)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar)
+    internal static async Task<(ulong Id,bool Matched,bool HasAvatar,bool UsedAvatar,bool MentionsMatched)> PostLine(IHttpClientFactory clients,RestWebhook hook,Line line,CancellationToken ct,string? avatar,string? role=null,Func<bool>? valid=null)
     {
         using var client=clients.CreateClient("game-chat-webhook");
+        if(valid!=null && !valid()) throw new InvalidOperationException("Chat channel changed.");
         var path=$"webhooks/{hook.Id}/{hook.Token}?wait=true";
-        using var response=await client.PostAsJsonAsync(path,Payload(line,avatar),ct);
+        using var response=await client.PostAsJsonAsync(path,Payload(line,avatar,role),ct);
         // A rejected image must not drop the text. Never resend an ambiguous result.
         if (avatar!=null && response.StatusCode==System.Net.HttpStatusCode.BadRequest)
-            return await PostLine(clients,hook,line,ct,null);
+            return await PostLine(clients,hook,line,ct,null,role,valid);
         response.EnsureSuccessStatusCode();
         var message=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         if (message.GetProperty("channel_id").GetString()!=hook.ChannelId.ToString() ||
@@ -380,7 +391,7 @@ internal sealed class GameChat
             avatar!=null,
             message.TryGetProperty("mentions",out var mentions) &&
             mentions.EnumerateArray().Select(m=>m.GetProperty("id").GetString()).ToHashSet().SetEquals(line.MentionIds ?? []) &&
-            message.GetProperty("mention_roles").GetArrayLength()==0 && !message.GetProperty("mention_everyone").GetBoolean());
+            message.GetProperty("mention_roles").EnumerateArray().Select(r=>r.GetString()).ToHashSet().SetEquals(role==null ? [] : [role]) && !message.GetProperty("mention_everyone").GetBoolean());
     }
 
     internal async Task<Reply> Exchange(Request request,Func<Line,Task> send,DateTime now,CancellationToken ct,
@@ -456,7 +467,7 @@ internal sealed class GameChat
         var reply=await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild));
         if(admin==null) return Results.Ok(reply);
         var adminMessages=await http.RequestServices.GetRequiredService<AdminGameChat>()
-            .Handle(gateway.PollGuild,request.Session,request.Batch,admin,ct);
+            .Handle(gateway,http.RequestServices.GetRequiredService<NpgsqlDataSource>(),request.Session,request.Batch,admin,ct);
         return Results.Ok(new {reply.Batch,reply.Messages,adminMessages});
     }
 }

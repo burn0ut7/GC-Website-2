@@ -25,6 +25,7 @@ on:
           - admin-action-channel
           - check-admin-game-chat
           - setup-admin-game-chat
+          - probe-admin-game-chat
           - check-game-chat
           - setup-game-chat
           - probe-game-chat
@@ -82,7 +83,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             check-player-status) [[ "$PLAYER_HASH" == arma-gm || "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]] ;;
-            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-polls|setup-polls|check-developer-permissions|update-developer-permissions) ;;
+            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|probe-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-polls|setup-polls|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -117,10 +118,10 @@ jobs:
               [[ "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]]
               target="game-chat?mentionHash=$PLAYER_HASH"
             fi
-            if [[ "$OPERATION" == probe-game-chat ]]; then method=POST; target='game-chat?probe=true'; fi
+            if [[ "$OPERATION" == probe-*-chat ]]; then method=POST; target="$target?probe=true"; fi
             result=$(curl -sS --max-time 150 -X "$method" -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$target")
             jq . <<< "$result"
-            if [[ "$OPERATION" == probe-game-chat ]]; then jq -e '.probe == true' <<< "$result" >/dev/null; fi
+            if [[ "$OPERATION" == probe-*-chat ]]; then jq -e '.probe == true' <<< "$result" >/dev/null; fi
             jq -e '.verified' <<< "$result" >/dev/null
             exit 0
           fi
