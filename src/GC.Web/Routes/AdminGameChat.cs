@@ -40,7 +40,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
     static SocketCategoryChannel? Panel(SocketGuild guild)
     {
         var matches=guild.CategoryChannels.Where(c=>string.Concat(c.Name.Where(char.IsLetterOrDigit))
-            .Equals("adminpanel",StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Equals("adminpen",StringComparison.OrdinalIgnoreCase)).ToArray();
         return matches is [var panel] ? panel : null;
     }
 
@@ -63,7 +63,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
         if(gateway.PollGuild is not {} guild || !chat.ContentEnabled) return Results.Conflict(new {error="Discord unavailable"});
         var roles=relay.Roles(guild);
         if(roles.Length!=3 || Panel(guild) is not {} panel)
-            return Results.Conflict(new {error="Check staff roles and Admin Panel",roles=roles.Length,
+            return Results.Conflict(new {error="Check staff roles and Admin Pen",roles=roles.Length,
                 categories=guild.CategoryChannels.Where(c=>c.Name.Contains("admin",StringComparison.OrdinalIgnoreCase)).Select(c=>c.Name)});
         if(HttpMethods.IsPost(http.Request.Method) && !guild.Channels.Any(c=>c.Name==Name))
         {
