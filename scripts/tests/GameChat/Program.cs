@@ -8,6 +8,7 @@ if (args is ["--warnings",var port,var archive])
     return;
 }
 
+WarningTests.CheckMentions();
 var chat=new GameChat();
 var now=DateTime.UtcNow;
 var session=Guid.NewGuid();

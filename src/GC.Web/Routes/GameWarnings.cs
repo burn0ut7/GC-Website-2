@@ -90,10 +90,12 @@ internal sealed class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gatew
     {
         static string Plain(string value,int limit)=>Discord.Format.Sanitize(GameChat.Clean(value,limit)).Replace("@","@\u200b");
         var player=Plain(n.RecipientName,80);
+        // Show the GM for attribution, but notify only the verified recipient.
+        if (!ulong.TryParse(recipient,out var id) || id==0 || id.ToString()!=recipient) recipient=null;
         if (recipient!=null) player+=$" (<@{recipient}>)";
         return new {
             content=$"**Player warning**\n**Recipient**  {player}\n**Arma GM**  {Plain(n.SenderName,80)} (<@{sender}>)\n**Reason**  {Plain(n.Reason,256)}",
-            allowed_mentions=new {parse=Array.Empty<string>()},flags=(int)MessageFlags.SuppressEmbeds,
+            allowed_mentions=new {parse=Array.Empty<string>(),users=recipient==null ? Array.Empty<string>() : [recipient]},flags=(int)MessageFlags.SuppressEmbeds,
             nonce="w"+Convert.ToBase64String(n.Id.ToByteArray()),enforce_nonce=true
         };
     }

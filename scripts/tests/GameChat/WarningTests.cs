@@ -5,6 +5,25 @@ using Npgsql;
 
 internal static class WarningTests
 {
+    public static void CheckMentions()
+    {
+        var warning=new GameWarnings.Notice(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
+            "GM @everyone","Player <@333>","Stop @here <@&444>",DateTime.UtcNow);
+        foreach(var recipient in new string?[]{"222",null,"","0","222> <@333"})
+        {
+            var payload=JsonSerializer.SerializeToElement(GameWarnings.Payload(warning,"111",recipient));
+            var content=payload.GetProperty("content").GetString()!;
+            var allowed=payload.GetProperty("allowed_mentions");
+            var users=allowed.GetProperty("users").EnumerateArray().Select(x=>x.GetString()).ToArray();
+            if(allowed.GetProperty("parse").GetArrayLength()!=0 || !content.Contains("<@111>") ||
+                content.Contains("@everyone") || content.Contains("@here") || content.Contains("<@333>") ||
+                content.Contains("<@&444>") || content.Contains("<@222>")!=(recipient=="222") ||
+                (recipient=="222" ? users is not ["222"] : users.Length!=0))
+                throw new Exception("Warning must allow only the linked recipient to ping.");
+        }
+        Console.WriteLine("Warning recipient-only mentions, unlinked players and injected mentions passed.");
+    }
+
     public static async Task Run(int port,string archive)
     {
         await using var db=Database.Open($"Host=127.0.0.1;Port={port};Username=postgres;Database=warning_test");
@@ -62,7 +81,9 @@ internal static class WarningTests
             var payload=JsonSerializer.SerializeToElement(GameWarnings.Payload(warning,sender,recipient));
             var text=payload.GetProperty("content").GetString()!;
             Check(text.Contains("Player (<@222>)") && !text.Contains("@everyone") &&
-                payload.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0,"safe recipient");
+                payload.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0 &&
+                payload.GetProperty("allowed_mentions").GetProperty("users").GetArrayLength()==1 &&
+                payload.GetProperty("allowed_mentions").GetProperty("users")[0].GetString()=="222","safe recipient");
             sent++;
             return Task.FromResult<string?>("999");
         }
