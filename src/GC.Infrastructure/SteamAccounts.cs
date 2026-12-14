@@ -94,6 +94,19 @@ public static class SteamAccounts
         return (string)(await query.ExecuteScalarAsync(token))!;
     }
 
+    public static async Task<string?> LinkedSteamId(NpgsqlDataSource db, ulong discordId, CancellationToken token)
+    {
+        await using var query=db.CreateCommand("""
+            SELECT CASE WHEN count(*)=1 THEN min(s.subject) END
+            FROM gc.external_identities d
+            JOIN gc.external_identities s ON s.provider='steam' AND s.user_id=d.user_id
+            WHERE d.provider='discord' AND d.subject=$1
+            """);
+        query.Parameters.AddWithValue(discordId.ToString(CultureInfo.InvariantCulture));
+        var steam=await query.ExecuteScalarAsync(token) as string;
+        return ValidId(steam) ? steam : null;
+    }
+
     public static async Task<string?> LinkedDiscordSubject(NpgsqlDataSource db, string steamId, CancellationToken token)
     {
         await using var query = db.CreateCommand("""

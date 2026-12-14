@@ -27,7 +27,8 @@ internal sealed class GameChat
     {
         [JsonIgnore] internal string[]? MentionIds { get; init; }
     }
-    internal sealed record Request(Guid Session,Guid Batch,Line[] Messages,AdminGameChat.Post[]? AdminMessages=null);
+    internal sealed record Request(Guid Session,Guid Batch,Line[] Messages,AdminGameChat.Post[]? AdminMessages=null,
+        bool AdminDirect=false,AdminGameChat.Receipt[]? AdminReceipts=null);
     internal sealed record Reply(Guid Batch,Line[] Messages);
 
     readonly object sync=new();
@@ -462,12 +463,12 @@ internal sealed class GameChat
                 !sent.UsedAvatar ? "image_rejected" : sent.HasAvatar ? "confirmed" : "image_unconfirmed";
         }
         var admin=request.AdminMessages;
-        if(admin is {Length:>2} || admin?.Any(x=>x==null || x.Player==Guid.Empty ||
+        if(request.AdminReceipts is {Length:>32} || admin is {Length:>2} || admin?.Any(x=>x==null || x.Player==Guid.Empty ||
             string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.Text))==true) return Results.BadRequest();
         var reply=await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild));
         if(admin==null) return Results.Ok(reply);
         var adminMessages=await http.RequestServices.GetRequiredService<AdminGameChat>()
-            .Handle(gateway,http.RequestServices.GetRequiredService<NpgsqlDataSource>(),request.Session,request.Batch,admin,ct);
+            .Handle(gateway,http.RequestServices.GetRequiredService<NpgsqlDataSource>(),request.Session,request.Batch,admin,request.AdminDirect,request.AdminReceipts,ct);
         return Results.Ok(new {reply.Batch,reply.Messages,adminMessages});
     }
 }

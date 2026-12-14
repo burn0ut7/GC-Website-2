@@ -217,3 +217,65 @@ foreach(var ping in new[]{true,false})
     Check(!payloadJson.GetProperty("content").GetString()!.Contains("<@&123>"));
 }
 Console.WriteLine("Confirmed Admin authors, linked and legacy posts, speaker runs, retries, role revocation, targeted replies, session isolation and mention limits.");
+
+var feedback=System.Threading.Channels.Channel.CreateUnbounded<string>();
+Task Feedback(string notice)=>feedback.Writer.WriteAsync(notice).AsTask();
+async Task ExpectNotice(string part)
+{
+    var notice=await feedback.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+    Check(notice.Contains(part) && !notice.Contains(steam) && !notice.Contains("private body"));
+}
+Task Address(ulong id,string raw,params ulong[] mentioned)=>
+    staff.Direct(id,123,DateTime.UtcNow,42,"Staff",raw,mentioned,
+        (user,_)=>Task.FromResult(user==99 ? steam : null),Feedback,default);
+Task<AdminGameChat.Delivery[]> PollDirect(Guid batchId,params AdminGameChat.Receipt[] receipts)=>
+    staff.Exchange(session,batchId,[],123,(_,_,_)=>throw new Exception(),_=>Task.FromResult(authenticated),default,true,receipts);
+authenticated=true;
+Check(AdminGameChat.IsAddressed("  @Name hello") && AdminGameChat.IsAddressed("\u200b<@99> body") &&
+    !AdminGameChat.IsAddressed("hello @Name"));
+await Address(110,"@Name hello");
+await ExpectNotice("online");
+await PollDirect(Guid.NewGuid());
+await Address(111,"<@98> private body",98);
+await ExpectNotice("linked");
+await Address(112,"<@99> private body");
+await ExpectNotice("mention");
+await Address(113,"<@&99> private body",99);
+await ExpectNotice("mention");
+await Address(114,"@everyone private body");
+await ExpectNotice("mention");
+Check((await PollDirect(Guid.NewGuid())).Length==0);
+await Address(115,"<@!99> private body",99);
+await Address(115,"<@!99> private body",99);
+await Address(116,"@First Last private body");
+await Address(117,"@\"First Last\" private body");
+var directBatch=Guid.NewGuid();
+var directLines=await PollDirect(directBatch,new AdminGameChat.Receipt("115","not_found"));
+Check(directLines is [{Id:"115",Text:"private body"},{Id:"116",Target:"name:First Last private body"},
+    {Id:"117",Target:"name:\"First Last\" private body"}] && directLines[0].Target=="steam:"+steam);
+Check((await PollDirect(directBatch)).SequenceEqual(directLines));
+var receiptRequest=JsonSerializer.Deserialize<Request>("""
+    {"messages":[],"adminMessages":[],"adminDirect":true,"adminReceipts":[
+        {"id":"115","status":"dispatched"},{"id":"116","status":"ambiguous"},{"id":"117","status":"not_found"}]}
+    """,JsonSerializerOptions.Web)!;
+Check(receiptRequest.AdminDirect && (await PollDirect(Guid.NewGuid(),receiptRequest.AdminReceipts!)).Length==0);
+var failures=new[]{await feedback.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)),
+    await feedback.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2))};
+Check(failures.Any(f=>f.Contains("Multiple")) && failures.Any(f=>f.Contains("No connected")));
+await PollDirect(Guid.NewGuid(),receiptRequest.AdminReceipts!);
+await Address(118,"@Name private body");
+authenticated=false;
+Check((await PollDirect(Guid.NewGuid())).Length==0);
+authenticated=true;
+await Address(119,"@Name private body");
+Check((await ExchangeAdmin(Guid.NewGuid())).Length==0);
+await ExpectNotice("confirm");
+await ExpectNotice("confirm");
+await PollDirect(Guid.NewGuid());
+await Address(120,"@Name private body");
+session=Guid.NewGuid();
+Check((await PollDirect(Guid.NewGuid())).Length==0);
+await ExpectNotice("confirm");
+Check(!feedback.Reader.TryRead(out _) && StaffMessage(121));
+Check((await PollDirect(Guid.NewGuid())) is [{Id:null,Target:""}]);
+Console.WriteLine("Admin private targeting, link isolation, receipts, retry, role, version and session checks passed.");

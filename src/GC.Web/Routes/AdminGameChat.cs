@@ -3,10 +3,12 @@ using Discord.WebSocket;
 using System.Net.Http.Headers;
 using Discord.Rest;
 using Npgsql;
+using GC.Infrastructure;
+using System.Text.Json.Serialization;
 
 namespace GC.Web;
 
-internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory clients,
+internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFactory clients,
     DiscordDeveloperAccess access, ILogger<AdminGameChat> logger)
 {
     const ulong Admin=635885925003690006, Gm=1212840904394809424;
@@ -18,7 +20,8 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
     const ulong Bot=ReadWrite|(ulong)ChannelPermission.MentionEveryone;
     const ulong Deny=ReadWrite|(1UL<<35)|(1UL<<36)|(1UL<<38);
     internal sealed record Post(string Name,string Text,Guid Player,string? SteamId=null);
-    internal sealed record Delivery(string Name,string Text,string Author,string Target);
+    internal sealed record Delivery(string Name,string Text,string Author,string Target,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Id=null);
     record Pending(ulong Id,ulong Room,DateTime Time,Delivery Line);
     readonly object sync=new();
     readonly Queue<Pending> pending=new();
@@ -93,10 +96,20 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
             for(int i=0;i<20 && !Valid();i++) await Task.Delay(250,ct);
         }
         var hook=await GameChat.OwnedHook(room,HookName,Valid,setup,ct);
-        bool? probe=null,linkedAvatar=null;
+        bool? probe=null,linkedAvatar=null,linkedTarget=null;
         if(hook!=null)
         {
-            linkedAvatar=await GameChat.CheckLinkedAvatar(http.RequestServices.GetRequiredService<NpgsqlDataSource>(),gateway,ct);
+            var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
+            linkedAvatar=await GameChat.CheckLinkedAvatar(db,gateway,ct);
+            // Check the reverse mapping without returning account identifiers or contacting a player.
+            await using var sample=db.CreateCommand("""
+                SELECT d.subject FROM gc.external_identities d
+                JOIN gc.external_identities s ON s.user_id=d.user_id AND s.provider='steam'
+                WHERE d.provider='discord' LIMIT 1
+                """);
+            if(await sample.ExecuteScalarAsync(ct) is string subject && ulong.TryParse(subject,out var member))
+                linkedTarget=await SteamAccounts.LinkedSteamId(db,member,ct) is {} steam &&
+                    await SteamAccounts.LinkedDiscordSubject(db,steam,ct)==subject;
             if(setup && http.Request.Query["probe"]=="true")
             {
                 var factory=http.RequestServices.GetRequiredService<IHttpClientFactory>();
@@ -118,9 +131,9 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
                 }
             }
         }
-        lock(relay.sync) return Results.Ok(new {verified=hook!=null && Valid(),webhookReady=hook!=null,linkedAvatar,probe,
+        lock(relay.sync) return Results.Ok(new {verified=hook!=null && Valid(),webhookReady=hook!=null,linkedAvatar,linkedTarget,probe,
             channel=room.Id.ToString(),category=panel.Name,
-            gameConnected=DateTime.UtcNow-relay.seen<TimeSpan.FromSeconds(10)});
+            adminDirect=relay.capable,gameConnected=DateTime.UtcNow-relay.seen<TimeSpan.FromSeconds(10)});
     }
 
     HttpClient Client()
@@ -130,7 +143,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
         return client;
     }
 
-    internal Task Receive(SocketMessage msg)
+    internal Task Receive(SocketMessage msg,NpgsqlDataSource db,CancellationToken ct)
     {
         if(msg is not SocketUserMessage user || user.Source!=MessageSource.User || user.Author.IsBot ||
             user.Channel is not SocketTextChannel room || room.Name!=Name || user.Author is not SocketGuildUser author)
@@ -144,7 +157,14 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
         ulong? reply=null;
         if(user.Reference?.MessageId.IsSpecified==true || user.Type==MessageType.Reply)
             reply=user.Reference?.MessageId.GetValueOrDefault() ?? 0;
-        QueueMessage(user.Id,room.Id,user.Timestamp.UtcDateTime,author.Id,author.DisplayName,user.CleanContent,reply,DateTime.UtcNow);
+        if(reply==null && IsAddressed(user.Content))
+            return Direct(user.Id,room.Id,user.Timestamp.UtcDateTime,author.Id,author.DisplayName,user.Content,
+                ((IMessage)user).MentionedUserIds,(id,token)=>SteamAccounts.LinkedSteamId(db,id,token),
+                notice=>author.SendMessageAsync(notice,allowedMentions:AllowedMentions.None,
+                    options:new RequestOptions {CancelToken=ct,RetryMode=RetryMode.AlwaysFail}),ct);
+        if(!QueueMessage(user.Id,room.Id,user.Timestamp.UtcDateTime,author.Id,author.DisplayName,user.CleanContent,reply,DateTime.UtcNow)
+            && reply!=null)
+            return NotifyPrivate(notice=>author.SendMessageAsync(notice,allowedMentions:AllowedMentions.None),Unavailable);
         return Task.CompletedTask;
     }
 
@@ -180,7 +200,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
         return (new(name.Length==0 ? "GC Player" : name,ping ? $"<@&{Gm}> {text}" : text),ping ? Gm.ToString() : null);
     }
 
-    internal async Task<Delivery[]> Handle(DiscordRoleGateway gateway,NpgsqlDataSource db,Guid sessionId,Guid batchId,Post[] posts,CancellationToken ct)
+    internal async Task<Delivery[]> Handle(DiscordRoleGateway gateway,NpgsqlDataSource db,Guid sessionId,Guid batchId,Post[] posts,bool direct,Receipt[]? receipts,CancellationToken ct)
     {
         if(gateway.PollGuild is not {} guild) return [];
         var roles=Roles(guild);
@@ -200,7 +220,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
         {
             return await Exchange(sessionId,batchId,posts,room.Id,Send,
                 async actor=>await access.HasAnyRole(actor,roles.Select(x=>x.ToString()),ct,true)
-                    && Room(guild,Roles(guild))?.Id==room.Id,ct);
+                    && Room(guild,Roles(guild))?.Id==room.Id,ct,direct,receipts);
         }
         catch(Exception e) when(!ct.IsCancellationRequested)
         {
@@ -210,7 +230,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
     }
 
     internal async Task<Delivery[]> Exchange(Guid sessionId,Guid batchId,Post[] posts,ulong room,
-        Func<Post,bool,int,Task<ulong>> send,Func<string,Task<bool>> authorized,CancellationToken ct)
+        Func<Post,bool,int,Task<ulong>> send,Func<string,Task<bool>> authorized,CancellationToken ct,bool direct=false,Receipt[]? receipts=null)
     {
         await gate.WaitAsync(ct);
         try
@@ -225,6 +245,7 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
                     previous=Guid.Empty;
                     batch=Guid.Empty;
                 }
+                UpdateDirect(direct,receipts);
                 if(batch!=batchId)
                 {
                     batch=batchId;
@@ -263,7 +284,8 @@ internal sealed class AdminGameChat(IConfiguration config, IHttpClientFactory cl
                 if(await authorized(group.Key)) allowed.Add(group.Key);
                 else logger.LogWarning("Rejected Admin delivery from Discord user {Actor} in {Room}",group.Key,room);
             }
-            return result.Where(x=>allowed.Contains(x.Author)).ToArray();
+            lock(sync)
+                return result.Where(x=>allowed.Contains(x.Author) && Ready(x)).ToArray();
         }
         finally { gate.Release(); }
     }
