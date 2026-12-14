@@ -12,9 +12,9 @@ async Task Sql(string sql)
     await using var command=db.CreateCommand(sql);
     await command.ExecuteNonQueryAsync();
 }
-async Task Check(GamePresence expected)
+async Task Check(GamePresence expected,Guid? active=null)
 {
-    var actual=await GamePresence.Read(db,default);
+    var actual=await GamePresence.Read(db,default,active);
     if (actual!=expected) throw new Exception($"Expected {expected}, got {actual}");
     Console.WriteLine(actual.Text);
 }
@@ -32,21 +32,37 @@ await Sql("""
 await Check(new(UserStatus.Idle,"Server starting"));
 await Sql("""
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
-    SELECT server_id,gen_random_uuid(),'history',0,'{"missionName":"  Hill   72 ","connectedPlayers":1}','',
+    SELECT server_id,'fa2bb39c-8c1b-4d6c-a056-6150d060a690','history',0,'{"missionName":"  Hill   72 ","connectedPlayers":1}','',
         extract(epoch from now())::bigint-10,false,false,0 FROM gc.game_host_status;
     INSERT INTO gc.ingest_receipts(server_id,stream,recording_id,revision,sha256,byte_count,archive_name)
     SELECT server_id,stream,mission_id,revision,'mock',1,'mock' FROM gc.mission_batches;
     """);
-await Check(new(UserStatus.Online,"Hill 72 · 1 player",true));
+var session=Guid.Parse("fa2bb39c-8c1b-4d6c-a056-6150d060a690");
+await Check(new(UserStatus.Online,"Hill 72 · 1 player",true,null,1,session));
+await Check(GamePresence.Unknown,Guid.NewGuid());
+foreach (var (phase,label) in new[] { ("PREGAME","Preview"),("SLOTTING","Slotting"),("BRIEFING","Briefing"),
+    ("GAME","Game"),("POSTGAME","Debrief"),("UNKNOWN",null) })
+{
+    await Sql($$"""
+        UPDATE gc.mission_batches SET header='{"missionName":"Hill 72","connectedPlayers":1,
+            "phases":[{"phase":"GAME"},{"phase":"{{phase}}"}]}'
+        WHERE mission_id='{{session}}';
+        """);
+    var prefix=label==null ? "" : label+" · ";
+    await Check(new(UserStatus.Online,prefix+"Hill 72 · 1 player",true,label,1,session));
+}
 await Sql("UPDATE gc.ingest_receipts SET received_at=now()-interval '5 minutes'");
 await Check(GamePresence.Unknown);
+await Sql("""UPDATE gc.mission_batches SET header='{"missionName":"Hill 72","connectedPlayers":1,"phases":[{"phase":"POSTGAME"}]}'""");
+await Check(GamePresence.Unknown);
+await Check(new(UserStatus.Online,"Debrief · Hill 72 · 1 player",true,"Debrief",1,session),session);
 await Sql("UPDATE gc.mission_batches SET header='{\"missionName\":\"Hill 72\",\"connectedPlayers\":0}'");
-await Check(new(UserStatus.Online,"Hill 72 · 0 players",true));
+await Check(new(UserStatus.Online,"Hill 72 · 0 players",true,null,0,session));
 await Sql("UPDATE gc.mission_batches SET finished=true");
 await Check(new(UserStatus.Idle,"Mission ended"));
 await Sql("UPDATE gc.game_host_status SET process_started_at=null");
 await Check(GamePresence.Offline);
 await Sql("UPDATE gc.game_host_status SET checked_at=now()-interval '1 minute'");
 await Check(GamePresence.Unknown);
-var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45).Text;
-if (text.Length>128 || !text.EndsWith("… · 45 players") || text.Contains('�')) throw new Exception(text);
+var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45,"BRIEFING").Text;
+if (text.Length>128 || !text.StartsWith("Briefing · ") || !text.EndsWith("… · 45 players") || text.Contains('�')) throw new Exception(text);

@@ -15,10 +15,26 @@ var session=Guid.NewGuid();
 var sent=new List<Line>();
 Task Send(Line text) { sent.Add(text); return Task.CompletedTask; }
 void Check(bool result) { if(!result) throw new Exception("Chat invariant failed"); }
+string Visibility(string phase,int count=2)=>GameChatStatus.Format(GamePresence.Online("Test",count,phase,session),session);
+foreach (var phase in new[]{"PREGAME","SLOTTING","BRIEFING","POSTGAME"})
+    Check(Visibility(phase).Contains("All players can see"));
+Check(Visibility("GAME")=="**Global chat · Game** — Only spectators can see messages in-game.");
+Check(Visibility("GAME",0).Contains("No players"));
+Check(Visibility("UNKNOWN").Contains("Can’t confirm"));
+Check(GameChatStatus.Format(GamePresence.Unknown,session).Contains("Can’t confirm"));
+Check(GameChatStatus.Format(GamePresence.Offline,null).Contains("won’t reach the game"));
+var briefing=GamePresence.Online("Test",2,"BRIEFING",session);
+Check(GameChatStatus.Format(briefing,null).Contains("disconnected"));
+Check(GameChatStatus.Format(briefing,Guid.NewGuid()).Contains("Phase unknown"));
+Check(!GameChatStatus.NeedsBump(3,false,true) && !GameChatStatus.NeedsBump(8,false,false));
+Check(GameChatStatus.NeedsBump(4,false,true) && GameChatStatus.NeedsBump(6,true,false));
+Check(chat.ActiveSession(now)==null);
+Console.WriteLine("Global chat visibility, session mismatch, disconnected relay and typing checks passed.");
 Task<Reply> Poll() => chat.Exchange(new(session,Guid.NewGuid(),[]),Send,now,default);
 void Receive(ulong id) => chat.Enqueue(id,now,new("Alice","Hello\n<test>"),now);
 Receive(1);
 Check((await Poll()).Messages.Length==0);
+Check(chat.ActiveSession(now)==session && chat.ActiveSession(now.AddSeconds(11))==null);
 Receive(2);
 Receive(2);
 var batch=new Request(session,Guid.NewGuid(),[new("Bob","@everyone <@123>")]);

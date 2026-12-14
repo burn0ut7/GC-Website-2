@@ -18,6 +18,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         return user?.GetAvatarUrl(ImageFormat.Png,128)?.Split('?')[0] ?? user?.GetDefaultAvatarUrl();
     }
     internal GamePresence? PublishedPresence { get; private set; }
+    internal GameChatStatus ChatStatus { get; } = new();
     private long liveSince;
     internal GameAdminChanges Changes { get; } = new();
     internal bool Connected => Interlocked.Read(ref liveSince) != 0;
@@ -40,7 +41,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         try
         {
             if (guildId==GameChat.Guild && await chat.CheckIntent(services.GetRequiredService<IHttpClientFactory>(),token,stoppingToken))
-                intents |= GatewayIntents.GuildMessages | GatewayIntents.MessageContent;
+                intents |= GatewayIntents.GuildMessages | GatewayIntents.MessageContent | GatewayIntents.GuildMessageTyping;
         }
         catch(Exception e) when (!stoppingToken.IsCancellationRequested)
         {
@@ -97,6 +98,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         var adminChat=services.GetRequiredService<AdminGameChat>();
         client.MessageReceived += message => adminChat.Receive(message,db,stoppingToken);
         client.MessageReceived += message => chat.Receive(message,db,logger,stoppingToken);
+        client.UserIsTyping += (_,channel) => ChatStatus.Typing(channel.Id,PollGuild);
         client.SlashCommandExecuted += polls.Slash;
         client.MessageCommandExecuted += polls.Menu;
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
@@ -127,6 +129,8 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             {
                 await client.LoginAsync(TokenType.Bot, token);
                 await client.StartAsync();
+                var startedTyping=false;
+                var nextActivity=DateTime.MinValue;
                 // Discord.Net handles resumable disconnects. Retry terminal disconnects slowly.
                 do
                 {
@@ -140,14 +144,15 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                         }
                         var session = Interlocked.Read(ref liveSince);
                         GamePresence next;
-                        try { next = await GamePresence.Read(db,stoppingToken); }
+                        try { next = await GamePresence.Read(db,stoppingToken,chat.ActiveSession(DateTime.UtcNow)); }
                         catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                         {
                             logger.LogWarning("Game status read failed ({Cause})",e.GetType().Name);
                             next = GamePresence.Unknown;
                         }
-                        if (next != PublishedPresence && session == Interlocked.Read(ref liveSince))
+                        if (next != PublishedPresence && session == Interlocked.Read(ref liveSince) && DateTime.UtcNow>=nextActivity)
                         {
+                            nextActivity=DateTime.UtcNow.AddSeconds(10);
                             try
                             {
                                 await next.Publish(client,PublishedPresence);
@@ -159,8 +164,20 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                                 logger.LogWarning("Discord presence update failed ({Cause})",e.GetType().Name);
                             }
                         }
+                        if (chat.ContentEnabled && session==Interlocked.Read(ref liveSince) && GameChat.Channel(PollGuild) is {} room)
+                        {
+                            try
+                            {
+                                var text=GameChatStatus.Format(next,chat.ActiveSession(DateTime.UtcNow));
+                                await ChatStatus.Update(room,text,startedTyping,stoppingToken);
+                            }
+                            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                            {
+                                logger.LogWarning("Discord game-chat status update failed ({Cause})",e.GetType().Name);
+                            }
+                        }
                     }
-                    await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                    startedTyping=await ChatStatus.Wait(stoppingToken);
                 }
                 while (client.ConnectionState != ConnectionState.Disconnected);
             }

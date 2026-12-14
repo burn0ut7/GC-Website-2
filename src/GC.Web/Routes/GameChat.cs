@@ -64,7 +64,12 @@ internal sealed class GameChat
                 && o.Permissions.AllowValue is Access or BotAccess or RelayAccess && o.Permissions.DenyValue==0);
     }
 
-    static SocketTextChannel? Channel(SocketGuild? guild)
+    internal Guid? ActiveSession(DateTime now)
+    {
+        lock(sync) return now-seen<=TimeSpan.FromSeconds(10) ? session : null;
+    }
+
+    internal static SocketTextChannel? Channel(SocketGuild? guild)
     {
         var matches=guild?.TextChannels.Where(c=>c.Name==Name).ToArray();
         return matches is [var room] && Correct(room) ? room : null;
@@ -186,13 +191,15 @@ internal sealed class GameChat
             }
             finally { await room.DeleteMessageAsync(result.Id); }
         }
-        var presence=await GamePresence.Read(db,ct);
-        bool active;
-        lock(chat.sync) active=DateTime.UtcNow-chat.seen<TimeSpan.FromSeconds(10);
+        var active=chat.ActiveSession(DateTime.UtcNow);
+        var presence=await GamePresence.Read(db,ct,active);
+        var expected=GameChatStatus.Format(presence,active);
+        var statusVerified=room!=null && await gateway.ChatStatus.Verify(room,expected,ct);
         return Results.Ok(new {channel=room?.Id.ToString(),category=category.Name,below=general.Name,
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
-            gameConnected=active,serverOffline=presence==GamePresence.Offline,
+            gameConnected=active.HasValue,serverOffline=presence==GamePresence.Offline,
+            presence.Phase,activity=gateway.PublishedPresence?.Text,chatStatus=expected,statusVerified,
             mentionsReady,mentionMatch,mentionVerified,chat.lastAvatarStatus,
             canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
