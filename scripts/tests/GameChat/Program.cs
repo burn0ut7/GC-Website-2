@@ -15,21 +15,13 @@ var session=Guid.NewGuid();
 var sent=new List<Line>();
 Task Send(Line text) { sent.Add(text); return Task.CompletedTask; }
 void Check(bool result) { if(!result) throw new Exception("Chat invariant failed"); }
-string Visibility(string phase,int count=2)=>GameChatStatus.Format(GamePresence.Online("Test",count,phase,session),session);
-foreach (var phase in new[]{"PREGAME","SLOTTING","BRIEFING","POSTGAME"})
-    Check(Visibility(phase).Contains("All players can see"));
-Check(Visibility("GAME")=="**Global chat · Game** — Only spectators can see messages in-game.");
-Check(Visibility("GAME",0).Contains("No players"));
-Check(Visibility("UNKNOWN").Contains("Can’t confirm"));
-Check(GameChatStatus.Format(GamePresence.Unknown,session).Contains("Can’t confirm"));
-Check(GameChatStatus.Format(GamePresence.Offline,null).Contains("won’t reach the game"));
-var briefing=GamePresence.Online("Test",2,"BRIEFING",session);
-Check(GameChatStatus.Format(briefing,null).Contains("disconnected"));
-Check(GameChatStatus.Format(briefing,Guid.NewGuid()).Contains("Phase unknown"));
-Check(!GameChatStatus.NeedsBump(3,false,true) && !GameChatStatus.NeedsBump(8,false,false));
-Check(GameChatStatus.NeedsBump(4,false,true) && GameChatStatus.NeedsBump(6,true,false));
+const string statusLine="**Global chat · Debrief** — No players are connected.";
+Check(OldStatus(1,1,Discord.MessageSource.Bot,statusLine));
+Check(!OldStatus(1,2,Discord.MessageSource.Bot,statusLine));
+Check(!OldStatus(1,1,Discord.MessageSource.Webhook,statusLine));
+Check(!OldStatus(1,1,Discord.MessageSource.User,statusLine));
+Check(!OldStatus(1,1,Discord.MessageSource.Bot,"Normal bot message"));
 Check(chat.ActiveSession(now)==null);
-Console.WriteLine("Global chat visibility, session mismatch, disconnected relay and typing checks passed.");
 Task<Reply> Poll() => chat.Exchange(new(session,Guid.NewGuid(),[]),Send,now,default);
 void Receive(ulong id) => chat.Enqueue(id,now,new("Alice","Hello\n<test>"),now);
 Receive(1);
@@ -163,19 +155,14 @@ Check(await offline.ShouldRemove(3,received,Down));
 var delivered=await offline.Exchange(new(session,Guid.NewGuid(),[]),Send,now.AddSeconds(2),default);
 Check(delivered.Messages.Length==1);
 Check(!await offline.ShouldRemove(3,received,Down));
-int privateCount=0,publicCount=0;
+int privateCount=0;
 Task Private() { privateCount++; return Task.CompletedTask; }
-Task Blocked()=>Task.FromException(new InvalidOperationException("DM unavailable"));
-Task Temporary() { publicCount++; return Task.CompletedTask; }
-await offline.Notify(1,now,Private,Temporary,default);
-await offline.Notify(1,now.AddSeconds(1),Private,Temporary,default);
-Check(privateCount==1 && publicCount==0);
-await offline.Notify(2,now,Blocked,Temporary,default);
-await offline.Notify(3,now.AddSeconds(2),Blocked,Temporary,default);
-Check(publicCount==1);
-await offline.Notify(2,now.AddSeconds(31),Blocked,Temporary,default);
-Check(publicCount==2);
-Console.WriteLine("Confirmed offline rejection, reconnect and delivery protection, private notices and throttled fallback.");
+await offline.Notify(1,now,Private);
+await offline.Notify(1,now.AddSeconds(1),Private);
+Check(privateCount==1);
+await offline.Notify(1,now.AddSeconds(31),Private);
+Check(privateCount==2);
+Console.WriteLine("Confirmed offline rejection, reconnect, private notice cooldown and retired status matching.");
 
 var staff=new AdminGameChat(null!,null!,null!,Microsoft.Extensions.Logging.Abstractions.NullLogger<AdminGameChat>.Instance);
 var p1=new AdminGameChat.Post("Same","@everyone <@&123>",Guid.NewGuid());

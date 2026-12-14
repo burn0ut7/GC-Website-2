@@ -43,7 +43,6 @@ internal sealed class GameChat
     ulong newest;
     ulong lastDelivered;
     readonly Dictionary<ulong,DateTime> notices=new();
-    DateTime nextPublicNotice;
     internal bool ContentEnabled { get; private set; }
 
     internal async Task<bool> CheckIntent(IHttpClientFactory clients,string token,CancellationToken ct)
@@ -69,11 +68,15 @@ internal sealed class GameChat
         lock(sync) return now-seen<=TimeSpan.FromSeconds(10) ? session : null;
     }
 
-    internal static SocketTextChannel? Channel(SocketGuild? guild)
+    static SocketTextChannel? Channel(SocketGuild? guild)
     {
         var matches=guild?.TextChannels.Where(c=>c.Name==Name).ToArray();
         return matches is [var room] && Correct(room) ? room : null;
     }
+
+    internal static bool OldStatus(ulong bot,ulong author,MessageSource source,string text)
+        => author==bot && source==MessageSource.Bot && text.StartsWith("**Global chat · ",StringComparison.Ordinal)
+            && text.Contains("** — ",StringComparison.Ordinal);
 
     internal sealed record Position(string Id,int Index);
     internal static Position[] Order(Position[] current,string general,string target)
@@ -193,15 +196,29 @@ internal sealed class GameChat
         }
         var active=chat.ActiveSession(DateTime.UtcNow);
         var presence=await GamePresence.Read(db,ct,active);
-        var expected=GameChatStatus.Format(presence,active);
-        var statusVerified=room!=null && await gateway.ChatStatus.Verify(room,expected,ct);
+        // Retire the previous bot's status line only during explicit channel setup.
+        int? statusNotices=null;
+        if (room!=null)
+        {
+            var options=new RequestOptions { CancelToken=ct };
+            var recent=await room.GetMessagesAsync(100,options:options).FlattenAsync();
+            var notices=recent.Where(m=>OldStatus(guild.CurrentUser.Id,m.Author.Id,m.Source,m.Content)).ToArray();
+            statusNotices=notices.Length;
+            if (HttpMethods.IsPost(http.Request.Method) && http.Request.Query["probe"]!="true")
+                foreach (var notice in notices)
+                {
+                    if (Channel(guild)?.Id!=room.Id) break;
+                    await room.DeleteMessageAsync(notice.Id,options);
+                    statusNotices--;
+                }
+        }
         return Results.Ok(new {channel=room?.Id.ToString(),category=category.Name,below=general.Name,
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active.HasValue,serverOffline=presence==GamePresence.Offline,
             bot=guild.CurrentUser.Username,botStatus=gateway.PublishedPresence?.Status.ToString(),
             playing=gateway.PublishedPresence?.Playing,presence.Phase,activity=gateway.PublishedPresence?.Text,
-            chatStatus=expected,statusVerified,
+            statusNotices,
             mentionsReady,mentionMatch,mentionVerified,chat.lastAvatarStatus,
             canRemove=CanRemove(),canHook=CanHook(),webhookReady=hook!=null,probe,linkedAvatar,authorAndText,avatarAccepted,avatarVisible,
             verified=Placed() && chat.ContentEnabled && CanRemove() && hook!=null && probe!=false});
@@ -273,36 +290,20 @@ internal sealed class GameChat
             }
             await Notify(message.Author.Id,DateTime.UtcNow,
                 () => message.Author.SendMessageAsync("The Arma Reforger server is offline. Your #game-chat message wasn’t delivered to the game. Please resend it when the server is online.",
-                    options:options,allowedMentions:AllowedMentions.None),
-                async () =>
-                {
-                    var notice=await room.SendMessageAsync("The Arma Reforger server is offline. Please try again when it’s online.",
-                        flags:MessageFlags.SuppressNotification,allowedMentions:AllowedMentions.None,options:options);
-                    try { await Task.Delay(TimeSpan.FromSeconds(10),ct); }
-                    finally { await notice.DeleteAsync(); }
-                },ct);
+                    options:options,allowedMentions:AllowedMentions.None));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e) { logger.LogWarning("Offline chat check failed ({Cause})",e.GetType().Name); }
     }
 
-    internal async Task Notify(ulong author,DateTime now,Func<Task> direct,Func<Task> temporary,CancellationToken ct)
+    internal async Task Notify(ulong author,DateTime now,Func<Task> direct)
     {
         lock(sync)
         {
             foreach (var id in notices.Where(p=>p.Value<=now).Select(p=>p.Key).ToArray()) notices.Remove(id);
             if (!notices.TryAdd(author,now.AddSeconds(30))) return;
         }
-        try { await direct(); }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            lock(sync)
-            {
-                if (now<nextPublicNotice) return;
-                nextPublicNotice=now.AddSeconds(15);
-            }
-            await temporary();
-        }
+        await direct();
     }
 
     static Task<RestWebhook?> FindHook(SocketTextChannel room,bool create,CancellationToken ct)
