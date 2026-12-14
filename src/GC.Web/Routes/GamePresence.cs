@@ -59,6 +59,10 @@ internal sealed record GamePresence(UserStatus Status, string Text, bool Playing
             "GAME"=>"Game", "POSTGAME"=>"Debrief", _=>null
         };
         var title=Regex.Replace(mission,@"[\s\p{Cc}]+"," ").Trim();
+        // Keep the mission mode, but show only live occupancy in the activity.
+        title=Regex.Replace(title,
+            @"^(CO[_ -]?TVT|CO[ -]?OP|TVT|TBT|GCTC|TRNG|LOL|TEST|BROKEN) *(?:\((?:[0-9]{1,5}(?: *[-–—] *[0-9]{1,5})?|∞)\)|[0-9]{1,5}) (?=\S)",
+            "$1 ",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         if (title.Length==0) title="Arma Reforger";
         var suffix=capacity is >0 && capacity>=count ? $" ({count}/{capacity})" :
             $" · {count} " + (count==1 ? "player" : "players");

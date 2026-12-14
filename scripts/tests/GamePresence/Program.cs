@@ -69,7 +69,18 @@ await Check(GamePresence.Unknown);
 var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45,"BRIEFING",capacity:80).Text;
 if (text.Length>128 || !text.EndsWith("… (45/80) · Briefing") || text.Contains('�')) throw new Exception(text);
 if (GamePresence.Online("GCTC (1-90) Proving Grounds",0,"PREGAME",capacity:100).Text
-    !="GCTC (1-90) Proving Grounds (0/100) · Preview") throw new Exception("Activity layout");
+    !="GCTC Proving Grounds (0/100) · Preview") throw new Exception("Activity layout");
+foreach (var (mission,expected) in new[] {
+    ("TVT (30-60) Barn Busters","TVT Barn Busters"),
+    ("CO-OP (8 – 16) Hill 72 (Night)","CO-OP Hill 72 (Night)"),
+    ("TVT32 Bridge","TVT Bridge"),
+    ("Operation (1940-1945)","Operation (1940-1945)"),
+    ("TVT Hill 72","TVT Hill 72") })
+{
+    var activity=GamePresence.Online(mission,0,"POSTGAME",capacity:100).Text;
+    if (activity!=expected+" (0/100) · Debrief") throw new Exception(activity);
+    Console.WriteLine(activity);
+}
 if (GamePresence.Online("Hill",3,"GAME",capacity:2).Text!="Hill · 3 players · Game")
     throw new Exception("Invalid capacity");
 
