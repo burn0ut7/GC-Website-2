@@ -12,14 +12,13 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private string? diagnostic;
     private string? pid;
     private Guid? launchId;
-    private readonly Dictionary<string,string> messages = new();
-    private readonly List<string> order = new();
+    private enum Phase { Preparing, Starting, CheckingMods, Downloading, ModsReady, LoadingWorld, WorldLoaded, Online, Acknowledged }
+    private Phase phase;
+    private readonly List<Mod> mods = new();
+    private sealed record Mod(string name, int? percent);
     private const string Name = @"[\p{L}\p{N}][\p{L}\p{N} ._'&()+:#/-]{0,95}";
     private static readonly Regex download = new(@"\bBACKEND\s*:\s*Addon Download started [0-9A-Fa-f]{16} - (" + Name + @")\s*$");
     private static readonly Regex percent = new(@"\bBACKEND\s*:\s*(" + Name + @"): \[[= >._-]*\]\s*(100|[1-9]?\d)%");
-    private static readonly Regex speed = new(@"\bBACKEND\s*:\s*Download speed (\d+(?:\.\d+)? [KMG]?B/s)\s*$");
-    private static readonly Regex update = new(@"\bBACKEND\s*:\s*Updating ([0-9A-Fa-f]{16}) from [\d.]{1,20} to [\d.]{1,20}\s*$");
-    private static readonly Regex planned = new(@"\((\d{1,4}) addons including native dependencies\)");
     private static readonly Regex started = new(@"^Started Reforger PID (\d+)\. Launch diagnostics: (.+?gc-launch\.log)");
     private string? lastPublished;
     private string? updateState;
@@ -39,9 +38,9 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         }
         catch (IOException) { } // A file may be locked or rotating while the game is writing.
         catch (UnauthorizedAccessException) { }
-        if (order.Count == 0 && updateState is null) return null;
+        if (phase == Phase.Preparing && updateState is null) return null;
         var json = JsonSerializer.Serialize(new {
-            activity = order.Select(key => messages[key]),
+            startup = new { phase = phase.ToString(), mods },
             serverUpdate = updateState is null ? null : new { state = updateState, percent = updatePercent }
         });
         return json == lastPublished ? null : json;
@@ -121,11 +120,9 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         }
         if (line.Contains("GC | Launch | acknowledged id=") &&
             line.Contains(" scenario=" + scenario + " addons=") &&
-            Regex.Match(line, @" addons=(\d{1,4})\s*$") is { Success: true } acknowledgement)
-            Set("acknowledged", $"Mission acknowledged {acknowledgement.Groups[1].Value} mounted add-ons. Checking Workshop requirements.");
-        var match = planned.Match(line);
-        if (line.Contains("Proposed Workshop set for " + scenario) && match.Success)
-            Set("plan", $"Workshop plan includes {match.Groups[1].Value} add-ons.");
+            Regex.Match(line, @" addons=(\d{1,4})\s*$") is { Success: true })
+            Advance(Phase.Acknowledged);
+        Match match;
         if ((match = started.Match(line)).Success)
         {
             var path = match.Groups[2].Value;
@@ -135,39 +132,38 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
                 pid = match.Groups[1].Value;
                 diagnostic = path;
             }
-            Set("engine", "Reforger server process started.");
+            Advance(Phase.Starting);
         }
-        if (Regex.IsMatch(line, @"\bENGINE\s*:\s*(Creating engine\.|Initializing engine, version)")) Set("init", "Initializing the game engine.");
-        if (Regex.IsMatch(line, @"\bNETWORK\s*:\s*Initializing networking\.")) Set("network", "Initializing networking.");
-        if (Regex.IsMatch(line, @"\bBACKEND\s*:\s*Server config loaded\.")) Set("config", "Server configuration loaded.");
-        if (Regex.IsMatch(line, @"\bNETWORK\s*:\s*Starting dedicated server")) Set("server", "Starting the dedicated server.");
-        if ((match = download.Match(line)).Success)
+        if (Regex.IsMatch(line, @"\bBACKEND\s*:\s*Server config loaded\."))
+            Advance(Phase.CheckingMods);
+        if (phase < Phase.ModsReady)
         {
-            var name = match.Groups[1].Value.Trim();
-            if (!messages.ContainsKey("download/" + name)) Set("download/" + name, $"Downloading {name}.");
+            if ((match = download.Match(line)).Success)
+                RecordMod(match.Groups[1].Value.Trim(), null);
+            else if ((match = percent.Match(line)).Success)
+                RecordMod(match.Groups[1].Value.Trim(), int.Parse(match.Groups[2].Value));
         }
-        if ((match = update.Match(line)).Success)
-            Set("update/" + match.Groups[1].Value, $"Updating add-on {match.Groups[1].Value}.");
-        if ((match = percent.Match(line)).Success)
-        {
-            var name = match.Groups[1].Value.Trim();
-            Set("download/" + name, $"Downloading {name} — {match.Groups[2].Value}%");
-        }
-        if ((match = speed.Match(line)).Success) Set("speed", $"Download speed: {match.Groups[1].Value}");
         if (Regex.IsMatch(line, @"\bBACKEND\s*:\s*Required addons are ready to use\."))
-            Set("workshop", "Reforger reports the required add-ons are ready.");
-        if (Regex.IsMatch(line, @"\bWORLD\s*:\s*Entities load '")) Set("world", "Loading the world.");
-        if (Regex.IsMatch(line, @"\bDEFAULT\s*:\s*Entered online game state\.")) Set("online", "Server entered the online game state.");
+            Advance(Phase.ModsReady);
+        if (Regex.IsMatch(line, @"\bWORLD\s*:\s*Entities load '")) Advance(Phase.LoadingWorld);
+        if (phase == Phase.LoadingWorld && Regex.IsMatch(line, @"\bPROFILING\s*:\s*Entities load took:"))
+            Advance(Phase.WorldLoaded);
+        if (Regex.IsMatch(line, @"\bDEFAULT\s*:\s*Entered online game state\.")) Advance(Phase.Online);
     }
 
-    private void Set(string key, string message)
+    // Config and world events can repeat during the same launch.
+    private void Advance(Phase next)
     {
-        if (!messages.ContainsKey(key))
-        {
-            if (order.Count == 64) { messages.Remove(order[0]); order.RemoveAt(0); }
-            order.Add(key);
-        }
-        messages[key] = message;
+        if (next > phase) phase = next;
+    }
+
+    private void RecordMod(string name, int? progress)
+    {
+        Advance(Phase.Downloading);
+        int index = mods.FindIndex(mod => mod.name == name);
+        if (index >= 0) mods.RemoveAt(index);
+        if (mods.Count == 64) mods.RemoveAt(0);
+        mods.Add(new(name, progress));
     }
 
     private static StreamReader Open(string path) => new(new FileStream(path, FileMode.Open, FileAccess.Read,

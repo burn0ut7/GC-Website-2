@@ -73,7 +73,7 @@ public static class WebMissionLaunch
             await using var query = db.CreateCommand("""
                 SELECT status,requested_at,claimed_at,finished_at,outcome->>'processId',
                        outcome->'progress'->>'planReady',outcome->'progress'->>'startupRequested',outcome->>'summary',
-                       outcome->'progress'->'activity',aar_status,aar_thread,outcome->'progress'->'serverUpdate'
+                       outcome->'progress'->'activity',aar_status,aar_thread,outcome->'progress'->'serverUpdate',outcome->'progress'->'startup'
                 FROM gc.mission_launch_requests
                 WHERE request_id=$1 AND catalog_id=$2 AND server_id=$3 AND requester_identity=$4
                 """);
@@ -91,6 +91,7 @@ public static class WebMissionLaunch
                 startupRequestedAt=row.IsDBNull(6)?null:row.GetString(6),
                 activity=row.IsDBNull(8)?Array.Empty<string>():System.Text.Json.JsonSerializer.Deserialize<string[]>(row.GetString(8)),
                 serverUpdate=row.IsDBNull(11)?(System.Text.Json.JsonElement?)null:System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(row.GetString(11)),
+                startup=row.IsDBNull(12)?(System.Text.Json.JsonElement?)null:System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(row.GetString(12)),
                 detail=local && row.GetString(0)=="failed" && !row.IsDBNull(7)?row.GetString(7):null });
         }).RequireAuthorization("mission-launch");
     }

@@ -531,6 +531,75 @@ function showServerUpdate(report) {
   bar.hidden=!measured;
   if(measured)bar.value=percent;
 }
+function showLaunchSteps(report) {
+  const {status,startup,discord}=report;
+  const done=status==='completed', stopped=status==='failed'||status==='cancelled';
+  const phase=startup?.phase;
+  const mods=startup?.mods || [];
+  const online=done || phase==='Online' || phase==='Acknowledged';
+  const loaded=online || phase==='WorldLoaded';
+  const ready=loaded || phase==='LoadingWorld' || phase==='ModsReady';
+  const rows=[];
+  function row(name,label,state='active',percent) {
+    if(stopped && state==='active') {
+      label=status==='cancelled'?'Cancelled':'Stopped';
+      state='stopped';
+      percent=null;
+    }
+    rows.push({name,label,state,percent});
+  }
+  const recent=mods.slice(-4);
+  if(mods.length>recent.length) {
+    const count=mods.length-recent.length;
+    row(count===1?'1 earlier mod':count+' earlier mods',ready?'Complete':'Awaiting verification',ready?'done':'muted');
+  }
+  recent.forEach(({name,percent},i)=>{
+    if(ready || percent===100) row(name,'Complete','done');
+    else if(i<recent.length-1) row(name,'Awaiting verification','muted');
+    else {
+      const measured=Number.isInteger(percent) && percent>=0 && percent<100;
+      row(name,measured?'Downloading · '+percent+'%':'Downloading…','active',measured?percent:null);
+    }
+  });
+  if(ready && !mods.length && startup) row('Workshop mods','Ready','done');
+  if(loaded) row('World','Loaded','done');
+  else if(ready) row('World','Loading…');
+  if(done) row('Server','Confirmed online','done');
+  else if(online) row('Server',phase==='Acknowledged'?'Verifying mission requirements…':'Waiting for mission confirmation…');
+  else if(loaded) row('Server','Waiting to come online…');
+  else if(!ready && (!mods.length || mods.at(-1).percent===100)) {
+    if(phase==='CheckingMods' || mods.length) row('Workshop mods','Checking…');
+    else if(phase==='Starting' || ['current','updated'].includes(report.serverUpdate?.state))
+      row('Server','Starting…');
+    else if(!report.serverUpdate && !report.activity?.includes(oldCurrent) && !report.activity?.includes(oldCheck)
+        && !report.startupRequestedAt && status==='running')
+      row('Mission',report.planReadyAt?'Waiting for server launch…':'Checking mission and mods…');
+  }
+  if(status==='failed') row('Launch',report.detail || 'Check launcher.log on the game host.','failed');
+  if(discord==='failed') row('Discord','Could not post to the AAR thread.','failed');
+  const list=$('launchLog');
+  rows.forEach(({name,label,state,percent},i)=>{
+    let item=list.children[i];
+    if(!item) {
+      item=node('li');
+      const bar=node('progress');
+      bar.max=100;
+      item.append(node('span'),node('strong'),bar);
+      list.append(item);
+    }
+    const [title,value,bar]=item.children;
+    item.dataset.state=state;
+    if(title.textContent!==name) title.textContent=name;
+    if(value.textContent!==label) value.textContent=label;
+    bar.hidden=percent==null;
+    if(!bar.hidden) {
+      bar.setAttribute('aria-label',name+' download progress');
+      bar.value=percent;
+    }
+  });
+  while(list.children.length>rows.length) list.lastElementChild.remove();
+  list.hidden=!rows.length;
+}
 function finish(status) {
   $('launchStatus').textContent=states[status];
   if(['completed','failed','cancelled'].includes(status)) {
@@ -553,24 +622,7 @@ async function monitor() {
       thread.href=report.aarThreadUrl;
       $('launchStatus').append(' Â· ',thread);
     }
-    const entries=[[report.queuedAt,'Website queued the mission.'],
-      [report.claimedAt,'Game host received the mission and began launch preparation.'],
-      [report.planReadyAt,'GC Lobby verified the mission and its mod plan.'],
-      [report.startupRequestedAt,'Server startup requested. Waiting for mission readiness.']];
-    const log=$('launchLog');
-    const lines=entries.filter(([time])=>time).map(([time,message])=>new Date(time).toLocaleTimeString()+' â€” '+message);
-    lines.push(...(report.activity || []).filter(line=>line!==oldCheck && line!==oldCurrent));
-    if(report.finishedAt) lines.push(new Date(report.finishedAt).toLocaleTimeString()+' â€” '+(report.status==='completed'
-      ? 'Server confirmed mission startup (PID '+report.processId+').'
-      : report.detail || 'Launch failed. Check launcher.log on the game host.'));
-    if(report.discord==='posted') lines.push('Posted to the Discord AAR thread.');
-    if(report.discord==='failed') lines.push('Could not post to the Discord AAR thread. Check the website log.');
-    lines.forEach((line,i)=>{
-      if(!log.children[i]) log.append(node('li',line));
-      else if(log.children[i].textContent!==line) log.children[i].textContent=line;
-    });
-    while(log.children.length>lines.length) log.lastElementChild.remove();
-    log.hidden=!log.childElementCount;
+    showLaunchSteps(report);
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
       $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
 
