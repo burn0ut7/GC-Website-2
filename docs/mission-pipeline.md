@@ -108,3 +108,11 @@ end the mission and disable telemetry, then stop Play so session/history close.
 Copy the completed session's four streams and server-id.txt into a private intake
 folder and run the configured delivery/projection worker against that copy. Do not
 point both old and new importers at the live Workbench output folders.
+
+## Tutorial playtime
+
+On each connection the dedicated server posts a fresh `visitId` UUID and an optional `missionId` to `/api/v1/players/{identity:guid}/first-visit` using its game-control Bearer key. The response echoes `visitId`. The legacy `firstVisit` field means that the player should see the tutorial on this connection.
+
+The website requires a completed, complete stats capture with players on the configured `Ingest:ServerId`. It sums recorded `playSeconds` for the Reforger identity across retained missions on that server, including the latest projected in-progress stats. Deleted sessions are excluded. A total below 900 seconds qualifies. Rejoins, skips and retries consume no eligibility. Each request reads the latest available stats, so late uploads can change a later answer.
+
+Run `scripts/tests/FirstVisit` with a connection string for a disposable loopback PostgreSQL database named `gc_first_visit_test`.

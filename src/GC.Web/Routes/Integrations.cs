@@ -9,6 +9,7 @@ namespace GC.Web;
 
 public static class Integrations
 {
+    public sealed record FirstVisitRequest(Guid VisitId, Guid? MissionId);
     internal static Guid GameServer(IConfiguration config)
     {
         var server = WebMissionLaunch.Server(config);
@@ -88,6 +89,18 @@ public static class Integrations
             return account is null?Results.NotFound(new {error="identity_not_linked"}):Results.Ok(account);
         }).RequireRateLimiting("intake");
         GameAdminAccess.Map(app, AuthorizeGameControl);
+        app.MapPost("/api/v1/players/{identity:guid}/first-visit", async (HttpContext http, Guid identity,
+            FirstVisitRequest request, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (AuthorizeGameControl(http) is {} denial) return denial;
+            if (identity==Guid.Empty || request.VisitId==Guid.Empty || request.MissionId==Guid.Empty)
+                return Results.BadRequest();
+            if (!Guid.TryParse(app.Configuration["Ingest:ServerId"], out var historyServer) || historyServer==Guid.Empty ||
+                http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            var firstVisit = await PlayerFirstVisits.ShouldOffer(db,historyServer,identity,ct);
+            return Results.Ok(new { firstVisit, request.VisitId });
+        });
         var missions=app.MapGroup("/api/v1/missions").RequireRateLimiting("intake");
         missions.AddEndpointFilter((context,next)=>AuthorizeServer(context.HttpContext) is {} denial
             ? ValueTask.FromResult<object?>(denial):next(context));
