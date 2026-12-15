@@ -1,54 +1,99 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const [html,js]=process.argv.slice(2).map(path=>fs.readFileSync(path,'utf8'));
-assert.ok(html.indexOf('id="serverUpdate"')>0 && html.indexOf('id="serverUpdate"')<html.indexOf('id="launchLog"'));
-const nodes={},node=(tag,text)=>({tag,textContent:text,children:[],dataset:{},setAttribute(k,v){this[k]=v},hidden:true,append(...items){this.children.push(...items)},get childElementCount(){return this.children.length},get lastElementChild(){return {remove:()=>this.children.pop()}}});
+const [html,js,replay]=process.argv.slice(2).map(path=>fs.readFileSync(path,'utf8'));
+assert.ok(html.includes('id="launchLog"'));
+const nodes={};
+function node(tag,text){
+ return {tag,textContent:text,children:[],dataset:{},setAttribute(k,v){this[k]=v},
+  append(...items){this.children.push(...items)},
+  insertBefore(item,next){
+   if(item.remove)item.remove();
+   this.children.splice(next?this.children.indexOf(next):this.children.length,0,item);
+   item.remove=()=>this.children.splice(this.children.indexOf(item),1);
+  }};
+}
 const $=id=>nodes[id]??=node(id,'');
 const ctx=vm.createContext({$,node,requestId:'x',api:'mock',access:{local:true},sessionStorage:{removeItem(){}},trackLaunch(){},setTimeout(){},requestKey:'key',fetch:async()=>({ok:true,json:async()=>ctx.report})});
 vm.runInContext(js.slice(js.indexOf('const states={queued:'),js.indexOf("$('loadMission').onclick=")),ctx);
-async function check(report,match,value){
- ctx.report={status:'running',...report};
- await ctx.monitor();
- assert.equal($('serverUpdate').hidden,!match);
- if(match)assert.match($('serverUpdateLabel').textContent,match);
- assert.equal($('serverUpdateProgress').hidden,value==null);
- if(value!=null)assert.equal($('serverUpdateProgress').value,value);
-}
+const rows=$('launchLog').children;
+const row=key=>rows.find(item=>item.dataset.key===key);
+const value=key=>row(key).children[1].textContent;
+const keys=['plan','update','start','mods','world','online','confirm'];
 (async()=>{
- await check({status:'queued'},null);
- await check({startupRequestedAt:new Date()},/Waiting/);
- await check({serverUpdate:{state:'checking'}},/Checking/);
- await check({serverUpdate:{state:'updating',percent:48}},/Updating.*48%/,48);
- await check({serverUpdate:{state:'verifying',percent:100}},/Verifying.*100%/,100);
- await check({serverUpdate:{state:'current'},activity:['Loading the world.']},/Up to date/);
- await check({activity:['Arma Reforger Server is up to date.']},/Up to date/);
- assert.equal($('launchLog').children.length,0);
- const mods=[{name:'Belleau Wood',percent:97}];
- const steps=$('launchLog').children;
- const progress=async(phase,status='running')=>check({startup:{phase,mods},status,serverUpdate:{state:'current'}},/Up to date/);
+ ctx.showLaunchSteps({status:'queued'});
+ assert.deepEqual(rows.map(item=>item.dataset.key),keys);
+ const fixed=rows.map(item=>[item,item.children[0].textContent]);
+ assert.ok(keys.every(key=>value(key)==='Pending'));
+ async function check(report){
+  ctx.report={status:'running',...report};
+  await ctx.monitor();
+  assert.doesNotMatch($('launchStatus').textContent,/Reconnecting/);
+  fixed.forEach(([item,title],i)=>{
+   assert.equal(row(keys[i]),item);
+   assert.equal(item.children[0].textContent,title);
+  });
+  assert.equal(rows.length,keys.length+(report.startup?.mods.length || 0));
+ }
+ await check({serverUpdate:{state:'checking'}});
+ assert.equal(value('update'),'Checking');
+ for(const state of ['updating','verifying']){
+  await check({serverUpdate:{state,percent:48}});
+  assert.equal(value('update'),'48%');
+  assert.equal(row('update').children[2].value,48);
+ }
+ await check({activity:['Arma Reforger Server is up to date.']});
+ assert.equal(value('update'),'Complete');
+ assert.ok(row('update').children[2].hidden);
+ const mods=[{name:'Belleau Wood',percent:97,receivedMB:1185,totalMB:1210}];
+ const progress=(phase,status='running')=>check({startup:{phase,mods,downloadSpeed:'5273.66 KB/s'},status,serverUpdate:{state:'current'}});
  await progress('Downloading');
- assert.equal(steps[0].children[2].value,97);
- mods.push({name:'Next mod',percent:0});
+ const first=row('mod/Belleau Wood');
+ assert.equal(first.children[2].value,97);
+ assert.match(first.children[3].textContent,/1185 \/ 1210 MB.*5.2 MB\/s.*~5s left/);
+ for(let i=0;i<6;i++)mods.push({name:'Next '+i,percent:0});
  await progress('Downloading');
- assert.equal(steps[0].children[2].hidden,true);
- assert.equal(steps[1].children[2].value,0);
+ assert.equal(first,rows[4]);
+ assert.equal(first.children[2].hidden,true);
+ assert.equal(value('mod/Next 5'),'0%');
+ assert.doesNotMatch(row('mod/Next 5').children[3].textContent,/left/);
  await progress('Downloading','failed');
- assert.equal(steps[1].children[2].hidden,true);
+ assert.equal(row('mod/Next 5').children[2].hidden,true);
  await progress('ModsReady');
- assert.equal(steps[0].children[1].textContent,'Complete');
- assert.equal(steps[2].children[1].textContent,'Loading…');
+ assert.equal(value('mod/Belleau Wood'),'Complete');
+ assert.equal(value('world'),'Loading');
  await progress('WorldLoaded');
- assert.equal(steps[2].children[1].textContent,'Loaded');
+ assert.equal(value('world'),'Complete');
  await progress('Online');
- assert.match(steps[3].children[1].textContent,/Waiting/);
+ assert.equal(value('online'),'Complete');
+ assert.equal(value('confirm'),'Waiting');
  await progress('Acknowledged','completed');
- assert.equal(steps[3].children[1].textContent,'Confirmed online');
+ assert.ok(rows.every(item=>item.children[1].textContent==='Complete'));
  mods.length=0;
  await progress('ModsReady');
- assert.equal(steps.length,2);
- assert.equal(steps[0].children[1].textContent,'Ready');
- await check({status:'completed',serverUpdate:{state:'updated'}},/Updated|installed/);
- await check({status:'failed',serverUpdate:{state:'failed'}},/failed/);
- await check({status:'failed',serverUpdate:{state:'checking'}},/not confirmed/);
- ctx.showServerUpdate(null);assert.ok($('serverUpdate').hidden);
- console.log('Passed popup states, progress, legacy history, failure and reset tests.');
+ assert.equal(value('mods'),'Complete');
+ await check({status:'failed',serverUpdate:{state:'failed'}});
+ assert.equal(value('update'),'Failed');
+ assert.equal(value('world'),'Pending');
+ if(replay){
+  let launches=0,rates=0;
+  for(const line of replay.trim().split(/\r?\n/)){
+   const report=JSON.parse(line);
+   if(report.serverUpdate)continue;
+   await check(report);
+   if(report.startup.downloadSpeed){
+    const [,label,bar,info]=row('mod/'+report.startup.activeMod).children;
+    assert.equal(label.textContent,bar.value+'%');
+    assert.match(info.textContent,/B\/s/);
+    rates++;
+   }
+   if(report.startup.phase==='Acknowledged'){
+    assert.equal(value('confirm'),'Verifying');
+    await check({...report,status:'completed'});
+    assert.ok(rows.every(item=>item.children[1].textContent==='Complete'));
+    launches++;
+   }
+  }
+  assert.ok(launches && rates);
+  console.log({launches,rates});
+ }
+ console.log('Passed fixed checklist, stable rows, transfers, failure and completion tests.');
 })();

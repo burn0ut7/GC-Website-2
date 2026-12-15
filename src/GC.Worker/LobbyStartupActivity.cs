@@ -15,10 +15,13 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private enum Phase { Preparing, Starting, CheckingMods, Downloading, ModsReady, LoadingWorld, WorldLoaded, Online, Acknowledged }
     private Phase phase;
     private readonly List<Mod> mods = new();
-    private sealed record Mod(string name, int? percent);
+    private sealed record Mod(string name, int? percent, int? receivedMB = null, int? totalMB = null);
+    private string? activeMod;
+    private string? downloadSpeed;
     private const string Name = @"[\p{L}\p{N}][\p{L}\p{N} ._'&()+:#/-]{0,95}";
     private static readonly Regex download = new(@"\bBACKEND\s*:\s*Addon Download started [0-9A-Fa-f]{16} - (" + Name + @")\s*$");
-    private static readonly Regex percent = new(@"\bBACKEND\s*:\s*(" + Name + @"): \[[= >._-]*\]\s*(100|[1-9]?\d)%");
+    private static readonly Regex percent = new(@"\bBACKEND\s*:\s*(" + Name + @"): \[[= >._-]*\]\s*(100|[1-9]?\d)%(?: (\d{1,8})/(\d{1,8}) MB)?");
+    private static readonly Regex speed = new(@"\bBACKEND\s*:\s*Download speed (\d{1,10}(?:\.\d{1,4})? [KMG]?B/s)\s*$");
     private static readonly Regex started = new(@"^Started Reforger PID (\d+)\. Launch diagnostics: (.+?gc-launch\.log)");
     private string? lastPublished;
     private string? updateState;
@@ -40,7 +43,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         catch (UnauthorizedAccessException) { }
         if (phase == Phase.Preparing && updateState is null) return null;
         var json = JsonSerializer.Serialize(new {
-            startup = new { phase = phase.ToString(), mods },
+            startup = new { phase = phase.ToString(), mods, activeMod, downloadSpeed },
             serverUpdate = updateState is null ? null : new { state = updateState, percent = updatePercent }
         });
         return json == lastPublished ? null : json;
@@ -139,9 +142,13 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         if (phase < Phase.ModsReady)
         {
             if ((match = download.Match(line)).Success)
-                RecordMod(match.Groups[1].Value.Trim(), null);
+                RecordMod(new(match.Groups[1].Value.Trim(), null));
             else if ((match = percent.Match(line)).Success)
-                RecordMod(match.Groups[1].Value.Trim(), int.Parse(match.Groups[2].Value));
+                RecordMod(new(match.Groups[1].Value.Trim(), int.Parse(match.Groups[2].Value),
+                    match.Groups[3].Success ? int.Parse(match.Groups[3].Value) : null,
+                    match.Groups[4].Success ? int.Parse(match.Groups[4].Value) : null));
+            else if (activeMod != null && (match = speed.Match(line)).Success)
+                downloadSpeed = match.Groups[1].Value;
         }
         if (Regex.IsMatch(line, @"\bBACKEND\s*:\s*Required addons are ready to use\."))
             Advance(Phase.ModsReady);
@@ -155,15 +162,18 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private void Advance(Phase next)
     {
         if (next > phase) phase = next;
+        if (phase >= Phase.ModsReady) activeMod = downloadSpeed = null;
     }
 
-    private void RecordMod(string name, int? progress)
+    private void RecordMod(Mod mod)
     {
         Advance(Phase.Downloading);
-        int index = mods.FindIndex(mod => mod.name == name);
-        if (index >= 0) mods.RemoveAt(index);
-        if (mods.Count == 64) mods.RemoveAt(0);
-        mods.Add(new(name, progress));
+        int index = mods.FindIndex(existing => existing.name == mod.name);
+        if (index >= 0) mods[index] = mod;
+        else if (mods.Count < 512) mods.Add(mod);
+        else return;
+        activeMod = mod.name;
+        downloadSpeed = null;
     }
 
     private static StreamReader Open(string path) => new(new FileStream(path, FileMode.Open, FileAccess.Read,

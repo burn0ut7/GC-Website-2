@@ -349,6 +349,7 @@ $('loadDialog').addEventListener('close', () => {
   }
 });
 function showLaunchProgress() {
+  if($('launchLog').hidden || !$('launchLog').childElementCount) showLaunchSteps({status:'queued'});
   $('loadTitle').textContent = 'Mission launch';
   $('loadMessage').textContent = $('missionName').textContent;
   $('confirmLoad').hidden = $('silentLoad').hidden = true;
@@ -508,97 +509,79 @@ $('playDates').onchange=()=>plays();
 const states={queued:'Queued. Waiting for the mission launcherâ€¦',running:'Starting missionâ€¦',completed:'Mission loaded',failed:'Mission failed to load',cancelled:'Replaced by another launch'};
 const oldCheck='Checking for server updates and installing any available updates.';
 const oldCurrent='Arma Reforger Server is up to date.';
-function showServerUpdate(report) {
-  const box=$('serverUpdate'), label=$('serverUpdateLabel'), bar=$('serverUpdateProgress');
-  const activity=report?.activity || [];
-  let state=report?.serverUpdate?.state;
-  const percent=report?.serverUpdate?.percent;
-  // A request may have started under an older worker.
-  if(!state && activity.includes(oldCurrent))state='current';
-  if(!state && activity.includes(oldCheck))state='checking';
-  if(!state && report?.status==='running' && report.startupRequestedAt && access.local)state='pending';
-  if(['checking','updating','verifying','pending'].includes(state) && report.status!=='running')
-    state=report.status==='cancelled'?'cancelled':'unconfirmed';
-  const labels={pending:'Waiting for SteamCMDâ€¦',checking:'Checking for updatesâ€¦',
-    updating:'Updating',verifying:'Verifying update',current:'Up to date',updated:'Update installed',
-    failed:'Update failed',cancelled:'Check cancelled',unconfirmed:'Update not confirmed'};
-  box.hidden=!Object.hasOwn(labels,state);
-  if(box.hidden){label.textContent='';bar.hidden=true;delete box.dataset.state;return;}
-  const measured=['updating','verifying'].includes(state) && Number.isInteger(percent) && percent>=0 && percent<=100;
-  box.dataset.state=state;
-  const message=labels[state]+(measured?' Â· '+percent+'%':'');
-  if(label.textContent!==message)label.textContent=message;
-  bar.hidden=!measured;
-  if(measured)bar.value=percent;
+function downloadDetails(mod,speed) {
+  const parts=[];
+  const {receivedMB,totalMB}=mod;
+  if(totalMB>0 && receivedMB>=0) parts.push(receivedMB+' / '+totalMB+' MB');
+  const rate=/^([\d.]+) ([KMG]?B)\/s$/.exec(speed || '');
+  if(rate) {
+    const mb=Number(rate[1])*({'B':1/1048576,KB:1/1024,MB:1,GB:1024}[rate[2]]);
+    parts.push(mb>=1?mb.toFixed(1)+' MB/s':speed);
+    if(mb>0 && totalMB>receivedMB) {
+      const seconds=Math.ceil((totalMB-receivedMB)/mb);
+      parts.push(seconds<60?'~'+seconds+'s left':'~'+Math.ceil(seconds/60)+' min left');
+    }
+  }
+  return parts.join(' \u00b7 ');
 }
+
 function showLaunchSteps(report) {
-  const {status,startup,discord}=report;
-  const done=status==='completed', stopped=status==='failed'||status==='cancelled';
-  const phase=startup?.phase;
+  const list=$('launchLog');
+  const {status,startup,activity=[]}=report;
   const mods=startup?.mods || [];
+  const phase=startup?.phase;
+  const done=status==='completed';
+  const stopped=status==='failed'||status==='cancelled';
   const online=done || phase==='Online' || phase==='Acknowledged';
   const loaded=online || phase==='WorldLoaded';
   const ready=loaded || phase==='LoadingWorld' || phase==='ModsReady';
-  const rows=[];
-  function row(name,label,state='active',percent) {
-    if(stopped && state==='active') {
-      label=status==='cancelled'?'Cancelled':'Stopped';
-      state='stopped';
-      percent=null;
-    }
-    rows.push({name,label,state,percent});
-  }
-  const recent=mods.slice(-4);
-  if(mods.length>recent.length) {
-    const count=mods.length-recent.length;
-    row(count===1?'1 earlier mod':count+' earlier mods',ready?'Complete':'Awaiting verification',ready?'done':'muted');
-  }
-  recent.forEach(({name,percent},i)=>{
-    if(ready || percent===100) row(name,'Complete','done');
-    else if(i<recent.length-1) row(name,'Awaiting verification','muted');
-    else {
-      const measured=Number.isInteger(percent) && percent>=0 && percent<100;
-      row(name,measured?'Downloading · '+percent+'%':'Downloading…','active',measured?percent:null);
-    }
-  });
-  if(ready && !mods.length && startup) row('Workshop mods','Ready','done');
-  if(loaded) row('World','Loaded','done');
-  else if(ready) row('World','Loading…');
-  if(done) row('Server','Confirmed online','done');
-  else if(online) row('Server',phase==='Acknowledged'?'Verifying mission requirements…':'Waiting for mission confirmation…');
-  else if(loaded) row('Server','Waiting to come online…');
-  else if(!ready && (!mods.length || mods.at(-1).percent===100)) {
-    if(phase==='CheckingMods' || mods.length) row('Workshop mods','Checking…');
-    else if(phase==='Starting' || ['current','updated'].includes(report.serverUpdate?.state))
-      row('Server','Starting…');
-    else if(!report.serverUpdate && !report.activity?.includes(oldCurrent) && !report.activity?.includes(oldCheck)
-        && !report.startupRequestedAt && status==='running')
-      row('Mission',report.planReadyAt?'Waiting for server launch…':'Checking mission and mods…');
-  }
-  if(status==='failed') row('Launch',report.detail || 'Check launcher.log on the game host.','failed');
-  if(discord==='failed') row('Discord','Could not post to the AAR thread.','failed');
-  const list=$('launchLog');
-  rows.forEach(({name,label,state,percent},i)=>{
-    let item=list.children[i];
+  const started=ready || mods.length>0 || phase==='CheckingMods' || phase==='Downloading';
+  const update=report.serverUpdate?.state || (activity.includes(oldCurrent)?'current':activity.includes(oldCheck)?'checking':null);
+  const updated=started || phase==='Starting' || update==='current' || update==='updated';
+  const prepared=updated || !!update || !!report.planReadyAt || !!report.startupRequestedAt;
+  const existing=new Map(Array.from(list.children,item=>[item.dataset.key,item]));
+  let index=0;
+  function step(key,title,complete,active,label,percent,detail='') {
+    let item=existing.get(key);
     if(!item) {
       item=node('li');
+      item.dataset.key=key;
       const bar=node('progress');
       bar.max=100;
-      item.append(node('span'),node('strong'),bar);
-      list.append(item);
+      bar.setAttribute('aria-label',title+' progress');
+      item.append(node('span',title),node('strong'),bar,node('small'));
     }
-    const [title,value,bar]=item.children;
+    existing.delete(key);
+    if(list.children[index]!==item) list.insertBefore(item,list.children[index] || null);
+    index++;
+    const [,value,bar,info]=item.children;
+    const state=complete?'done':!active?'pending':stopped || (key==='update' && update==='failed')?'stopped':'active';
     item.dataset.state=state;
-    if(title.textContent!==name) title.textContent=name;
-    if(value.textContent!==label) value.textContent=label;
-    bar.hidden=percent==null;
-    if(!bar.hidden) {
-      bar.setAttribute('aria-label',name+' download progress');
-      bar.value=percent;
-    }
-  });
-  while(list.children.length>rows.length) list.lastElementChild.remove();
-  list.hidden=!rows.length;
+    const measured=state==='active' && Number.isInteger(percent) && percent>=0 && percent<=100;
+    const message=state==='done'?'Complete':state==='pending'?'Pending':state==='stopped'?
+      (status==='cancelled'?'Cancelled':'Failed'):measured?percent+'%':label;
+    if(value.textContent!==message) value.textContent=message;
+    bar.hidden=!measured;
+    if(measured) bar.value=percent;
+    info.hidden=state!=='active' || !detail;
+    if(info.textContent!==detail) info.textContent=detail;
+  }
+  step('plan','Prepare mission',prepared,status==='running','Checking');
+  step('update','Update Arma Reforger Server',updated,!!update || !!report.startupRequestedAt,
+    update==='verifying'?'Verifying':update==='updating'?'Updating':'Checking',report.serverUpdate?.percent);
+  step('start','Start server',started,updated,'Starting');
+  step('mods','Check Workshop mods',ready,started,mods.length?'Downloading':'Checking');
+  const current=startup?.activeMod || mods.at(-1)?.name;
+  for(const mod of mods) {
+    const active=mod.name===current;
+    step('mod/'+mod.name,mod.name,ready || mod.percent===100,true,active?'Downloading':'Verifying',
+      active?mod.percent:null,active?downloadDetails(mod,startup.downloadSpeed):'');
+  }
+  step('world','Load world',loaded,ready,'Loading');
+  step('online','Bring server online',online,loaded,'Connecting');
+  step('confirm','Confirm mission startup',done,online,phase==='Acknowledged'?'Verifying':'Waiting');
+  for(const item of existing.values()) item.remove();
+  list.hidden=false;
 }
 function finish(status) {
   $('launchStatus').textContent=states[status];
@@ -613,7 +596,6 @@ async function monitor() {
     if(r.status===401 || r.status===403){$('launchStatus').textContent='Launch access expired.';$('loadMission').hidden=true;return;}
     if(!r.ok)throw Error();
     const report=await r.json();
-    showServerUpdate(report);
     if(report.status==='completed' && report.discord==='pending')
       $('launchStatus').textContent='Mission loaded. Waiting for the Discord postâ€¦';
     else finish(report.status);
@@ -623,6 +605,8 @@ async function monitor() {
       $('launchStatus').append(' Â· ',thread);
     }
     showLaunchSteps(report);
+    if(report.status==='failed') $('launchStatus').append(' - '+(report.detail || 'Check launcher.log on the game host.'));
+    if(report.discord==='failed') $('launchStatus').append(' - Could not post to the Discord AAR thread.');
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
       $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
 
@@ -637,7 +621,6 @@ $('loadMission').onclick=()=>{
     `Launching ${$('missionName').textContent}`;
   $('dismissLoad').textContent=offline?'Close':'Cancel';
   $('launchStatus').textContent='';
-  showServerUpdate(null);
   $('launchLog').hidden=true;
   $('confirmLoad').hidden=$('silentLoad').hidden=offline;
   $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
@@ -645,8 +628,7 @@ $('confirmLoad').onclick=()=>submitLaunch(true);
 $('silentLoad').onclick=()=>submitLaunch(false);
 async function submitLaunch(postToDiscord){
   if(trackingLaunch || access.configured===false)return;
-  $('launchLog').replaceChildren(); $('launchLog').hidden=true;
-  showServerUpdate(null);
+  $('launchLog').replaceChildren();
   trackLaunch(true);
   $('launchStatus').textContent='Requesting launchâ€¦';
   showLaunchProgress();

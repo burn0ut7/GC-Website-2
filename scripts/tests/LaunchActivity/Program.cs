@@ -40,8 +40,16 @@ try
     Step("BACKEND : Addon Download started 629EDC37CDE3AD35 - Belleau Wood","Downloading");
     var mods=Step("BACKEND : Belleau Wood: [====================] 97% 1185/1210 MB","Downloading");
     if(mods.GetArrayLength()!=1 || mods[0].GetProperty("percent").GetInt32()!=97)throw new Exception("Mod progress");
-    for(int i=0;i<70;i++)Write($"BACKEND : Addon Download started 1234567890abcdef - Addon {i}\n");
-    if(Step("BACKEND : Required addons are ready to use.","ModsReady").GetArrayLength()!=64)
+    Write("BACKEND : Download speed 5273.66 KB/s\n");
+    var snapshot=JsonSerializer.Deserialize<JsonElement>(reader.Read()!).GetProperty("startup");
+    if(snapshot.GetProperty("downloadSpeed").GetString()!="5273.66 KB/s" ||
+        mods[0].GetProperty("receivedMB").GetInt32()!=1185 || mods[0].GetProperty("totalMB").GetInt32()!=1210)
+        throw new Exception("Download measurements");
+    mods=Step("BACKEND : Addon Download started 1234567890abcdef - Next mod\nBACKEND : Belleau Wood: [==] 99%","Downloading");
+    if(mods[0].GetProperty("name").GetString()!="Belleau Wood" || reader.Read()!=null)
+        throw new Exception("Unstable progress");
+    for(int i=0;i<515;i++)Write($"BACKEND : Addon Download started 1234567890abcdef - Addon {i}\n");
+    if(Step("BACKEND : Required addons are ready to use.","ModsReady").GetArrayLength()!=512)
         throw new Exception("Unbounded mod history");
     Step("WORLD : Entities load 'worlds/Test.ent'","LoadingWorld");
     Step("PROFILING : Entities load took: 1334.023100 ms\nBACKEND : Server config loaded.","WorldLoaded");
