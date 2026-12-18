@@ -78,6 +78,7 @@ internal static class Diagnostics
         var database = "not_configured";
         DateTime? workerLastSeen = null;
         var roleStorageReady = false;
+        var firstVisitHistoryReady = false;
         if (db is not null)
         {
             try
@@ -95,6 +96,12 @@ internal static class Diagnostics
                        AND has_table_privilege('gc.discord_member_roles','UPDATE')
                     """);
                 roleStorageReady = await grants.ExecuteScalarAsync(ct) is true;
+                if (await PlayerFirstVisits.ResolveServer(db,config["Ingest:ServerId"],ct) is Guid historyServer)
+                {
+                    // Exercise the same read with a non-player ID, without exposing any history.
+                    await PlayerFirstVisits.ShouldOffer(db,historyServer,Guid.Empty,ct);
+                    firstVisitHistoryReady = true;
+                }
             }
             catch (PostgresException e) { database = "postgres_" + e.SqlState; }
             catch (Exception e) when (e is NpgsqlException or TimeoutException)
@@ -118,7 +125,7 @@ internal static class Diagnostics
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             database, workerLastSeen, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
-            memberRole = await roles.CheckMemberRole(ct), roleStorageReady,
+            memberRole = await roles.CheckMemberRole(ct), roleStorageReady, firstVisitHistoryReady,
             gamePresence = new { status=gateway.PublishedPresence?.Status.ToString(), activity=gateway.PublishedPresence?.Text },
             linkedRoleEvents = new { gateway.Connected, gateway.Changes.WaitingPlayers },
             newGuyColor = (await roles.Lobby(ct)).NewGuyColor?.ToString("X6"),

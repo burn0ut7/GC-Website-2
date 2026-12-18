@@ -9,6 +9,38 @@ if (args is ["--warnings",var port,var archive])
 }
 
 WarningTests.CheckMentions();
+{
+    using var host=WebApplication.CreateBuilder().Build();
+    using var gateway=new DiscordRoleGateway(host.Configuration,host.Services,
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<DiscordRoleGateway>.Instance);
+    var outageChat=new GameChat();
+    var poll=new Request(Guid.NewGuid(),Guid.NewGuid(),[],[]);
+    async Task<IResult> Offline(Request request,int expected)
+    {
+        var http=new DefaultHttpContext();
+        http.Request.Body=new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(request,JsonSerializerOptions.Web));
+        var result=await outageChat.Handle(http,gateway);
+        Check(((IStatusCodeHttpResult)result).StatusCode==expected);
+        if(expected==503) Check(http.Response.Headers.RetryAfter=="5");
+        return result;
+    }
+    var reply=JsonSerializer.SerializeToElement(((IValueHttpResult)await Offline(poll,200)).Value,JsonSerializerOptions.Web);
+    Check(reply.GetProperty("batch").GetGuid()==poll.Batch && !reply.GetProperty("relayAvailable").GetBoolean()
+        && reply.GetProperty("messages").GetArrayLength()==0 && reply.GetProperty("adminMessages").GetArrayLength()==0);
+    await Offline(poll with {Batch=Guid.Empty},400);
+    await Offline(poll with {AdminMessages=[new("a","test",Guid.NewGuid())]},503);
+    await Offline(poll with {AdminReceipts=[new("1","ok")]},503);
+    var pending=poll with {Messages=[new("a","test")]};
+    await Offline(pending,503);
+    var retryDeliveries=0;
+    Task Deliver(Line line) { retryDeliveries++; return Task.CompletedTask; }
+    await outageChat.Exchange(pending,Deliver,DateTime.UtcNow,default);
+    await outageChat.Exchange(pending,Deliver,DateTime.UtcNow,default);
+    Check(retryDeliveries==1);
+    var lostReply=poll with {Batch=Guid.NewGuid()};
+    await outageChat.Exchange(lostReply,Deliver,DateTime.UtcNow,default);
+    await Offline(lostReply,503);
+}
 var chat=new GameChat();
 var now=DateTime.UtcNow;
 var session=Guid.NewGuid();

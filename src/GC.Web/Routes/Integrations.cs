@@ -96,8 +96,12 @@ public static class Integrations
             if (AuthorizeGameControl(http) is {} denial) return denial;
             if (identity==Guid.Empty || request.VisitId==Guid.Empty || request.MissionId==Guid.Empty)
                 return Results.BadRequest();
-            if (!Guid.TryParse(app.Configuration["Ingest:ServerId"], out var historyServer) || historyServer==Guid.Empty ||
-                http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            if (http.RequestServices.GetService<NpgsqlDataSource>() is not {} db ||
+                await PlayerFirstVisits.ResolveServer(db,app.Configuration["Ingest:ServerId"],ct) is not Guid historyServer)
+            {
+                http.Response.Headers.RetryAfter = "2";
+                return Results.StatusCode(503);
+            }
             var firstVisit = await PlayerFirstVisits.ShouldOffer(db,historyServer,identity,ct);
             return Results.Ok(new { firstVisit, request.VisitId });
         });

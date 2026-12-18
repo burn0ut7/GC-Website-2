@@ -4,6 +4,20 @@ namespace GC.Infrastructure;
 
 public static class PlayerFirstVisits
 {
+    public static async Task<Guid?> ResolveServer(NpgsqlDataSource db, string? configured, CancellationToken token)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+            return Guid.TryParse(configured, out var id) && id != Guid.Empty ? id : null;
+
+        // Local delivery learns the history ID from the running host's profile.
+        await using var query = db.CreateCommand("""
+            SELECT server_id FROM gc.game_host_status
+            WHERE singleton AND process_started_at IS NOT NULL
+              AND checked_at > now() - interval '45 seconds'
+            """);
+        return await query.ExecuteScalarAsync(token) is Guid server && server != Guid.Empty ? server : null;
+    }
+
     // The legacy firstVisit response now means "offer the tutorial on this connection".
     public static async Task<bool> ShouldOffer(NpgsqlDataSource db, Guid server, Guid identity, CancellationToken token)
     {

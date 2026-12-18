@@ -449,8 +449,6 @@ internal sealed class GameChat
 
     internal async Task<IResult> Handle(HttpContext http,DiscordRoleGateway gateway)
     {
-        var room=Channel(gateway.PollGuild);
-        if(room==null || !ContentEnabled) return Results.StatusCode(503);
         if(http.Request.ContentLength>16384) return Results.StatusCode(413);
         var ct=http.RequestAborted;
         Request? request;
@@ -463,6 +461,21 @@ internal sealed class GameChat
             request.Messages.Length>2 || request.Messages.Any(x=>x==null || string.IsNullOrWhiteSpace(x.Name)))
             return Results.BadRequest();
         http.Response.Headers.CacheControl="no-store";
+        var admin=request.AdminMessages;
+        if(request.AdminReceipts is {Length:>32} || admin is {Length:>2} || admin?.Any(x=>x==null || x.Player==Guid.Empty ||
+            string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.Text))==true) return Results.BadRequest();
+        var room=Channel(gateway.PollGuild);
+        if(room==null || !ContentEnabled)
+        {
+            // Acknowledge only empty polls. Leave queued deliveries and real batches untouched.
+            bool replay;
+            lock(sync) replay=session==request.Session && last?.Batch==request.Batch;
+            if(!replay && request.Messages.Length==0 && admin is not {Length:>0} && request.AdminReceipts is not {Length:>0})
+                return Results.Ok(new {request.Batch,messages=Array.Empty<Line>(),
+                    adminMessages=Array.Empty<AdminGameChat.Delivery>(),relayAvailable=false});
+            http.Response.Headers.RetryAfter="5";
+            return Results.StatusCode(503);
+        }
         RestWebhook? hook=null;
         async Task Send(Line line)
         {
@@ -472,9 +485,6 @@ internal sealed class GameChat
             lastAvatarStatus=line.SteamId==null ? "no_steam_id" : avatar==null ? "unresolved" :
                 !sent.UsedAvatar ? "image_rejected" : sent.HasAvatar ? "confirmed" : "image_unconfirmed";
         }
-        var admin=request.AdminMessages;
-        if(request.AdminReceipts is {Length:>32} || admin is {Length:>2} || admin?.Any(x=>x==null || x.Player==Guid.Empty ||
-            string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.Text))==true) return Results.BadRequest();
         var reply=await Exchange(request,Send,DateTime.UtcNow,ct,()=>GameChatMentions.FromGuild(room.Guild));
         if(admin==null) return Results.Ok(reply);
         var adminMessages=await http.RequestServices.GetRequiredService<AdminGameChat>()

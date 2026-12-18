@@ -95,5 +95,23 @@ Check(await Visit(veteran,Guid.NewGuid(),current),"server-scoped decisions");
 app.Configuration["Ingest:ServerId"]="";
 using var unconfigured=await http.PostAsJsonAsync(Path(Guid.NewGuid()),new {visitId=Guid.NewGuid()});
 Check(unconfigured.StatusCode==HttpStatusCode.ServiceUnavailable,"unconfigured history server");
+await Exec("INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id) VALUES(now(),now(),$1)",server);
+Check(!await Visit(veteran,firstId,current) && await Visit(unknown,firstId,current),"live profile history");
+app.Configuration["Ingest:ServerId"]=otherServer.ToString();
+Check(await Visit(veteran,firstId,current),"explicit history takes precedence");
+async Task Unavailable(string setting="")
+{
+    app.Configuration["Ingest:ServerId"]=setting;
+    using var response=await http.PostAsJsonAsync(Path(unknown),new {visitId=firstId,missionId=current});
+    Check(response.StatusCode==HttpStatusCode.ServiceUnavailable && response.Headers.RetryAfter!=null,"unsafe history source");
+}
+await Unavailable("bad-id");
+await Unavailable(Guid.Empty.ToString());
+await Exec("UPDATE gc.game_host_status SET checked_at=now()-interval '1 minute'");
+await Unavailable();
+await Exec("UPDATE gc.game_host_status SET checked_at=now(),process_started_at=null");
+await Unavailable();
+await Exec("UPDATE gc.game_host_status SET process_started_at=now(),server_id=null");
+await Unavailable();
 await app.StopAsync();
 Console.WriteLine("First-visit HTTP, history, concurrency, replay and server isolation checks passed.");
