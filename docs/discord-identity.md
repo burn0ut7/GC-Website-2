@@ -216,6 +216,13 @@ To exercise the endpoint and role transitions with a mock Discord API, use a new
 empty local PostgreSQL database named gc_role_test and run
 `dotnet run --project scripts/tests/PlaytimeRoles -- "Host=127.0.0.1;Database=gc_role_test;Username=postgres"`.
 
+### Discord player list
+
+Use `/players` in a GC Discord channel to see the latest game server roster.
+Only you see the reply, including any additional pages. The app registers the
+command when the GC gateway connects. Names can lag joins and departures until
+the next statistics report. If reports are stale or disagree, try again in 30 seconds.
+
 ### Discord poll counts
 
 Use Apps → Count votes on a native Discord poll for a private weighted result.

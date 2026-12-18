@@ -196,6 +196,9 @@ internal sealed class GameChat
         }
         var active=chat.ActiveSession(DateTime.UtcNow);
         var presence=await GamePresence.Read(db,ct,active);
+        var playersRegistered=(await guild.GetApplicationCommandsAsync()).Any(c=>
+            c.Type==ApplicationCommandType.Slash && c.Name==DiscordPlayers.Name);
+        var playerReply=await DiscordPlayers.Read(db,presence,ct);
         // Retire the previous bot's status line only during explicit channel setup.
         int? statusNotices=null;
         if (room!=null)
@@ -216,6 +219,7 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active.HasValue,serverOffline=presence==GamePresence.Offline,
+            playersRegistered,playerListAvailable=playerReply[0]!=DiscordPlayers.Unavailable,presence.Players,
             bot=guild.CurrentUser.Username,botStatus=gateway.PublishedPresence?.Status.ToString(),
             playing=gateway.PublishedPresence?.Playing,presence.Phase,activity=gateway.PublishedPresence?.Text,
             statusNotices,

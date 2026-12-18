@@ -41,6 +41,30 @@ await Sql("""
 var session=Guid.Parse("fa2bb39c-8c1b-4d6c-a056-6150d060a690");
 await Check(new(UserStatus.Online,"Hill 72 · 1 player",true,null,1,session));
 await Check(GamePresence.Waiting,Guid.NewGuid());
+await Sql($$"""
+    INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+    SELECT server_id,'{{session}}','stats',1,'{"durationSeconds":60}','',
+        extract(epoch from now())::bigint-60,false,false,0 FROM gc.game_host_status;
+    INSERT INTO gc.ingest_receipts(server_id,stream,recording_id,revision,sha256,byte_count,archive_name)
+    SELECT server_id,stream,mission_id,revision,'stats',1,'stats' FROM gc.mission_batches WHERE stream='stats';
+    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
+    SELECT server_id,'{{session}}',1,name,name,'{}',details::jsonb FROM gc.game_host_status CROSS JOIN
+        (VALUES ('Present','{"assignments":[{"untilSeconds":4},{"untilSeconds":60}]}'),
+                ('Left','{"assignments":[{"untilSeconds":42}]}')) AS players(name,details);
+    """);
+async Task CheckPlayers(string expected)
+{
+    var pages=await DiscordPlayers.Read(db,await GamePresence.Read(db,default),default);
+    if (pages.Length!=1 || pages[0]!=expected) throw new Exception(string.Join("/",pages));
+}
+await CheckPlayers("**GC server · 1 player**\n`Present`");
+await Sql("UPDATE gc.ingest_receipts SET received_at=now()-interval '5 minutes' WHERE stream='stats'");
+await CheckPlayers(DiscordPlayers.Unavailable);
+var names=Enumerable.Range(0,200).Select(i=>$"Player {i:D3} @everyone").ToList();
+var pages=DiscordPlayers.Format(names,200);
+if (pages.Length<2 || pages.Any(p=>p.Length>2000) || names.Any(n=>pages.Count(p=>p.Contains(n))!=1)
+    || DiscordPlayers.Format(names,201).Single()!=DiscordPlayers.Unavailable)
+    throw new Exception("Roster pagination or count mismatch");
 await Sql("UPDATE gc.game_host_status SET max_players=100");
 foreach (var (phase,label) in new[] { ("PREGAME","Preview"),("SLOTTING","Slotting"),("BRIEFING","Briefing"),
     ("GAME","Game"),("POSTGAME","Debrief"),("UNKNOWN",null) })
@@ -60,10 +84,12 @@ await Check(GamePresence.Waiting);
 await Check(new(UserStatus.Online,"Hill 72 (1/100) · Debrief",true,"Debrief",1,session),session);
 await Sql("UPDATE gc.mission_batches SET header='{\"missionName\":\"Hill 72\",\"connectedPlayers\":0}'");
 await Check(new(UserStatus.Online,"Hill 72 (0/100)",true,null,0,session));
+await CheckPlayers("No players are on the GC server.");
 await Sql("UPDATE gc.mission_batches SET finished=true");
 await Check(new(UserStatus.Online,"Server online · Mission ended"));
 await Sql("UPDATE gc.game_host_status SET process_started_at=null");
 await Check(GamePresence.Offline);
+await CheckPlayers("The GC server is offline.");
 await Sql("UPDATE gc.game_host_status SET checked_at=now()-interval '1 minute'");
 await Check(GamePresence.Unknown);
 var text=GamePresence.Online(string.Concat(Enumerable.Repeat("😀",90)),45,"BRIEFING",capacity:80).Text;

@@ -98,6 +98,12 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         client.MessageReceived += message => adminChat.Receive(message,db,stoppingToken);
         client.MessageReceived += message => chat.Receive(message,db,logger,stoppingToken);
         client.SlashCommandExecuted += polls.Slash;
+        client.SlashCommandExecuted += command =>
+        {
+            if (command.GuildId == GameChat.Guild && guildId == GameChat.Guild && command.CommandName == DiscordPlayers.Name)
+                _ = DiscordPlayers.Reply(command, db, chat.ActiveSession(DateTime.UtcNow), logger, stoppingToken);
+            return Task.CompletedTask;
+        };
         client.MessageCommandExecuted += polls.Menu;
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
         client.GuildUnavailable += g => g.Id == guildId ? State(false) : Task.CompletedTask;
@@ -121,6 +127,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         }
         Task download=Task.CompletedTask;
         var nextDownload=DateTime.MinValue;
+        var nextRegistration=DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -132,6 +139,19 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                 {
                     if (Connected)
                     {
+                        if (PollGuild is {Id:GameChat.Guild} gc && DateTime.UtcNow >= nextRegistration)
+                        {
+                            try
+                            {
+                                await DiscordPlayers.Register(gc);
+                                nextRegistration=DateTime.MaxValue;
+                            }
+                            catch (Exception e)
+                            {
+                                nextRegistration=DateTime.UtcNow.AddMinutes(2);
+                                logger.LogWarning("Discord players registration failed ({Cause})",e.GetType().Name);
+                            }
+                        }
                         if (chat.ContentEnabled && PollGuild is {Id:GameChat.Guild,HasAllMembers:false} guild &&
                             download.IsCompleted && DateTime.UtcNow>=nextDownload)
                         {

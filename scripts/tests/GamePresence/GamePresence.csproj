@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../../GC.Web.csproj" /></ItemGroup>
   <ItemGroup><Compile Include="../../../src/GC.Web/Routes/GamePresence.cs" Link="GamePresence.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../src/GC.Web/Routes/DiscordPlayers.cs" Link="DiscordPlayers.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../../src/GC.Worker/GameHostMonitor.cs" Link="GameHostMonitor.cs" /></ItemGroup>
 </Project>
