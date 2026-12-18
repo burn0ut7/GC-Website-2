@@ -5,8 +5,13 @@ $ErrorActionPreference='Stop'
 $dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("mission-plans-" + [guid]::NewGuid()))).FullName
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path $WorkerDll).Path)
 $method = $asm.GetType('GC.Worker.LobbyLauncherInstall').GetMethod('PrepareConsoleBatch',[Reflection.BindingFlags]'Static,NonPublic')
-$null = $method.Invoke($null,@((Resolve-Path $Batch).Path,$dir,[Threading.CancellationToken]::None,$true)).GetAwaiter().GetResult()
-$script = Get-Content "$dir/mission.bat" -Raw
+foreach ($native in @($false, $true)) {
+    $null = $method.Invoke($null,@((Resolve-Path $Batch).Path,$dir,[Threading.CancellationToken]::None,$native)).GetAwaiter().GetResult()
+    $script = Get-Content "$dir/mission.bat" -Raw
+    if ([regex]::Matches($script, '-maxFPS').Count -ne 1 -or !$script.Contains("'-maxFPS','120'")) {
+        throw "Expected a single 120 FPS server cap (native=$native)"
+    }
+}
 $script.Substring($script.IndexOf('#requires -Version 5.1')) | Set-Content "$dir/plan.ps1" -Encoding utf8BOM
 '{"game":{"mods":[{"modId":"62D55563549DA97C"}]}}' | Set-Content "$dir/config.json"
 foreach ($job in @(
