@@ -63,6 +63,17 @@ internal static class LobbyLauncherInstall
             throw new InvalidDataException("Unexpected FPS argument in the pinned launcher.");
         script = script.Replace(originalCap, "'-maxFPS','120'");
         if (native) script = NativeBatch(script);
+        // GC headers and the host baseline can reintroduce mods omitted from the queue.
+        const string baseline = "$baseline = @($entries.Keys)";
+        if (!script.Contains(baseline, StringComparison.Ordinal))
+            throw new InvalidDataException("Unexpected mod list in the pinned launcher.");
+        script = script.Replace(baseline, $$"""
+            $excludedAddon = '{{GC.Infrastructure.MissionSelection.UnavailableLaunchAddon}}'
+            $entries.Remove($excludedAddon)
+            $required = @($required | Where-Object { $_ -ne $excludedAddon })
+            if ($versionPins) { $versionPins.Remove($excludedAddon) }
+            {{baseline}}
+            """);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
     }
 
