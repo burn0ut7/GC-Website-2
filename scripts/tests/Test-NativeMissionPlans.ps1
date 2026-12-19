@@ -1,5 +1,5 @@
 # PowerShell 7, with a built worker and its pinned Start-GCMission.bat.
-# Only the generated plan runs. No server, SteamCMD, or host config is used.
+# Only planning and offline receipt checks run. No server, SteamCMD, or host config is used.
 param([Parameter(Mandatory)][string]$WorkerDll, [Parameter(Mandatory)][string]$Batch)
 $ErrorActionPreference='Stop'
 $dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("mission-plans-" + [guid]::NewGuid()))).FullName
@@ -19,9 +19,22 @@ foreach ($native in @($false, $true)) {
         @{
             format='gc-mission-launch-v1'; coverage='reviewed mission runtime requirements'
             scenario='{1234567890ABCDEF}Missions/Test.conf'; world='{1234567890ABCDEF}Worlds/Test.ent'
+            ownerId='623555110E2B2CA0'; githubOwner='623555110E2B2CA0'
             requiredAddonIds=@($excluded,'6579047172DCEBB4'); requiredAddonVersions=@("$excluded=1.0.5")
         } | ConvertTo-Json | Set-Content "$dir/header.json"
-        $plan = & "$dir/plan.ps1" -Mission "$dir/header.json" -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+        $plan = & {
+            . "$dir/plan.ps1" -Mission "$dir/header.json" -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+            $actual = @($metadata.ownerId,'62D55563549DA97C','6579047172DCEBB4')
+            Confirm-InstalledMission $metadata $null $resource $actual
+            foreach ($missing in @($metadata.ownerId,'6579047172DCEBB4')) {
+                try {
+                    Confirm-InstalledMission $metadata $null $resource @($actual -ne $missing)
+                    throw "Accepted receipt missing $missing"
+                } catch {
+                    if ($_.Exception.Message -ne "Required Workshop addon $missing is missing from the server receipt.") { throw }
+                }
+            }
+        }
         if (($plan.baseline -join ',') -ne '62D55563549DA97C' -or ($plan.mods.modId -join ',') -ne '62D55563549DA97C,6579047172DCEBB4') {
             throw 'Unexpected GC baseline or required mods'
         }

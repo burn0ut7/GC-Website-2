@@ -72,6 +72,11 @@ internal static class LobbyLauncherInstall
             $entries.Remove($excludedAddon)
             $required = @($required | Where-Object { $_ -ne $excludedAddon })
             if ($versionPins) { $versionPins.Remove($excludedAddon) }
+            # Confirm-InstalledMission reads the GitHub header again after startup.
+            # Align this launch's copy with the plan, keeping the owner check intact.
+            if ($metadata.githubOwner -and $metadata.ownerId -eq $metadata.githubOwner) {
+                $metadata.requiredAddonIds = @($metadata.requiredAddonIds | Where-Object { $_ -ne $excludedAddon })
+            }
             {{baseline}}
             """);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
