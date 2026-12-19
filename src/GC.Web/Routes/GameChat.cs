@@ -112,9 +112,10 @@ internal sealed class GameChat
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
         client.DefaultRequestHeaders.Add("X-Audit-Log-Reason","GC%20Lobby%20Global%20chat");
         var path=$"guilds/{Guild}/channels";
+        JsonElement[] channels=[];
         async Task<Position[]> ReadOrder()
         {
-            var channels=await client.GetFromJsonAsync<JsonElement[]>(path,ct) ?? [];
+            channels=await client.GetFromJsonAsync<JsonElement[]>(path,ct) ?? [];
             return channels.Where(c=>c.GetProperty("type").GetInt32() is 0 or 5 or 15 or 16
                     && c.TryGetProperty("parent_id",out var parent) && parent.GetString()==category.Id.ToString())
                 .Select(c=>new Position(c.GetProperty("id").GetString()!,c.GetProperty("position").GetInt32()))
@@ -196,8 +197,40 @@ internal sealed class GameChat
         }
         var active=chat.ActiveSession(DateTime.UtcNow);
         var presence=await GamePresence.Read(db,ct,active);
-        var playersRegistered=(await guild.GetApplicationCommandsAsync()).Any(c=>
-            c.Type==ApplicationCommandType.Slash && c.Name==DiscordPlayers.Name);
+        var appId=guild.CurrentUser.Id.ToString();
+        var commandsPath=$"applications/{appId}/guilds/{Guild}/commands";
+        // Preserve the distinction between null (everyone) and "0" (administrators only).
+        var commands=await client.GetFromJsonAsync<JsonElement[]>(commandsPath,ct) ?? [];
+        var playersCommand=commands.SingleOrDefault(c=>c.GetProperty("type").GetInt32()==1 &&
+            c.GetProperty("name").GetString()==DiscordPlayers.Name);
+        var playersRegistered=playersCommand.ValueKind==JsonValueKind.Object;
+        var commandId=playersRegistered ? playersCommand.GetProperty("id").GetString() : null;
+        var baseline=guild.EveryoneRole.Permissions.RawValue | guild.GetRole(Member).Permissions.RawValue;
+        var visible=channels.Where(c=>c.GetProperty("type").GetInt32()==0)
+            .Select(c=>new {id=c.GetProperty("id").GetString(),
+                bits=DeveloperPermissions.ChannelPermissions(baseline,c,Member.ToString())})
+            .Where(c=>(c.bits & Access)==Access).ToArray();
+        var enabled=visible.Where(c=>(c.bits & (ulong)ChannelPermission.UseApplicationCommands)!=0).ToArray();
+        // Report only public command IDs and rule categories, never individual member IDs.
+        using var permissions=await client.GetAsync($"{commandsPath}/permissions",ct);
+        var overrides=permissions.IsSuccessStatusCode
+            ? await permissions.Content.ReadFromJsonAsync<JsonElement[]>(ct) : null;
+        var playersAccess=new {
+            commandId,requiredPermissions=playersRegistered && playersCommand.TryGetProperty("default_member_permissions",out var mask)
+                ? mask.GetString() : null,
+            memberPostingChannels=visible.Length,memberCommandChannels=enabled.Length,
+            generalEnabled=enabled.Any(c=>c.id==anchor),gameChatEnabled=enabled.Any(c=>c.id==target),
+            permissionsStatus=(int)permissions.StatusCode,
+            restrictions=overrides?.Where(r=>r.GetProperty("id").GetString()==appId ||
+                r.GetProperty("id").GetString()==commandId).Select(r=>new {
+                scope=r.GetProperty("id").GetString()==appId ? "app" : "players",
+                rules=r.GetProperty("permissions").EnumerateArray().Select(p=>new {
+                    target=ulong.Parse(p.GetProperty("id").GetString()!) switch {
+                        Guild=>"everyone",Guild-1=>"all channels",Member=>"Member",
+                        var id when id==general.Id=>"general",var id when id==room?.Id=>"game-chat",_=>"other"},
+                    type=p.GetProperty("type").GetInt32(),allow=p.GetProperty("permission").GetBoolean()
+                })})
+        };
         var playerReply=await DiscordPlayers.Read(db,presence,ct);
         // Retire the previous bot's status line only during explicit channel setup.
         int? statusNotices=null;
@@ -219,7 +252,7 @@ internal sealed class GameChat
             directlyBelow=Placed(),generalPosition=general.Position,chatPosition=room?.Position,
             publicRead=room!=null,memberPosting=room!=null,chat.ContentEnabled,
             gameConnected=active.HasValue,serverOffline=presence==GamePresence.Offline,
-            playersRegistered,playerListAvailable=playerReply[0]!=DiscordPlayers.Unavailable,presence.Players,
+            playersRegistered,playersAccess,playerListAvailable=playerReply[0]!=DiscordPlayers.Unavailable,presence.Players,
             bot=guild.CurrentUser.Username,botStatus=gateway.PublishedPresence?.Status.ToString(),
             playing=gateway.PublishedPresence?.Playing,presence.Phase,activity=gateway.PublishedPresence?.Text,
             statusNotices,

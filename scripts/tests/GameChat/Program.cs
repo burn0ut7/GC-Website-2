@@ -9,6 +9,17 @@ if (args is ["--warnings",var port,var archive])
 }
 
 WarningTests.CheckMentions();
+var useCommands=(ulong)Discord.ChannelPermission.UseApplicationCommands;
+foreach (var grant in new[]{false,true})
+{
+    var channel=JsonSerializer.SerializeToElement(new {permission_overwrites=new[] {
+        new {type=0,id=Guild.ToString(),deny=useCommands.ToString(),allow="0"},
+        new {type=0,id=Member.ToString(),deny="0",allow=grant ? useCommands.ToString() : "0"}
+    }});
+    var effective=DeveloperPermissions.ChannelPermissions(useCommands,channel,Member.ToString());
+    if ((effective & useCommands)!= (grant ? useCommands : 0))
+        throw new Exception("Incorrect Member slash command access");
+}
 {
     using var host=WebApplication.CreateBuilder().Build();
     using var gateway=new DiscordRoleGateway(host.Configuration,host.Services,

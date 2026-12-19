@@ -22,7 +22,7 @@ internal static class DeveloperPermissions
     static JsonElement Override(JsonElement channel,string role) =>
         channel.GetProperty("permission_overwrites").EnumerateArray().SingleOrDefault(o =>
             o.GetProperty("type").GetInt32()==0 && Id(o)==role);
-    static ulong ChannelPermissions(ulong permissions,JsonElement channel,string role)
+    internal static ulong ChannelPermissions(ulong permissions,JsonElement channel,string role)
     {
         if ((permissions & Administrator)!=0) return ulong.MaxValue;
         foreach (var id in new[]{Guild,role})
