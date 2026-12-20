@@ -12,7 +12,7 @@ function node(tag,text){
   }};
 }
 const $=id=>nodes[id]??=node(id,'');
-const ctx=vm.createContext({$,node,describeLaunch:s=>s,requestId:'x',api:'mock',access:{local:true},sessionStorage:{removeItem(){}},trackLaunch(){},setTimeout(){},requestKey:'key',fetch:async()=>({ok:true,json:async()=>ctx.report})});
+const ctx=vm.createContext({$,node,describeLaunch:s=>s,readMods:null,requestId:'x',api:'mock',access:{local:true},sessionStorage:{removeItem(){}},trackLaunch(){},setTimeout(){},requestKey:'key',fetch:async()=>({ok:true,json:async()=>ctx.report})});
 vm.runInContext(js.slice(js.indexOf('const states={queued:'),js.indexOf("$('loadMission').onclick=")),ctx);
 const rows=$('launchLog').children;
 const row=key=>rows.find(item=>item.dataset.key===key);
@@ -55,7 +55,17 @@ const keys=['plan','update','start','mods','world','online','confirm'];
  assert.equal(first.children[2].hidden,true);
  assert.equal(value('mod/Next 5'),'0%');
  assert.doesNotMatch(row('mod/Next 5').children[3].textContent,/left/);
+ let reviewed=null;
+ ctx.readMods={review:detail=>reviewed=detail};
  await progress('Downloading','failed');
+ assert.equal($('reviewMods').hidden,false);
+ ctx.trackingLaunch=false;ctx.eventId=null;
+ $('reviewMods').onclick();
+ assert.equal($('launchMods').hidden,false);
+ assert.equal($('reviewMods').hidden,true);
+ assert.equal(ctx.requestId,null);
+ assert.ok(reviewed);
+ ctx.readMods=null;
  assert.equal(row('mod/Next 5').children[2].hidden,true);
  await progress('ModsReady');
  assert.equal(value('mod/Belleau Wood'),'Complete');

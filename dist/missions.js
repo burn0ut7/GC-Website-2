@@ -1,4 +1,4 @@
-import {launchEditor} from './launch-mods.mjs?v=2';
+import {launchEditor} from './launch-mods.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
@@ -610,7 +610,25 @@ async function monitor() {
     showLaunchSteps(report);
     if(report.status==='completed' && report.detail?.includes('startup. ')) $('launchStatus').append(' · '+describeLaunch(report.detail.slice(report.detail.indexOf('startup. ')+9)));
     if(report.status==='running' && report.startup?.modIssue)$('launchStatus').append(' · '+describeLaunch(report.startup.modIssue));
-    if(report.status==='failed') $('launchStatus').append(' - '+(report.detail ? describeLaunch(report.detail) : 'Check launcher.log on the game host.'));
+    if(report.status==='failed'){
+      const detail=report.detail||report.startup?.modIssue||'Check launcher.log on the game host.';
+      $('launchStatus').append(' - '+describeLaunch(detail));
+      if(readMods){
+        const review=$('reviewMods');
+        review.hidden=false;
+        review.onclick=()=>{
+          if(trackingLaunch||requestId)return;
+          review.hidden=true;
+          resultPending=false;
+          $('loadAction').textContent=eventId?'Load event mission':'Load mission';
+          $('loadTitle').textContent='Review mods before retrying';
+          $('dismissLoad').textContent='Cancel';
+          $('launchLog').hidden=true;
+          $('launchMods').hidden=$('confirmLoad').hidden=$('silentLoad').hidden=false;
+          readMods.review(detail);
+        };
+      }
+    }
     if(report.discord==='failed') $('launchStatus').append(' - Could not post to the Discord AAR thread.');
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
       $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
@@ -620,6 +638,7 @@ async function monitor() {
 }
 $('loadMission').onclick=async()=>{
   if(trackingLaunch || resultPending) { showLaunchProgress(); return; }
+  $('reviewMods').hidden=true;
   const offline=access.configured===false;
   $('loadTitle').textContent=offline?'Game host connection required':'Launch mission';
   $('loadMessage').textContent = offline ? 'The website has no GC Lobby launcher configured.' :
@@ -650,6 +669,7 @@ $('confirmLoad').onclick=()=>submitLaunch(true);
 $('silentLoad').onclick=()=>submitLaunch(false);
 async function submitLaunch(postToDiscord){
   if(trackingLaunch || access.configured===false)return;
+  $('reviewMods').hidden=true;
   $('launchLog').replaceChildren();
   trackLaunch(true);
   $('launchStatus').textContent='Requesting launch…';

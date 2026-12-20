@@ -150,5 +150,13 @@ export function launchEditor(container,data){
   }
   search.oninput=()=>render();filter.onchange=()=>{search.value='';render();};
   container.replaceChildren(header,packs,manage,help,fallback,bar,list,notice);render();
+  choice.review=detail=>{
+    const id=detail.match(/\b[0-9a-f]{16}\b/i)?.[0].toUpperCase();
+    const failed=items.find(m=>m.id===id)??items.find(m=>detail.includes('Last active mod: '+m.name+'.'));
+    search.value=failed?.id??'';
+    filter.value='selected';
+    render();
+    search.focus();
+  };
   return choice;
 }

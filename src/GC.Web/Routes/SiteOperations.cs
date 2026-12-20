@@ -63,7 +63,19 @@ internal static class SiteOperations
                 launchPreview=new { packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
                     required=menu.Locked.Length, optional=preview.Optional.Length, excluded=preview.Exclude.Length, added=extra.Length };
             }
-            return Results.Ok(new { launchPreview, firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
+            // Only aggregate confirmed website submissions. Preview checks and in-game
+            // requests must never count as successful website launches.
+            await using var recent=db.CreateCommand("""
+                SELECT count(*),count(*) FILTER (WHERE status='completed' AND outcome->>'processId' IS NOT NULL),
+                    count(*) FILTER (WHERE status='failed')
+                FROM gc.mission_launch_requests
+                WHERE requested_at>=now()-interval '24 hours' AND requester_identity LIKE 'website:%'
+                    AND jsonb_typeof(manifest->'modSelection')='object'
+                """);
+            await using var counts=await recent.ExecuteReaderAsync(ct);
+            await counts.ReadAsync(ct);
+            var websiteLaunches=new { last24Hours=counts.GetInt64(0), completed=counts.GetInt64(1), failed=counts.GetInt64(2) };
+            return Results.Ok(new { launchPreview, websiteLaunches, firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
                 pages = snapshot.Pages.Count, bytes = snapshot.Pages.Values.Sum(p => p.Length),
                 ballots = snapshot.Ballots.Length, reused = ReferenceEquals(snapshot, pinned) });
         });
