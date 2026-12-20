@@ -207,7 +207,12 @@ await offline.Notify(1,now.AddSeconds(31),Private);
 Check(privateCount==2);
 Console.WriteLine("Confirmed offline rejection, reconnect, private notice cooldown and retired status matching.");
 
-var staff=new AdminGameChat(null!,null!,null!,Microsoft.Extensions.Logging.Abstractions.NullLogger<AdminGameChat>.Instance);
+var pingClock=new PingClock();
+var staff=new AdminGameChat(null!,null!,null!,Microsoft.Extensions.Logging.Abstractions.NullLogger<AdminGameChat>.Instance,pingClock);
+connected=true;
+HashSet<string>? senderRoles=[];
+Task<bool> Eligible(AdminGameChat.Post post)=>AdminGameChat.CanPing(post.SteamId,Linked,
+    (subject,_)=>Task.FromResult(subject=="123" ? senderRoles : null),"987",default);
 var p1=new AdminGameChat.Post("Same","@everyone <@&123>",Guid.NewGuid());
 var p2=p1 with {Player=Guid.NewGuid()};
 var pings=new List<bool>();
@@ -216,7 +221,7 @@ Task<AdminGameChat.Delivery[]> ExchangeAdmin(Guid id,params AdminGameChat.Post[]
     staff.Exchange(session,id,posts,123,(_,ping,_)=>{
         pings.Add(ping);
         return Task.FromResult((ulong)pings.Count);
-    },actor=>Task.FromResult(authenticated && actor=="42"),default);
+    },Eligible,actor=>Task.FromResult(authenticated && actor=="42"),default);
 bool StaffMessage(ulong id,ulong? target=null) =>
     staff.QueueMessage(id,123,DateTime.UtcNow,42,"Staff","hello",target,DateTime.UtcNow);
 var firstAdmin=Guid.NewGuid();
@@ -225,17 +230,44 @@ await ExchangeAdmin(firstAdmin,p1,p1);
 await ExchangeAdmin(Guid.NewGuid(),p1,p1);
 await ExchangeAdmin(Guid.NewGuid(),p1,p2);
 await ExchangeAdmin(Guid.NewGuid(),p1);
-Check(pings.SequenceEqual([true,false,false,false,false,true,true]));
+Check(pings.SequenceEqual([true,false,false,false,false,false,false]));
 Check(StaffMessage(100) && StaffMessage(101,6) && !StaffMessage(102,999));
 var dispatch=Guid.NewGuid();
 var deliveries=await ExchangeAdmin(dispatch,p1);
-Check(pings.Last() && deliveries.Length==2 && deliveries[0].Target=="" && deliveries[1].Target==p2.Player.ToString());
+Check(!pings.Last() && deliveries.Length==2 && deliveries[0].Target=="" && deliveries[1].Target==p2.Player.ToString());
 authenticated=false;
 Check((await ExchangeAdmin(dispatch,p1)).Length==0);
 Check(StaffMessage(103,1) && (await ExchangeAdmin(Guid.NewGuid())).Length==0);
 session=Guid.NewGuid();
 await ExchangeAdmin(Guid.NewGuid());
 Check(!StaffMessage(104,1));
+pingClock.Seconds=299;
+await ExchangeAdmin(Guid.NewGuid(),p2);
+Check(!pings.Last());
+pingClock.Seconds=300;
+var linkedPost=p1 with {SteamId=steam};
+foreach(var roles in new HashSet<string>?[]{["635885925003690006"],["1212840904394809424"],["987"],null})
+{
+    senderRoles=roles;
+    await ExchangeAdmin(Guid.NewGuid(),linkedPost);
+    Check(!pings.Last());
+}
+senderRoles=["555"];
+await ExchangeAdmin(Guid.NewGuid(),linkedPost,p2);
+Check(pings.TakeLast(2).SequenceEqual([true,false]));
+pingClock.Seconds=600;
+var retryAdmin=Guid.NewGuid();
+try
+{
+    await staff.Exchange(session,retryAdmin,[p2],123,(_,ping,_)=>{
+        Check(ping);
+        throw new HttpRequestException();
+    },Eligible,_=>Task.FromResult(true),default);
+    throw new Exception("Expected failed webhook");
+}
+catch(HttpRequestException) {}
+await ExchangeAdmin(retryAdmin,p2);
+Check(pings.Last());
 var adminRequest=JsonSerializer.Deserialize<Request>("""
     {"messages":[],"adminMessages":[
         {"player":"11111111-1111-1111-1111-111111111111","name":"Player_1","text":"hello","steamId":"76561198000000001"},
@@ -262,7 +294,7 @@ foreach(var ping in new[]{true,false})
     Check(mentions.GetProperty("parse").GetArrayLength()==0 && mentions.GetProperty("roles").GetArrayLength()==(ping?1:0));
     Check(!payloadJson.GetProperty("content").GetString()!.Contains("<@&123>"));
 }
-Console.WriteLine("Confirmed Admin authors, linked and legacy posts, speaker runs, retries, role revocation, targeted replies, session isolation and mention limits.");
+Console.WriteLine("Confirmed Admin authors, linked and legacy posts, five-minute GM cooldown, staff suppression, retries, role revocation, targeted replies, session isolation and mention limits.");
 
 var feedback=System.Threading.Channels.Channel.CreateUnbounded<string>();
 Task Feedback(string notice)=>feedback.Writer.WriteAsync(notice).AsTask();
@@ -275,7 +307,7 @@ Task Address(ulong id,string raw,params ulong[] mentioned)=>
     staff.Direct(id,123,DateTime.UtcNow,42,"Staff",raw,mentioned,
         (user,_)=>Task.FromResult(user==99 ? steam : null),Feedback,default);
 Task<AdminGameChat.Delivery[]> PollDirect(Guid batchId,params AdminGameChat.Receipt[] receipts)=>
-    staff.Exchange(session,batchId,[],123,(_,_,_)=>throw new Exception(),_=>Task.FromResult(authenticated),default,true,receipts);
+    staff.Exchange(session,batchId,[],123,(_,_,_)=>throw new Exception(),Eligible,_=>Task.FromResult(authenticated),default,true,receipts);
 authenticated=true;
 Check(AdminGameChat.IsAddressed("  @Name hello") && AdminGameChat.IsAddressed("\u200b<@99> body") &&
     !AdminGameChat.IsAddressed("hello @Name"));
@@ -325,3 +357,9 @@ await ExpectNotice("confirm");
 Check(!feedback.Reader.TryRead(out _) && StaffMessage(121));
 Check((await PollDirect(Guid.NewGuid())) is [{Id:null,Target:""}]);
 Console.WriteLine("Admin private targeting, link isolation, receipts, retry, role, version and session checks passed.");
+
+sealed class PingClock : TimeProvider
+{
+    public long Seconds;
+    public override long GetTimestamp()=>Seconds*TimestampFrequency;
+}

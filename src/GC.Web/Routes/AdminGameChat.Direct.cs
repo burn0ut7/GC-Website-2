@@ -86,7 +86,6 @@ internal sealed partial class AdminGameChat
             {
                 attempts.Add(key,attempt);
                 pending.Enqueue(new(id,room,sent,new(GameChat.Clean(name,48),text,actor.ToString(),target,key)));
-                previous=Guid.Empty;
                 _=Watch(key,attempt,notify,ct);
                 return;
             }

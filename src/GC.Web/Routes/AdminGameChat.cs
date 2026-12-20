@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace GC.Web;
 
 internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFactory clients,
-    DiscordDeveloperAccess access, ILogger<AdminGameChat> logger)
+    DiscordDeveloperAccess access, ILogger<AdminGameChat> logger, TimeProvider? clock=null)
 {
     const ulong Admin=635885925003690006, Gm=1212840904394809424;
     const string Name="admin-game-chat";
@@ -27,7 +27,10 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
     readonly Queue<Pending> pending=new();
     readonly Dictionary<ulong,Guid> targets=new();
     readonly SemaphoreSlim gate=new(1);
-    Guid session,batch,previous;
+    Guid session,batch;
+    readonly TimeProvider time=clock ?? TimeProvider.System;
+    // One staff room across game sessions. Only Exchange touches this under gate.
+    long? lastPing;
     DateTime seen;
     int posted;
     ulong newest;
@@ -96,7 +99,7 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
             for(int i=0;i<20 && !Valid();i++) await Task.Delay(250,ct);
         }
         var hook=await GameChat.OwnedHook(room,HookName,Valid,setup,ct);
-        bool? probe=null,linkedAvatar=null,linkedTarget=null;
+        bool? probe=null,linkedAvatar=null,linkedTarget=null,mentionProbe=null;
         if(hook!=null)
         {
             var db=http.RequestServices.GetRequiredService<NpgsqlDataSource>();
@@ -112,6 +115,7 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
                     await SteamAccounts.LinkedDiscordSubject(db,steam,ct)==subject;
             if(setup && http.Request.Query["probe"]=="true")
             {
+                mentionProbe=await relay.ProbeMentions(guild,room.Id,db,ct);
                 var factory=http.RequestServices.GetRequiredService<IHttpClientFactory>();
                 var (line,role)=FormatPost(new("GC Relay Test","Temporary Admin chat test.",Guid.NewGuid()),false);
                 var avatar=guild.CurrentUser.GetAvatarUrl(ImageFormat.Png,128)?.Split('?')[0] ?? guild.CurrentUser.GetDefaultAvatarUrl();
@@ -131,7 +135,7 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
                 }
             }
         }
-        lock(relay.sync) return Results.Ok(new {verified=hook!=null && Valid(),webhookReady=hook!=null,linkedAvatar,linkedTarget,probe,
+        lock(relay.sync) return Results.Ok(new {verified=hook!=null && Valid(),webhookReady=hook!=null,linkedAvatar,linkedTarget,probe,mentionProbe,
             channel=room.Id.ToString(),category=panel.Name,
             adminDirect=relay.capable,gameConnected=DateTime.UtcNow-relay.seen<TimeSpan.FromSeconds(10)});
     }
@@ -188,7 +192,6 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
             if(text.Length==0 || text.StartsWith('/')) return false;
             if(pending.Count>=24) pending.Dequeue();
             pending.Enqueue(new(id,room,sent,new(GameChat.Clean(name,48),text,author.ToString(),target)));
-            previous=Guid.Empty;
             return true;
         }
     }
@@ -198,6 +201,51 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
         var name=GameChat.Clean(post.Name,79);
         var text=Format.Sanitize(GameChat.Clean(post.Text,860));
         return (new(name.Length==0 ? "GC Player" : name,ping ? $"<@&{Gm}> {text}" : text),ping ? Gm.ToString() : null);
+    }
+
+    internal static async Task<bool> CanPing(string? steam,Func<string,CancellationToken,Task<string?>> linked,
+        Func<string,CancellationToken,Task<HashSet<string>?>> readRoles,string? gameAdmin,CancellationToken ct)
+    {
+        // Legacy and unlinked players can still request help. On lookup failure relay silently.
+        if(!SteamAccounts.ValidId(steam)) return true;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            var subject=await linked(steam!,timeout.Token);
+            if(subject==null) return true;
+            var assigned=await readRoles(subject,timeout.Token);
+            return assigned!=null && !assigned.Contains(Admin.ToString()) && !assigned.Contains(Gm.ToString())
+                && (gameAdmin==null || !assigned.Contains(gameAdmin));
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested && e is OperationCanceledException or TimeoutException or NpgsqlException)
+        {
+            return false;
+        }
+    }
+
+    Task<bool> Eligible(Post post,NpgsqlDataSource db,CancellationToken ct) =>
+        CanPing(post.SteamId,(id,token)=>SteamAccounts.LinkedDiscordSubject(db,id,token),
+            access.ReadRoles,config["GameAdmin:DiscordRoleId"],ct);
+
+    // Exercise the live account link and Discord roles without notifying staff or changing the live cooldown.
+    async Task<bool?> ProbeMentions(SocketGuild guild,ulong room,NpgsqlDataSource db,CancellationToken ct)
+    {
+        foreach(var user in guild.Users.Where(u=>!u.IsBot && u.Roles.Any(r=>r.Id is Admin or Gm)).Take(20))
+        {
+            if(await SteamAccounts.LinkedSteamId(db,user.Id,ct) is not {} steam) continue;
+            var isolated=new AdminGameChat(config,clients,access,logger);
+            var player=new Post("Probe","Help",Guid.NewGuid());
+            var mentions=new List<string?>();
+            await isolated.Exchange(Guid.NewGuid(),Guid.NewGuid(),
+                [player with {SteamId=steam},player,player with {Player=Guid.NewGuid()}],room,
+                (post,ping,index)=>{
+                    mentions.Add(FormatPost(post,ping).Role);
+                    return Task.FromResult((ulong)index+1);
+                },post=>Eligible(post,db,ct),_=>Task.FromResult(false),ct);
+            return mentions.SequenceEqual([null,Gm.ToString(),null]);
+        }
+        return null;
     }
 
     internal async Task<Delivery[]> Handle(DiscordRoleGateway gateway,NpgsqlDataSource db,Guid sessionId,Guid batchId,Post[] posts,bool direct,Receipt[]? receipts,CancellationToken ct)
@@ -219,6 +267,7 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
         try
         {
             return await Exchange(sessionId,batchId,posts,room.Id,Send,
+                post=>Eligible(post,db,ct),
                 async actor=>await access.HasAnyRole(actor,roles.Select(x=>x.ToString()),ct,true)
                     && Room(guild,Roles(guild))?.Id==room.Id,ct,direct,receipts);
         }
@@ -230,7 +279,7 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
     }
 
     internal async Task<Delivery[]> Exchange(Guid sessionId,Guid batchId,Post[] posts,ulong room,
-        Func<Post,bool,int,Task<ulong>> send,Func<string,Task<bool>> authorized,CancellationToken ct,bool direct=false,Receipt[]? receipts=null)
+        Func<Post,bool,int,Task<ulong>> send,Func<Post,Task<bool>> canPing,Func<string,Task<bool>> authorized,CancellationToken ct,bool direct=false,Receipt[]? receipts=null)
     {
         await gate.WaitAsync(ct);
         try
@@ -242,7 +291,6 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
                     session=sessionId;
                     targets.Clear();
                     pending.Clear();
-                    previous=Guid.Empty;
                     batch=Guid.Empty;
                 }
                 UpdateDirect(direct,receipts);
@@ -257,15 +305,14 @@ internal sealed partial class AdminGameChat(IConfiguration config, IHttpClientFa
             for(;posted<posts.Length;posted++)
             {
                 var post=posts[posted];
-                bool ping;
-                ulong before;
-                lock(sync) { ping=previous!=post.Player; before=newest; }
+                var ping=(lastPing is not {} last || time.GetElapsedTime(last)>=TimeSpan.FromMinutes(5))
+                    && await canPing(post);
                 var id=await send(post,ping,posted);
+                if(ping) lastPing=time.GetTimestamp();
                 lock(sync)
                 {
                     if(targets.Count>=512) targets.Remove(targets.Keys.Min());
                     targets[id]=post.Player;
-                    if(before==newest || id>newest) previous=post.Player;
                 }
             }
             lock(sync)
