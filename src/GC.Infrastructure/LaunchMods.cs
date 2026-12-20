@@ -36,7 +36,7 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
             SELECT DISTINCT unnest({MissionCatalog.AddonRootsSql}) FROM gc.catalog_missions m
             WHERE m.available AND m.listed
             """,connection,tx);
-        var ids=Packs.Values.SelectMany(p=>p.Mods.Keys).Append(MissionSelection.UnavailableLaunchAddon).ToHashSet();
+        var ids=Packs.Values.SelectMany(p=>p.Mods.Keys).ToHashSet();
         if(await Baseline(connection,tx,ct) is {} baseline) ids.UnionWith(baseline.Keys.Where(Valid));
         await using var row=await cmd.ExecuteReaderAsync(ct);
         while(await row.ReadAsync(ct)) if(Valid(row.GetString(0))) ids.Add(row.GetString(0));

@@ -74,7 +74,6 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var baseline=await LaunchMods.Baseline(conn,null,ct);
         var labels=LaunchMods.Packs.Values.SelectMany(pack=>pack.Mods).ToDictionary(x=>x.Key,x=>x.Value);
         if(baseline!=null) foreach(var (id,name) in baseline) labels.TryAdd(id,name);
-        labels[MissionSelection.UnavailableLaunchAddon]="Prontos FN Minimi";
         foreach(var mod in snapshot.Packs.Values.SelectMany(pack=>pack.Mods))
             if(mod.Name!=mod.Id) labels.TryAdd(mod.Id,mod.Name);
         var mods=library.Concat(roots).Concat(locked).Distinct().Select(id=>{
@@ -82,7 +81,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             return new {id, name=labels.GetValueOrDefault(id,id), verified=release?.Complete,
                 dependencies=release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []};
         }).ToArray();
-        return Results.Ok(new { standard, roots, locked, mods, baseline=baseline?.Keys, packs=LaunchMods.Packs, disabled=new[]{MissionSelection.UnavailableLaunchAddon} });
+        return Results.Ok(new { standard, roots, locked, mods, baseline=baseline?.Keys, packs=LaunchMods.Packs });
     }
 
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)

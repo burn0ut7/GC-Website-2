@@ -30,8 +30,7 @@ public static class MissionCatalog
                 ) native WHERE lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions'
             ) roots
             WHERE (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR {{VerifiedRuntimeSql}})
-                AND root<>'' AND upper(root) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B',
-                    '{{MissionSelection.UnavailableLaunchAddon}}')
+                AND root<>'' AND upper(root) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
         )
         """;
 

@@ -6,7 +6,6 @@ export function selectionModel(data) {
   function reset(){
     active.clear(); edits.clear(); tolerate=data.standard;
     if(data.standard) active.add('standard');
-    for(const id of data.disabled) if(!locked.has(id)) edits.set(id,'off');
   }
   reset();
   function base(){
@@ -112,7 +111,7 @@ export function launchEditor(container,data){
     const enabled=items.filter(m=>!['off','absent'].includes(state(m.id)));
     count.textContent=enabled.length+' selected'+(plan.standard&&!data.baseline?' + host baseline':'');
     const warnings=[];
-    const missing=plan.exclude.filter(id=>roots.has(id)||!data.disabled.includes(id));
+    const missing=plan.exclude;
     if(missing.length)warnings.push('Excluded: '+missing.map(describe).join(', ')+'. Gear or scripts may be missing.');
     if(plan.optional.length)warnings.push(plan.optional.length+' optional. If downloads fail, gear or scripts may be missing.');
     if(plan.standard&&!data.baseline)warnings.push('Host baseline unavailable for review. Standard GC also loads the host configuration.');
@@ -135,7 +134,6 @@ export function launchEditor(container,data){
       const sources=Object.entries(data.packs).filter(([key,p])=>active.has(key)&&Object.hasOwn(p.mods,id)).map(([,p])=>p.label);
       if(roots.has(id))sources.unshift('Mission');
       if(plan.standard&&data.baseline?.includes(id))sources.push('Host');
-      if(data.disabled.includes(id))sources.push('Previously unavailable');
       if(m.verified===false)sources.push('Unverified');
       label.append(name,make('small',[m.name===id?'':id,...sources].filter(Boolean).join(' · ')));
       const select=make('select');select.setAttribute('aria-label',m.name+' load setting');

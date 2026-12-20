@@ -2,18 +2,18 @@ import {strict as assert} from 'node:assert';
 import {launchEditor,selectionModel} from '../../../dist/launch-mods.mjs';
 
 const fixture=()=>({
-  standard:true,roots:['owner','gear','shared'],locked:['owner'],baseline:['baseline'],disabled:['broken'],
+  standard:true,roots:['owner','gear','shared'],locked:['owner'],baseline:['baseline'],
   packs:{standard:{label:'Standard GC',mods:{owner:'Owner'}},prop:{label:'Prop Hunt',mods:{prop:'Prop',shared:'Shared'}},
     ww2:{label:'World War II',mods:{ww2:'WW2',shared:'Shared'}}},
   mods:['owner','gear','shared','prop','ww2','broken','baseline'].map(id=>({id,name:id,dependencies:id==='prop'?['shared']:[]}))
 });
 const model=selectionModel(fixture());
-assert.deepEqual(model.choice(),{standard:true,include:[],exclude:['broken'],optional:['gear','shared']});
+assert.deepEqual(model.choice(),{standard:true,include:[],exclude:[],optional:['gear','shared']});
 model.active.add('ww2');model.active.add('prop');model.active.delete('prop');
 assert.deepEqual(model.choice().include,['ww2']);
 model.edits.set('owner','off');model.edits.set('shared','off');
 assert.equal(model.state('owner'),'locked');
-assert.deepEqual(model.choice().exclude,['shared','broken']);
+assert.deepEqual(model.choice().exclude,['shared']);
 model.reset();model.active.delete('standard');
 assert.equal(model.state('baseline'),'absent');
 model.edits.set('broken','on');

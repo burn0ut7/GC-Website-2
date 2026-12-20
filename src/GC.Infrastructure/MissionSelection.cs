@@ -11,10 +11,6 @@ public static class MissionSelection
     public sealed record Launch(Guid RequestId, Guid MissionId, string RequesterIdentity);
     public sealed record VoteWinner(Guid RequestId, Guid MissionId);
     private const string VoteRequester = "server:postgame-vote";
-    // Temporary while Workshop reports Prontos FN Minimi as missing.
-    // Bump CatalogSync.ParserVersion when changing this to rebuild derived tags as well.
-    public const string UnavailableLaunchAddon = "692AB768AE4E8CEB";
-
     // Each string is an independently bounded reliable game RPC unit; never split a surrogate pair.
     public static object Envelope(object value)
     {
@@ -177,7 +173,7 @@ public static class MissionSelection
         var selection=modSelection?.Resolve(addons,locked,await LaunchMods.Library(connection,transaction,ct));
         var manifest = JsonSerializer.Serialize(new {
             requestedMods=modSelection, modSelection=selection,
-            scenario, requiredAddonIds = addons.Select(x => x.ToUpperInvariant()).Except([UnavailableLaunchAddon]).ToArray(),
+            scenario, requiredAddonIds = addons.Select(x => x.ToUpperInvariant()).Distinct().ToArray(),
             dependencyResolution = parsed.RootElement.TryGetProperty("generated", out var generated) && generated.TryGetProperty("resourceCoverage", out var coverage)
                 ? coverage.GetString() : "declared-only", metadata = parsed.RootElement,
             source = new { repository, sourceHash }, execution = "pending-worker"

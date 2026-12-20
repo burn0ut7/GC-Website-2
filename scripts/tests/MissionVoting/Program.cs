@@ -3,19 +3,20 @@ using GC.Infrastructure;
 using GC.Web;
 using System.Net;
 
-var disabled = CatalogSync.Parse("Missions/Disabled.conf", $$"""
+const string minimi="692AB768AE4E8CEB";
+var restored = CatalogSync.Parse("Missions/Restored.conf", $$"""
     GC_MissionHeader {
      World "{0123456789ABCDEF}worlds/Test.ent"
-     m_sName "Disabled"
+     m_sName "Restored"
      m_aRuntimeAddonIds {
-      "{{MissionSelection.UnavailableLaunchAddon}}"
+      "{{minimi}}"
       "0123456789ABCDEF"
      }
     }
     """, "{0000000000000001}", null, "fixture");
-if (disabled.Metadata.GetProperty("requiredAddonIds").Deserialize<string[]>() is not ["0123456789ABCDEF"] ||
-    disabled.Tags.Contains(MissionSelection.UnavailableLaunchAddon))
-    throw new Exception("Disabled add-on survived catalog import");
+if (restored.Metadata.GetProperty("requiredAddonIds").Deserialize<string[]>() is not ["0123456789ABCDEF",minimi] ||
+    !restored.Tags.Contains(minimi))
+    throw new Exception("Runtime add-on missing after catalog import");
 
 var editorOnly = CatalogSync.Parse("Missions/Empty.conf", """
     GC_MissionHeader {
@@ -75,16 +76,21 @@ await using (var stale = db.CreateCommand("""
     WHERE id=$2
     """))
 {
-    stale.Parameters.AddWithValue(new[] { MissionSelection.UnavailableLaunchAddon.ToLowerInvariant(), "0123456789ABCDEF" });
+    stale.Parameters.AddWithValue(new[] { minimi.ToLowerInvariant(), "0123456789ABCDEF" });
     stale.Parameters.AddWithValue(winner.MissionId);
     await stale.ExecuteNonQueryAsync();
 }
 var effective = JsonSerializer.SerializeToElement(await MissionCatalog.Detail(db, winner.MissionId, default)).GetProperty("metadata");
 foreach (var field in new[] { "requiredAddonIds", "mods" })
-    if (effective.GetProperty(field).Deserialize<string[]>() is not ["0123456789ABCDEF"])
-        throw new Exception("Disabled launch add-on leaked into " + field);
+    if (effective.GetProperty(field).Deserialize<string[]>()!.Order().ToArray() is not ["0123456789ABCDEF",minimi])
+        throw new Exception("Runtime add-on missing from " + field);
 if (await MissionSelection.QueueVoteWinner(db, MissionLaunchQueue.LocalLobby, winner, default, true) != "queued")
     throw new Exception("Vote winner was not queued");
+await using(var verifyRoots=db.CreateCommand("SELECT manifest->'requiredAddonIds' FROM gc.mission_launch_requests WHERE request_id=$1")){
+    verifyRoots.Parameters.AddWithValue(winner.RequestId);
+    if(!JsonSerializer.Deserialize<string[]>((string)(await verifyRoots.ExecuteScalarAsync())!)!.Contains(minimi))
+        throw new Exception("Launch queue dropped an authored runtime mod");
+}
 Console.WriteLine("Valid ballot and winner accepted, malformed scenario IDs excluded.");
 
 await using (var more = db.CreateCommand("""

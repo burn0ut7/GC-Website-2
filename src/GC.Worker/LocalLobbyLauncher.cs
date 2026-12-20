@@ -114,7 +114,7 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                         assignment["world"] = world;
                 }
                 assignment["modSelection"] = job.Manifest.TryGetProperty("modSelection",out var selection) && selection.ValueKind==JsonValueKind.Object
-                    ? selection : new {standard=!native, include=Array.Empty<string>(),exclude=new[]{MissionSelection.UnavailableLaunchAddon},optional=Array.Empty<string>()};
+                    ? selection : new {standard=!native, include=Array.Empty<string>(),exclude=Array.Empty<string>(),optional=Array.Empty<string>()};
                 if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
                 {
                     if(binding.GetGuid()!=job.RequestId) throw new InvalidDataException("Invalid event briefing launch binding.");

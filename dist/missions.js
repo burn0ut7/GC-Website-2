@@ -1,4 +1,4 @@
-import {launchEditor} from './launch-mods.mjs?v=1';
+import {launchEditor} from './launch-mods.mjs?v=2';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
