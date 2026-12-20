@@ -53,7 +53,7 @@ public sealed class GameMissionCatalog(bool localLauncher, TimeProvider clock)
                 coalesce(m.metadata->'data'->>'previewResource',''), coalesce(p.total,0), p.latest,
                 m.max_players, m.metadata->'data'->>'minPlayers', m.available, m.listed,
                 coalesce(({MissionVoting.Eligible}) AND (NOT $3 OR lower(m.repository)=lower($4)),false),
-                m.metadata->'data'->'requiredAddonIds', m.author, meta.data->>'missionType',
+                to_jsonb(launch_addons.ids), m.author, meta.data->>'missionType',
                 labels.names, mods.names, player_range.min_players, player_range.max_players
             FROM gc.catalog_missions m LEFT JOIN plays p ON p.catalog_id=m.id
             {MissionCatalog.BrowseFields}

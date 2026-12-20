@@ -3,6 +3,20 @@ using GC.Infrastructure;
 using GC.Web;
 using System.Net;
 
+var disabled = CatalogSync.Parse("Missions/Disabled.conf", $$"""
+    GC_MissionHeader {
+     World "{0123456789ABCDEF}worlds/Test.ent"
+     m_sName "Disabled"
+     m_aRuntimeAddonIds {
+      "{{MissionSelection.UnavailableLaunchAddon}}"
+      "0123456789ABCDEF"
+     }
+    }
+    """, "{0000000000000001}", null, "fixture");
+if (disabled.Metadata.GetProperty("requiredAddonIds").Deserialize<string[]>() is not ["0123456789ABCDEF"] ||
+    disabled.Tags.Contains(MissionSelection.UnavailableLaunchAddon))
+    throw new Exception("Disabled add-on survived catalog import");
+
 var editorOnly = CatalogSync.Parse("Missions/Empty.conf", """
     GC_MissionHeader {
      World "{0123456789ABCDEF}worlds/Test.ent"
@@ -56,6 +70,19 @@ var card = JsonSerializer.Deserialize<JsonElement>(rows[0].GetString()!);
 if (card.GetProperty("scenario").GetString() != "{5C50C66D8367E646}Missions/Test.conf")
     throw new Exception($"Wrong ballot scenario {card.GetProperty("scenario")}");
 var winner = new MissionSelection.VoteWinner(Guid.NewGuid(), card.GetProperty("id").GetGuid());
+await using (var stale = db.CreateCommand("""
+    UPDATE gc.catalog_missions SET metadata=jsonb_set(metadata,'{data,requiredAddonIds}',to_jsonb($1::text[]))
+    WHERE id=$2
+    """))
+{
+    stale.Parameters.AddWithValue(new[] { MissionSelection.UnavailableLaunchAddon.ToLowerInvariant(), "0123456789ABCDEF" });
+    stale.Parameters.AddWithValue(winner.MissionId);
+    await stale.ExecuteNonQueryAsync();
+}
+var effective = JsonSerializer.SerializeToElement(await MissionCatalog.Detail(db, winner.MissionId, default)).GetProperty("metadata");
+foreach (var field in new[] { "requiredAddonIds", "mods" })
+    if (effective.GetProperty(field).Deserialize<string[]>() is not ["0123456789ABCDEF"])
+        throw new Exception("Disabled launch add-on leaked into " + field);
 if (await MissionSelection.QueueVoteWinner(db, MissionLaunchQueue.LocalLobby, winner, default, true) != "queued")
     throw new Exception("Vote winner was not queued");
 Console.WriteLine("Valid ballot and winner accepted, malformed scenario IDs excluded.");

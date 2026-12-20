@@ -30,7 +30,8 @@ public static class MissionCatalog
                 ) native WHERE lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions'
             ) roots
             WHERE (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR {{VerifiedRuntimeSql}})
-                AND root<>'' AND upper(root) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
+                AND root<>'' AND upper(root) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B',
+                    '{{MissionSelection.UnavailableLaunchAddon}}')
         )
         """;
 
@@ -70,6 +71,7 @@ public static class MissionCatalog
             WHERE right(lower(replace(meta.data->>'world',chr(92),'/')),length(item->>'WorldSuffix'))=
                 lower(replace(item->>'WorldSuffix',chr(92),'/'))
         ) terrain
+        CROSS JOIN LATERAL (SELECT {{AddonRootsSql}} AS ids) launch_addons
         CROSS JOIN LATERAL (
             SELECT ARRAY(
                 SELECT DISTINCT coalesce(nullif(addon->>'title',''), fallback.name, nullif(addon->>'id',''), declared.name)
@@ -79,7 +81,7 @@ public static class MissionCatalog
                         WITH ORDINALITY AS addons(value,ordinal)
                     WHERE value->>'guid' IS NOT NULL
                 ) addon_labels
-                CROSS JOIN LATERAL unnest({{AddonRootsSql}}) AS declared(name)
+                CROSS JOIN LATERAL unnest(launch_addons.ids) AS declared(name)
                 CROSS JOIN LATERAL (
                     SELECT addon_labels.by_guid->lower(declared.name) AS addon
                 ) label
@@ -135,7 +137,8 @@ public static class MissionCatalog
         var direction=descending?"DESC":"ASC";
         await using var q = db.CreateCommand($"""
             {CatalogPlays}
-            SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') || jsonb_build_object('repositoryFacts',m.metadata->'repositoryFacts'),m.updated_at,
+            SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') ||
+                jsonb_build_object('repositoryFacts',meta.facts,'requiredAddonIds',launch_addons.ids,'mods',mods.names),m.updated_at,
                 coalesce(plays.play_count,0) AS play_count, plays.last_play,
                 coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid,m.description,plays.average_seconds,
                 title.display_name,terrain.name,labels.names
@@ -281,15 +284,16 @@ public static class MissionCatalog
     public static async Task<object?> Detail(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var q=db.CreateCommand($"""
-            SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,name,author,description,tags,m.max_players,
+            SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,m.name,author,description,tags,m.max_players,
                 ((metadata->'data') - 'capturedAddonIds')
-                || jsonb_build_object('repositoryFacts',metadata->'repositoryFacts')
+                || jsonb_build_object('repositoryFacts',meta.facts,'requiredAddonIds',launch_addons.ids,'mods',mods.names)
                 || CASE WHEN lower(repository)='global-conflicts-arma/gc-reforger-missions' THEN
                     jsonb_build_object('addonCoverage',CASE WHEN {VerifiedRuntimeSql} THEN 'runtime' ELSE 'unverified' END)
                     ELSE jsonb_build_object() END,available,updated_at,{DisplayName},
                 player_range.min_players,player_range.max_players
-            FROM gc.catalog_missions m {PlayerRangeFields} WHERE id=$1
+            FROM gc.catalog_missions m {BrowseFields} {PlayerRangeFields} WHERE m.id=$3
             """);
+        AddBrowseParameters(q, []);
         q.Parameters.AddWithValue(id); await using var r=await q.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new { id,repository=r.GetString(0),scenarioGuid=r.GetString(1),worldGuid=r.GetString(2),scenarioId=r.GetString(1)==""?null:"{"+r.GetString(1)+"}"+r.GetString(3),

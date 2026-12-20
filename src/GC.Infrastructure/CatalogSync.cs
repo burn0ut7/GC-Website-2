@@ -17,7 +17,7 @@ public sealed class CatalogSync(HttpClient http)
         repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(path, "Missions/0_LobbyHeader_Base.conf", StringComparison.OrdinalIgnoreCase);
 
-    private const int ParserVersion=22;
+    private const int ParserVersion=23;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -216,7 +216,7 @@ public sealed class CatalogSync(HttpClient http)
         // Only declared IDs, verified runtime roots and version pins establish requirements.
         // Editor observations can name an ID but cannot add one.
         string[] ids=unverified ? [] : runtime.Concat(declared).Concat(pins)
-            .Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray();
+            .Select(id=>id.ToUpperInvariant()).Except([MissionSelection.UnavailableLaunchAddon]).Order().ToArray();
         metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
         var labels=metadata["generated"]?["loadedAddons"]?.AsArray()
             .Where(row=>row?["guid"] is not null && row["title"] is not null)

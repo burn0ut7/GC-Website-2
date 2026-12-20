@@ -11,7 +11,8 @@ public static class MissionSelection
     public sealed record Launch(Guid RequestId, Guid MissionId, string RequesterIdentity);
     public sealed record VoteWinner(Guid RequestId, Guid MissionId);
     private const string VoteRequester = "server:postgame-vote";
-    // Temporary while Workshop reports Prontos FN Minimi as missing. Keep catalog data intact.
+    // Temporary while Workshop reports Prontos FN Minimi as missing.
+    // Bump CatalogSync.ParserVersion when changing this to rebuild derived tags as well.
     public const string UnavailableLaunchAddon = "692AB768AE4E8CEB";
 
     // Each string is an independently bounded reliable game RPC unit; never split a surrogate pair.
