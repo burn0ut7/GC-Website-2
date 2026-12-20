@@ -306,34 +306,6 @@ public static class MissionMetadata
             metadata["startTime"] = periods.Length == 1 ? periods[0] : "Variable";
         }
         metadata["generated"] = snapshot;
-        if (snapshot["schemaVersion"]!.GetValue<int>() == 2)
-        {
-            var requirements = metadata["requiredAddonIds"]!.AsArray().Select(x => x!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var referenced = snapshot["referencedAddonIds"]!.AsArray().Select(x => x!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-            foreach (var addon in snapshot["loadedAddons"]!.AsArray())
-                if (referenced.Contains(addon!["id"]!.GetValue<string>()) && !addon["vanilla"]!.GetValue<bool>())
-                    requirements.Add(addon["guid"]!.GetValue<string>().ToUpperInvariant());
-            metadata["requiredAddonIds"] = JsonSerializer.SerializeToNode(requirements.Order(StringComparer.Ordinal));
-        }
-        if (snapshot["loadedAddons"] is not JsonArray addons) return;
-        var mods = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var addon in addons)
-        {
-            if (addon is not JsonObject row || !(IsTrue(row["referencedByPlacedPrefab"]) || IsTrue(row["referencedByResource"])) ||
-                row["vanilla"] is not JsonValue stock || !stock.TryGetValue<bool>(out var vanilla) || vanilla) continue;
-            var label = ModLabel(row["title"]) ?? ModLabel(row["id"]);
-            if (label is not null) mods.Add(label);
-        }
-        metadata["mods"] = JsonSerializer.SerializeToNode(mods);
-
-        static bool IsTrue(JsonNode? node) => node is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
-
-        static string? ModLabel(JsonNode? field)
-        {
-            if (field is not JsonValue value || !value.TryGetValue<string>(out var text)) return null;
-            var label = text.Trim();
-            return label.Length is > 0 and <= 80 && !label.Any(char.IsControl) ? label : null;
-        }
     }
 
     internal static JsonObject Generated(string json, string world)

@@ -17,7 +17,7 @@ public sealed class CatalogSync(HttpClient http)
         repository.Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(path, "Missions/0_LobbyHeader_Base.conf", StringComparison.OrdinalIgnoreCase);
 
-    private const int ParserVersion=21;
+    private const int ParserVersion=22;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task Sync(NpgsqlDataSource db,CatalogSource source,CancellationToken ct)
     {
@@ -208,25 +208,22 @@ public sealed class CatalogSync(HttpClient http)
         }
         if(MissionMetadata.GeneratedFromHeader(source) is { } generated)MissionMetadata.ApplyGenerated(metadata,generated.ToJsonString(),world,header);
         var runtime=header.Array("m_aRuntimeAddonIds");
-        if(runtime.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
-            throw new InvalidDataException("Invalid runtime mission addon list");
-        if(runtime.Length>0 || header.Text("m_bExternalCatalog")=="1")
-        {
-            metadata["addonCoverage"]=runtime.Length>0?"runtime":"unverified";
-            var ids=runtime.Length>0
-                ? runtime.Concat(declared).Concat(header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0])).Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray()
-                : Array.Empty<string>();
-            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
-            var labels=metadata["generated"]?["loadedAddons"]?.AsArray().ToDictionary(
-                row=>row!["guid"]!.GetValue<string>(), row=>row!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
-            metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels is not null &&
-                labels.TryGetValue(id,out var title) && !string.IsNullOrWhiteSpace(title) ? title:id).Distinct().Order());
-        }
-        var extraRoots=header.Array("m_aRuntimeAddonIds").Concat(header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0])).ToArray();
-        if(extraRoots.Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z"))) throw new InvalidDataException("Invalid mission addon identity");
-        if(extraRoots.Length>0 && runtime.Length==0 && header.Text("m_bExternalCatalog")!="1")
-            metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(metadata["requiredAddonIds"]!.Deserialize<string[]>()!
-                .Concat(extraRoots).Select(id=>id.ToUpperInvariant()).Distinct().Order());
+        var pins=header.Array("m_aRequiredAddonVersions").Select(pin=>pin.Split('=')[0]).ToArray();
+        if(runtime.Concat(pins).Any(id=>!Regex.IsMatch(id,@"\A[0-9A-Fa-f]{16}\z")))
+            throw new InvalidDataException("Invalid mission addon identity");
+        var unverified=runtime.Length==0 && header.Text("m_bExternalCatalog")=="1";
+        if(runtime.Length>0 || unverified) metadata["addonCoverage"]=unverified?"unverified":"runtime";
+        // Only declared IDs, verified runtime roots and version pins establish requirements.
+        // Editor observations can name an ID but cannot add one.
+        string[] ids=unverified ? [] : runtime.Concat(declared).Concat(pins)
+            .Select(id=>id.ToUpperInvariant()).Distinct().Order().ToArray();
+        metadata["requiredAddonIds"]=JsonSerializer.SerializeToNode(ids);
+        var labels=metadata["generated"]?["loadedAddons"]?.AsArray()
+            .Where(row=>row?["guid"] is not null && row["title"] is not null)
+            .GroupBy(row=>row!["guid"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group=>group.Key,group=>group.First()!["title"]!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+        metadata["mods"]=JsonSerializer.SerializeToNode(ids.Select(id=>labels is not null &&
+            labels.TryGetValue(id,out var title) && !string.IsNullOrWhiteSpace(title) ? title:id).Distinct().Order());
         var tags=MissionMetadata.SearchTags(metadata);
         return new(scenario.Groups[1].Value.ToUpperInvariant(),worldId.Groups[1].Value.ToUpperInvariant(),path,name,header.Text("m_sAuthor"),header.Text("m_sDescription"),tags,max,JsonSerializer.SerializeToElement(metadata),hash);
     }

@@ -3,6 +3,31 @@ using GC.Infrastructure;
 using GC.Web;
 using System.Net;
 
+var editorOnly = CatalogSync.Parse("Missions/Empty.conf", """
+    GC_MissionHeader {
+     World "{0123456789ABCDEF}worlds/Test.ent"
+     m_sName "Empty"
+     m_GC_GeneratedMetadata GC_GeneratedMissionMetadata {
+      m_iSchemaVersion 2
+      m_sWorld "{0123456789ABCDEF}worlds/Test.ent"
+      m_sCaptureScope "world_subscene"
+      m_sResourceCoverage "authored_container_graph_partial"
+      m_aReferencedAddonIds { "Unused" }
+      m_aLoadedAddons {
+       GC_MissionMetadataAddon {
+        m_sId "Unused"
+        m_sGuid "1111111111111111"
+        m_sTitle "Editor only"
+        m_bReferencedByResource 1
+       }
+      }
+     }
+    }
+    """, "{0000000000000001}", null, "fixture").Metadata;
+if (editorOnly.GetProperty("generated").GetProperty("loadedAddons").GetArrayLength() != 1 ||
+    editorOnly.GetProperty("requiredAddonIds").GetArrayLength() != 0 || editorOnly.GetProperty("mods").GetArrayLength() != 0)
+    throw new Exception("Editor observations were promoted to requirements");
+
 // Use an empty disposable database with no worker attached.
 var connection = new Npgsql.NpgsqlConnectionStringBuilder(args.Single());
 if (connection.Host != "127.0.0.1" || connection.Database != "gc_vote_test") throw new ArgumentException();
@@ -17,6 +42,8 @@ await using (var seed = db.CreateCommand("""
     FROM gc.catalog_sources CROSS JOIN (VALUES ('5C50C66D8367E646'),('A16'),('5C50C66D8367E64Z')) AS scenarios(guid)
     WHERE branch='dev';
     """)) await seed.ExecuteNonQueryAsync();
+await using (var empty = db.CreateCommand($"SELECT {MissionCatalog.AddonRootsSql} FROM gc.catalog_missions m LIMIT 1"))
+    if (await empty.ExecuteScalarAsync() is not string[] { Length: 0 }) throw new Exception("Empty mission acquired dependencies");
 var clock = new TestClock();
 var catalog = new GameMissionCatalog(true, clock);
 var loads = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => catalog.Get(db, null, default)));
@@ -36,7 +63,7 @@ Console.WriteLine("Valid ballot and winner accepted, malformed scenario IDs excl
 await using (var more = db.CreateCommand("""
     INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
     SELECT gen_random_uuid(),repository,upper(lpad(to_hex(n),16,'0')),'0123456789ABCDEF','Missions/More.conf',
-        'TVT (16-24) Sample ' || n,'Test',repeat('é"',1600),ARRAY['Night','TVT','Test Mod','0123456789ABCDEF'],'{"data":{"missionType":"TVT","mods":["Test Mod"],"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
+        'TVT (16-24) Sample ' || n,'Test',repeat('Ã©"',1600),ARRAY['Night','TVT','Test Mod','0123456789ABCDEF'],'{"data":{"missionType":"TVT","mods":["Editor only"],"generated":{"loadedAddons":[{"guid":"0123456789ABCDEF","title":"Test Mod"},{"guid":"1111111111111111","title":"Editor only","referencedByResource":true}]},"addonCoverage":"runtime","requiredAddonIds":["0123456789ABCDEF"]}}','fixture'
     FROM gc.catalog_sources CROSS JOIN generate_series(1,110) n WHERE branch='dev';
     """)) await more.ExecuteNonQueryAsync();
 clock.Now += TimeSpan.FromMinutes(1);
@@ -66,7 +93,7 @@ do
         var sample = JsonSerializer.Deserialize<JsonElement>(cards[i].GetString()!);
         if (sample.GetProperty("name").GetString()!.Contains("Sample") &&
             (sample.GetProperty("author").GetString() != "Test" || sample.GetProperty("missionType").GetString() != "TVT" ||
-             sample.GetProperty("tags").GetString() != "Night" || !sample.GetProperty("mods").GetString()!.Contains("Test Mod") ||
+             sample.GetProperty("tags").GetString() != "Night" || sample.GetProperty("mods").GetString() != "Test Mod" ||
              sample.GetProperty("minPlayers").GetInt32() != 16 || sample.GetProperty("maxPlayers").GetInt32() != 24))
             throw new Exception("Incorrect ballot fields");
         ballots++;

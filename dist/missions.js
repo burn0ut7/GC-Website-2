@@ -2,7 +2,7 @@ import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
-let mapNames=[],addonGroups,isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
+let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -314,10 +314,10 @@ async function start() {
     const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
-      import('./mission-addons.mjs?v=runtime-ids-2'),
+      import('./mission-addons.mjs?v=mod-api-1'),
       import('./mission-presentation.mjs?v=manual-detail-header-1')
     ]);
-    ({addonGroups,isMissionSpecificMod}=addons);
+    ({isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
     mapNames=maps;
     $('detail').hidden=false;
@@ -359,36 +359,29 @@ function showLaunchProgress() {
 }
 
 async function showMods(m) {
-  const metadata = m.metadata || {};
-  const unverified = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions'
-    && metadata.addonCoverage !== 'runtime';
-  const runtime = metadata.addonCoverage === 'runtime';
-  const fallback = unverified ? [] : addonGroups(metadata).required;
-  function render(workshop, status, base = fallback) {
-    const mods = new Map(base.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
-    for (const mod of workshop)
-      if (mod.name !== mod.id || !mods.has(mod.id)) mods.set(mod.id, mod);
-    const items = [...mods.values()].filter(mod => m.repository?.toLowerCase() !== 'global-conflicts-arma/gc-reforger-missions' || isMissionSpecificMod(mod)).sort((a,b) => a.name.localeCompare(b.name));
-    $('requiredMods').replaceChildren(...items.map(addon => {
+  const list = $('requiredMods'), status = $('modsStatus');
+  list.replaceChildren();
+  displayPackSize($('modpackSize'), null);
+  status.textContent = 'Checking Workshop dependencies…';
+  try {
+    const pack = await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
+    if (pack.verified === false) {
+      status.textContent = 'This mission is waiting for a verified runtime add-on list.';
+      return;
+    }
+    const gc = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions';
+    const items = gc ? pack.mods.filter(isMissionSpecificMod) : pack.mods;
+    list.replaceChildren(...items.map(mod => {
       const row = node('li');
-      row.append(addon.id ? link(addon.name,'https://reforger.armaplatform.com/workshop/'+addon.id) : addon.name);
+      row.append(link(mod.name,'https://reforger.armaplatform.com/workshop/'+mod.id));
       return row;
     }));
-    $('modsStatus').textContent = status || (!items.length ? 'No mission-specific mods listed.' : '');
+    displayPackSize($('modpackSize'),pack.size);
+    status.textContent = !pack.complete ? 'Some Workshop dependencies could not be verified. Additional mods may be required.'
+      : items.length ? '' : 'No mission-specific mods listed.';
+  } catch {
+    status.textContent = 'Mission mod list unavailable.';
   }
-  function waitingForRuntime() {
-    displayPackSize($('modpackSize'), null);
-    render([], 'This mission is waiting for a verified runtime add-on list.', []);
-  }
-  if (unverified) return waitingForRuntime();
-  render([], 'Checking Workshop dependencies…');
-  try {
-    const data=await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
-    if (data.verified === false) return waitingForRuntime();
-    displayPackSize($('modpackSize'),data.size);
-    render(data.mods, data.complete ? '' : 'Some Workshop dependencies could not be verified. Additional mods may be required.',
-      runtime && data.complete ? [] : fallback);
-  } catch { displayPackSize($('modpackSize'),null); render([], 'Workshop dependencies are unavailable.'); }
 }
 
 async function showMission(m) {

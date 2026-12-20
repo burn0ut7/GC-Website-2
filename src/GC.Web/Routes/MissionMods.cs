@@ -64,14 +64,12 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
 
     private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct)
     {
-        var inputs = new Dictionary<Guid, (HashSet<string> Roots, Dictionary<string,string> Labels)>();
+        var inputs = new Dictionary<Guid, (string[] Roots, Dictionary<string,string> Labels)>();
         var packs = new Dictionary<Guid,Pack>();
         await using (var query = db.CreateCommand($"""
-            SELECT metadata->'data'->'requiredAddonIds', metadata->'repositoryFacts'->>'ownerId',
-                   metadata->'repositoryFacts'->'terrain'->>'addonId', repository,
-                   {MissionCatalog.VerifiedRuntimeSql},
-                   metadata->'repositoryFacts'->'packDependencies',
-                   metadata->'data'->'generated'->'loadedAddons', id
+            SELECT id, {MissionCatalog.AddonRootsSql},
+                   lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR {MissionCatalog.VerifiedRuntimeSql},
+                   metadata->'data'->'generated'->'loadedAddons'
             FROM gc.catalog_missions m WHERE CASE WHEN $1::uuid[] IS NULL THEN listed ELSE id=ANY($1) END
             """))
         {
@@ -79,29 +77,22 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             await using var row = await query.ExecuteReaderAsync(ct);
             while (await row.ReadAsync(ct))
             {
-                var gcMission = row.GetString(3).Equals("Global-Conflicts-ArmA/gc-reforger-missions", StringComparison.OrdinalIgnoreCase);
-                if (gcMission && !row.GetBoolean(4))
+                if (!row.GetBoolean(2))
                 {
-                    packs.Add(row.GetGuid(7), new([], false, new(null, false), false));
+                    packs.Add(row.GetGuid(0), new([], false, new(null, false), false));
                     continue;
                 }
-                var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var roots = row.GetFieldValue<string[]>(1);
                 var labels = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                if (!row.IsDBNull(0)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(0)) ?? []);
-                if (!row.IsDBNull(1)) roots.Add(row.GetString(1));
-                else if (gcMission)
-                    roots.Add("62D55563549DA97C");
-                if (!row.IsDBNull(2)) roots.Add(row.GetString(2));
-                if (!row.IsDBNull(5)) roots.UnionWith(JsonSerializer.Deserialize<string[]>(row.GetString(5)) ?? []);
-                if (!row.IsDBNull(6))
+                if (!row.IsDBNull(3))
                 {
-                    using var addons = JsonDocument.Parse(row.GetString(6));
+                    using var addons = JsonDocument.Parse(row.GetString(3));
                     foreach (var addon in addons.RootElement.EnumerateArray())
                         if (addon.TryGetProperty("guid", out var guid) && guid.GetString() is string id &&
                             addon.TryGetProperty("title", out var title) && title.GetString() is { Length: > 0 } name)
                             labels[id] = name;
                 }
-                inputs.Add(row.GetGuid(7), (roots, labels));
+                inputs.Add(row.GetGuid(0), (roots, labels));
             }
         }
         var releases = new Dictionary<string, Release>();
@@ -126,7 +117,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         {
             var mods = new Dictionary<string,Mod>();
             var visited = new HashSet<string>();
-            var queue = new Queue<string>(input.Roots.Select(id => id.ToUpperInvariant()));
+            var queue = new Queue<string>(input.Roots);
             var complete = true;
             while (queue.TryDequeue(out var id))
             {
@@ -143,7 +134,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                     queue.Enqueue(dep.Id);
                 }
             }
-            var sizeComplete = complete && input.Roots.Count > 0 && mods.Values.All(mod => mod.Bytes.HasValue);
+            var sizeComplete = complete && mods.Values.All(mod => mod.Bytes.HasValue);
             long? bytes = sizeComplete || mods.Values.Any(mod => mod.Bytes.HasValue) ? mods.Values.Sum(mod => mod.Bytes) : null;
             packs.Add(mission, new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete)));
         }

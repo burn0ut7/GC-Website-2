@@ -14,28 +14,37 @@ public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
 public static class MissionCatalog
 {
-    // Parser 17 compact records without a capture marker carried the verified
-    // native roots. Keep those usable until the bulk catalog refresh finishes.
-    public const string VerifiedRuntimeSql = """
-        coalesce(m.metadata->'data'->>'addonCoverage' = 'runtime' OR (
-            m.metadata->'data'->>'addonCoverage' IS NULL
-            AND m.metadata->'data'->>'parserVersion' = '17'
-            AND m.metadata->'data'->'generated'->>'schemaVersion' = '3'
-            AND (m.metadata->'data'->'requiredAddonIds') ? '62D55563549DA97C'
-        ), false)
+    public const string VerifiedRuntimeSql = "coalesce(m.metadata->'data'->>'addonCoverage' = 'runtime', false)";
+
+    // GC headers carry their launch roots. Native missions also require their
+    // owning project, terrain and declared project dependencies.
+    public const string AddonRootsSql = $$"""
+        ARRAY(
+            SELECT DISTINCT upper(root) FROM (
+                SELECT jsonb_array_elements_text(nullif(m.metadata->'data'->'requiredAddonIds','null')) AS root
+                UNION ALL
+                SELECT native.root FROM (
+                    SELECT m.metadata->'repositoryFacts'->>'ownerId' AS root
+                    UNION ALL SELECT m.metadata->'repositoryFacts'->'terrain'->>'addonId'
+                    UNION ALL SELECT jsonb_array_elements_text(nullif(m.metadata->'repositoryFacts'->'packDependencies','null'))
+                ) native WHERE lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions'
+            ) roots
+            WHERE (lower(m.repository)<>'global-conflicts-arma/gc-reforger-missions' OR {{VerifiedRuntimeSql}})
+                AND root<>'' AND upper(root) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
+        )
         """;
 
     private const string MissionModePrefix = "^(CO[_ -]?TVT|CO[ -]?OP|TVT|TRNG|LOL|TEST|BROKEN)[[:space:]]*";
     private static readonly string DisplayName = $"""
         coalesce(nullif(btrim(regexp_replace(m.name,
-            '{MissionModePrefix}(\(([0-9]+([[:space:]]*[-–—][[:space:]]*[0-9]+)?|∞)\)|[0-9]+)[[:space:]]+', '', 'i')), ''), m.name)
+            '{MissionModePrefix}(\(([0-9]+([[:space:]]*[-â€“â€”][[:space:]]*[0-9]+)?|âˆž)\)|[0-9]+)[[:space:]]+', '', 'i')), ''), m.name)
         """;
 
     // Older missions often put their intended group size in the title alone.
     internal static readonly string PlayerRangeFields = $$"""
         CROSS JOIN LATERAL (
             SELECT (m.metadata->'data'->>'minPlayers')::int configured_min,
-                regexp_match(m.name,'{{MissionModePrefix}}\(([0-9]{1,5})[[:space:]]*[-–—][[:space:]]*([0-9]{1,5})\)[[:space:]]+[^[:space:]]','i') title_range
+                regexp_match(m.name,'{{MissionModePrefix}}\(([0-9]{1,5})[[:space:]]*[-â€“â€”][[:space:]]*([0-9]{1,5})\)[[:space:]]+[^[:space:]]','i') title_range
         ) capacity
         CROSS JOIN LATERAL (
             SELECT capacity.title_range[2]::int title_min,
@@ -70,13 +79,7 @@ public static class MissionCatalog
                         WITH ORDINALITY AS addons(value,ordinal)
                     WHERE value->>'guid' IS NOT NULL
                 ) addon_labels
-                CROSS JOIN (
-                    SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'mods','null'),'[]')) AS name
-                    UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.data->'requiredAddonIds','null'),'[]'))
-                    UNION SELECT jsonb_array_elements_text(coalesce(nullif(meta.facts->'packDependencies','null'),'[]'))
-                    UNION SELECT meta.facts->>'ownerId'
-                    UNION SELECT meta.facts->'terrain'->>'addonId'
-                ) declared
+                CROSS JOIN LATERAL unnest({{AddonRootsSql}}) AS declared(name)
                 CROSS JOIN LATERAL (
                     SELECT addon_labels.by_guid->lower(declared.name) AS addon
                 ) label
@@ -86,9 +89,6 @@ public static class MissionCatalog
                         ELSE CASE WHEN lower(declared.name)=lower(meta.facts->'terrain'->>'addonId') THEN terrain.name END
                     END AS name
                 ) fallback ON true
-                WHERE (lower(m.repository) <> 'global-conflicts-arma/gc-reforger-missions'
-                    OR {{VerifiedRuntimeSql}})
-                    AND declared.name <> '' AND upper(declared.name) NOT IN ('5614BBCCBB55ED1C','58D0FB3206B6F859','6566A2D70498DA6B')
             ) AS names
         ) mods
         CROSS JOIN LATERAL (
@@ -201,7 +201,7 @@ public static class MissionCatalog
         await using var query = db.CreateCommand($"""
             {CatalogPlays}
             SELECT m.id,title.display_name,
-                CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'…' ELSE m.description END,
+                CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'â€¦' ELSE m.description END,
                 m.author,meta.data->>'missionType',terrain.name,
                 player_range.min_players,m.max_players,labels.names,mods.names,
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
