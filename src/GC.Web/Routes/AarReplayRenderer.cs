@@ -70,7 +70,7 @@ internal static class AarReplayRenderer
         host.MapGet("/playback",()=>Results.Content(template.Replace("<body ",viewerCheck?"<body data-viewer-check ":"<body data-aar-render ",StringComparison.Ordinal),"text/html"));
         host.MapGet("/api/session-data/recordings",()=>Results.Ok(new {recordings=Array.Empty<object>()}));
         host.MapGet($"/api/session-data/recordings/{server}/{recording}",()=>Results.Ok(summary));
-        host.MapGet("/api/playback/maps",()=>Results.Json(maps.AvailableMaps(webRoot)));
+        host.MapGet("/api/playback/maps",async ()=>Results.Json(await maps.PlaybackMaps(webRoot,db,token)));
         host.MapGet("/map-previews/{file}",maps.ReadPreview);
         host.MapGet("/map-packages/{id}/{revision}/{**asset}",maps.ReadAsset);
         host.MapGet("/render/batches/{revision:int}",async(int revision)=>Results.Json(sample??await Recordings.ExportBatch(db,archive,server,recording,revision,token)));

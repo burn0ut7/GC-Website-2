@@ -324,15 +324,50 @@ public sealed class MapPackages(string root)
             return maps;
         }
 
+    // Package aliases are a snapshot from export time. A newer mission can inherit
+    // an installed terrain without its own world being present in that snapshot.
+    public async Task<JsonArray> PlaybackMaps(string webRoot, NpgsqlDataSource? db, CancellationToken ct)
+    {
+        var maps = AvailableMaps(webRoot);
+        if (db is null) return maps;
+        var installed = maps.Select(m => ((string)m!["worldSuffix"]!).Replace('\\', '/'))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var terrains = maps.GroupBy(m => (string)m!["name"]!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.FirstOrDefault(m => !IsRaster(m!)) ?? g.First()!, StringComparer.OrdinalIgnoreCase);
+        await using var query = db.CreateCommand("""
+            WITH worlds AS (
+                SELECT lower(regexp_replace(replace(resource,chr(92),'/'), '^\{[0-9a-fA-F]{16}\}', '')) AS path,
+                    lower(coalesce(nullif(metadata #>> '{data,map}',''), metadata #>> '{repositoryFacts,terrain,name}')) AS terrain
+                FROM gc.catalog_missions
+                CROSS JOIN LATERAL (VALUES (metadata #>> '{repositoryFacts,resolvedWorld}'),
+                                           (metadata #>> '{data,world}')) AS w(resource)
+                WHERE listed
+            )
+            SELECT path,min(terrain) FROM worlds WHERE path LIKE 'worlds/%.ent'
+            GROUP BY path HAVING count(DISTINCT terrain)=1
+            """);
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var path = reader.GetString(0);
+            if (installed.Contains(path) || !terrains.TryGetValue(reader.GetString(1), out var terrain)) continue;
+            var alias = terrain.DeepClone();
+            alias["worldSuffix"] = path;
+            maps.Add(alias);
+        }
+        return maps;
+    }
+
     public static void Map(WebApplication app)
     {
         var store = FromConfiguration(app.Configuration);
         var root = store.rootPath;
         store.PurgeDeletedPackages();
-        JsonArray AvailableMaps() => store.AvailableMaps(app.Environment.WebRootPath);
-        app.MapGet("/api/playback/maps", () => Results.Json(AvailableMaps())).RequireAuthorization(MapReadRequirement.Policy);
+        Task<JsonArray> AvailableMaps(HttpContext context) => store.PlaybackMaps(app.Environment.WebRootPath,
+            context.RequestServices.GetService<NpgsqlDataSource>(), context.RequestAborted);
+        app.MapGet("/api/playback/maps", async (HttpContext context) => Results.Json(await AvailableMaps(context))).RequireAuthorization(MapReadRequirement.Policy);
         // Public catalogue needs map identities, never protected replay assets.
-        app.MapGet("/api/catalog/maps", () => Results.Json(AvailableMaps().Select(map => new {
+        app.MapGet("/api/catalog/maps", async (HttpContext context) => Results.Json((await AvailableMaps(context)).Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
         })));
         app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(MapReadRequirement.Policy);
@@ -344,7 +379,7 @@ public sealed class MapPackages(string root)
             context.Response.Headers.CacheControl = "no-store";
             var database = context.RequestServices.GetService<NpgsqlDataSource>();
             if (database is null) return Results.StatusCode(503);
-            var maps = AvailableMaps();
+            var maps = await AvailableMaps(context);
             await using var query = database.CreateCommand("""
                 SELECT coalesce(header::json->>'world',''), count(DISTINCT (server_id,recording_id))
                 FROM gc.telemetry_batches GROUP BY coalesce(header::json->>'world','') ORDER BY 1
