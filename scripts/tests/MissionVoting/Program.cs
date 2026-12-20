@@ -211,16 +211,17 @@ testBuilder.Configuration["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N"
 testBuilder.Services.AddSingleton(db);
 testBuilder.Services.AddMemoryCache();
 testBuilder.Services.AddHttpClient();
-testBuilder.Services.AddAntiforgery();
+testBuilder.Services.AddAntiforgery(options=>options.HeaderName="X-CSRF-TOKEN");
 testBuilder.Services.AddSingleton(typeof(WebMissionLaunch).Assembly.GetType("GC.Web.MissionMods",true)!);
 testBuilder.Services.AddAuthorization(o=>o.AddPolicy("mission-launch",policy=>policy.RequireClaim("test","launch")));
 await using(var web=testBuilder.Build()){
     web.Use(async (http,next)=>{
         http.User=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-            [new System.Security.Claims.Claim("test",http.Request.Headers["test"].ToString())],"fixture"));
+            [new System.Security.Claims.Claim("test",http.Request.Headers["test"].ToString()),new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier,creator.ToString())],"fixture"));
         await next();
     });
     web.UseAuthorization();
+    web.MapGet("/fixture/csrf",(HttpContext http,Microsoft.AspNetCore.Antiforgery.IAntiforgery csrf)=>new {token=csrf.GetAndStoreTokens(http).RequestToken});
     WebMissionLaunch.Map(web);
     await web.StartAsync();
     using var testHttp=new HttpClient{BaseAddress=new Uri(web.Urls.Single())};
@@ -230,6 +231,20 @@ await using(var web=testBuilder.Build()){
     if(options.GetProperty("standard").GetBoolean() || options.GetProperty("roots")[0].GetString()!="1234567890ABCDEF" ||
         options.GetProperty("packs").GetProperty("prop").GetProperty("mods").GetProperty("BC87355FAD000001").GetString()!="Prop Hunt" ||
         options.GetProperty("baseline")[0].GetString()!="ABCDEF0123456789") throw new Exception("Invalid mod choices");
+    var launchUrl="/api/mission-launch/"+manualId;
+    var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,
+        include=new[]{"BC87355FAD000001","66FD25011BDDFB61"},exclude=new[]{"ABCDEF0123456789"},optional=new[]{"66FD25011BDDFB61"}}};
+    var rejected=await testHttp.PostAsJsonAsync(launchUrl,submission);
+    if(rejected.StatusCode!=HttpStatusCode.BadRequest)throw new Exception("Accepted a request without CSRF protection");
+    var token=await testHttp.GetFromJsonAsync<JsonElement>("/fixture/csrf");
+    testHttp.DefaultRequestHeaders.Add("X-CSRF-TOKEN",token.GetProperty("token").GetString());
+    var queued=await testHttp.PostAsJsonAsync(launchUrl,submission);
+    if(!queued.IsSuccessStatusCode)throw new Exception(await queued.Content.ReadAsStringAsync());
+    var claim=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);
+    if(claim?.RequestId!=submission.requestId || claim.Manifest.GetProperty("modSelection").GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
+        throw new Exception("Wrong worker assignment");
+    await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,claim.RequestId,new(claim.ClaimId,"failed","Fixture complete","",null),default);
+    Console.WriteLine("Authorized mod menu, CSRF validation, website submission and worker claim passed.");
     await web.StopAsync();
 }
 var customRequest=new MissionSelection.Launch(Guid.NewGuid(),manualId,"fixture");

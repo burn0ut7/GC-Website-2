@@ -50,7 +50,14 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
     }
 
+    internal sealed record LaunchMenu(bool Standard, string[] Roots, string[] Locked, ModChoice[] Mods,
+        string[]? Baseline, IReadOnlyDictionary<string,LaunchMods.Pack> Packs);
+    internal sealed record ModChoice(string Id,string Name,bool? Verified,string[] Dependencies);
+
     public async Task<IResult> LaunchOptions(NpgsqlDataSource db, Guid mission, CancellationToken ct)
+        => await Menu(db,mission,ct) is {} menu ? Results.Ok(menu) : Results.NotFound();
+
+    internal async Task<LaunchMenu?> Menu(NpgsqlDataSource db,Guid mission,CancellationToken ct)
     {
         await using var conn=await db.OpenConnectionAsync(ct);
         await using var cmd=new NpgsqlCommand($"""
@@ -64,7 +71,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         string[] roots, locked;
         await using(var row=await cmd.ExecuteReaderAsync(ct))
         {
-            if(!await row.ReadAsync(ct)) return Results.NotFound();
+            if(!await row.ReadAsync(ct)) return null;
             standard=row.GetBoolean(0);
             roots=row.GetFieldValue<string[]>(1);
             locked=LaunchMods.Protected(standard,row.IsDBNull(2)?null:row.GetString(2),row.IsDBNull(3)?null:row.GetString(3),
@@ -78,10 +85,10 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             if(mod.Name!=mod.Id) labels.TryAdd(mod.Id,mod.Name);
         var mods=library.Concat(roots).Concat(locked).Distinct().Select(id=>{
             cache.TryGetValue(("mission-mod",id),out Release? release);
-            return new {id, name=labels.GetValueOrDefault(id,id), verified=release?.Complete,
-                dependencies=release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []};
+            return new ModChoice(id,labels.GetValueOrDefault(id,id),release?.Complete,
+                release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []);
         }).ToArray();
-        return Results.Ok(new { standard, roots, locked, mods, baseline=baseline?.Keys, packs=LaunchMods.Packs });
+        return new(standard,roots,locked,mods,baseline?.Keys.ToArray(),LaunchMods.Packs);
     }
 
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)

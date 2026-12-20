@@ -38,7 +38,7 @@ internal static class SiteOperations
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/postgres", PostgresDiagnostics.Report);
         group.MapGet("/diagnostics/player-status/{hash}", CheckPlayerStatus);
-        group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, CancellationToken ct) =>
+        group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, MissionMods mods, CancellationToken ct) =>
         {
             var snapshot = (await catalog.Get(db, null, ct))!;
             var page = JsonSerializer.SerializeToElement(snapshot.Candidates(0));
@@ -50,7 +50,20 @@ internal static class SiteOperations
                 ids.Add(card.GetProperty("id").GetGuid());
             }
             var pinned = await catalog.Get(db, snapshot.Revision, ct);
-            return Results.Ok(new { firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
+            // Validate a ballot candidate against the same mod menu and selection rules
+            // used for manual launches. Never enqueue or replace a mission in this check.
+            object? launchPreview=null;
+            if(ids.Count>0 && await mods.Menu(db,ids.First(),ct) is {} menu)
+            {
+                var library=menu.Mods.Select(m=>m.Id).ToArray();
+                var editable=menu.Roots.Except(menu.Locked).ToArray();
+                var extra=menu.Packs.Values.SelectMany(p=>p.Mods.Keys).Except(menu.Locked).Except(editable).Distinct().ToArray();
+                var preview=new LaunchMods(menu.Standard,extra,editable.Take(1).ToArray(),editable.Skip(1).ToArray());
+                preview.Resolve(menu.Roots,menu.Locked,library);
+                launchPreview=new { packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
+                    required=menu.Locked.Length, optional=preview.Optional.Length, excluded=preview.Exclude.Length, added=extra.Length };
+            }
+            return Results.Ok(new { launchPreview, firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
                 pages = snapshot.Pages.Count, bytes = snapshot.Pages.Values.Sum(p => p.Length),
                 ballots = snapshot.Ballots.Length, reused = ReferenceEquals(snapshot, pinned) });
         });
