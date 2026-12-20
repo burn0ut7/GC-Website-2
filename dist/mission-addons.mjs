@@ -44,6 +44,9 @@ export function isMissionSpecificMod(mod) {
 }
 
 export function addonGroups(metadata) {
+  // Editor scans can include entire faction catalogues. Once a runtime list
+  // exists, use the scan for labels only, regardless of its schema version.
+  const runtime = metadata.addonCoverage === 'runtime';
   const terrain = metadata.repositoryFacts?.terrain;
   const captured = new Map(), required = new Map();
   const rows = metadata.generated?.loadedAddons ?? [];
@@ -57,7 +60,7 @@ export function addonGroups(metadata) {
   for (const row of rows) {
     const id = row.guid?.toUpperCase();
     if (!id) continue;
-    if (row.vanilla) vanilla.add(id);
+    if (!runtime && row.vanilla) vanilla.add(id);
     if (row.title || row.id) labels.set(id, row.title || row.id);
   }
   function add(group, value) {
@@ -67,16 +70,19 @@ export function addonGroups(metadata) {
     group.set(id || value.toLowerCase(), {id, name: labels.get(id) || value});
   }
   for (const row of rows) {
-    const referenced = metadata.generated?.schemaVersion !== 3 && (row.referencedByPlacedPrefab || row.referencedByResource);
+    const referenced = !runtime && metadata.generated?.schemaVersion !== 3 &&
+      (row.referencedByPlacedPrefab || row.referencedByResource);
     add(referenced ? required : captured, row.guid);
   }
   for (const id of metadata.requiredAddonIds || []) add(required, id);
   add(required, metadata.repositoryFacts?.ownerId);
   for (const id of metadata.repositoryFacts?.packDependencies || []) add(required, id);
   add(required, terrain?.addonId);
-  const knownNames = new Set([...captured.values(), ...required.values()].map(a => a.name.toLowerCase()));
-  for (const mod of metadata.addonCoverage === 'editorCapture' ? [] : metadata.mods || []) {
-    if (!knownNames.has(mod.toLowerCase()) && !captured.has(mod.toUpperCase())) add(required, mod);
+  if (!runtime && metadata.addonCoverage !== 'editorCapture') {
+    const knownNames = new Set([...captured.values(), ...required.values()].map(a => a.name.toLowerCase()));
+    for (const mod of metadata.mods || []) {
+      if (!knownNames.has(mod.toLowerCase()) && !captured.has(mod.toUpperCase())) add(required, mod);
+    }
   }
   for (const key of required.keys()) captured.delete(key);
   const sorted = group => [...group.values()].sort((a,b) => a.name.localeCompare(b.name));

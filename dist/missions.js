@@ -314,7 +314,7 @@ async function start() {
     const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
-      import('./mission-addons.mjs?v=verified-runtime-1'),
+      import('./mission-addons.mjs?v=runtime-ids-2'),
       import('./mission-presentation.mjs?v=manual-detail-header-1')
     ]);
     ({addonGroups,isMissionSpecificMod}=addons);
@@ -363,7 +363,7 @@ async function showMods(m) {
   const unverified = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions'
     && metadata.addonCoverage !== 'runtime';
   const runtime = metadata.addonCoverage === 'runtime';
-  const fallback = unverified ? [] : addonGroups(runtime ? {...metadata, mods: []} : metadata).required;
+  const fallback = unverified ? [] : addonGroups(metadata).required;
   function render(workshop, status, base = fallback) {
     const mods = new Map(base.map(mod => [mod.id || mod.name.toLowerCase(), mod]));
     for (const mod of workshop)
