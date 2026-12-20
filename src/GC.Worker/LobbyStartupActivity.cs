@@ -17,6 +17,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private readonly List<Mod> mods = new();
     private sealed record Mod(string name, int? percent, int? receivedMB = null, int? totalMB = null);
     private string? activeMod;
+    public string? LastDownload => activeMod;
     private string? downloadSpeed;
     private const string Name = @"[\p{L}\p{N}][\p{L}\p{N} ._'&()+:#/-]{0,95}";
     private static readonly Regex download = new(@"\bBACKEND\s*:\s*Addon Download started [0-9A-Fa-f]{16} - (" + Name + @")\s*$");
@@ -30,6 +31,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         @"^Update state \(0x[0-9a-f]+\) (downloading|staging|committing|verifying update|validating|preallocating), progress: (100|[0-9]{1,2})(?:\.\d+)?\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     public string? Failure { get; private set; }
+    public string? ModIssue { get; private set; }
 
     public string? Read()
     {
@@ -43,7 +45,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
         catch (UnauthorizedAccessException) { }
         if (phase == Phase.Preparing && updateState is null) return null;
         var json = JsonSerializer.Serialize(new {
-            startup = new { phase = phase.ToString(), mods, activeMod, downloadSpeed },
+            startup = new { phase = phase.ToString(), mods, activeMod, downloadSpeed, modIssue=ModIssue },
             serverUpdate = updateState is null ? null : new { state = updateState, percent = updatePercent }
         });
         return json == lastPublished ? null : json;
@@ -116,6 +118,11 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private void Observe(string line)
     {
         if (line.Length > 8192) return;
+        // A failed download can be retried or optional. Report it without killing a viable server.
+        if (Regex.Match(line, @"(?i)\bBACKEND\s*(?:\(E\)|\(W\))?\s*:\s*(?=[^\r\n]*(?:addon|mod |download))(?=[^\r\n]*(?:fail|unavailable|not found|corrupt|error))[^\r\n]*?\b([0-9a-f]{16})\b") is {Success:true} issue)
+            ModIssue="Workshop problem with "+issue.Groups[1].Value.ToUpperInvariant()+". Check the download or switch the mod off and retry.";
+        if(line.Contains("Unable to read the mission header",StringComparison.Ordinal) || line.Contains("has no readable ",StringComparison.Ordinal) && line.Contains("data.pak",StringComparison.Ordinal))
+            ModIssue="The mission header is missing or unreadable. Check the published mission package.";
         if (line.Trim() == "Published Workshop mission requirements differ from the selected header.")
         {
             Failure = "GC Lobby stopped the server because the published Workshop mission requirements differ from the selected GitHub header.";

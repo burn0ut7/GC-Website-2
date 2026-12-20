@@ -8,7 +8,7 @@ namespace GC.Web;
 
 public static class WebMissionLaunch
 {
-    public sealed record Submission(Guid RequestId, bool PostToDiscord=false,Guid? EventId=null);
+    public sealed record Submission(Guid RequestId, bool PostToDiscord=false,Guid? EventId=null, LaunchMods? ModSelection=null);
 
     internal static Guid Server(IConfiguration config)
     {
@@ -39,6 +39,11 @@ public static class WebMissionLaunch
         group.MapGet("/access", async (HttpContext http, IAuthorizationService auth) =>
             Results.Ok(new { configured = server!=Guid.Empty, local, allowed = (await auth.AuthorizeAsync(http.User, http, "mission-launch")).Succeeded,
                 records = (await auth.AuthorizeAsync(http.User, http, SessionReadRequirement.Policy)).Succeeded }));
+        group.MapGet("/{id:guid}/mods", async (Guid id, MissionMods mods, HttpContext http, CancellationToken ct) =>
+        {
+            if (!managedLauncher || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            return await mods.LaunchOptions(db,id,ct);
+        }).RequireAuthorization("mission-launch");
         group.MapGet("/manual", () => Results.NoContent()).RequireAuthorization("manual-mission");
         group.MapPost("/manual", async (ManualMissions.Input input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {
@@ -59,9 +64,10 @@ public static class WebMissionLaunch
                 return Results.StatusCode(503);
             try
             {
+                if(input.ModSelection!=null && !managedLauncher) return Results.BadRequest(new {error="This host does not support mod selection."});
                 var request = new MissionSelection.Launch(input.RequestId, id, "website:" + user);
                 return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher, postToDiscord:input.PostToDiscord,eventId:input.EventId,
-                    eventSnapshot:input.EventId is {} eventId ? (conn,tx)=>EventBriefings.LaunchSnapshot(http,eventId,id,input.RequestId,conn,tx):null) });
+                    modSelection:input.ModSelection,eventSnapshot:input.EventId is {} eventId ? (conn,tx)=>EventBriefings.LaunchSnapshot(http,eventId,id,input.RequestId,conn,tx):null) });
             }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException) { return Results.Conflict(); }
@@ -92,7 +98,7 @@ public static class WebMissionLaunch
                 activity=row.IsDBNull(8)?Array.Empty<string>():System.Text.Json.JsonSerializer.Deserialize<string[]>(row.GetString(8)),
                 serverUpdate=row.IsDBNull(11)?(System.Text.Json.JsonElement?)null:System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(row.GetString(11)),
                 startup=row.IsDBNull(12)?(System.Text.Json.JsonElement?)null:System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(row.GetString(12)),
-                detail=local && row.GetString(0)=="failed" && !row.IsDBNull(7)?row.GetString(7):null });
+                detail=local && row.GetString(0) is ("failed" or "completed") && !row.IsDBNull(7)?row.GetString(7):null });
         }).RequireAuthorization("mission-launch");
     }
 }

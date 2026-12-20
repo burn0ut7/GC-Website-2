@@ -113,6 +113,8 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     if (job.Manifest.GetProperty("metadata").TryGetProperty("world", out var world))
                         assignment["world"] = world;
                 }
+                assignment["modSelection"] = job.Manifest.TryGetProperty("modSelection",out var selection) && selection.ValueKind==JsonValueKind.Object
+                    ? selection : new {standard=!native, include=Array.Empty<string>(),exclude=new[]{MissionSelection.UnavailableLaunchAddon},optional=Array.Empty<string>()};
                 if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
                 {
                     if(binding.GetGuid()!=job.RequestId) throw new InvalidDataException("Invalid event briefing launch binding.");
@@ -173,6 +175,8 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     }
                     if (activity.Failure is { } reason) throw new InvalidDataException(reason);
                     if (received) return;
+                    if(exited && activity.ModIssue is {} issue)throw new InvalidDataException(issue);
+                    if(exited && activity.LastDownload is {} download)throw new InvalidDataException("Startup stopped during a Workshop download. Last active mod: "+download+". Check the host log or retry without that mod.");
                     if(desktopExited)throw new InvalidDataException("The desktop mission launcher exited before confirming startup. Check the launcher transcript on the game host.");
                     if (!recovering && !File.Exists(FileInRun("desktop-started")) &&
                         DateTime.UtcNow - started > TimeSpan.FromSeconds(30))
@@ -192,7 +196,12 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
             if(!scenario.Equals(receipt.RootElement.GetProperty("scenario").GetString(),StringComparison.OrdinalIgnoreCase) ||
                !receipt.RootElement.GetProperty("processId").TryGetInt32(out int pid) || pid<=0)
                 throw new InvalidDataException("GC Lobby returned a mismatched mission startup receipt.");
-            return new(job.ClaimId,"completed","GC Lobby confirmed mission startup.",hash,pid);
+            var summary="GC Lobby confirmed mission startup.";
+            if(activity.ModIssue is {} warning)summary+=" "+warning;
+            foreach(var (key,label) in new[]{("skipped","Optional mods unavailable"),("forced","Loaded as dependencies")})
+                if(receipt.RootElement.TryGetProperty(key,out var ids) && ids.GetArrayLength()>0)
+                    summary+=" "+label+": "+string.Join(", ",ids.Deserialize<string[]>()!)+".";
+            return new(job.ClaimId,"completed",summary[..Math.Min(summary.Length,2048)],hash,pid);
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception or JsonException or KeyNotFoundException)
         {

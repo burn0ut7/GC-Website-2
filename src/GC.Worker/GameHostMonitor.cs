@@ -30,13 +30,14 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                     sampledStart=started;
                 }
                 await using var command = database.CreateCommand("""
-                    INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players) VALUES(now(),$1,$2,$3)
+                    INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods) VALUES(now(),$1,$2,$3,$4)
                     ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                        process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players
+                        process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods
                     """);
                 command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
                 command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
                 command.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)capacity ?? DBNull.Value);
+                command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)ReadLaunchMods(@"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json") ?? DBNull.Value);
                 await command.ExecuteNonQueryAsync(token);
             }
             catch (Exception e) when (!token.IsCancellationRequested)
@@ -66,6 +67,27 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         return null;
+    }
+
+    internal static string? ReadLaunchMods(string path)
+    {
+        try
+        {
+            var file=new FileInfo(path);
+            if(!file.Exists || file.Length>2*1024*1024) return null;
+            using var stream=file.OpenRead();
+            using var doc=JsonDocument.Parse(stream);
+            var mods=new Dictionary<string,string>();
+            foreach(var mod in doc.RootElement.GetProperty("game").GetProperty("mods").EnumerateArray())
+            {
+                if(mod.GetProperty("modId").GetString() is not {Length:16} id || !id.All(Uri.IsHexDigit)) continue;
+                id=id.ToUpperInvariant();
+                mods[id]=mod.TryGetProperty("name",out var label) && label.GetString() is {Length:>0 and <=128} name ? name : id;
+            }
+            return JsonSerializer.Serialize(mods);
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
+        { return null; }
     }
 
     private static DateTime? ServerStart()

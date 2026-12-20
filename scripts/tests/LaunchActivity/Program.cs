@@ -48,6 +48,11 @@ try
     mods=Step("BACKEND : Addon Download started 1234567890abcdef - Next mod\nBACKEND : Belleau Wood: [==] 99%","Downloading");
     if(mods[0].GetProperty("name").GetString()!="Belleau Wood" || reader.Read()!=null)
         throw new Exception("Unstable progress");
+    Write("BACKEND (E): Addon download failed 1234567890abcdef private credentials\n");
+    var problem=reader.Read()!;
+    if(!problem.Contains("1234567890ABCDEF") || problem.Contains("private") || reader.Failure!=null)
+        throw new Exception("Optional download warning missing, fatal, or unsafe");
+    reader.Published(problem);
     for(int i=0;i<515;i++)Write($"BACKEND : Addon Download started 1234567890abcdef - Addon {i}\n");
     if(Step("BACKEND : Required addons are ready to use.","ModsReady").GetArrayLength()!=512)
         throw new Exception("Unbounded mod history");

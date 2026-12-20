@@ -4,9 +4,9 @@ namespace GC.Worker;
 
 internal static class LobbyLauncherInstall
 {
-    internal const string Revision = "c73aeefc371a508202ad5bc63bc44989cb12626e";
-    private const string Digest = "237457BB541080114846497ADE653F12F386191CFCA208E2810A9535BCED35E3";
-    private const string CheckoutDigest = "B2F2FAAF0A5B5775C55BC35E54CADD24E7C32F44FFD8CB9F1CD3CE6CE3F69F6D";
+    internal const string Revision = "97bfa5c32606c5ce17e93d618159295fde53f138";
+    private const string Digest = "D463F9650E25A7D7504C30B2DD85CD80FB37A7621F5B3FEB2A7080466BE54965";
+    private const string CheckoutDigest = "7E331B5C5FBEBB403FDAFFDE12AB5A3432A1363FFFCBDFB3380E5C5B86256120";
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
 
     internal static bool IsGameHost => Directory.Exists(Path.GetDirectoryName(LocalLobbyLauncher.Batch)) ||
@@ -63,22 +63,6 @@ internal static class LobbyLauncherInstall
             throw new InvalidDataException("Unexpected FPS argument in the pinned launcher.");
         script = script.Replace(originalCap, "'-maxFPS','120'");
         if (native) script = NativeBatch(script);
-        // GC headers and the host baseline can reintroduce mods omitted from the queue.
-        const string baseline = "$baseline = @($entries.Keys)";
-        if (!script.Contains(baseline, StringComparison.Ordinal))
-            throw new InvalidDataException("Unexpected mod list in the pinned launcher.");
-        script = script.Replace(baseline, $$"""
-            $excludedAddon = '{{GC.Infrastructure.MissionSelection.UnavailableLaunchAddon}}'
-            $entries.Remove($excludedAddon)
-            $required = @($required | Where-Object { $_ -ne $excludedAddon })
-            if ($versionPins) { $versionPins.Remove($excludedAddon) }
-            # Confirm-InstalledMission reads the GitHub header again after startup.
-            # Align this launch's copy with the plan, keeping the owner check intact.
-            if ($metadata.githubOwner -and $metadata.ownerId -eq $metadata.githubOwner) {
-                $metadata.requiredAddonIds = @($metadata.requiredAddonIds | Where-Object { $_ -ne $excludedAddon })
-            }
-            {{baseline}}
-            """);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
     }
 
@@ -112,9 +96,6 @@ internal static class LobbyLauncherInstall
             $nativeReadyPattern = '(?is)WORLD +: Entities load [^\r\n]*?' + $marker +
                 '.*?NETWORK +: Starting RPL server, listening on address .*?DEFAULT +: Entered online game state\.'
             """);
-        // A native mission owns its mod list. The host's GC pack can change
-        // game modes or conflict with third-party scripts.
-        ReplaceSection("foreach ($entry in $template.game.mods)", "$baseline = @($entries.Keys)", "");
         return script;
     }
 }

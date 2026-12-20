@@ -5,6 +5,11 @@ using Npgsql;
 using Discord;
 
 // Use a disposable, empty local database.
+var configFile=Path.GetTempFileName();
+try {
+    File.WriteAllText(configFile,"""{"game":{"password":"secret","mods":[{"modId":"abcdef0123456789","name":"Kit","extra":"secret"},{"modId":"bad"}]}}""");
+    if(GameHostMonitor.ReadLaunchMods(configFile)!="""{"ABCDEF0123456789":"Kit"}""")throw new Exception("Unsafe baseline projection");
+} finally { File.Delete(configFile); }
 var connection = new NpgsqlConnectionStringBuilder(args.Single());
 if (connection.Host!="127.0.0.1" || connection.Database!="gc_presence_test") throw new ArgumentException();
 await using var db=Database.Open(connection.ConnectionString);

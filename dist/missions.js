@@ -1,3 +1,4 @@
+import {launchEditor} from './launch-mods.mjs?v=1';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
@@ -335,7 +336,12 @@ const api = '/api/mission-launch/' + encodeURIComponent(missionId);
 const eventId=new URLSearchParams(location.search).get('event');
 const requestKey = 'mission-launch/' + missionId + (eventId?'/'+eventId:'');
 let requestId = null;
-let trackingLaunch = false;
+let trackingLaunch = false, readMods=null, loadGeneration=0;
+const launchNames=new Map();
+const describeLaunch=text=>text.replace(/\b[0-9A-F]{16}\b/gi,id=>{
+  const name=launchNames.get(id.toUpperCase());
+  return name && name!==id ? name+' ('+id+')' : id;
+});
 let resultPending = false;
 function trackLaunch(active) {
   trackingLaunch = active;
@@ -349,6 +355,7 @@ $('loadDialog').addEventListener('close', () => {
   }
 });
 function showLaunchProgress() {
+  $('launchMods').hidden=true;
   if($('launchLog').hidden || !$('launchLog').childElementCount) showLaunchSteps({status:'queued'});
   $('loadTitle').textContent = 'Mission launch';
   $('loadMessage').textContent = $('missionName').textContent;
@@ -601,7 +608,9 @@ async function monitor() {
       $('launchStatus').append(' · ',thread);
     }
     showLaunchSteps(report);
-    if(report.status==='failed') $('launchStatus').append(' - '+(report.detail || 'Check launcher.log on the game host.'));
+    if(report.status==='completed' && report.detail?.includes('startup. ')) $('launchStatus').append(' · '+describeLaunch(report.detail.slice(report.detail.indexOf('startup. ')+9)));
+    if(report.status==='running' && report.startup?.modIssue)$('launchStatus').append(' · '+describeLaunch(report.startup.modIssue));
+    if(report.status==='failed') $('launchStatus').append(' - '+(report.detail ? describeLaunch(report.detail) : 'Check launcher.log on the game host.'));
     if(report.discord==='failed') $('launchStatus').append(' - Could not post to the Discord AAR thread.');
     if(report.status==='queued' && Date.now()-Date.parse(report.queuedAt)>30000)
       $('launchStatus').textContent=access.local?'Waiting for the local website worker. Run Launch.cmd on the Reforger host to start it.':'Still waiting for the game host. Check that the GC Lobby worker is running.';
@@ -609,17 +618,34 @@ async function monitor() {
   } catch { $('launchStatus').textContent='Reconnecting to launch status…'; }
   if(requestId)setTimeout(monitor,3000);
 }
-$('loadMission').onclick=()=>{
+$('loadMission').onclick=async()=>{
   if(trackingLaunch || resultPending) { showLaunchProgress(); return; }
   const offline=access.configured===false;
-  $('loadTitle').textContent=offline?'Game host connection required':'Post to Discord';
+  $('loadTitle').textContent=offline?'Game host connection required':'Launch mission';
   $('loadMessage').textContent = offline ? 'The website has no GC Lobby launcher configured.' :
     `Launching ${$('missionName').textContent}`;
   $('dismissLoad').textContent=offline?'Close':'Cancel';
   $('launchStatus').textContent='';
   $('launchLog').hidden=true;
   $('confirmLoad').hidden=$('silentLoad').hidden=offline;
-  $('loadDialog').returnValue=''; $('loadDialog').showModal(); };
+  const generation=++loadGeneration;
+  readMods=null;
+  const panel=$('launchMods');
+  panel.hidden=offline;panel.textContent='Loading mod options…';
+  $('confirmLoad').disabled=$('silentLoad').disabled=true;
+  $('loadDialog').returnValue=''; $('loadDialog').showModal();
+  if(offline)return;
+  try{
+    const options=await get(api+'/mods');
+    if(generation!==loadGeneration)return;
+    for(const mod of options.mods)launchNames.set(mod.id,mod.name);
+    readMods=launchEditor(panel,options);
+  }catch(e){
+    if(generation!==loadGeneration)return;
+    panel.textContent='Mod options unavailable. Launch will use the mission defaults. '+e.message;
+  }
+  $('confirmLoad').disabled=$('silentLoad').disabled=false;
+};
 $('confirmLoad').onclick=()=>submitLaunch(true);
 $('silentLoad').onclick=()=>submitLaunch(false);
 async function submitLaunch(postToDiscord){
@@ -634,7 +660,8 @@ async function submitLaunch(postToDiscord){
     const {token}=await session.json();
     requestId ||= crypto.randomUUID();
     sessionStorage.setItem(requestKey,requestId);
-    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId,postToDiscord,eventId})});
+    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify({requestId,postToDiscord,eventId,modSelection:readMods?.()})});
+    if(!r.ok && r.status>=400 && r.status<500){sessionStorage.removeItem(requestKey);requestId=null;}
     if(!r.ok)throw Error(r.status===403?'Launch permission denied.':(await r.json().catch(()=>({}))).error || 'Could not request launch.');
     if(requestId)monitor();
   } catch(e){ $('launchStatus').textContent=e.message; trackLaunch(false); }

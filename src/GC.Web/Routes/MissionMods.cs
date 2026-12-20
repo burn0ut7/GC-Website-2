@@ -50,6 +50,41 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
     }
 
+    public async Task<IResult> LaunchOptions(NpgsqlDataSource db, Guid mission, CancellationToken ct)
+    {
+        await using var conn=await db.OpenConnectionAsync(ct);
+        await using var cmd=new NpgsqlCommand($"""
+            SELECT lower(repository)='global-conflicts-arma/gc-reforger-missions',
+                {MissionCatalog.AddonRootsSql},metadata->'repositoryFacts'->>'ownerId',
+                metadata->'repositoryFacts'->'terrain'->>'addonId', metadata->'repositoryFacts'->'packDependencies'
+            FROM gc.catalog_missions m WHERE id=$1 AND available
+            """,conn);
+        cmd.Parameters.AddWithValue(mission);
+        bool standard;
+        string[] roots, locked;
+        await using(var row=await cmd.ExecuteReaderAsync(ct))
+        {
+            if(!await row.ReadAsync(ct)) return Results.NotFound();
+            standard=row.GetBoolean(0);
+            roots=row.GetFieldValue<string[]>(1);
+            locked=LaunchMods.Protected(standard,row.IsDBNull(2)?null:row.GetString(2),row.IsDBNull(3)?null:row.GetString(3),
+                row.IsDBNull(4)?[]:JsonSerializer.Deserialize<string[]>(row.GetString(4))??[]);
+        }
+        var library=await LaunchMods.Library(conn,null,ct);
+        var baseline=await LaunchMods.Baseline(conn,null,ct);
+        var labels=LaunchMods.Packs.Values.SelectMany(pack=>pack.Mods).ToDictionary(x=>x.Key,x=>x.Value);
+        if(baseline!=null) foreach(var (id,name) in baseline) labels.TryAdd(id,name);
+        labels[MissionSelection.UnavailableLaunchAddon]="Prontos FN Minimi";
+        foreach(var mod in snapshot.Packs.Values.SelectMany(pack=>pack.Mods))
+            if(mod.Name!=mod.Id) labels.TryAdd(mod.Id,mod.Name);
+        var mods=library.Concat(roots).Concat(locked).Distinct().Select(id=>{
+            cache.TryGetValue(("mission-mod",id),out Release? release);
+            return new {id, name=labels.GetValueOrDefault(id,id), verified=release?.Complete,
+                dependencies=release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []};
+        }).ToArray();
+        return Results.Ok(new { standard, roots, locked, mods, baseline=baseline?.Keys, packs=LaunchMods.Packs, disabled=new[]{MissionSelection.UnavailableLaunchAddon} });
+    }
+
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
     {
         if (missions.Length is 0 or > 200) return Results.BadRequest();

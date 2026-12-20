@@ -195,6 +195,60 @@ foreach (var (id, expected) in new[] { (manualId, new[] { "1234567890ABCDEF" }),
 }
 await MissionCatalog.Browse(db, [], default);
 await MissionCatalog.Detail(db, manualId, default);
+await using(var host=db.CreateCommand("""INSERT INTO gc.game_host_status(checked_at,launch_mods) VALUES(now(),'{"ABCDEF0123456789":"Host gear"}') ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),launch_mods=excluded.launch_mods"""))
+    await host.ExecuteNonQueryAsync();
+var testBuilder=WebApplication.CreateBuilder();
+testBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+testBuilder.Logging.ClearProviders();
+testBuilder.Configuration["MissionLaunch:ServerId"]=MissionLaunchQueue.LocalLobby.ToString();
+testBuilder.Configuration["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N");
+testBuilder.Services.AddSingleton(db);
+testBuilder.Services.AddMemoryCache();
+testBuilder.Services.AddHttpClient();
+testBuilder.Services.AddAntiforgery();
+testBuilder.Services.AddSingleton(typeof(WebMissionLaunch).Assembly.GetType("GC.Web.MissionMods",true)!);
+testBuilder.Services.AddAuthorization(o=>o.AddPolicy("mission-launch",policy=>policy.RequireClaim("test","launch")));
+await using(var web=testBuilder.Build()){
+    web.Use(async (http,next)=>{
+        http.User=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim("test",http.Request.Headers["test"].ToString())],"fixture"));
+        await next();
+    });
+    web.UseAuthorization();
+    WebMissionLaunch.Map(web);
+    await web.StartAsync();
+    using var testHttp=new HttpClient{BaseAddress=new Uri(web.Urls.Single())};
+    var endpoint="/api/mission-launch/"+manualId+"/mods";
+    testHttp.DefaultRequestHeaders.Add("test","launch");
+    var options=await testHttp.GetFromJsonAsync<JsonElement>(endpoint);
+    if(options.GetProperty("standard").GetBoolean() || options.GetProperty("roots")[0].GetString()!="1234567890ABCDEF" ||
+        options.GetProperty("packs").GetProperty("prop").GetProperty("mods").GetProperty("BC87355FAD000001").GetString()!="Prop Hunt" ||
+        options.GetProperty("baseline")[0].GetString()!="ABCDEF0123456789") throw new Exception("Invalid mod choices");
+    await web.StopAsync();
+}
+var customRequest=new MissionSelection.Launch(Guid.NewGuid(),manualId,"fixture");
+var selection=new LaunchMods(true,["BC87355FAD000001","66FD25011BDDFB61"],["ABCDEF0123456789"],["66FD25011BDDFB61"]);
+await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,customRequest,default,true,modSelection:selection);
+await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,customRequest,default,true,modSelection:selection);
+try {
+    await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,customRequest,default,true,modSelection:selection with {Standard=false});
+    throw new Exception("Replayed request changed mods");
+} catch(InvalidOperationException e) when(e.Message=="Request identity conflict") {}
+await using(var check=db.CreateCommand("SELECT manifest->'modSelection' FROM gc.mission_launch_requests WHERE request_id=$1")){
+    check.Parameters.AddWithValue(customRequest.RequestId);
+    var choice=JsonSerializer.Deserialize<JsonElement>((string)(await check.ExecuteScalarAsync())!);
+    if(!choice.GetProperty("standard").GetBoolean() || choice.GetProperty("include").GetArrayLength()!=2 ||
+        choice.GetProperty("optional")[0].GetString()!="66FD25011BDDFB61" || choice.GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
+        throw new Exception("Selection did not survive queue serialization");
+}
+foreach(var bad in new[]{selection with {Include=["not-a-guid"]},selection with {Exclude=["BC87355FAD000001"]},
+    selection with {Exclude=["6579047172DCEBB4"]},selection with {Optional=["FF00000000000000"]}}){
+    try{
+        await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid(),Guid.Parse("16f0f387-1caf-4591-a22b-c176a53e2747"),"fixture"),default,true,modSelection:bad);
+        throw new Exception("Invalid override accepted");
+    }catch(ArgumentException){}
+}
+Console.WriteLine("Launch mod selection and retry checks passed.");
 Console.WriteLine("Manual entry validation, catalog reads, training and third-party launch plans passed.");
 
 sealed class TestClock : TimeProvider

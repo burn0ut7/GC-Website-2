@@ -91,7 +91,7 @@ public static class MissionSelection
     }
 
     public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false, bool? postToDiscord=null,Guid? eventId=null,
-        Func<NpgsqlConnection,NpgsqlTransaction,Task<string>>? eventSnapshot=null)
+        Func<NpgsqlConnection,NpgsqlTransaction,Task<string>>? eventSnapshot=null, LaunchMods? modSelection=null)
     {
         if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
@@ -101,13 +101,14 @@ public static class MissionSelection
         // Serialize this server's queue and retries without cancelling an execution already claimed by a worker.
         await using (var gate = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", connection, transaction))
         { gate.Parameters.AddWithValue(server.ToString()); await gate.ExecuteNonQueryAsync(ct); }
-        await using (var prior = new NpgsqlCommand("SELECT server_id,catalog_id,requester_identity,status,briefing_snapshot->>'eventId' FROM gc.mission_launch_requests WHERE request_id=$1", connection, transaction))
+        await using (var prior = new NpgsqlCommand("SELECT server_id,catalog_id,requester_identity,status,briefing_snapshot->>'eventId',manifest->'requestedMods' FROM gc.mission_launch_requests WHERE request_id=$1", connection, transaction))
         {
             prior.Parameters.AddWithValue(request.RequestId);
             await using var previous = await prior.ExecuteReaderAsync(ct);
             if (await previous.ReadAsync(ct))
             {
-                if (previous.GetGuid(0) != server || previous.GetGuid(1) != request.MissionId || previous.GetString(2) != request.RequesterIdentity ||
+                var priorMods=previous.IsDBNull(5)?null:JsonSerializer.Deserialize<LaunchMods>(previous.GetString(5));
+                if (JsonSerializer.Serialize(priorMods)!=JsonSerializer.Serialize(modSelection) || previous.GetGuid(0) != server || previous.GetGuid(1) != request.MissionId || previous.GetString(2) != request.RequesterIdentity ||
                     (previous.IsDBNull(4)?null:previous.GetString(4))!=eventId?.ToString())
                     throw new InvalidOperationException("Request identity conflict");
                 return previous.GetString(3);
@@ -171,7 +172,11 @@ public static class MissionSelection
         }
         if (addons.Length > 128 || addons.Any(x => x is null || x.Length != 16 || !x.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid addon metadata");
+        var gc=repository.Equals(MissionVoting.LocalRepository,StringComparison.OrdinalIgnoreCase);
+        var locked=LaunchMods.Protected(gc,owner,terrainAddon,dependencies);
+        var selection=modSelection?.Resolve(addons,locked,await LaunchMods.Library(connection,transaction,ct));
         var manifest = JsonSerializer.Serialize(new {
+            requestedMods=modSelection, modSelection=selection,
             scenario, requiredAddonIds = addons.Select(x => x.ToUpperInvariant()).Except([UnavailableLaunchAddon]).ToArray(),
             dependencyResolution = parsed.RootElement.TryGetProperty("generated", out var generated) && generated.TryGetProperty("resourceCoverage", out var coverage)
                 ? coverage.GetString() : "declared-only", metadata = parsed.RootElement,

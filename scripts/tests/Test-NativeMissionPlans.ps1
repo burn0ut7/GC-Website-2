@@ -22,8 +22,9 @@ foreach ($native in @($false, $true)) {
             ownerId='623555110E2B2CA0'; githubOwner='623555110E2B2CA0'
             requiredAddonIds=@($excluded,'6579047172DCEBB4'); requiredAddonVersions=@("$excluded=1.0.5")
         } | ConvertTo-Json | Set-Content "$dir/header.json"
+        @{scenario='{1234567890ABCDEF}Missions/Test.conf';modSelection=@{standard=$true;exclude=@($excluded);include=@();optional=@()}} | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
         $plan = & {
-            . "$dir/plan.ps1" -Mission "$dir/header.json" -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+            . "$dir/plan.ps1" -Mission "$dir/header.json" -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
             $actual = @($metadata.ownerId,'62D55563549DA97C','6579047172DCEBB4')
             Confirm-InstalledMission $metadata $null $resource $actual
             foreach ($missing in @($metadata.ownerId,'6579047172DCEBB4')) {
@@ -46,10 +47,18 @@ foreach ($job in @(
     @{scenario='{1234567890ABCDEF}Missions/Vanilla.conf';requiredAddonIds=@()}
 )) {
     $assignment = $job.Clone()
+    $assignment.modSelection=@{standard=$false;exclude=@($excluded);include=@();optional=@()}
     if ($job.requiredAddonIds.Count) { $assignment.requiredAddonIds += $excluded }
     $assignment | ConvertTo-Json | Set-Content "$dir/assignment.json"
     $plan = & "$dir/plan.ps1" -Mission $job.scenario -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
     if ($plan.scenario -ne $job.scenario -or $plan.world -ne $job.world -or ($plan.mods.modId -join ',') -ne ($job.requiredAddonIds -join ',')) {
         throw "Unexpected launch plan for $($job.scenario)"
     }
+}
+
+$assignment.modSelection=@{standard=$true;exclude=@($excluded);include=@('BC87355FAD000001','66FD25011BDDFB61');optional=@('66FD25011BDDFB61')}
+$assignment | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
+$plan = & "$dir/plan.ps1" -Mission $job.scenario -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+if (($plan.mods.modId -join ',') -ne '62D55563549DA97C,BC87355FAD000001,66FD25011BDDFB61' -or $plan.mods[2].required -ne $false) {
+    throw 'Native mission could not combine standard, Prop Hunt and optional World War II mods'
 }

@@ -270,3 +270,25 @@
 #importMission input[type=file]{font-size:14px;padding:8px}
 #importError{color:#ffb4a9}
 @media(max-width:580px){.mission-actions{justify-content:flex-start}}
+
+#loadDialog:has(#launchMods:not([hidden])){width:min(44rem,94vw)}
+#launchMods:not([hidden]){display:grid;gap:.75rem;margin:1rem 0}
+#launchMods small{display:block;color:var(--muted);line-height:1.4}
+.launch-packs,.launch-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:space-between}
+.launch-packs button{flex:1 1 auto}
+#launchMods button[aria-pressed=true]{background:var(--accent);color:#202319;border-color:var(--accent)}
+#launchMods button[aria-pressed=true]::before{content:'✓  '}
+#launchMods :is(input,select,button){font:inherit;font-size:.88rem;border:1px solid var(--line);border-radius:5px;padding:.5rem .65rem;background:var(--panel);color:var(--ink)}
+#launchMods input[type=checkbox]{accent-color:var(--accent)}
+#launchMods details>div{margin-top:.6rem}
+#launchMods summary{cursor:pointer;color:var(--accent)}
+#launchMods input:is([type=search],[type=text]){flex:1 1 12rem;min-width:0}
+.launch-list{max-height:34dvh;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
+.launch-list>div{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.6rem .25rem}
+.launch-list>div+div{border-top:1px solid var(--line)}
+.launch-list a{font-weight:600;overflow-wrap:anywhere}
+.launch-list small{font-size:.77rem;overflow-wrap:anywhere}
+.launch-list [data-mode=off] a,.launch-list [data-mode=absent] a{color:var(--muted)}
+.launch-list select:disabled{opacity:.7}
+.launch-warning{background:#df9f3014;border-left:3px solid #df9f30;padding:.65rem .85rem;color:#efca8b;font-size:.9rem;line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:520px){#loadDialog:has(#launchMods:not([hidden])){padding:14px}.launch-list{max-height:29dvh}}

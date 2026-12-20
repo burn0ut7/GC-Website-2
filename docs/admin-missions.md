@@ -60,3 +60,29 @@ The shared-host setup requires no pairing key or separate GC Lobby listener. Exi
 4. Sign in with the configured Discord launch role, open a mission, choose **Load mission**, and confirm. **Queued** means the request is waiting for the worker. **Mission loaded** means the launcher acknowledged startup. If startup fails, the worker's private state directory contains the launch log.
 
 For GC Missions the launcher combines the GitHub Dev header's requirements with the server template's mod list and leaves Workshop versions unpinned. Reforger checks for updates, downloads missing or outdated addons, and mounts the native dependencies. For other repositories use GC Lobby's mission-specific profiles. The website supplies the selected scenario, verified world path when available, and known required addons, including the terrain. The game host owns its executable, settings, published addons and startup verification.
+
+## Website launch packs
+
+Open a mission and choose **Load mission**. The controls apply to this request only.
+Standard GC includes the host baseline, GC Core Dev and Lobby Dev. Native missions
+start without that baseline. Prop Hunt adds the Prop Hunt project. World War II
+uses Operation Fubar WW2 factions, which replaces the default US and USSR factions.
+Combining packs does not convert the selected scenario into a different game mode.
+Use **My packs** to save up to twelve collections of editable mods in this browser.
+
+Search by name or Workshop ID. All mods includes listed mission roots, host baseline
+entries and built-in packs. On requests a mod explicitly. Optional lets Reforger
+continue when the download fails. Off removes that launch root, including an
+entry from the server template. A retained parent can still require it. Required
+marks known infrastructure. Manual scenarios may lack ownership information.
+
+**Allow missing mission mods** defaults on for GC missions and off for native
+missions. Individual settings override it. A missing asset can leave a loadout
+incomplete. Use admin tools to supply replacements. A missing terrain or a script
+compile error can still prevent startup. If a mod downloaded but breaks startup,
+check the reported ID, set that mod to Off and launch again.
+
+Migration 047 adds the sanitized baseline to game host status. The worker reads
+only mod IDs and labels for this feed. Hosts running a separate managed Python
+worker need the GC Lobby launcher and worker from 97bfa5c3 or later. The local
+website worker downloads and verifies its pinned launcher automatically.

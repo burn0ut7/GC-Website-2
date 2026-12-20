@@ -12,7 +12,7 @@ function node(tag,text){
   }};
 }
 const $=id=>nodes[id]??=node(id,'');
-const ctx=vm.createContext({$,node,requestId:'x',api:'mock',access:{local:true},sessionStorage:{removeItem(){}},trackLaunch(){},setTimeout(){},requestKey:'key',fetch:async()=>({ok:true,json:async()=>ctx.report})});
+const ctx=vm.createContext({$,node,describeLaunch:s=>s,requestId:'x',api:'mock',access:{local:true},sessionStorage:{removeItem(){}},trackLaunch(){},setTimeout(){},requestKey:'key',fetch:async()=>({ok:true,json:async()=>ctx.report})});
 vm.runInContext(js.slice(js.indexOf('const states={queued:'),js.indexOf("$('loadMission').onclick=")),ctx);
 const rows=$('launchLog').children;
 const row=key=>rows.find(item=>item.dataset.key===key);
