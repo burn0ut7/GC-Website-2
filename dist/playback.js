@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=continuity-1";
+} from "./playback-model.mjs?v=tracers-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -1459,12 +1459,16 @@ function paintRecordingAtClock() {
         ctx.fill();
         continue;
       }
+      ctx.save();
+      ctx.globalAlpha *= ray.opacity;
       ctx.strokeStyle = "#ff3030";
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(...from);
       ctx.lineTo(...to);
       ctx.stroke();
+      ctx.restore();
     }
   if (checked("explosions"))
     drawExplosions(ctx, model.explosions, clock, screen, view.scale);

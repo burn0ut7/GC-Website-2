@@ -435,8 +435,9 @@ export function actorNameAt(model, actor, time) {
 export function shotAt(shot, time, ttl = 3000) {
   const r = shot.shot,
     d = r.data;
-  if (r.timeMs > time || time - shot.lastTime > ttl) return null;
+  if (r.timeMs > time) return null;
   if (r.type === "grenade") {
+    if (time - shot.lastTime > ttl) return null;
     const last = shot.points.findLast(
       (p) => p.timeMs <= time && (p.type === "projectile-sample" || p.type === "impact" || p.type === "detonation"),
     );
@@ -445,41 +446,49 @@ export function shotAt(shot, time, ttl = 3000) {
     return { from: last.data.position, to: last.data.position, confirmed: contact,
       evidence: contact ? "Recorded grenade contact" : "Sampled grenade position", actor: d.entity };
   }
-  // Look ahead within this projectile only. Activity and damage still use event time.
+  // Skip expired shots before scanning contacts on every frame.
+  if (time - r.timeMs > 700 * shot.points.length + 150) return null;
+  // The display clock belongs to the tracer only. Damage and activity retain
+  // their recorded times even when contact callbacks are batched or delayed.
   const contacts = shot.points.filter(p => p.type === "impact" || p.type === "detonation");
   const hits = contacts.length ? contacts : shot.points.filter(
     p => p.type === "damage" && p.data.position?.some(v => v !== 0),
   );
+  const speed = d.velocity && Math.hypot(...d.velocity);
+  let age = time - r.timeMs, from = d.origin;
   if (!hits.length) {
-    // Unlinked shots only get a brief initial direction cue, never a guessed landing.
-    const age = time - r.timeMs;
-    if (age > 150 || !d.velocity) return null;
-    const speed = Math.hypot(...d.velocity);
-    if (!speed) return null;
-    const seconds = Math.min(age / 1000, 60 / speed);
-    return {
-      from: d.origin,
-      to: d.origin.map((v, i) => v + d.velocity[i] * seconds),
-      confirmed: false, evidence: "Initial direction only · landing unknown", actor: d.entity,
-    };
+    if (!speed || age >= 150) return null;
+    const seconds = Math.min(0.15, 60 / speed);
+    const to = from.map((v, i) => v + d.velocity[i] * seconds);
+    return tracerSegment(from, to, age, seconds * 1000, d.entity);
   }
 
-  // Keep the completed segment on the contact frame, then start the next leg.
-  let index = hits.findIndex(p => p.timeMs >= time);
-  if (index < 0) index = hits.length - 1;
-  const hit = hits[index], previous = hits[index - 1];
-  const from = previous?.data.position ?? d.origin;
-  const start = Math.max(r.timeMs, previous?.timeMs ?? r.timeMs);
-  const end = Math.max(start, hit.timeMs);
-  if (time - end > ttl) return null;
-  const progress = time >= end ? 1 : (time - start) / (end - start);
+  for (const hit of hits) {
+    const to = hit.data.position;
+    const distance = Math.hypot(to[0] - from[0], to[2] - from[2]);
+    // Make even same-frame contacts visible, with a bounded flight per leg.
+    const duration = Math.max(100, Math.min(700, distance * 1000 / (speed || 800)));
+    if (age <= duration || hit === hits.at(-1))
+      return tracerSegment(from, to, age, duration, d.entity, hit);
+    age -= duration;
+    from = to;
+  }
+}
+
+function tracerSegment(from, to, age, duration, actor, hit) {
+  const fadeMs = 60;
+  if (age >= duration + fadeMs) return null;
+  const head = Math.min(age, duration);
+  const point = ms => from.map((v, i) => v + (to[i] - v) * (ms / duration));
   return {
-    from,
-    to: from.map((v, i) => v + (hit.data.position[i] - v) * progress),
-    confirmed: progress === 1 && hit.type !== "damage",
-    evidence: progress < 1 ? "Interpolated flight" :
+    from: point(Math.max(0, head - 40)),
+    to: head === duration ? to : point(head),
+    opacity: 1 - (age - head) / fadeMs,
+    confirmed: !!hit && age >= duration && hit.type !== "damage",
+    evidence: !hit ? "Initial direction only · landing unknown" :
+      age < duration ? "Interpolated flight" :
       hit.type === "damage" ? "Recorded damage point" : "Recorded contact",
-    actor: d.entity,
+    actor,
   };
 }
 export function eventActors(row, model) {
