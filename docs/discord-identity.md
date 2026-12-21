@@ -240,7 +240,9 @@ not produce a winner.
 
 Run GC site operations with `setup-polls` to register both guild commands and
 allow Developers to view the polls channel, read history, send messages,
-create polls, attach files, embed links and use application commands there.
+create polls, attach files, embed links, mention @Voter and use application commands there.
+Discord groups role mentions with @everyone and @here. This grant applies only
+to Developers in the polls channel and leaves Voter eligibility unchanged.
 Use `check-polls` to verify without edits. Both try counting a recent readable
 poll without posting results. A null answers field means none was available.
 

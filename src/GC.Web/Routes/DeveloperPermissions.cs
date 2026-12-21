@@ -11,7 +11,7 @@ internal static class DeveloperPermissions
 {
     const ulong ManageRoles = 1UL << 28, Administrator = 1UL << 3;
     const ulong Announce = (1UL << 10) | (1UL << 11);
-    internal const ulong PollAccess = Announce | (ulong)(ChannelPermission.ReadMessageHistory
+    internal const ulong PollAccess = Announce | MentionAllRoles | (ulong)(ChannelPermission.ReadMessageHistory
         | ChannelPermission.UseApplicationCommands | ChannelPermission.SendPolls
         | ChannelPermission.AttachFiles | ChannelPermission.EmbedLinks);
     // Discord groups all-role mentions with @everyone and @here. Channel only.
@@ -110,6 +110,7 @@ internal static class DeveloperPermissions
         catch (DiscordPolls.PollError e) { error=e.Message; }
         catch (Exception e) { error=e.GetType().Name; }
         return Results.Ok(new {channel=room.Name,developerAccess,preserved,registered,answers,error,
+            mentionAllRoles=(effective & MentionAllRoles)!=0,
             attachFiles=(effective & (ulong)ChannelPermission.AttachFiles)!=0,
             embedLinks=(effective & (ulong)ChannelPermission.EmbedLinks)!=0,
             roleMatches=guild.Roles.Where(r=>Regex.IsMatch(r.Name,@"^(admin|game moderator|arma gm|member|voter)s?$",RegexOptions.IgnoreCase))

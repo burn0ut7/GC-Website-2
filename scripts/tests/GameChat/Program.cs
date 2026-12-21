@@ -10,7 +10,7 @@ if (args is ["--warnings",var port,var archive])
 
 WarningTests.CheckMentions();
 foreach (var permission in new[]{Discord.ChannelPermission.SendPolls, Discord.ChannelPermission.AttachFiles,
-    Discord.ChannelPermission.EmbedLinks})
+    Discord.ChannelPermission.EmbedLinks, Discord.ChannelPermission.MentionEveryone})
 {
     var channel=JsonSerializer.SerializeToElement(new {permission_overwrites=new[] {
         new {type=0,id=Guild.ToString(),deny=((ulong)permission).ToString(),allow="0"}
