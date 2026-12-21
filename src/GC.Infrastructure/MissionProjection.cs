@@ -100,7 +100,9 @@ public static class MissionProjection
                             CASE WHEN $12 THEN now() END, CASE WHEN $12 THEN now() END)
                         ON CONFLICT DO NOTHING
                         """,$"game/{work.Server}/{batch.Id}/{sequence}",started,seconds,actor,action,target,outcome,entry.GetRawText(),Field("adminSummary"),work.Server,batch.Id,
-                        work.FromGameServer && action=="player-warn" && outcome=="Warning dispatched.");
+                        work.FromGameServer && ((action=="player-warn" && outcome=="Warning dispatched.") ||
+                            (action=="player-kick" && outcome=="dispatched-player-kick") ||
+                            (action=="player-ban" && outcome.StartsWith("applied apiCode=",StringComparison.Ordinal))));
                     await post.ExecuteNonQueryAsync(token);
                 }
             }

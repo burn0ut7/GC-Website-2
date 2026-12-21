@@ -49,17 +49,17 @@ internal static class WarningTests
         }
         await Seed(gm,"76561198000000001","111");
         await Seed(voted,"76561198000000002","222");
-        async Task Project(Guid actor,Guid target,bool trusted=true,string result="Warning dispatched.")
+        async Task Project(Guid actor,Guid target,bool trusted=true,string result="Warning dispatched.",string[]? actions=null)
         {
             var sessionId=Guid.NewGuid();
             var bytes=JsonSerializer.SerializeToUtf8Bytes(new {
                 kind="sessionEvents",schemaVersion=1,sessionId,world="Arland",
                 startedAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),revision=0,closed=false,droppedRecords=0,
-                events=new[]{new {sequence=1,sessionSeconds=0,type="admin",actor,actorName="Shared",target,targetName="Player",
+                events=(actions ?? ["player-warn | Stop | @everyone | "+result]).Select((detail,i)=>new {sequence=i+1,sessionSeconds=0,type="admin",actor,actorName="Shared",target,targetName="Player",
                     actorKind="player",targetKind="player",actorFaction="",targetFaction="",actorPrefab="",targetPrefab="",
                     actorEntity="",targetEntity="",actorPosition=Array.Empty<int>(),targetPosition=Array.Empty<int>(),
-                    weapon="",projectile="",magazine="",detail="player-warn | Stop | @everyone | "+result,
-                    reportedDamage=0,damageType=-1,relation=0,distanceMetres=-1,deathCause="",creditSource="",damageEventSequence=0}}
+                    weapon="",projectile="",magazine="",detail,
+                    reportedDamage=0,damageType=-1,relation=0,distanceMetres=-1,deathCause="",creditSource="",damageEventSequence=0})
             });
             Check(await Intake.Receive(db,archive,server,"session",sessionId,0,bytes,default,trusted),"receipt");
             Check(await MissionProjection.ProjectNext(db,archive,default),"projection");
@@ -104,5 +104,30 @@ internal static class WarningTests
         await Project(Guid.NewGuid(),gm);
         Check(await Deliver() && checks==4 && sent==1,"unlinked admin");
         Console.WriteLine("Warning delivery passed for GM, voted admin, revoked role, unavailable roles, unknown actor, import, rejection and duplicate.");
+        string context=$"player=5 identity={gm} duration=0 page=0 reason=Grief | @everyone name=Player expiresAt=0 requestId=2";
+        string kick=$"player-kick | {context} | dispatched-player-kick";
+        string ban=$"player-ban | operation=3 actorIdentity={voted} identity={gm} request=2 | applied apiCode=0 currentAdmin=1";
+        var delivered=new List<GameWarnings.Automatic>();
+        Task<bool> Next()=>GameWarnings.DeliverAutomatic(db,(entry,_)=>{
+            delivered.Add(entry);
+            return Task.FromResult<string?>("888");
+        },default);
+        await Project(voted,gm,false,actions:[kick,ban]);
+        await Project(voted,gm,actions:[$"player-kick | {context} | rejected-stale-player",
+            $"player-ban | {context} | pending-ban-operation=1",ban.Replace("applied","failed-ban-service"),
+            ban.Replace("player-ban","player-unban")]);
+        Check(!await Next(),"No imported, rejected, pending, failed or unban notice");
+        await Project(voted,gm,actions:[kick,$"player-ban | {context} | pending-ban-operation=3",ban]);
+        Check(await Next() && await Next() && !await Next() && delivered.Count==2,"one delivery per action");
+        Check(delivered.Count(n=>n.Ban)==1,"ban must not warn");
+        foreach(var item in delivered)
+        {
+            var body=JsonSerializer.SerializeToElement(item.Message());
+            string text=body.GetProperty("content").GetString()!;
+            Check(text.Contains(gm.ToString()) && text.Contains("Grief") && !text.Contains("@everyone") &&
+                body.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0,"identity and safe reason");
+            Check(item.Ban==text.Contains("Permanent") && item.Ban!=text.Contains("Player warning"),"route content");
+        }
+        Console.WriteLine("Automatic kick warnings and confirmed ban threads passed.");
     }
 }

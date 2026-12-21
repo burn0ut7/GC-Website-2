@@ -8,7 +8,7 @@ namespace GC.Web;
 
 // Separate delivery receipt so the general audit log and in-game moderation
 // continue independently of Discord warning permissions.
-internal sealed class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gateway,
+internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gateway,
     DiscordDeveloperAccess discord, IConfiguration config, IHttpClientFactory clients, ILogger<GameWarnings> logger) : BackgroundService
 {
     internal sealed record Notice(Guid Id,Guid Server,Guid Sender,Guid Recipient,string SenderName,
@@ -51,13 +51,13 @@ internal sealed class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gatew
         await using var query=db.CreateCommand("""
             SELECT count(*) FILTER(WHERE warning_due IS NOT NULL),count(warning_message_id),
                 EXISTS(SELECT FROM gc.game_identity_observations WHERE from_game_server)
-            FROM gc.admin_action_posts WHERE warning_queued_at IS NOT NULL
+            FROM gc.admin_action_posts WHERE warning_queued_at IS NOT NULL AND action='player-warn'
             """);
         await using var row=await query.ExecuteReaderAsync(ct);
         await row.ReadAsync(ct);
         return new {channel=channel?.Name,channelId=channel?.Id.ToString(),armaGm=gm!=null,
             canPost=channel!=null && CanPost(channel),pending=row.GetInt64(0),posted=row.GetInt64(1),
-            gmConfirmed,nonGmExcluded,serverIdentities=row.GetBoolean(2),
+            gmConfirmed,nonGmExcluded,serverIdentities=row.GetBoolean(2),automatic=await AutomaticStatus(ct),
             candidates=Guild?.TextChannels.Where(c=>c.Name.Contains("warn",StringComparison.OrdinalIgnoreCase))
                 .Select(c=>new {c.Name,id=c.Id.ToString()}).ToArray()};
     }
@@ -68,6 +68,7 @@ internal sealed class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gatew
         {
             try
             {
+                var automatic=Guild!=null && await DeliverAutomatic(db,PostAutomatic,ct,logger);
                 if (Room() is {} room && CanPost(room) && GmRole() is {} role &&
                     await Deliver(db,role,discord.ReadRoles,async (notice,subject,recipient,token)=>{
                         if (Room()?.Id!=room.Id || GmRole()!=role || !CanPost(room)) return null;
@@ -77,6 +78,7 @@ internal sealed class GameWarnings(NpgsqlDataSource db, DiscordRoleGateway gatew
                         if (!response.IsSuccessStatusCode) return null;
                         return (await response.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("id").GetString();
                     },ct)) continue;
+                if (automatic) continue;
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
