@@ -239,7 +239,7 @@ Multi-select ballots count once per selected answer. Ties and zero scores do
 not produce a winner.
 
 Run GC site operations with `setup-polls` to register both guild commands and
-grant Developer view, history, send and application command access to polls.
+grant Developer view, history, send, poll creation and application command access to the polls channel.
 Use `check-polls` to verify without edits. Both try counting a recent readable
 poll without posting results. A null answers field means none was available.
 

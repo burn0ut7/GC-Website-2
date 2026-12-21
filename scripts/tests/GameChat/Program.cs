@@ -9,6 +9,15 @@ if (args is ["--warnings",var port,var archive])
 }
 
 WarningTests.CheckMentions();
+{
+    const ulong sendPolls=(ulong)Discord.ChannelPermission.SendPolls;
+    var channel=JsonSerializer.SerializeToElement(new {permission_overwrites=new[] {
+        new {type=0,id=Guild.ToString(),deny=sendPolls.ToString(),allow="0"}
+    }});
+    var effective=DeveloperPermissions.ChannelPermissions(DeveloperPermissions.PollAccess,channel,"123");
+    if ((DeveloperPermissions.PollAccess & ~effective)!=sendPolls)
+        throw new Exception("Developer poll setup must detect missing Create Polls access");
+}
 var useCommands=(ulong)Discord.ChannelPermission.UseApplicationCommands;
 foreach (var grant in new[]{false,true})
 {

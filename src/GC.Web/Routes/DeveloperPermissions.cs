@@ -11,6 +11,8 @@ internal static class DeveloperPermissions
 {
     const ulong ManageRoles = 1UL << 28, Administrator = 1UL << 3;
     const ulong Announce = (1UL << 10) | (1UL << 11);
+    internal const ulong PollAccess = Announce | (ulong)(ChannelPermission.ReadMessageHistory
+        | ChannelPermission.UseApplicationCommands | ChannelPermission.SendPolls);
     // Discord groups all-role mentions with @everyone and @here. Channel only.
     const ulong MentionAllRoles = 1UL << 17;
     const string Guild = "635885194288562206";
@@ -56,9 +58,8 @@ internal static class DeveloperPermissions
         var path=$"channels/{room.Id}";
         var before=await client.GetFromJsonAsync<JsonElement>(path,ct);
         var rule=Override(before,id);
-        const ulong access=Announce | (1UL<<16) | (1UL<<31);
         var baseline=role.Permissions.RawValue | guild.EveryoneRole.Permissions.RawValue;
-        var missing=access & ~ChannelPermissions(baseline,before,id);
+        var missing=PollAccess & ~ChannelPermissions(baseline,before,id);
         if (HttpMethods.IsPost(http.Request.Method))
         {
             if (missing!=0)
@@ -73,7 +74,7 @@ internal static class DeveloperPermissions
         var after=Override(live,id);
         var preserved=(Bits(after,"allow") & ~missing)==(Bits(rule,"allow") & ~missing)
             && (Bits(after,"deny") & ~missing)==(Bits(rule,"deny") & ~missing);
-        var developerAccess=(ChannelPermissions(baseline,live,id)&access)==access;
+        var developerAccess=(ChannelPermissions(baseline,live,id)&PollAccess)==PollAccess;
         var commands=await guild.GetApplicationCommandsAsync();
         var registered=commands.Any(c=>c.Name=="count") && commands.Any(c=>c.Name==DiscordPolls.Action);
         var db=services.GetRequiredService<Npgsql.NpgsqlDataSource>();
