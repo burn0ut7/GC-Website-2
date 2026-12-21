@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bankMask, softenBanks, tintWater } from "../../dist/playback-water.mjs";
+import { bankColors, bankMask, softenBanks, tintWater } from "../../dist/playback-water.mjs";
 
 test("packaged depth stops stay blue and become darker with depth", () => {
   let previous = 256;
@@ -17,23 +17,27 @@ test("packaged depth stops stay blue and become darker with depth", () => {
   }
 });
 
-test("a faint creek gains coverage without filling transparent terrain", () => {
-  const pixels = new Uint8ClampedArray([255,255,255,0, 172,226,235,27]);
+test("a faint creek has a short antialiased edge and no outer haze", () => {
+  const pixels = new Uint8ClampedArray([0, 4, 10, 16, 27].flatMap(a => [172,226,235,a]));
   tintWater(pixels);
-  assert.deepEqual([...pixels.slice(0,4)], [255,255,255,0]);
-  assert.deepEqual([...pixels.slice(4,7)], [105,153,170]);
-  assert.ok(pixels[7] > 100 && pixels[7] < 255);
+  assert.deepEqual([...pixels.filter((_,i) => i % 4 === 3)], [0,0,128,255,255]);
+  assert.deepEqual([...pixels.slice(-4)], [105,153,170,255]);
 });
 
-test("paper fringes are removed across strip boundaries at twice the water resolution", () => {
-  const banks = bankMask(64,64);
-  const stream = new Uint8ClampedArray(64*4);
+test("paper banks inherit local terrain across strips without changing distant land", () => {
+  const banks = bankMask(256,256);
+  const stream = new Uint8ClampedArray(256*4);
   stream.set([172,226,235,33],4);
   tintWater(stream,banks,31);
-  const row = new Uint8ClampedArray(128*4).fill(255);
-  row.set([61,70,44,255],4);
-  softenBanks(row,banks,128,128,64);
-  assert.deepEqual([...row.slice(0,4)], [68,79,62,255]);
-  assert.deepEqual([...row.slice(4,8)], [61,70,44,255]);
-  assert.deepEqual([...row.slice(-4)], [255,255,255,255]);
+  for (const color of [[61,70,44,255],[156,143,114,255]]) {
+    const terrain = new Uint8ClampedArray(256*4);
+    for (let i=0; i<terrain.length; i+=4) terrain.set(color,i);
+    const ground = bankColors(banks,terrain);
+    const pixels = new Uint8ClampedArray(terrain.length).fill(255);
+    pixels.set([40,45,31,255],4);
+    softenBanks(pixels,ground);
+    assert.deepEqual([...pixels.slice(0,4)],color);
+    assert.deepEqual([...pixels.slice(4,8)],[40,45,31,255]);
+    assert.deepEqual([...pixels.slice(-4)],[255,255,255,255]);
+  }
 });

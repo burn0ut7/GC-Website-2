@@ -1,4 +1,4 @@
-import { bankMask, prepareWaterLayer } from "./playback-water.mjs";
+import { bankMask, prepareWaterLayer } from "./playback-water.mjs?v=water-2";
 import { landmarkMinimumScale } from "./playback-symbol-visibility.mjs";
 import { recordingCalendar } from "./playback-calendar.mjs";
 import { combatCheckpoints } from "./playback-checkpoints.mjs";
