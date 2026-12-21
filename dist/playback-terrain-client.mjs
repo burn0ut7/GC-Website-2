@@ -145,7 +145,7 @@ class LegacyTerrainRenderer {
     if(this.vectors){options.terrainRoads=false;options.terrainBuildings=false;options.terrainPower=false;options.directRasters=true;}
     const optionsKey = JSON.stringify(options);
     const images = Object.fromEntries(Object.entries({relief:scene.naturalImages.relief, ocean:scene.naturalImages.ocean, inlandWater:scene.naturalImages.inlandWater, base:scene.mapImage})
-      .filter(([,image]) => image?.complete && image.naturalWidth > 0));
+      .filter(([,image]) => image && image.complete !== false && (image.naturalWidth ?? image.width) > 0));
     const key = JSON.stringify(Object.entries(images).map(([name,img])=>[name,img.src]));
     if (this.key !== key || this.config !== scene.mapConfig || this.data !== scene.terrainData) {
       this.key = key;
@@ -336,7 +336,7 @@ class LegacyTerrainRenderer {
     ctx.fillRect(0,0,width,height);
     const scene=this.scene, bounds=scene?.mapConfig?.bounds;
     const raster=image=>{
-      if(!bounds||!image?.complete||!image.naturalWidth)return;
+      if(!bounds||!image||image.complete===false||!(image.naturalWidth??image.width))return;
       const [x,z,r,t]=bounds;
       paintVisible(ctx,image,width/2+(x-view.x)*view.scale,height/2-(t-view.z)*view.scale,
         (r-x)*view.scale,(t-z)*view.scale,width,height);

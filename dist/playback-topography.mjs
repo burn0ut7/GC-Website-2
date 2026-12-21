@@ -139,8 +139,8 @@ export function drawTopography(
   };
   const flushWater = () => {
     if (!waterBatch) return;
-    // MapPropsDefault.conf m_LandWaterColor; all triangles in one fill avoid seams.
-    ctx.fillStyle = "rgb(46.2% 88.8% 98.2%)";
+    // Match the shallow end of the depth palette; all triangles in one fill avoid seams.
+    ctx.fillStyle = "#6999aa";
     ctx.fill(waterBatch);
     waterBatch = null;
   };

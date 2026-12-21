@@ -1,9 +1,10 @@
+import { bankMask, prepareWaterLayer } from "./playback-water.mjs";
 import { landmarkMinimumScale } from "./playback-symbol-visibility.mjs";
 import { recordingCalendar } from "./playback-calendar.mjs";
 import { combatCheckpoints } from "./playback-checkpoints.mjs";
 import { playbackControls } from "./playback-controls.mjs";
 import { playbackPreferences } from "./playback-preferences.mjs";
-import { TerrainRenderer } from "./playback-terrain-client.mjs";
+import { TerrainRenderer } from "./playback-terrain-client.mjs?v=water-1";
 import { findBuilding, buildingModels, findMapObject } from "./playback-buildings.mjs?v=engine-previews-1";
 import {
   buildModel,
@@ -656,6 +657,10 @@ async function loadMap(info, recording, signal) {
       image.src = config.image;
       if (config.natural) {
         const entries = Object.entries(config.natural);
+        const waterKey = config.natural.inlandWater ? "inlandWater" : "ocean";
+        const paperBanks = config.provenance?.archivedGround?.preservedWater && config.natural[waterKey];
+        let resolveBanks;
+        const banksReady = new Promise(resolve => { resolveBanks = resolve; });
         let loaded = 0,
           failed = 0;
         $("naturalCoverage").textContent = "Loading scenery…";
@@ -670,10 +675,26 @@ async function loadMap(info, recording, signal) {
           };
           let finishLayer;
           pending.push(new Promise(resolve => { finishLayer = resolve; }));
-          layerImage.onload = () => {
-            finishLayer();
+          layerImage.onload = async () => {
+            let source = layerImage, preparedBanks = null;
+            try {
+              if (signal.aborted) return;
+              if (layer === "inlandWater" || layer === "ocean") {
+                const banks = paperBanks && layer === waterKey ? bankMask(layerImage.naturalWidth, layerImage.naturalHeight) : null;
+                source = await prepareWaterLayer(layerImage, signal, banks);
+                preparedBanks = banks;
+              } else if (layer === "relief" && paperBanks) {
+                const banks = await banksReady;
+                if (banks) source = await prepareWaterLayer(layerImage, signal, banks, true);
+              }
+            } catch (error) {
+              if (!signal.aborted) console.warn("Using original map layer", layer, error);
+            } finally {
+              if (layer === waterKey) resolveBanks(preparedBanks);
+              finishLayer();
+            }
             if (signal.aborted) return;
-            naturalImages = {...naturalImages, [layer]: layerImage};
+            naturalImages = {...naturalImages, [layer]: source};
             if (layer === "relief")
               $("mapName").textContent = config.name;
             loaded++;
@@ -681,6 +702,7 @@ async function loadMap(info, recording, signal) {
             draw();
           };
           layerImage.onerror = () => {
+            if (layer === waterKey) resolveBanks(null);
             finishLayer();
             if (signal.aborted) return;
             failed++;
