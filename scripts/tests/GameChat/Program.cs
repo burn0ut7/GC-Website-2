@@ -9,14 +9,15 @@ if (args is ["--warnings",var port,var archive])
 }
 
 WarningTests.CheckMentions();
+foreach (var permission in new[]{Discord.ChannelPermission.SendPolls, Discord.ChannelPermission.AttachFiles,
+    Discord.ChannelPermission.EmbedLinks})
 {
-    const ulong sendPolls=(ulong)Discord.ChannelPermission.SendPolls;
     var channel=JsonSerializer.SerializeToElement(new {permission_overwrites=new[] {
-        new {type=0,id=Guild.ToString(),deny=sendPolls.ToString(),allow="0"}
+        new {type=0,id=Guild.ToString(),deny=((ulong)permission).ToString(),allow="0"}
     }});
     var effective=DeveloperPermissions.ChannelPermissions(DeveloperPermissions.PollAccess,channel,"123");
-    if ((DeveloperPermissions.PollAccess & ~effective)!=sendPolls)
-        throw new Exception("Developer poll setup must detect missing Create Polls access");
+    if ((DeveloperPermissions.PollAccess & ~effective)!=(ulong)permission)
+        throw new Exception($"Developer poll setup must detect missing {permission} access");
 }
 var useCommands=(ulong)Discord.ChannelPermission.UseApplicationCommands;
 foreach (var grant in new[]{false,true})

@@ -12,7 +12,8 @@ internal static class DeveloperPermissions
     const ulong ManageRoles = 1UL << 28, Administrator = 1UL << 3;
     const ulong Announce = (1UL << 10) | (1UL << 11);
     internal const ulong PollAccess = Announce | (ulong)(ChannelPermission.ReadMessageHistory
-        | ChannelPermission.UseApplicationCommands | ChannelPermission.SendPolls);
+        | ChannelPermission.UseApplicationCommands | ChannelPermission.SendPolls
+        | ChannelPermission.AttachFiles | ChannelPermission.EmbedLinks);
     // Discord groups all-role mentions with @everyone and @here. Channel only.
     const ulong MentionAllRoles = 1UL << 17;
     const string Guild = "635885194288562206";
@@ -74,7 +75,8 @@ internal static class DeveloperPermissions
         var after=Override(live,id);
         var preserved=(Bits(after,"allow") & ~missing)==(Bits(rule,"allow") & ~missing)
             && (Bits(after,"deny") & ~missing)==(Bits(rule,"deny") & ~missing);
-        var developerAccess=(ChannelPermissions(baseline,live,id)&PollAccess)==PollAccess;
+        var effective=ChannelPermissions(baseline,live,id);
+        var developerAccess=(effective&PollAccess)==PollAccess;
         var commands=await guild.GetApplicationCommandsAsync();
         var registered=commands.Any(c=>c.Name=="count") && commands.Any(c=>c.Name==DiscordPolls.Action);
         var db=services.GetRequiredService<Npgsql.NpgsqlDataSource>();
@@ -108,6 +110,8 @@ internal static class DeveloperPermissions
         catch (DiscordPolls.PollError e) { error=e.Message; }
         catch (Exception e) { error=e.GetType().Name; }
         return Results.Ok(new {channel=room.Name,developerAccess,preserved,registered,answers,error,
+            attachFiles=(effective & (ulong)ChannelPermission.AttachFiles)!=0,
+            embedLinks=(effective & (ulong)ChannelPermission.EmbedLinks)!=0,
             roleMatches=guild.Roles.Where(r=>Regex.IsMatch(r.Name,@"^(admin|game moderator|arma gm|member|voter)s?$",RegexOptions.IgnoreCase))
                 .Select(r=>new {r.Name,id=r.Id.ToString()}),
             verified=developerAccess && preserved && registered && error==null});
