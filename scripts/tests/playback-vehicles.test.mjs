@@ -127,13 +127,31 @@ test("canvas rotates the mount relative to a rotated hull", t => {
   assert.deepEqual(rotations,[Math.PI/2,-Math.PI/2]);
 });
 
-test("blast circles use recorded metres at every zoom, unknown sizes have no perimeter", () => {
+test("unidentified blasts use recorded scale or a point, without labels", () => {
   const events=[3,9,undefined].map(blastRadiusM=>({timeMs:100,data:{position:[1,2],blastRadiusM,visualSize:99}}));
   for (const scale of [.25,4]) {
     const radii=[],labels=[];
-    const ctx=new Proxy({globalAlpha:1,arc:(x,y,r)=>radii.push(r),fillText:t=>labels.push(t)}, {get:(obj,key)=>obj[key]??(()=>{})});
+    const ctx=new Proxy({globalAlpha:1,createRadialGradient:()=>({addColorStop(){}}),arc:(x,y,r)=>radii.push(r),fillText:t=>labels.push(t)}, {get:(obj,key)=>obj[key]??(()=>{})});
     for(const t of [0,600,1700]) drawExplosions(ctx,events,t,p=>p,scale);
     assert.deepEqual(radii,[3*scale,9*scale]);
-    assert.deepEqual(labels,["r 3 m","r 9 m","Radius unknown"]);
+    assert.deepEqual(labels,[]);
   }
+});
+
+test("linked launches distinguish payloads even when every damage radius is 10 m", () => {
+  const launches = [
+    {type:"grenade", data:{weaponPrefab:"Rifle_M203.et"}},
+    {type:"shot", data:{projectilePrefab:"Ammo/40x46mm_M406_HE.et"}},
+    {type:"shot", data:{weaponPrefab:"Mortar_M252.et"}},
+    {type:"shot", data:{projectilePrefab:"Missile_AGM-114K.et"}},
+    {type:"shot", data:{projectilePrefab:"{AB2B14CD}Ammo/Unknown.et"}},
+  ].map((row,i)=>({...row,sequence:i+1,timeMs:10,data:{...row.data,projectileId:String(i)}}));
+  const model = buildModel(launches);
+  appendRecords(model, launches.map(({data},i)=>({type:"detonation",timeMs:100,sequence:i+6,
+    data:{position:[1,0,2],blastRadiusM:10,projectileId:data.projectileId}})));
+  const radii=[];
+  const ctx={globalAlpha:1,save(){},restore(){},beginPath(){},fill(){},fillRect(){},
+    createRadialGradient:()=>({addColorStop(){}}),arc:(x,y,r)=>radii.push(r)};
+  drawExplosions(ctx,model.explosions,150,p=>p,2,model.shots);
+  assert.deepEqual(radii,[6,14,30,60,20]);
 });

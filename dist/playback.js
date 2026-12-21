@@ -29,7 +29,7 @@ import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=engines-1";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
 import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=engines-1";
-import { drawExplosions } from "./playback-explosions.mjs?v=silhouettes-3";
+import { drawExplosions } from "./playback-explosions.mjs?v=blasts-1";
 import {
   prepareTopography,
   drawTopography,
@@ -1471,7 +1471,7 @@ function paintRecordingAtClock() {
       ctx.restore();
     }
   if (checked("explosions"))
-    drawExplosions(ctx, model.explosions, clock, screen, view.scale);
+    drawExplosions(ctx, model.explosions, clock, screen, view.scale, model.shots);
 }
 function sizeMap() {
   const rect = canvas.getBoundingClientRect(),
