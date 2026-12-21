@@ -38,11 +38,18 @@ public static class Recordings
         if (receipts.Count == 0) return null;
         int[]? revisions = null;
         var count = 0L; var allPresent = false; var closed = false; var drops = 0;
+        long missingBatches = 0, sequenceBreaks = 0;
         double? from = null, until = null; long records = 0;
         await using (var query = new NpgsqlCommand("""
             SELECT count(*), min(revision), max(revision), min(from_ms), max(until_ms),
-                coalesce(sum(record_count),0), bool_or(closed), coalesce(max(dropped_records),0)
-            FROM gc.telemetry_batches WHERE server_id=$1 AND recording_id=$2
+                coalesce(sum(record_count),0), bool_or(closed), coalesce(max(dropped_records),0),
+                count(*) FILTER (WHERE first_sequence <> expected),
+                count(*) FILTER (WHERE closed)=1 AND max(revision) FILTER (WHERE closed)=max(revision)
+            FROM (
+                SELECT revision,from_ms,until_ms,record_count,closed,dropped_records,first_sequence,
+                    lag(first_sequence::bigint+record_count,1,1) OVER (ORDER BY revision) AS expected
+                FROM gc.telemetry_batches WHERE server_id=$1 AND recording_id=$2
+            ) ordered
             """, connection, transaction))
         {
             query.Parameters.AddWithValue(server); query.Parameters.AddWithValue(recording);
@@ -52,7 +59,9 @@ public static class Recordings
             {
                 from = reader.GetDouble(3); until = reader.GetDouble(4); records = reader.GetInt64(5);
                 closed = reader.GetBoolean(6); drops = reader.GetInt32(7);
-                allPresent = closed && reader.GetInt32(1) == 0 && (long)reader.GetInt32(2) + 1 == count;
+                missingBatches = (long)reader.GetInt32(2) + 1 - count;
+                sequenceBreaks = reader.GetInt64(8);
+                allPresent = closed && reader.GetBoolean(9) && missingBatches == 0;
             }
         }
         if(includeRevisions)
@@ -112,8 +121,8 @@ public static class Recordings
         var entityCount = (long)(await entities.ExecuteScalarAsync(token))!;
         var pending = receipts.GetValueOrDefault("received_unvalidated");
         var rejected = receipts.GetValueOrDefault("rejected") + receipts.GetValueOrDefault("failed");
-        return new { recordingId = recording, allBatchesPresent = allPresent, closed, droppedRecords = drops,
-            status = pending > 0 ? (recent ? "pending" : "incomplete") : rejected > 0 || drops > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
+        return new { recordingId = recording, allBatchesPresent = allPresent, closed, droppedRecords = drops, missingBatches, sequenceBreaks,
+            status = pending > 0 ? (recent ? "pending" : "incomplete") : rejected > 0 || drops > 0 || sequenceBreaks > 0 || types.GetValueOrDefault("gap") > 0 ? "degraded" : allPresent ? "complete" : "incomplete",
             validatedBatches = count, revisions, receipts, fromMs = from, untilMs = until, durationMs = until - from,
             recordCount = records, spawnedEntityCount = entityCount, recordTypes = types, playerNames, metadata };
     }

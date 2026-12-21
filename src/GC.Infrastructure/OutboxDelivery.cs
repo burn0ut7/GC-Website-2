@@ -61,7 +61,13 @@ public static class OutboxDelivery
                     while(await reader.ReadAsync(token))deferred.Add(reader.GetString(0));
                 }
                 var attempted=0;
-                foreach(var marker in Directory.EnumerateFiles(directory,"*.ready"))
+                var markers=Directory.EnumerateFiles(directory,"*.ready");
+                // Filesystem order can put revision 100 (even a closing batch)
+                // ahead of revision 11. Preserve per-stream limits and retries.
+                if(source.Key=="telemetry")
+                    markers=markers.OrderBy(path=>Path.GetFileName(path).Split("-telemetry-")[0],StringComparer.Ordinal)
+                        .ThenBy(TelemetryRevision);
+                foreach(var marker in markers)
                 {
                     var filename=Path.GetFileName(marker)[..^6];
                     if(!(filename.EndsWith(".json",StringComparison.Ordinal)||filename.EndsWith(".l2t",StringComparison.Ordinal))||deferred.Contains(filename))continue;
@@ -109,6 +115,12 @@ public static class OutboxDelivery
             }
         }
         return delivered;
+    }
+
+    private static int TelemetryRevision(string marker)
+    {
+        var name=Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(marker));
+        return int.TryParse(name.AsSpan(name.LastIndexOf('-')+1),out var value) ? value : int.MaxValue;
     }
 
     // Restrict diagnostics to decoder code locations. Exception text may contain player data.

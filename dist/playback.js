@@ -20,7 +20,7 @@ import {
   eventActorAt,
   factionKey,
   factionColor,
-} from "./playback-model.mjs?v=engines-1";
+} from "./playback-model.mjs?v=continuity-1";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
@@ -39,7 +39,7 @@ import {
   prepareMapLabels,
   drawMapLabels,
 } from "./playback-topography.mjs";
-import { recordingBatches } from "./playback-loader.mjs?v=mounted-labels-1";
+import { recordingBatches } from "./playback-loader.mjs?v=continuity-1";
 const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
@@ -118,6 +118,7 @@ function roleGlyph(image) {
   return roleGlyphs.get(image.src);
 }
 let loadedUntil = 0;
+let buffering = false, bufferWaitMs = 0, bufferStops = 0;
 let eventCursor = -2;
 const checked = (id) => {
   if (id === "icons" || id === "interpolate") return true;
@@ -300,6 +301,8 @@ async function load(recording, selectedSummary) {
   $("mapName").textContent = "";
   enabled = new Set();
   loadedUntil = 0;
+  buffering = false;
+  bufferWaitMs = bufferStops = 0;
   message("Loading recording details...");
   try {
     draw();
@@ -308,7 +311,7 @@ async function load(recording, selectedSummary) {
     if (signal.aborted) return;
     if (!info.recordCount || !Number.isFinite(info.fromMs) || !Number.isFinite(info.untilMs))
       throw new Error("No recorded events are available yet.");
-    const partial = !info.closed || !info.allBatchesPresent || info.status === "pending";
+    const partial = !info.closed || !info.allBatchesPresent || info.status !== "complete";
     const automatic = document.body.hasAttribute("data-aar-render");
     summary = info;
     const mapReady = loadMap(info, recording, signal);
@@ -356,6 +359,9 @@ async function load(recording, selectedSummary) {
       {
         status: info.status,
         droppedRecords: info.droppedRecords,
+        missingBatches: info.missingBatches,
+        sequenceBreaks: info.sequenceBreaks,
+        receipts: info.receipts,
         coverage: info.metadata?.coverage,
       },
       null,
@@ -374,6 +380,10 @@ async function load(recording, selectedSummary) {
       if (first) model = buildModel([], players, info.fromMs);
       appendRecords(model, part.rows);
       loadedUntil = part.until;
+      if (buffering && loadedUntil > clock) {
+        buffering = false;
+        nextPanelUpdate = 0;
+      }
       loadedCount = part.count;
       for (const id of model.actors.keys())
         if (!previousActors.has(id) && preferences.unitEnabled(id)) enabled.add(id);
@@ -1304,7 +1314,7 @@ function paintRecording() {
   if (gap) {
     ctx.save();
     ctx.font = "bold 14px system-ui";
-    const text = "Telemetry gap � holding last frame";
+    const text = "Telemetry gap · holding last frame";
     ctx.fillStyle = "#171717";
     ctx.fillRect(8, 8, ctx.measureText(text).width + 16, 28);
     ctx.fillStyle = "#fff";
@@ -1895,7 +1905,7 @@ function reportTiming(now, redrawn) {
   const p95 = timingIntervals[Math.ceil(timingIntervals.length * .95) - 1];
   const renderer = terrainRenderer.residentTerrain ? "WebGL" : terrainRenderer.baked?.frameWorker ? "Worker" :
     terrainRenderer.legacy ? "Legacy terrain" : "Canvas 2D";
-  timingOutput.textContent = `${Math.round(1000 * timingRedraws / elapsed)} map redraws/s · ${p95.toFixed(1)} ms p95 browser frame interval · ${renderer}`;
+  timingOutput.textContent = `${Math.round(1000 * timingRedraws / elapsed)} map redraws/s · ${p95.toFixed(1)} ms p95 browser frame interval · ${renderer} · ${bufferStops} buffer stops (${(bufferWaitMs / 1000).toFixed(1)} s)`;
   timingStart = now;
   timingIntervals.length = 0;
   timingRedraws = 0;
@@ -1914,11 +1924,15 @@ function tick(now) {
   }
   if (playing && summary) {
     const refreshSidebar = now - sidebarAt >= 100;
-    seek(clock + delta * Number($("speed").value), refreshSidebar);
+    if (clock < loadedUntil) seek(clock + delta * Number($("speed").value), refreshSidebar);
+    else if (clock < summary.untilMs) bufferWaitMs += delta;
     if (refreshSidebar) sidebarAt = now;
     if (clock >= summary.untilMs) pause();
-    else if (clock >= loadedUntil)
+    else if (clock >= loadedUntil && !buffering) {
+      buffering = true;
+      bufferStops++;
       message("Buffering · waiting for the next segment...");
+    }
   }
   if (zoomPending && now >= zoomUntil) {
     zoomPending = false;

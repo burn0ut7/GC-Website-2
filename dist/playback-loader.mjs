@@ -4,7 +4,8 @@ export async function* recordingBatches(info, base, get, signal) {
   let count = 0;
   let until = info.fromMs;
   const manifest = info.revisions;
-  if (!Array.isArray(manifest) || manifest.length !== info.validatedBatches)
+  if (!Array.isArray(manifest) || !manifest.length || manifest.length !== info.validatedBatches ||
+      manifest.some((r,i) => !Number.isSafeInteger(r) || r < 0 || (i && r <= manifest[i-1])))
     throw new Error("Recording batch list is incomplete.");
   async function read(revision) {
     for (let attempt = 0; ; attempt++) {
@@ -18,14 +19,30 @@ export async function* recordingBatches(info, base, get, signal) {
       }
     }
   }
-  for (let i = 0; i < manifest.length;) {
-    const group = manifest.slice(i, i + (i ? 3 : 1));
-    const batches = await Promise.all(group.map(read));
+  // Keep requests in flight during rendering. Publish only the ready prefix,
+  // without waiting for a slower later revision or skipping an earlier one.
+  const queue = [];
+  let scheduled = 0;
+  function fill() {
+    while (queue.length < 4 && scheduled < manifest.length) {
+      const entry = {};
+      entry.done = read(manifest[scheduled++]).then(
+        rows => { entry.rows = rows; }, error => { entry.error = error; });
+      queue.push(entry);
+    }
+  }
+  fill();
+  while (queue.length) {
+    await queue[0].done;
     signal.throwIfAborted();
-    const rows = batches.flat();
-    i += group.length;
+    if ("error" in queue[0]) throw queue[0].error;
+    const rows = queue.shift().rows;
+    while (queue[0]?.rows) {
+      for (const row of queue.shift().rows) rows.push(row);
+    }
+    fill();
     count += rows.length;
-    const complete = i === manifest.length;
+    const complete = !queue.length;
     if (complete && count !== info.recordCount) throw new Error("Recording batch count changed. Refresh playback.");
     until = complete ? info.untilMs : rows.at(-1)?.timeMs ?? until;
     yield {rows, count, until, complete};

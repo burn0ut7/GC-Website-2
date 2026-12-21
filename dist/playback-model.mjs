@@ -308,6 +308,10 @@ export function actorAt(
     model.gaps.some(
       (g) => g.data.fromMs <= next.timeMs && g.data.untilMs >= prev.timeMs,
     );
+  // Unchanged observations aren't written. Hold until the last successful
+  // observation, even if the previous written position was seconds earlier.
+  const observed = next?.data.previousSampleMs;
+  const start = Number.isFinite(observed) && observed > prev?.timeMs ? observed : prev?.timeMs;
   if (
     interpolate &&
     !dead &&
@@ -316,13 +320,13 @@ export function actorAt(
     prev &&
     next &&
     !next.data.discontinuity &&
-    next.timeMs - prev.timeMs <= 1000 &&
-    next.timeMs > prev.timeMs &&
+    next.timeMs - start <= 1000 && time > start &&
+    next.timeMs > start &&
     next.type !== "death"
   ) {
     const a = position(prev.data),
       b = position(next.data),
-      f = (time - prev.timeMs) / (next.timeMs - prev.timeMs);
+      f = (time - start) / (next.timeMs - start);
     p = a.map((v, i) => v + (b[i] - v) * f);
     const nextFacing = heading(next.data);
     if (facing !== null && nextFacing !== null)
