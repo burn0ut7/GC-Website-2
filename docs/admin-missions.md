@@ -64,23 +64,24 @@ For GC Missions the launcher combines the GitHub Dev header's requirements with 
 ## Website launch packs
 
 Open a mission and choose **Load mission**. The controls apply to this request only.
-Standard GC includes the host baseline, GC Core Dev and Lobby Dev. Native missions
-start without that baseline. Prop Hunt adds the Prop Hunt project. World War II
-uses Operation Fubar WW2 factions, which replaces the default US and USSR factions.
-Combining packs does not convert the selected scenario into a different game mode.
-Use **My packs** to save up to twelve collections of editable mods in this browser.
+Choose a **Mod pack** to refresh the checklist. Switching packs clears manual
+edits. GC missions start with Standard GC. Prop Hunt and World War II keep
+the server defaults on GC missions and add their respective mods. World War II
+replaces the default US and USSR factions. Native missions start with Mission
+only. Reset restores the original selection.
 
-Search by name or Workshop ID. All mods includes listed mission roots, host baseline
-entries and built-in packs. On requests a mod explicitly. Optional lets Reforger
-continue when the download fails. Off removes that launch root, including an
-entry from the server template. A retained parent can still require it. Required
-marks known infrastructure. Manual scenarios may lack ownership information.
+**Mission mods** shows the scenario and selected pack additions. **GC core**
+groups the server configuration with GC Core and Lobby. **Other mods** holds
+the rest of the library. Search by name or Workshop ID across all groups.
+Checked, grayed-out entries are required. Uncheck an editable mod to remove
+it from the launch list. Reforger may still load it as a dependency.
 
+Under **Launch options**, save up to twelve packs of enabled editable mods in
+this browser. Applying a saved pack adds its mods to the current mission's roots.
 **Allow missing mission mods** defaults on for GC missions and off for native
-missions. Individual settings override it. A missing asset can leave a loadout
-incomplete. Use admin tools to supply replacements. A missing terrain or a script
-compile error can still prevent startup. If a mod downloaded but breaks startup,
-check the reported ID, set that mod to Off and launch again.
+missions. Missing downloads can leave loadouts incomplete. Terrain or script
+errors can still prevent startup. Use **Review mods** after a failed launch
+to find the reported mod and uncheck it if editable.
 
 Migration 047 adds the sanitized baseline to game host status. The worker reads
 only mod IDs and labels for this feed. Hosts running a separate managed Python

@@ -1,36 +1,38 @@
-// Pack membership is additive. An explicit mod choice wins over every pack.
 export function selectionModel(data) {
-  const active=new Set(), edits=new Map(), locked=new Set(data.locked);
-  const roots=new Set(data.roots), baseline=new Set(data.baseline??[]);
-  let tolerate=data.standard;
+  const locked=new Set(data.locked), roots=new Set(data.roots), baseline=new Set(data.baseline);
+  const edits=new Map();
+  let preset, standard, selected, tolerate=data.standard;
+  function apply(key){
+    preset=key;
+    standard=key==='standard'||(data.standard && (key==='prop'||key==='ww2'));
+    selected=new Set([...roots,...locked,...Object.keys(data.packs[key]?.mods??{})]);
+    if(standard)for(const id of baseline)selected.add(id);
+    edits.clear();
+  }
   function reset(){
-    active.clear(); edits.clear(); tolerate=data.standard;
-    if(data.standard) active.add('standard');
+    tolerate=data.standard;
+    apply(data.standard?'standard':'mission');
   }
   reset();
-  function base(){
-    const ids=new Set([...roots,...locked]);
-    if(active.has('standard'))for(const id of baseline)ids.add(id);
-    for(const key of active) for(const id of Object.keys(data.packs[key].mods)) ids.add(id);
-    return ids;
-  }
   function state(id){
     if(locked.has(id))return 'locked';
-    if(edits.has(id))return edits.get(id);
-    if(tolerate && roots.has(id) && !baseline.has(id))return 'optional';
-    return base().has(id)?'on':'absent';
+    if(!(edits.get(id)??selected.has(id)))return selected.has(id)?'off':'absent';
+    return tolerate && roots.has(id) && !baseline.has(id)?'optional':'on';
+  }
+  function toggle(id,on){
+    if(!locked.has(id))edits.set(id,on);
   }
   function choice(){
     const include=[],exclude=[],optional=[];
     for(const {id} of data.mods){
       const mode=state(id);
-      if(mode==='off') exclude.push(id);
-      if(mode==='optional') optional.push(id);
-      if((mode==='on'||mode==='optional') && (edits.has(id)||(!roots.has(id)&&!baseline.has(id))||(!active.has('standard')&&baseline.has(id)))) include.push(id);
+      if(mode==='off')exclude.push(id);
+      if(mode==='optional')optional.push(id);
+      if(mode==='on'&&!roots.has(id)&&!(standard&&baseline.has(id)))include.push(id);
     }
-    return {standard:active.has('standard'),include,exclude,optional};
+    return {standard,include,exclude,optional};
   }
-  return {active,edits,locked,roots,state,choice,reset,allowMissing:value=>{tolerate=value;}};
+  return {get preset(){return preset;},roots,locked,state,choice,reset,apply,toggle,allowMissing:value=>{tolerate=value;}};
 }
 
 export function launchEditor(container,data){
@@ -44,24 +46,22 @@ export function launchEditor(container,data){
     }
   }catch{/* The three built-in packs also work without local storage. */}
   const model=selectionModel(data);
-  const {active,edits,roots,state,choice}=model;
+  const {roots,locked,state,choice}=model;
   const make=(tag,text)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;};
   const button=(text,fn)=>{const b=make('button',text);b.type='button';b.onclick=fn;return b;};
-  const packs=make('div'),bar=make('div'),list=make('div'),notice=make('div'),count=make('strong');
-  packs.className='launch-packs';bar.className='launch-bar';list.className='launch-list';notice.className='launch-warning';
+  const packs=make('select'),bar=make('div'),list=make('div'),notice=make('div'),count=make('strong');
+  packs.setAttribute('aria-label','Mod pack');bar.className='launch-bar';list.className='launch-list';notice.className='launch-warning';
   notice.setAttribute('role','status');
   const search=make('input');search.type='search';search.placeholder='Find a mod by name or ID';search.setAttribute('aria-label',search.placeholder);
-  const filter=make('select');filter.setAttribute('aria-label','Show mods');
-  for(const [title,value] of [['Launch list','selected'],['All mods','all'],['Off or optional','issues']]) filter.add(new Option(title,value));
   const names=new Map(data.mods.map(m=>[m.id,m.name]));
   const describe=id=>names.get(id)||id;
-  const presetButtons=new Map();
-  function addPack(key,pack){
-    const b=button(pack.label,()=>{if(!active.delete(key))active.add(key);render();});
-    b.title=(key==='standard'?'Host baseline plus ':'')+Object.values(pack.mods).join(', ');
-    packs.append(b);presetButtons.set(key,b);
+  function refreshPacks(){
+    packs.replaceChildren(new Option('Mission only','mission'));
+    for(const [key,pack] of Object.entries(data.packs))packs.add(new Option(pack.label,key));
+    packs.value=model.preset;
   }
-  for(const [key,pack] of Object.entries(data.packs))addPack(key,pack);
+  refreshPacks();
+  packs.onchange=()=>{model.apply(packs.value);search.value='';render(true);};
   const manage=make('details'),manageRow=make('div'),feedback=make('small');
   manageRow.className='launch-bar';
   const title=make('input');title.type='text';title.maxLength=36;title.placeholder='New pack name';
@@ -78,83 +78,113 @@ export function launchEditor(container,data){
   }
   const saveButton=button('Save pack',()=>{
     const label=title.value.trim(),ids=data.mods.filter(m=>['on','optional'].includes(state(m.id))).map(m=>m.id);
-    if(!label||!ids.length||saved.size>=12||Object.values(data.packs).some(p=>p.label.toLowerCase()===label.toLowerCase())){
+    if(!label||label.toLowerCase()==='mission only'||!ids.length||saved.size>=12||Object.values(data.packs).some(p=>p.label.toLowerCase()===label.toLowerCase())){
       feedback.textContent='Choose a unique name and at least one editable mod. You can save up to 12 packs.';return;
     }
     const key='local-'+crypto.randomUUID(),entry={key,label,ids};
     if(!persist([...saved.values(),entry]))return;
     saved.set(key,entry);refreshSaved();
     data.packs[key]={label,mods:Object.fromEntries(ids.map(id=>[id,describe(id)]))};
-    addPack(key,data.packs[key]);render();title.value='';
+    refreshPacks();title.value='';
     feedback.textContent='Saved '+ids.length+' mods in this browser.';
   });
   const deleteButton=button('Delete',()=>{
     const key=remove.value;
     if(!saved.has(key)||!persist([...saved.values()].filter(p=>p.key!==key)))return;
-    active.delete(key);saved.delete(key);delete data.packs[key];
-    presetButtons.get(key).remove();presetButtons.delete(key);refreshSaved();render();feedback.textContent='Pack deleted.';
+    saved.delete(key);delete data.packs[key];
+    if(model.preset===key){model.reset();allow.checked=data.standard;}
+    refreshPacks();refreshSaved();render(true);feedback.textContent='Pack deleted.';
   });
   manageRow.append(title,saveButton,remove,deleteButton);
-  manage.append(make('summary','My packs'),make('small','Save enabled, editable mods on this browser. Each mission keeps its own required mods and availability settings.'),manageRow,feedback);
   const fallback=make('label'), allow=make('input');
   allow.type='checkbox';allow.checked=data.standard;
   allow.onchange=()=>{model.allowMissing(allow.checked);render();};
-  fallback.append(allow,' Allow missing mission mods');
-  const reset=button('Reset',()=>{model.reset();allow.checked=data.standard;search.value='';filter.value='selected';render();});
-  bar.append(search,filter,reset);
-  const header=make('div');header.className='launch-bar';header.append(make('strong','Mod packs'),count);
-  const help=make('small','Combine packs or change individual mods below. Optional mods may be skipped if a download fails. Engine dependencies may still load.');
+  fallback.append(allow,'Allow missing mission mods');
+  manage.append(make('summary','Launch options'),fallback,make('small','Continue if optional mission downloads fail. Gear or scripts may be missing.'),
+    make('strong','My packs'),manageRow,feedback);
+  const reset=button('Reset',()=>{model.reset();packs.value=model.preset;allow.checked=data.standard;search.value='';render(true);});
+  bar.append(search,reset);
+  const header=make('label');header.className='launch-bar';header.append('Mod pack',packs,count);
   const items=[...data.mods].sort((a,b)=>a.name.localeCompare(b.name));
-  function render(focus){
-    for(const [key,b] of presetButtons)b.setAttribute('aria-pressed',String(active.has(key)));
+  const core=new Set([...(data.baseline??[]),...Object.keys(data.packs.standard.mods)]);
+  const groups=['Mission mods','GC core','Other mods'].map(title=>{
+    const section=make('details'),summary=make('summary'),total=make('span');
+    summary.append(title,total);section.append(summary);list.append(section);
+    return {section,summary,total,rows:[]};
+  });
+  const empty=make('small','No matching mods.');list.append(empty);
+  let searching=false;
+  function render(rebuild=false){
     const q=search.value.trim().toLowerCase(), plan=choice();
     const enabled=items.filter(m=>!['off','absent'].includes(state(m.id)));
-    count.textContent=enabled.length+' selected'+(plan.standard&&!data.baseline?' + host baseline':'');
+    count.textContent=enabled.length+' selected';
     const warnings=[];
     const missing=plan.exclude;
-    if(missing.length)warnings.push('Excluded: '+missing.map(describe).join(', ')+'. Gear or scripts may be missing.');
-    if(plan.optional.length)warnings.push(plan.optional.length+' optional. If downloads fail, gear or scripts may be missing.');
+    if(missing.some(id=>roots.has(id)))warnings.push('Mission mods disabled. Gear or scripts may be missing.');
+
     if(plan.standard&&!data.baseline)warnings.push('Host baseline unavailable for review. Standard GC also loads the host configuration.');
     const uncertain=enabled.filter(m=>m.verified===false);
     if(uncertain.length)warnings.push('Workshop could not verify '+uncertain.map(m=>m.name).join(', ')+'.');
     for(const m of enabled)for(const id of m.dependencies)if(plan.exclude.includes(id))
       warnings.push(m.name+' requires '+describe(id)+'. Disable the parent mod to omit it.');
-    for(const [key,pack] of saved)if(active.has(key)&&pack.ids.some(id=>!names.has(id)))
+    for(const [key,pack] of saved)if(model.preset===key&&pack.ids.some(id=>!names.has(id)))
       warnings.push(pack.label+' contains mods outside the current library. Unavailable IDs: '+pack.ids.filter(id=>!names.has(id)).join(', ')+'.');
-    if(active.has('ww2'))warnings.push('World War II replaces the US and USSR factions.');
+    if(model.preset==='ww2'&&Object.keys(data.packs.ww2.mods).some(id=>state(id)==='on'))warnings.push('World War II replaces the US and USSR factions.');
     notice.textContent=warnings.join(' ');notice.hidden=!warnings.length;
-    list.replaceChildren();
-    for(const m of items){
-      const id=m.id,mode=state(id);
-      if(q && !(m.name+' '+id).toLowerCase().includes(q))continue;
-      if(!q && filter.value==='selected' && mode==='absent')continue;
-      if(!q && filter.value==='issues' && !['optional','off'].includes(mode))continue;
-      const row=make('div'),label=make('div'),name=make('a',m.name);
-      name.href='https://reforger.armaplatform.com/workshop/'+id;name.target='_blank';name.rel='noopener';
-      const sources=Object.entries(data.packs).filter(([key,p])=>active.has(key)&&Object.hasOwn(p.mods,id)).map(([,p])=>p.label);
-      if(roots.has(id))sources.unshift('Mission');
-      if(plan.standard&&data.baseline?.includes(id))sources.push('Host');
-      if(m.verified===false)sources.push('Unverified');
-      label.append(name,make('small',[m.name===id?'':id,...sources].filter(Boolean).join(' · ')));
-      const select=make('select');select.setAttribute('aria-label',m.name+' load setting');
-      if(mode==='locked'){select.add(new Option('Required','locked'));select.disabled=true;}
-      else {
-        for(const [title,value] of [['On','on'],['Optional','optional'],['Off','off']])select.add(new Option(title,value));
-        select.value=mode==='absent'?'off':mode;
-        select.onchange=()=>{edits.set(id,select.value);render(id);};
+    if(rebuild){
+      const pack=data.packs[model.preset];
+      for(const group of groups){
+        group.section.replaceChildren(group.summary);
+        group.rows=[];
       }
-      row.dataset.mode=mode;row.append(label,select);list.append(row);
-      if(id===focus)select.focus({preventScroll:true});
+      for(const {id,name} of items){
+        const mission=roots.has(id)||locked.has(id)||Object.hasOwn(pack?.mods??{},id);
+        const index=core.has(id)?1:mission?0:2;
+        const row=make('div'),label=make('label'),box=make('input'),link=make('a','↗');
+        box.type='checkbox';box.disabled=locked.has(id);
+        box.setAttribute('aria-label',name);
+        box.onchange=()=>{model.toggle(id,box.checked);render();};
+        label.append(box,name);
+        link.href='https://reforger.armaplatform.com/workshop/'+id;link.target='_blank';link.rel='noopener';
+        link.title='Workshop · '+id;link.setAttribute('aria-label',name+' on Workshop');
+        row.append(label);
+        if(box.disabled)row.append(make('small','Required'));
+        row.append(link);
+        groups[index].rows.push({id,row,box,match:(name+' '+id).toLowerCase()});
+        groups[index].section.append(row);
+      }
+      groups[0].section.open=true;
+      groups[1].section.open=!groups[0].rows.length;
+      groups[2].section.open=false;
+      list.scrollTop=0;
     }
-    if(!list.childElementCount)list.append(make('small','No matching mods. Search by Workshop ID or choose All mods.'));
+    let matches=0;
+    for(const group of groups){
+      const {section,total,rows}=group;
+      let checked=0,visible=0;
+      for(const {id,row,box,match} of rows){
+        row.dataset.mode=state(id);
+        box.checked=!['off','absent'].includes(row.dataset.mode);
+        row.hidden=!match.includes(q);
+        if(!row.hidden){visible++;if(box.checked)checked++;}
+      }
+      total.textContent=checked+' / '+visible;
+      section.hidden=!visible;
+      if(q&&!searching)group.wasOpen=section.open;
+      if(q)section.open=true;
+      else if(searching&&!rebuild)section.open=group.wasOpen;
+      matches+=visible;
+    }
+    searching=!!q;
+    empty.hidden=!!matches;
   }
-  search.oninput=()=>render();filter.onchange=()=>{search.value='';render();};
-  container.replaceChildren(header,packs,manage,help,fallback,bar,list,notice);render();
+  search.oninput=()=>{list.scrollTop=0;render();};
+  container.replaceChildren(header,bar,list,manage,notice);render(true);
   choice.review=detail=>{
     const id=detail.match(/\b[0-9a-f]{16}\b/i)?.[0].toUpperCase();
     const failed=items.find(m=>m.id===id)??items.find(m=>detail.includes('Last active mod: '+m.name+'.'));
     search.value=failed?.id??'';
-    filter.value='selected';
+    list.scrollTop=0;
     render();
     search.focus();
   };
