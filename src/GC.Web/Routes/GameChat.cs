@@ -196,7 +196,8 @@ internal sealed class GameChat
             finally { await room.DeleteMessageAsync(result.Id); }
         }
         var active=chat.ActiveSession(DateTime.UtcNow);
-        var presence=await GamePresence.Read(db,ct,active);
+        var status=await GamePresence.Snapshot(db,ct,active);
+        var presence=status.Presence;
         var appId=guild.CurrentUser.Id.ToString();
         var commandsPath=$"applications/{appId}/guilds/{Guild}/commands";
         // Preserve the distinction between null (everyone) and "0" (administrators only).
@@ -231,7 +232,7 @@ internal sealed class GameChat
                     type=p.GetProperty("type").GetInt32(),allow=p.GetProperty("permission").GetBoolean()
                 })})
         };
-        var playerReply=await DiscordPlayers.Read(db,presence,ct);
+        var playerReply=await DiscordPlayers.Read(db,status,ct);
         // Retire the previous bot's status line only during explicit channel setup.
         int? statusNotices=null;
         if (room!=null)

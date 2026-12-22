@@ -186,19 +186,19 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
     private static StreamReader Open(string path) => new(new FileStream(path, FileMode.Open, FileAccess.Read,
         FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8, true);
 
-    private sealed class Tail(string path) : IDisposable
+    internal sealed class Tail(string path) : IDisposable
     {
         private StreamReader? reader;
         private readonly char[] buffer = new char[8192];
         private readonly StringBuilder partial = new();
-        public void ReadLines(Action<string> observe)
+        public bool ReadLines(Action<string> observe)
         {
-            if (reader is null && !File.Exists(path)) return;
+            if (reader is null && !File.Exists(path)) return false;
             reader ??= Open(path);
             for (int pass = 0; pass < 64; pass++)
             {
                 int count = reader.Read(buffer, 0, buffer.Length);
-                if (count == 0) break;
+                if (count == 0) return true;
                 for (int i = 0; i < count; i++)
                 {
                     if (buffer[i] is '\r' or '\n')
@@ -209,6 +209,7 @@ internal sealed class LobbyStartupActivity(string runDirectory, string scenario)
                     else if (partial.Length < 8193) partial.Append(buffer[i]);
                 }
             }
+            return false;
         }
         public void Dispose() => reader?.Dispose();
     }

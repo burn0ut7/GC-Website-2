@@ -33,6 +33,7 @@ internal static class SiteOperations
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
         group.MapMethods("/admin-game-chat", ["GET","POST"], AdminGameChat.Setup);
         group.MapMethods("/game-chat", ["GET","POST"], GameChat.Setup);
+        group.MapMethods("/server-viewer", ["GET","POST"], ServerViewer.Operation);
         group.MapMethods("/polls", ["GET","POST"], DeveloperPermissions.Polls);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);

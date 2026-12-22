@@ -29,7 +29,7 @@ internal static class DiscordPlayers
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                pages = await Read(db, await GamePresence.Read(db, deadline.Token, session), deadline.Token);
+                pages = await Read(db, await GamePresence.Snapshot(db, deadline.Token, session), deadline.Token);
             }
             catch (Exception e)
             {
@@ -43,12 +43,21 @@ internal static class DiscordPlayers
         catch (Exception e) { logger.LogWarning("Private player response failed ({Cause})", e.GetType().Name); }
     }
 
+    internal static Task<string[]> Read(NpgsqlDataSource db, ServerStatus status, CancellationToken ct)
+        => status.Names is {Length:>0} names && status.Presence.Players==names.Length
+            ? Task.FromResult(Format(names.ToList(),names.Length)) : Read(db,status.Presence,ct);
+
     internal static async Task<string[]> Read(NpgsqlDataSource db, GamePresence presence, CancellationToken ct)
     {
         if (presence == GamePresence.Offline) return ["The GC server is offline."];
         if (presence.Players == 0) return ["No players are on the GC server."];
         if (presence.Session is not Guid session || presence.Players is not int count) return [Unavailable];
 
+        return Format(await Names(db,session,ct),count);
+    }
+
+    internal static async Task<List<string>> Names(NpgsqlDataSource db,Guid session,CancellationToken ct)
+    {
         // Only assignments reaching the end of the latest statistics snapshot are active.
         await using var query = db.CreateCommand("""
             WITH latest AS (
@@ -70,7 +79,7 @@ internal static class DiscordPlayers
         await using var rows = await query.ExecuteReaderAsync(ct);
         var names = new List<string>();
         while (await rows.ReadAsync(ct)) names.Add(rows.GetString(0));
-        return Format(names, count);
+        return names;
     }
 
     internal static string[] Format(List<string> names, int count)

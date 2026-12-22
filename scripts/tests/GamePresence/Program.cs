@@ -141,3 +141,64 @@ finally
     Directory.Delete(profile);
     root.Delete();
 }
+
+await Sql("""
+    UPDATE gc.game_host_status SET checked_at=now(),process_started_at=now(),server_id=null,
+      live='{"mission":"Prop Hunt","phase":"GAME","count":2,"capacity":64,"names":["Zed","Ana"]}'
+    """);
+await Check(GamePresence.Online("Prop Hunt",2,"GAME",capacity:64));
+var live=await GamePresence.Snapshot(db,default);
+var card=ViewerEmbed.Build(live,null);
+if (!card.Fields.Last().Value.Contains("Ana\nZed") || card.Timestamp==null || card.Fields[3].Value!="2/64"
+    || !(await DiscordPlayers.Read(db,live,default)).Single().Contains("Ana"))
+    throw new Exception("Viewer data");
+var large=ViewerEmbed.Build(live with { Presence=GamePresence.Online("Test",200),
+    Names=Enumerable.Repeat(new string('x',90),200).ToArray() },null);
+if (large.Length>6000 || large.Fields.Any(f=>f.Value.Length>1024) || !large.Fields.Last().Value.Contains("/players"))
+    throw new Exception("Embed overflow");
+await Sql("""UPDATE gc.game_host_status SET live='{"mission":"Other","count":1,"names":null}'""");
+await Check(GamePresence.Online("Other",1,capacity:100));
+await Sql("UPDATE gc.game_host_status SET process_started_at=null");
+await Check(GamePresence.Offline);
+byte[] info=[255,255,255,255,0x49,17,.."Server\0Test mission\0folder\0game\0"u8,0,0,3,64];
+if (ServerSample.Parse(info)!=("Test mission",3,64) || ServerSample.Parse(info[..^1])!=default)
+    throw new Exception("A2S");
+foreach (var (resource,title) in new[]{("$TTT:Worlds/TTT_Everon","Trouble in Terrorist Town"),
+    ("$GrayPropHunt:Worlds/PH_Eden","Prop Hunt"),("$Custom:Worlds/Another_Map","Another Map")})
+{
+    var folder=Directory.CreateTempSubdirectory("gc-log-");
+    var log=Path.Combine(folder.CreateSubdirectory("logs_1").FullName,"console.log");
+    File.WriteAllText(log,$"""
+        21:09:55.270  WORLD        : WORLD        : Entities load '{resource}.ent'
+        21:10:04.461   SCRIPT       : SCR_BaseGameMode::OnGameStateChanged = GAME
+        21:10:34.818   NETWORK      : ### Updating player: PlayerId=2, Name=Sample, rplIdentity=0x00000001, IdentityId=private
+        21:10:34.818   NETWORK      : Players connected: 1 / 1
+        """ + "\n");
+    using (var tracker=new ServerSample())
+    {
+        var start=File.GetCreationTimeUtc(log);
+        if (tracker.Read(folder.FullName,start.AddMinutes(5))!=default) throw new Exception("Old log");
+        var result=tracker.Read(folder.FullName,start);
+        if (result.Mission?.StartsWith(title)!=true || result.Count!=1 || result.Names is not ["Sample"] || result.Phase!="GAME")
+            throw new Exception("Log projection: "+result);
+        File.AppendAllText(log,"22:40:28.285 NETWORK      : Player disconnected: connectionID=1\n22:40:28.286 NETWORK      : Total number of players: 0\n");
+        if (tracker.Read(folder.FullName,start).Names is not []) throw new Exception("Disconnect");
+    }
+    folder.Delete(true);
+}
+Console.WriteLine("Host-only activity, roster, embed limits, A2S and engine log transitions passed.");
+
+// Optional full log replay without printing player identities.
+foreach (var path in (Environment.GetEnvironmentVariable("GC_VIEWER_REPLAY") ?? "").Split(';',StringSplitOptions.RemoveEmptyEntries))
+{
+    using var tracker=new ServerSample();
+    var file=new FileInfo(path);
+    for (int i=0;;i++)
+    {
+        var sample=tracker.Read(file.Directory!.Parent!.FullName,file.CreationTimeUtc);
+        if (sample.Count is null && i<256) continue;
+        Console.WriteLine($"Replay: {sample.Mission}, {sample.Phase}, {sample.Names?.Length}/{sample.Count} names");
+        if (sample.Mission==null || sample.Names?.Length!=sample.Count) throw new Exception("Incomplete log projection");
+        break;
+    }
+}

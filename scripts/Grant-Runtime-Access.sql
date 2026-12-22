@@ -56,3 +56,4 @@ GRANT SELECT ON gc.eligible_play TO gc_web;
 
 GRANT SELECT, INSERT, UPDATE ON gc.game_host_status TO gc_worker;
 GRANT SELECT ON gc.game_host_status TO gc_web;
+GRANT SELECT, INSERT, UPDATE ON gc.server_viewer TO gc_web;

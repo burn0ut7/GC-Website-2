@@ -15,36 +15,69 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         var profile=config["Delivery:ProfilePath"]!;
         DateTime? sampledStart=null;
         int? capacity=null;
-        do
+        var logs=config["GameHost:LogsPath"] ?? Path.Combine(profile,"..","logs");
+        var port=config.GetValue("GameHost:QueryPort",17777);
+        ServerSample? sample=null;
+        try
         {
-            try
+            do
             {
-                var started = ServerStart();
-                Guid? server = null;
-                if (started.HasValue)
-                    server = await OutboxDelivery.ProfileServer(profile,
-                        Guid.TryParse(config["Ingest:ServerId"],out var id) ? id : null,token);
-                if (started!=sampledStart)
+                try
                 {
-                    capacity=started is DateTime start ? ReadCapacity(profile,start) : null;
-                    sampledStart=started;
+                    var started = ServerStart();
+                    Guid? server = null;
+                    string? live=null;
+                    if (started!=sampledStart)
+                    {
+                        capacity=started is DateTime start ? ReadCapacity(profile,start) : null;
+                        sample?.Dispose();
+                        sample=started.HasValue ? new() : null;
+                        sampledStart=started;
+                    }
+                    if (started is DateTime running && sample!=null)
+                    {
+                        try
+                        {
+                            server = await OutboxDelivery.ProfileServer(profile,
+                                Guid.TryParse(config["Ingest:ServerId"],out var id) ? id : null,token);
+                        }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                        { logger.LogWarning("Lobby identity unavailable ({Cause})",e.GetType().Name); }
+                        var query=await ServerSample.Query(port,token);
+                        (string? Mission,string? Phase,int? Count,string[]? Names) log=default;
+                        try
+                        {
+                            log=sample.Read(logs,running);
+                            if (config["GameHost:LogsPath"]==null && !sample.Attached)
+                                log=sample.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                                    "My Games","ArmaReforgerServer","logs"),running);
+                        }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        { logger.LogWarning("Game log unavailable ({Cause})",e.GetType().Name); }
+                        var count=query.Count ?? log.Count;
+                        if (count!=null)
+                            live=JsonSerializer.Serialize(new { mission=log.Mission ?? query.Map, phase=log.Phase,
+                                count, names=count==log.Count ? log.Names : null, capacity=query.Capacity });
+                    }
+                    await using var command = database.CreateCommand("""
+                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live) VALUES(now(),$1,$2,$3,$4,$5)
+                        ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
+                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live
+                        """);
+                    command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)capacity ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)ReadLaunchMods(@"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json") ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)live ?? DBNull.Value);
+                    await command.ExecuteNonQueryAsync(token);
                 }
-                await using var command = database.CreateCommand("""
-                    INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods) VALUES(now(),$1,$2,$3,$4)
-                    ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                        process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods
-                    """);
-                command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
-                command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
-                command.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)capacity ?? DBNull.Value);
-                command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)ReadLaunchMods(@"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json") ?? DBNull.Value);
-                await command.ExecuteNonQueryAsync(token);
-            }
-            catch (Exception e) when (!token.IsCancellationRequested)
-            {
-                logger.LogWarning("Game host status unavailable ({Cause})",e.GetType().Name);
-            }
-        } while (await timer.WaitForNextTickAsync(token));
+                catch (Exception e) when (!token.IsCancellationRequested)
+                {
+                    logger.LogWarning("Game host status unavailable ({Cause})",e.GetType().Name);
+                }
+            } while (await timer.WaitForNextTickAsync(token));
+        }
+        finally { sample?.Dispose(); }
     }
 
     // The launcher writes the private config beside the capture profile just

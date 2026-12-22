@@ -136,6 +136,8 @@ public static class Identity
         builder.Services.AddSingleton<AdminGameChat>();
         builder.Services.AddSingleton<DiscordRoleGateway>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordRoleGateway>());
+        builder.Services.AddSingleton<ServerViewer>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ServerViewer>());
         builder.Services.AddSingleton<AccountRoles>();
         builder.Services.AddSingleton<PlaytimeRoles>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PlaytimeRoles>());

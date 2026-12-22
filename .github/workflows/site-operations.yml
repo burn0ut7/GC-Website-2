@@ -29,6 +29,8 @@ on:
           - check-game-chat
           - setup-game-chat
           - probe-game-chat
+          - check-server-viewer
+          - setup-server-viewer
           - check-polls
           - setup-polls
           - check-developer-permissions
@@ -83,7 +85,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             check-player-status) [[ "$PLAYER_HASH" == arma-gm || "$PLAYER_HASH" == voter-time || "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]] ;;
-            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|probe-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-polls|setup-polls|check-developer-permissions|update-developer-permissions) ;;
+            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|probe-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-server-viewer|setup-server-viewer|check-polls|setup-polls|check-developer-permissions|update-developer-permissions) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -110,7 +112,7 @@ jobs:
               jq -e '., (.firstPage > 0 and .firstPage == .distinctMissions)'
             exit 0
           fi
-          if [[ "$OPERATION" == *-polls || "$OPERATION" == *-game-chat ]]; then
+          if [[ "$OPERATION" == *-server-viewer || "$OPERATION" == *-polls || "$OPERATION" == *-game-chat ]]; then
             method=GET
             if [[ "$OPERATION" == setup-* ]]; then method=POST; fi
             target=${OPERATION#*-}
