@@ -16,6 +16,9 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         DateTime? sampledStart=null;
         int? capacity=null;
         var logs=config["GameHost:LogsPath"] ?? Path.Combine(profile,"..","logs");
+        var addons=config["GameHost:AddonsPath"] ?? Path.GetFullPath(Path.Combine(profile,"..","addons"));
+        string? installed=null;
+        var nextScan=DateTime.MinValue;
         var port=config.GetValue<int?>("GameHost:QueryPort");
         ServerSample? sample=null;
         try
@@ -60,16 +63,22 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                                 count, names=count==log.Count ? log.Names : null, capacity=query.Capacity ?? sample.Capacity,
                                 source=sample.Source, config=sample.ConfigFound, a2s=query.Count!=null });
                     }
+                    if(DateTime.UtcNow>=nextScan)
+                    {
+                        installed=ReadInstalledMods(addons);
+                        nextScan=DateTime.UtcNow.AddSeconds(30);
+                    }
                     await using var command = database.CreateCommand("""
-                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live) VALUES(now(),$1,$2,$3,$4,$5)
+                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live,installed_mods) VALUES(now(),$1,$2,$3,$4,$5,$6)
                         ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live
+                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live,installed_mods=excluded.installed_mods
                         """);
                     command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)capacity ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)ReadLaunchMods(@"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json") ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)live ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)installed ?? DBNull.Value);
                     await command.ExecuteNonQueryAsync(token);
                 }
                 catch (Exception e) when (!token.IsCancellationRequested)
@@ -122,6 +131,54 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
         { return null; }
+    }
+
+    // Workshop projects may use dev.gproj or another name. A folder suffix also
+    // identifies a mod while its project file is being replaced during an update.
+    internal static string? ReadInstalledMods(string root)
+    {
+        var mods=new Dictionary<string,string>();
+        try
+        {
+            foreach(var folder in new DirectoryInfo(root).EnumerateDirectories())
+            {
+                var split=folder.Name.LastIndexOf('_');
+                var suffix=folder.Name[(split+1)..].ToUpperInvariant();
+                string? id=LaunchMods.Valid(suffix)?suffix:null;
+                string? title=null;
+                try
+                {
+                    foreach(var file in folder.EnumerateFiles("*.gproj"))
+                    {
+                        if((file.Attributes&FileAttributes.ReparsePoint)!=0)continue;
+                        using var reader=file.OpenText();
+                        var header=new char[8192];
+                        var text=new string(header,0,reader.ReadBlock(header,0,header.Length));
+                        string? project=null,label=null;
+                        foreach(var line in text.Split('\n'))
+                        {
+                            var field=line.Trim().Split([' ','\t'],2,StringSplitOptions.RemoveEmptyEntries);
+                            if(field.Length!=2)continue;
+                            var value=field[1].Trim('"');
+                            if(field[0]=="GUID" && LaunchMods.Valid(value))project=value.ToUpperInvariant();
+                            if(field[0]=="TITLE" && value.Length is >0 and <=128 && !value.Any(char.IsControl))label=value;
+                            if(field[0]=="Dependencies")break;
+                        }
+                        if(project==null || (id!=null && project!=id))continue;
+                        id=project;
+                        title=label;
+                        break;
+                    }
+                }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
+                if(id==null)continue;
+                var name=split is >0 and <=128 && suffix==id ? folder.Name[..split] : id;
+                if(title!=null)mods[id]=title;
+                else mods.TryAdd(id,name);
+            }
+            return JsonSerializer.Serialize(mods);
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static DateTime? ServerStart()

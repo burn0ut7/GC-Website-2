@@ -2,7 +2,7 @@ import {strict as assert} from 'node:assert';
 import {launchEditor,selectionModel} from '../../../dist/launch-mods.mjs';
 
 const fixture=()=>({
-  standard:true,roots:['owner','gear','shared'],locked:['owner'],baseline:['baseline'],
+  standard:true,installed:['baseline','broken'],roots:['owner','gear','shared'],locked:['owner'],baseline:['baseline'],
   packs:{standard:{label:'Standard GC',mods:{owner:'Owner'}},prop:{label:'Prop Hunt',mods:{prop:'Prop',shared:'Shared'}},
     ww2:{label:'World War II',mods:{ww2:'WW2',shared:'Shared'}}},
   mods:['owner','gear','shared','prop','ww2','broken','baseline'].map(id=>({id,name:id,dependencies:id==='prop'?['shared']:[]}))
@@ -49,6 +49,12 @@ assert.ok(mission.open&&!core.open&&!other.open);
 assert.ok([...mission.walk()].includes(find('gear')));
 assert.ok([...core.walk()].includes(find('baseline')));
 assert.ok([...other.walk()].includes(find('prop')));
+const disk=find('broken');
+assert.ok([...other.walk()].includes(disk)&&!disk.checked&&!disk.disabled);
+disk.checked=true;disk.onchange();
+assert.deepEqual(read().include,['broken']);
+disk.checked=false;disk.onchange();
+assert.deepEqual(read().include,[]);
 select('prop');
 assert.ok(read().include.includes('prop'));
 assert.ok([...mission.walk()].includes(find('prop')));

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 using GC.Infrastructure;
 using GC.Web;
 using System.Net;
@@ -201,7 +202,7 @@ foreach (var (id, expected) in new[] { (manualId, new[] { "1234567890ABCDEF" }),
 }
 await MissionCatalog.Browse(db, [], default);
 await MissionCatalog.Detail(db, manualId, default);
-await using(var host=db.CreateCommand("""INSERT INTO gc.game_host_status(checked_at,launch_mods) VALUES(now(),'{"ABCDEF0123456789":"Host gear"}') ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),launch_mods=excluded.launch_mods"""))
+await using(var host=db.CreateCommand("""INSERT INTO gc.game_host_status(checked_at,launch_mods,installed_mods) VALUES(now(),'{"ABCDEF0123456789":"Host gear"}','{"ABCDEF0123456789":"Host gear","1212121212121212":"Disk only"}') ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),launch_mods=excluded.launch_mods,installed_mods=excluded.installed_mods"""))
     await host.ExecuteNonQueryAsync();
 var testBuilder=WebApplication.CreateBuilder();
 testBuilder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -211,6 +212,7 @@ testBuilder.Configuration["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N"
 testBuilder.Services.AddSingleton(db);
 testBuilder.Services.AddMemoryCache();
 testBuilder.Services.AddHttpClient();
+testBuilder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 testBuilder.Services.AddAntiforgery(options=>options.HeaderName="X-CSRF-TOKEN");
 testBuilder.Services.AddSingleton(typeof(WebMissionLaunch).Assembly.GetType("GC.Web.MissionMods",true)!);
 testBuilder.Services.AddAuthorization(o=>o.AddPolicy("mission-launch",policy=>policy.RequireClaim("test","launch")));
@@ -231,9 +233,11 @@ await using(var web=testBuilder.Build()){
     if(options.GetProperty("standard").GetBoolean() || options.GetProperty("roots")[0].GetString()!="1234567890ABCDEF" ||
         options.GetProperty("packs").GetProperty("prop").GetProperty("mods").GetProperty("BC87355FAD000001").GetString()!="Prop Hunt" ||
         options.GetProperty("baseline")[0].GetString()!="ABCDEF0123456789") throw new Exception("Invalid mod choices");
+    if(options.GetProperty("mods").EnumerateArray().Single(m=>m.GetProperty("id").GetString()=="1212121212121212").GetProperty("name").GetString()!="Disk only" ||
+        options.GetProperty("baseline").GetArrayLength()!=1)throw new Exception("Installed mods must be selectable without changing the baseline");
     var launchUrl="/api/mission-launch/"+manualId;
     var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,
-        include=new[]{"BC87355FAD000001","66FD25011BDDFB61"},exclude=new[]{"ABCDEF0123456789"},optional=new[]{"66FD25011BDDFB61"}}};
+        include=new[]{"BC87355FAD000001","66FD25011BDDFB61","1212121212121212"},exclude=new[]{"ABCDEF0123456789"},optional=new[]{"66FD25011BDDFB61"}}};
     var rejected=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(rejected.StatusCode!=HttpStatusCode.BadRequest)throw new Exception("Accepted a request without CSRF protection");
     var token=await testHttp.GetFromJsonAsync<JsonElement>("/fixture/csrf");
@@ -241,7 +245,7 @@ await using(var web=testBuilder.Build()){
     var queued=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(!queued.IsSuccessStatusCode)throw new Exception(await queued.Content.ReadAsStringAsync());
     var claim=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);
-    if(claim?.RequestId!=submission.requestId || claim.Manifest.GetProperty("modSelection").GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
+    if(claim?.RequestId!=submission.requestId || !claim.Manifest.GetProperty("modSelection").GetProperty("include").Deserialize<string[]>()!.Contains("1212121212121212") || claim.Manifest.GetProperty("modSelection").GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
         throw new Exception("Wrong worker assignment");
     await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,claim.RequestId,new(claim.ClaimId,"failed","Fixture complete","",null),default);
     Console.WriteLine("Authorized mod menu, CSRF validation, website submission and worker claim passed.");

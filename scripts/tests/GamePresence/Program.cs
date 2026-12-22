@@ -10,6 +10,30 @@ try {
     File.WriteAllText(configFile,"""{"game":{"password":"secret","mods":[{"modId":"abcdef0123456789","name":"Kit","extra":"secret"},{"modId":"bad"}]}}""");
     if(GameHostMonitor.ReadLaunchMods(configFile)!="""{"ABCDEF0123456789":"Kit"}""")throw new Exception("Unsafe baseline projection");
 } finally { File.Delete(configFile); }
+var addons=Directory.CreateTempSubdirectory("gc-installed-mods-");
+try
+{
+    var dev=addons.CreateSubdirectory("Dev_abcdef0123456789");
+    File.WriteAllText(Path.Combine(dev.FullName,"dev.gproj"),"""
+        GameProject {
+         GUID "ABCDEF0123456789"
+         TITLE "Dev Kit"
+         Dependencies {
+          "1111111111111111"
+         }
+        }
+        """);
+    addons.CreateSubdirectory("FolderOnly_1234567890ABCDEF");
+    addons.CreateSubdirectory("saves");
+    addons.CreateSubdirectory("Base_58D0FB3206B6F859");
+    var local=addons.CreateSubdirectory("Local");
+    File.WriteAllText(Path.Combine(local.FullName,"addon.gproj"),"GUID \"2222222222222222\"\nTITLE \"Custom\"");
+    var mods=System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(GameHostMonitor.ReadInstalledMods(addons.FullName)!)!;
+    if(mods.Count!=3 || mods["ABCDEF0123456789"]!="Dev Kit" || mods["1234567890ABCDEF"]!="FolderOnly" ||
+        mods["2222222222222222"]!="Custom")throw new Exception("Wrong installed mod inventory");
+    Console.WriteLine("Installed mod inventory passed.");
+}
+finally { addons.Delete(true); }
 var connection = new NpgsqlConnectionStringBuilder(args.Single());
 if (connection.Host!="127.0.0.1" || connection.Database!="gc_presence_test") throw new ArgumentException();
 await using var db=Database.Open(connection.ConnectionString);

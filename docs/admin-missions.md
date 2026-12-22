@@ -72,7 +72,11 @@ only. Reset restores the original selection.
 
 **Mission mods** shows the scenario and selected pack additions. **GC core**
 groups the server configuration with GC Core and Lobby. **Other mods** holds
-the rest of the library. Search by name or Workshop ID across all groups.
+the rest of the library, including installed server mods even if no mission
+lists them. The website worker scans the addons folder beside the capture
+profile every 30 seconds. Set `GameHost:AddonsPath` for a custom location.
+Only mod IDs and labels are shared. Installation alone never enables a mod.
+Search by name or Workshop ID across all groups.
 Checked, grayed-out entries are required. Uncheck an editable mod to remove
 it from the launch list. Reforger may still load it as a dependency.
 

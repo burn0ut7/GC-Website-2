@@ -170,7 +170,7 @@ public static class MissionSelection
             throw new ArgumentException("Invalid addon metadata");
         var gc=repository.Equals(MissionVoting.LocalRepository,StringComparison.OrdinalIgnoreCase);
         var locked=LaunchMods.Protected(gc,owner,terrainAddon,dependencies);
-        var selection=modSelection?.Resolve(addons,locked,await LaunchMods.Library(connection,transaction,ct));
+        var selection=modSelection?.Resolve(addons,locked,(await LaunchMods.Library(connection,transaction,ct)).Ids);
         var manifest = JsonSerializer.Serialize(new {
             requestedMods=modSelection, modSelection=selection,
             scenario, requiredAddonIds = addons.Select(x => x.ToUpperInvariant()).Distinct().ToArray(),

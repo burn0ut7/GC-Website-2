@@ -21,26 +21,33 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
         .Concat(dependencies).Append(owner).Append(terrain).Where(Valid)
         .Select(id=>id!.ToUpperInvariant()).Distinct().Order().ToArray();
 
-    static bool Valid(string? id) => id is {Length:16} && id.All(Uri.IsHexDigit) &&
+    public static bool Valid(string? id) => id is {Length:16} && id.All(Uri.IsHexDigit) &&
         id.ToUpperInvariant() is not ("5614BBCCBB55ED1C" or "58D0FB3206B6F859" or "6566A2D70498DA6B" or "6B8E05204D634FA9");
 
-    public static async Task<Dictionary<string,string>?> Baseline(NpgsqlConnection connection,NpgsqlTransaction? tx,CancellationToken ct)
-    {
-        await using var cmd=new NpgsqlCommand("SELECT launch_mods FROM gc.game_host_status WHERE checked_at>now()-interval '2 minutes'",connection,tx);
-        return await cmd.ExecuteScalarAsync(ct) is string json ? JsonSerializer.Deserialize<Dictionary<string,string>>(json) : null;
-    }
+    public sealed record ModLibrary(string[] Ids,Dictionary<string,string>? Baseline,Dictionary<string,string>? Installed);
 
-    public static async Task<string[]> Library(NpgsqlConnection connection,NpgsqlTransaction? tx,CancellationToken ct)
+    public static async Task<ModLibrary> Library(NpgsqlConnection connection,NpgsqlTransaction? tx,CancellationToken ct)
     {
+        Dictionary<string,string>? baseline=null,installed=null;
+        await using var host=new NpgsqlCommand("SELECT launch_mods,installed_mods FROM gc.game_host_status WHERE checked_at>now()-interval '2 minutes'",connection,tx);
+        await using(var status=await host.ExecuteReaderAsync(ct))
+        {
+            if(await status.ReadAsync(ct))
+            {
+                if(!status.IsDBNull(0))baseline=JsonSerializer.Deserialize<Dictionary<string,string>>(status.GetString(0));
+                if(!status.IsDBNull(1))installed=JsonSerializer.Deserialize<Dictionary<string,string>>(status.GetString(1));
+            }
+        }
         await using var cmd=new NpgsqlCommand($"""
             SELECT DISTINCT unnest({MissionCatalog.AddonRootsSql}) FROM gc.catalog_missions m
             WHERE m.available AND m.listed
             """,connection,tx);
         var ids=Packs.Values.SelectMany(p=>p.Mods.Keys).ToHashSet();
-        if(await Baseline(connection,tx,ct) is {} baseline) ids.UnionWith(baseline.Keys.Where(Valid));
+        if(baseline!=null)ids.UnionWith(baseline.Keys.Where(Valid));
+        if(installed!=null)ids.UnionWith(installed.Keys.Where(Valid));
         await using var row=await cmd.ExecuteReaderAsync(ct);
         while(await row.ReadAsync(ct)) if(Valid(row.GetString(0))) ids.Add(row.GetString(0));
-        return ids.Order().ToArray();
+        return new(ids.Order().ToArray(),baseline,installed);
     }
 
     public object Resolve(string[] roots,string[] locked,string[] library)
