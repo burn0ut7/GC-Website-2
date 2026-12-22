@@ -144,6 +144,23 @@ internal static class SiteOperations
     private static async Task<IResult> CheckPlayerStatus(string hash, NpgsqlDataSource db, AccountRoles roles,
         IConfiguration config, CancellationToken ct)
     {
+        if (hash=="voter-time")
+        {
+            // Check the live rolling window without exposing an individual player's hours.
+            await using var queryTime=db.CreateCommand("""
+                WITH recent AS (
+                    SELECT periods * window_range AS gameplay, voting_periods * window_range AS voting
+                    FROM gc.eligible_play
+                    CROSS JOIN (SELECT tstzmultirange(tstzrange(now()-interval '720 hours',now())) AS window_range) w
+                )
+                SELECT count(*) FILTER (WHERE voting <> gameplay), bool_and(voting @> gameplay)
+                FROM recent WHERE NOT isempty(voting)
+                """);
+            await using var rowTime=await queryTime.ExecuteReaderAsync(ct);
+            await rowTime.ReadAsync(ct);
+            var expanded=rowTime.GetInt64(0);
+            return Results.Ok(new {expanded,verified=expanded>0 && rowTime.GetBoolean(1)});
+        }
         if (hash!="arma-gm" && (hash.Length!=64 || !hash.All(Uri.IsHexDigit))) return Results.BadRequest();
         var guild=config["Discord:GuildId"]??"";
         var lobby=await roles.Lobby(ct);

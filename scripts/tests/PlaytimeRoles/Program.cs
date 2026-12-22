@@ -63,12 +63,12 @@ if(denied.Status!="member_forbidden" || !fake.Writes.SequenceEqual(["PUT members
 fake.DenyMember=false;
 await Check("PUT members/42/roles/10","PUT members/42/roles/20");
 var voter=await Profile("Voter");
-if(voter.VotingSeconds!=72000 || voter.PlaySeconds!=79000 || voter.Sessions!=1) throw new Exception(voter.ToString());
+if(voter.LifetimeEligible!=72000 || voter.VotingSeconds!=78000 || voter.PlaySeconds!=79000 || voter.Sessions!=1) throw new Exception(voter.ToString());
 await using(var start=db.CreateCommand("SELECT started_at FROM gc.mission_batches WHERE stream='stats'"))
 {
     var at=(long)(await start.ExecuteScalarAsync())!;
     var period=await Profile("Voter",at+500,at+2500);
-    if(period.PlaySeconds!=2000 || period.EligibleSeconds!=1000 || period.VotingSeconds!=72000)
+    if(period.PlaySeconds!=2000 || period.EligibleSeconds!=1000 || period.VotingSeconds!=78000)
         throw new Exception(period.ToString());
 }
 await Check();
@@ -88,11 +88,22 @@ await Sql("DELETE FROM gc.external_identities WHERE provider='steam'");
 await Check("DELETE members/42/roles/20");
 await Sql("""
     INSERT INTO gc.external_identities SELECT 'steam','76561198000000001',id,'test',now() FROM gc.users;
-    UPDATE gc.mission_players SET details='{"assignments":[{"fromSeconds":2000,"untilSeconds":12800}]}';
+    UPDATE gc.mission_batches SET header=replace(header,'73200','10000') WHERE stream='history';
+    UPDATE gc.mission_players SET details='{"assignments":[{"fromSeconds":0,"untilSeconds":11800}]}';
     """);
 await Check("PUT members/42/roles/20");
-await Sql("UPDATE gc.mission_players SET details='{\"assignments\":[{\"fromSeconds\":2000,\"untilSeconds\":12799}]}'");
+// 100 seconds briefing + 8800 gameplay + 1900 post-game, excluding the two-player interval.
+if (await Profile("Voter") is not {VotingSeconds:10800, LifetimeEligible:8800})
+    throw new Exception("Incorrect phase credit at the Voter threshold");
+var verifyTime=typeof(PlayerProfileRoutes).Assembly.GetType("GC.Web.SiteOperations")!
+    .GetMethod("CheckPlayerStatus",BindingFlags.NonPublic|BindingFlags.Static)!;
+var timeResult=await (Task<IResult>)verifyTime.Invoke(null,["voter-time",db,null,config,default(CancellationToken)])!;
+if (!JsonSerializer.SerializeToElement(((IValueHttpResult)timeResult).Value).GetProperty("verified").GetBoolean())
+    throw new Exception("Voter time verification failed");
+await Sql("UPDATE gc.mission_players SET details='{\"assignments\":[{\"fromSeconds\":0,\"untilSeconds\":11799}]}'");
 await Check("DELETE members/42/roles/20");
+await Sql("UPDATE gc.mission_batches SET header=replace(header,'BRIEFING','SLOTTING') WHERE stream='history'");
+if ((await Profile("Member")).VotingSeconds!=10699) throw new Exception("Slotting counted as briefing");
 await Sql("UPDATE gc.mission_players SET details='{\"assignments\":[{\"fromSeconds\":2000,\"untilSeconds\":12801}]}'; UPDATE gc.mission_batches SET started_at=floor(extract(epoch FROM now()))-30*86400-2010");
 await Check();
 Console.WriteLine("Passed match, population, overlaps, thresholds, expiry, existing roles and unlink tests.");

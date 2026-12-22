@@ -193,8 +193,8 @@ When true, optional `newGuyColor` carries the unique New Guy role's 24-bit RGB
 color. Only the name changes color. The lobby uses gold if the swatch is missing.
 
 Every five minutes the deployed website checks verified Steam links against recorded
-dedicated matches. Only the intersection of the GAME phase, three or more connected
-players, and the player's assignment intervals counts. The latest complete source
+dedicated matches. Member counts GAME only. Voter counts BRIEFING, GAME and POSTGAME. Both require three or more connected
+players and a recorded assignment for that player. The latest complete source
 data is required. Deleted sessions are excluded. Overlapping intervals count once.
 This measures connection time during play, without an idle-input check.
 

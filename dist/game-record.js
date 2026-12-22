@@ -147,7 +147,7 @@ function participationProfile(view,identity){
   view.append(community,el('h3','Playtime'));
   const filters=timeFilters(view,false,load);
   view.append(summary,feedback);
-  const hint=el('small','Eligible time counts match play on dedicated servers with at least three connected players. Current mission reflects the latest server report.');
+  const hint=el('small','Voter time includes briefing, gameplay and post-game. Member time counts gameplay only. Both require an assignment on a dedicated server with at least three connected players. Current mission reflects the latest server report.');
   view.append(hint);
   let version=0;
   async function load(){

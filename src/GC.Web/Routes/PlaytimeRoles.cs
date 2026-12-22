@@ -52,14 +52,13 @@ public sealed class PlaytimeRoles(IConfiguration config, IServiceProvider servic
         await using var query = new NpgsqlCommand("""
             WITH times AS (
                 SELECT d.subject,s.subject AS steam,
-                    sum(upper(span)-lower(span)) >= interval '20 hours' AS promote,
-                    sum(greatest(interval '0',upper(span)-greatest(lower(span),now()-interval '720 hours')))
-                        >= interval '3 hours' AS vote
+                    (SELECT sum(upper(m)-lower(m)) >= interval '20 hours'
+                     FROM unnest(p.periods * tstzmultirange(tstzrange(NULL,now()))) m) AS promote,
+                    (SELECT sum(upper(v)-lower(v)) >= interval '3 hours'
+                     FROM unnest(p.voting_periods * tstzmultirange(tstzrange(now()-interval '720 hours',now()))) v) AS vote
                 FROM gc.eligible_play p
                 JOIN gc.external_identities s ON s.provider='steam' AND s.subject=p.steam_id
                 JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=s.user_id
-                CROSS JOIN LATERAL unnest(p.periods * tstzmultirange(tstzrange(NULL,now()))) span
-                GROUP BY d.subject,s.subject
             ), tracked AS (
                 SELECT subject FROM gc.playtime_awards WHERE guild_id=$1 AND voter_tracked
                 UNION SELECT subject FROM gc.discord_member_roles WHERE guild_id=$1 AND member AND $2=ANY(role_ids)

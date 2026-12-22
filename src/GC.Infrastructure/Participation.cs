@@ -125,7 +125,8 @@ public static class Participation
                 LEFT JOIN LATERAL (
                     SELECT sum(extract(epoch FROM greatest(interval '0',least(hi,upper(span))-greatest(lo,lower(span)))))::float8 eligible,
                            sum(extract(epoch FROM upper(span)-lower(span)))::float8 lifetime,
-                           sum(extract(epoch FROM greatest(interval '0',upper(span)-greatest(now()-interval '720 hours',lower(span)))))::float8 voting
+                           (SELECT sum(extract(epoch FROM upper(v)-lower(v)))::float8
+                            FROM unnest(e.voting_periods * tstzmultirange(tstzrange(now()-interval '720 hours',now()))) v) AS voting
                     FROM unnest(e.periods * tstzmultirange(tstzrange(NULL,now()))) span
                 ) t ON true
             ), matches AS (
