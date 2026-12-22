@@ -28,6 +28,43 @@ internal static class SiteOperations
             .RequireClaim("workflow_ref", Workflow).RequireClaim("event_name", "workflow_dispatch"));
     }
 
+    // The worker records both handoff timestamps with the same database clock as the queue.
+    // Only return aggregates. An absent progress snapshot does not mean no downloads.
+    private static async Task<JsonElement> LaunchTimings(NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var query = db.CreateCommand("""
+            WITH launches AS (
+                SELECT requested_at, claimed_at, finished_at,
+                    (outcome #>> '{progress,planReady}')::timestamptz AS planned,
+                    (outcome #>> '{progress,startupRequested}')::timestamptz AS started,
+                    CASE WHEN outcome #> '{progress,startup,mods}' = '[]'::jsonb THEN 'noneObserved'
+                         WHEN jsonb_typeof(outcome #> '{progress,startup,mods}') = 'array' THEN 'observed'
+                         ELSE 'unknown' END AS downloads
+                FROM gc.mission_launch_requests
+                WHERE server_id=$1 AND requester_identity LIKE 'website:%' AND status='completed'
+                    AND requested_at >= now()-interval '14 days'
+                    AND claimed_at >= requested_at AND finished_at >= claimed_at
+            ), samples AS (
+                SELECT downloads, stage, extract(epoch FROM duration) AS seconds
+                FROM launches CROSS JOIN LATERAL (VALUES
+                    ('queue',claimed_at-requested_at), ('planning',planned-claimed_at),
+                    ('handoff',started-planned), ('startupToReceipt',finished_at-started),
+                    ('total',finished_at-requested_at)
+                ) AS intervals(stage,duration)
+                WHERE duration >= interval '0'
+            ), stats AS (
+                SELECT coalesce(downloads,'all') AS downloads, stage, count(*) AS runs,
+                    round(avg(seconds),2) AS mean,
+                    round((percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds))::numeric,2) AS median,
+                    round((percentile_cont(0.9) WITHIN GROUP (ORDER BY seconds))::numeric,2) AS p90
+                FROM samples GROUP BY GROUPING SETS ((stage),(downloads,stage))
+            )
+            SELECT coalesce(jsonb_agg(stats ORDER BY downloads,stage),'[]'::jsonb)::text FROM stats
+            """);
+        query.Parameters.AddWithValue(MissionLaunchQueue.LocalLobby);
+        return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
+    }
+
     internal static void Map(WebApplication app)
     {
         var group = app.MapGroup("/api/operations").RequireAuthorization(Scheme);
@@ -79,7 +116,9 @@ internal static class SiteOperations
             await using var counts=await recent.ExecuteReaderAsync(ct);
             await counts.ReadAsync(ct);
             var websiteLaunches=new { last24Hours=counts.GetInt64(0), completed=counts.GetInt64(1), failed=counts.GetInt64(2) };
-            return Results.Ok(new { launchPreview, websiteLaunches, firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
+            await counts.CloseAsync();
+            var launchTimings14Days = await LaunchTimings(db, ct);
+            return Results.Ok(new { launchPreview, websiteLaunches, launchTimings14Days, firstPage = rows.GetArrayLength(), distinctMissions = ids.Count,
                 pages = snapshot.Pages.Count, bytes = snapshot.Pages.Values.Sum(p => p.Length),
                 ballots = snapshot.Ballots.Length, reused = ReferenceEquals(snapshot, pinned) });
         });
