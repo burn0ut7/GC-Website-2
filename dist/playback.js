@@ -27,7 +27,7 @@ import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { vehicleShape } from "./playback-vehicles.mjs?v=engines-1";
 import { actorIcon } from "./playback-icons.mjs";
-import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=engines-1";
+import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=labels-1";
 import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
 import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=engines-1";
 import { drawExplosions } from "./playback-explosions.mjs?v=blasts-1";
@@ -1403,7 +1403,7 @@ function paintRecordingAtClock() {
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
   const showLabels = checked("labels");
   const labels = [];
-  const fontSize = unitLabelSize(view.scale, worldScale);
+  const fontSize = unitLabelSize(view.scale);
   const livingLabelSize = showLabels && fontSize >= 1 ? fontSize : 0;
   let hoveredDead = null, nearest = Infinity;
   for (const actor of model.actors.values()) {

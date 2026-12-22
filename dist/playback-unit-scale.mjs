@@ -10,6 +10,6 @@ export function unitSymbolSize(kind, icon, scale, worldScale) {
   return {radius, factor:radius / baseRadius, baseRadius};
 }
 
-export function unitLabelSize(scale, worldScale) {
-  return worldScale ? 3 * scale : 12;
+export function unitLabelSize(scale) {
+  return Math.min(12, 3 * scale);
 }
