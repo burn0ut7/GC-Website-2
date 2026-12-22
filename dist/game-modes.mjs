@@ -69,7 +69,10 @@ export function modeEditor(form,get,post){
   modList($('requiredPicker'),fields.mods);
   modList($('packPicker'),$('packMods'));
   function addChoice(item){
-    if(!inventory.has(item.id))picker.add(new Option(item.name+' · '+item.maps.length+' map'+(item.maps.length===1?'':'s')+' · '+item.id,item.id));
+    const name=item.name+' · '+item.maps.length+' map'+(item.maps.length===1?'':'s')+' · '+item.id;
+    const existing=[...picker.options].find(option=>option.value===item.id);
+    if(existing)existing.textContent=name;
+    else picker.add(new Option(name,item.id));
     inventory.set(item.id,item);
   }
   async function loadInventory(){
@@ -83,7 +86,10 @@ export function modeEditor(form,get,post){
         if(inventory.has(item.id))continue;
         addChoice(item);
       }
-      if(!picker.value)status.textContent=inventory.size?'Choose maps below, or import a mod’s ServerData.json.':'No scenarios reported. Import ServerData.json or enter the scenario manually.';
+      for(const [id,name] of [...installed].sort((a,b)=>a[1].localeCompare(b[1]))){
+        if(!inventory.has(id))picker.add(new Option(name+' · '+id,id));
+      }
+      if(!picker.value)status.textContent=installed.size?'Select a mod to see its scenarios, or look up another by ID.':'Paste a Workshop ID or import ServerData.json.';
     }catch{status.textContent='Installed scenarios unavailable. Import ServerData.json or enter the scenario manually.';}
     finally{loading=false;redraw.forEach(render=>render());}
   }
@@ -98,13 +104,19 @@ export function modeEditor(form,get,post){
     }
     status.textContent='Choose up to 32 scenarios. The first selected map is the default.';
   }
-  picker.onchange=()=>{lookupGeneration++;showMaps();};
+  picker.onchange=()=>{
+    lookupGeneration++;
+    if(!picker.value||inventory.has(picker.value)){showMaps();return;}
+    return findMode(picker.value);
+  };
   const lookup=$('lookupId');
-  $('lookupMode').onclick=async()=>{
+  $('lookupMode').onclick=()=>findMode(lookup.value);
+  async function findMode(value){
     const generation=++lookupGeneration;
+    choices.replaceChildren();use.hidden=true;
     try{
-      const id=workshopId(lookup.value);
-      picker.value='';showMaps();status.textContent='Looking up Workshop scenarios…';
+      const id=workshopId(value);
+      picker.value=id;status.textContent='Looking up Workshop scenarios…';
       const item=inventory.get(id)??await get('/api/mission-launch/workshop-modes/'+id);
       if(generation!==lookupGeneration)return;
       installed.set(id,item.name);redraw.forEach(render=>render());
@@ -116,7 +128,7 @@ export function modeEditor(form,get,post){
     }catch(e){
       if(generation===lookupGeneration)status.textContent=e.status?'Workshop lookup failed. Check the ID or import ServerData.json.':e.message;
     }
-  };
+  }
   lookup.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();$('lookupMode').click();}};
   use.onclick=()=>{
     const item=inventory.get(picker.value);

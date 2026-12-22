@@ -139,7 +139,8 @@ The first checked scenario becomes the primary map. Review the required mods,
 choose the pack and save. This adds a catalog entry without launching it.
 
 Migration 052 adds a scenario inventory to the host's 30-second addon scan.
-Only mods with scenarios in ServerData.json appear in the picker. If the host
+The picker lists all installed mods. When scenario metadata is missing, selecting
+a mod queries its public Workshop listing on demand. If the host
 doesn't have the mod yet, import its ServerData.json from your local Reforger
 addons folder and choose the scenarios. For a mode distributed separately
 from its maps, select the addon with the playable scenario and add any other
