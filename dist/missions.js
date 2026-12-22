@@ -1,4 +1,5 @@
-import {launchEditor} from './launch-mods.mjs?v=4';
+import {launchEditor} from './launch-mods.mjs?v=5';
+import {modeEditor} from './game-modes.mjs?v=1';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
@@ -89,6 +90,7 @@ function updateCatalog(resetPage=true) {
     !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
   matches=missionBrowser.find(fields,catalogOrder);
+  if(data.get('kind'))matches=matches.filter(m=>m.tags.includes(data.get('kind')));
   if(resetPage)currentPage=1;
   renderCatalogPage();
 }
@@ -230,7 +232,25 @@ async function enableManualMissions() {
   const dialog=$('manualDialog'),form=$('manualForm'),error=$('manualError');
   const add=$(missionId?'addFromDetail':'addMission');
   add.hidden=false;
-  add.onclick=()=>dialog.showModal();
+  async function post(url,input){
+    const {token}=await get('/api/auth/csrf');
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify(input)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok || !result.id)throw Error(result.error || 'Could not save. Check your sign-in and permissions.');
+    return result.id;
+  }
+  const editor=modeEditor(form,get,post);
+  add.onclick=()=>{editor.reset();dialog.showModal();};
+  if(missionId){
+    const mission=await get('/api/catalog/'+encodeURIComponent(missionId)).catch(()=>null);
+    if(mission?.repository==='local/manual' && mission.metadata?.profile){
+      const edit=node('button','Edit game mode');edit.type='button';add.after(edit);
+      edit.onclick=async()=>{
+        try{await editor.edit(mission);dialog.showModal();}
+        catch(e){edit.textContent=e.message;}
+      };
+    }
+  }
   $('cancelManual').onclick=()=>dialog.close();
   function clearConfig() {
     $('missionFile').value='';
@@ -255,8 +275,11 @@ async function enableManualMissions() {
       if(dialog.open && file===$('missionFile').files[0])$('missionJson').value=text;
     } catch { $('importError').textContent='Could not read the file.'; }
   };
-  $('applyMission').onclick=()=>{
+  $('applyMission').onclick=async()=>{
     try {
+      if(await editor.importConfig($('missionJson').value)){
+        clearConfig();$('importMission').open=false;error.textContent='';return;
+      }
       const config=readMissionConfig($('missionJson').value);
       form.elements.scenarioId.value=config.scenarioId;
       form.elements.mods.value=config.modIds.join('\n');
@@ -278,14 +301,8 @@ async function enableManualMissions() {
         $('importMission').open=true;
         throw Error('Select Fill mission fields to apply your config before saving.');
       }
-      const {name,scenarioId,mods,missionType,maxPlayers}=Object.fromEntries(new FormData(form));
-      const modIds=workshopIds(mods);
-      const {token}=await get('/api/auth/csrf');
-      const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},
-        body:JSON.stringify({name,scenarioId,modIds,missionType,maxPlayers:maxPlayers?Number(maxPlayers):null})});
-      const result=await response.json().catch(()=>({}));
-      if(!response.ok || !result.id)throw Error(result.error || 'Could not save the mission. Check your sign-in and permissions.');
-      location.assign('/missions?id='+encodeURIComponent(result.id));
+      const id=await post(endpoint,editor.read());
+      location.assign('/missions?id='+encodeURIComponent(id));
     } catch(e) { error.textContent=e.message; submit.disabled=false; }
   };
 }
@@ -323,6 +340,7 @@ async function start() {
     mapNames=maps;
     $('detail').hidden=false;
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
+    isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;
     await showMission(mission);
   } catch(e) {
     $('status').textContent=e.message;
@@ -331,7 +349,7 @@ async function start() {
 
 function playerRange(m){const min=m.minPlayers??m.metadata?.minPlayers,max=m.rangeMaxPlayers??m.maxPlayers;return min&&max&&min!==max?min+'\u2013'+max:max?String(max):min?min+'+':'\u2014';}
 
-let access = {};
+let access = {},isProfile=false;
 const api = '/api/mission-launch/' + encodeURIComponent(missionId);
 const eventId=new URLSearchParams(location.search).get('event');
 const requestKey = 'mission-launch/' + missionId + (eventId?'/'+eventId:'');
@@ -661,6 +679,10 @@ $('loadMission').onclick=async()=>{
     readMods=launchEditor(panel,options);
   }catch(e){
     if(generation!==loadGeneration)return;
+    if(isProfile){
+      panel.textContent='Could not verify game mode settings. Close and reopen to retry.';
+      return;
+    }
     panel.textContent='Mod options unavailable. Launch will use the mission defaults. '+e.message;
   }
   $('confirmLoad').disabled=$('silentLoad').disabled=false;

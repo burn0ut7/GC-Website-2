@@ -51,7 +51,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     }
 
     internal sealed record LaunchMenu(bool Standard, string[] Roots, string[] Locked, ModChoice[] Mods,
-        string[]? Baseline, string[]? Installed, IReadOnlyDictionary<string,LaunchMods.Pack> Packs);
+        string[]? Baseline, string[]? Installed, IReadOnlyDictionary<string,LaunchMods.Pack> Packs, ManualMissions.Profile? Profile,string? Revision);
     internal sealed record ModChoice(string Id,string Name,bool? Verified,string[] Dependencies);
 
     public async Task<IResult> LaunchOptions(NpgsqlDataSource db, Guid mission, CancellationToken ct)
@@ -63,18 +63,24 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         await using var cmd=new NpgsqlCommand($"""
             SELECT lower(repository)='global-conflicts-arma/gc-reforger-missions',
                 {MissionCatalog.AddonRootsSql},metadata->'repositoryFacts'->>'ownerId',
-                metadata->'repositoryFacts'->'terrain'->>'addonId', metadata->'repositoryFacts'->'packDependencies'
+                metadata->'repositoryFacts'->'terrain'->>'addonId', metadata->'repositoryFacts'->'packDependencies',
+                repository,metadata->'data'->'profile',source_hash
             FROM gc.catalog_missions m WHERE id=$1 AND available
             """,conn);
         cmd.Parameters.AddWithValue(mission);
         bool standard;
         string[] roots, locked;
+        ManualMissions.Profile? profile=null;
+        string? revision=null;
         await using(var row=await cmd.ExecuteReaderAsync(ct))
         {
             if(!await row.ReadAsync(ct)) return null;
             standard=row.GetBoolean(0);
             roots=row.GetFieldValue<string[]>(1);
-            locked=LaunchMods.Protected(standard,row.IsDBNull(2)?null:row.GetString(2),row.IsDBNull(3)?null:row.GetString(3),
+            if(row.GetString(5)=="local/manual" && !row.IsDBNull(6))
+                profile=JsonSerializer.Deserialize<ManualMissions.Profile>(row.GetString(6),ManualMissions.Json);
+            if(profile!=null) revision=row.GetString(7);
+            locked=profile!=null ? roots : LaunchMods.Protected(standard,row.IsDBNull(2)?null:row.GetString(2),row.IsDBNull(3)?null:row.GetString(3),
                 row.IsDBNull(4)?[]:JsonSerializer.Deserialize<string[]>(row.GetString(4))??[]);
         }
         var library=await LaunchMods.Library(conn,null,ct);
@@ -90,7 +96,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             return new ModChoice(id,labels.GetValueOrDefault(id,id),release?.Complete,
                 release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []);
         }).ToArray();
-        return new(standard,roots,locked,mods,baseline?.Keys.ToArray(),library.Installed?.Keys.ToArray(),LaunchMods.Packs);
+        return new(standard,roots,locked,mods,baseline?.Keys.ToArray(),library.Installed?.Keys.ToArray(),library.Choices,profile,revision);
     }
 
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)

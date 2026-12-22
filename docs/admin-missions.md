@@ -91,3 +91,39 @@ Migration 047 adds the sanitized baseline to game host status. The worker reads
 only mod IDs and labels for this feed. Hosts running a separate managed Python
 worker need the GC Lobby launcher and worker from 97bfa5c3 or later. The local
 website worker downloads and verifies its pinned launcher automatically.
+
+## Game modes and seeders
+
+On the shared Windows launcher, choose **Missions → Add mission → Game mode**.
+Use a blank profile for any Workshop mode, choose a starter template, or import
+a Reforger config. Templates are examples and create no catalog entries until
+saved. Only add mods needed on every map to **Workshop mods**. Config import
+copies every listed mod there, so move optional downloads to a pack before saving.
+The first scenario identifies the public catalog entry and stays fixed when editing.
+Add other maps by label and scenario ID. Each uses the same required mods and settings.
+All plays share one catalog profile. The Seeder flag adds a filter and does not
+start the server or schedule a switch.
+
+Choose **Mission only** for the smallest launch. **Standard GC** includes the
+host baseline plus GC Core and Lobby. The built-in **World War II** selection
+adds the factions addon to a native scenario. For a full themed collection,
+create a shared pack from the desired Workshop IDs. Shared packs are immediately
+available to other operators, including on regular missions. Save revisions
+under a new name and change the profile default to adopt them. Browser packs
+remain local. Extra pack mods are active during play and can affect gameplay.
+
+**Load mission** selects a map and a pack for this request. Reset restores both
+profile defaults. Required mods stay locked. Incompatible IDs are checked against
+the selected roots and again against the actual launcher configuration before
+handoff. Dependencies resolved later by the engine and gameplay compatibility
+still need testing. Start with the mode alone, then test each intended pack.
+The website stores only the supported player limit and third-person preference,
+never arbitrary launch arguments, credentials, paths or config fragments.
+The player limit applies to profiles only. Blank settings inherit the host values.
+
+Use **Edit game mode** to revise the entry, or export JSON and import it under
+a different primary scenario. Shared pack references are specific to this site.
+Queued launches keep the selected scenario, required mods, settings and source
+revision. Standard GC resolves the host baseline at launch time. Separate remote
+workers do not support these profiles. Apply migration 051 and the updated runtime
+grants with the web and worker release.

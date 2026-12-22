@@ -44,6 +44,21 @@ public static class WebMissionLaunch
             if (!managedLauncher || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
             return await mods.LaunchOptions(db,id,ct);
         }).RequireAuthorization("mission-launch");
+        group.MapGet("/packs", async (HttpContext http,CancellationToken ct) =>
+        {
+            if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            await using var conn=await db.OpenConnectionAsync(ct);
+            return Results.Ok(await LaunchMods.AllPacks(conn,null,ct));
+        }).RequireAuthorization("manual-mission");
+        group.MapPost("/packs", async (LaunchMods.NewPack input,HttpContext http,IAntiforgery csrf,CancellationToken ct) =>
+        {
+            try { await csrf.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(new {error="Refresh the page and try again."}); }
+            if(!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var creator)) return Results.Unauthorized();
+            if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            try { return Results.Ok(new {id=await LaunchMods.SavePack(db,input,creator,ct)}); }
+            catch(ArgumentException e) { return Results.BadRequest(new {error=e.Message}); }
+        }).RequireAuthorization("manual-mission").RequireRateLimiting("intake");
         group.MapGet("/manual", () => Results.NoContent()).RequireAuthorization("manual-mission");
         group.MapPost("/manual", async (ManualMissions.Input input, HttpContext http, IAntiforgery csrf, CancellationToken ct) =>
         {

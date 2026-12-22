@@ -63,3 +63,22 @@ $plan = & "$dir/plan.ps1" -Mission $job.scenario -WorkerDirectory $dir -Config "
 if (($plan.mods.modId -join ',') -ne '62D55563549DA97C,BC87355FAD000001,66FD25011BDDFB61' -or $plan.mods[2].required -ne $false) {
     throw 'Native mission could not combine standard, Prop Hunt and optional World War II mods'
 }
+
+$assignment.profile=@{playerLimit=36;disableThirdPerson=$true;incompatible=@()}
+$assignment | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
+& {
+    . "$dir/plan.ps1" -Mission $job.scenario -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+    if ($template.game.maxPlayers -ne 36 -or !$template.game.gameProperties.disableThirdPerson) {
+        throw 'Game mode settings missing from temporary template'
+    }
+} | Out-Null
+if ((Get-Content "$dir/config.json" -Raw | ConvertFrom-Json).game.maxPlayers) { throw 'Host config changed' }
+$assignment.profile.incompatible=@('62D55563549DA97C')
+$assignment | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
+try {
+    & "$dir/plan.ps1" -Mission $job.scenario -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+    throw 'Accepted incompatible host baseline'
+} catch {
+    if ($_.Exception.Message -notlike '*Incompatible game mode addon*') { throw }
+}
+Write-Output 'Game mode overrides, baseline conflicts and host isolation passed.'

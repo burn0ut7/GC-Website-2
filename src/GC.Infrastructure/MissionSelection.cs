@@ -170,7 +170,37 @@ public static class MissionSelection
             throw new ArgumentException("Invalid addon metadata");
         var gc=repository.Equals(MissionVoting.LocalRepository,StringComparison.OrdinalIgnoreCase);
         var locked=LaunchMods.Protected(gc,owner,terrainAddon,dependencies);
-        var selection=modSelection?.Resolve(addons,locked,(await LaunchMods.Library(connection,transaction,ct)).Ids);
+        var profile=ManualMissions.Read(repository,parsed.RootElement);
+        var effective=modSelection;
+        var library=profile!=null || modSelection!=null ? await LaunchMods.Library(connection,transaction,ct) : null;
+        if(profile!=null)
+        {
+            if(server!=MissionLaunchQueue.LocalLobby)
+                throw new ArgumentException("Game modes require the shared website launcher.");
+            locked=addons;
+            if(modSelection!=null)
+            {
+                if(modSelection.Revision!=sourceHash) throw new ArgumentException("This profile changed. Reopen Load mission.");
+                scenario=profile.Maps.SingleOrDefault(m=>m.ScenarioId==modSelection.ScenarioId)?.ScenarioId
+                    ?? throw new ArgumentException("Choose a map from this profile.");
+            }
+            else
+            {
+                var key=profile.DefaultPack;
+                var extra=key=="mission" ? [] : library!.Choices[key].Mods.Keys.ToArray();
+                effective=new LaunchMods(key=="standard",extra,[],[]);
+            }
+        }
+        else if(modSelection?.ScenarioId!=null || modSelection?.Revision!=null)
+            throw new ArgumentException("This mission has no map selector.");
+        var selection=effective?.Resolve(addons,locked,library!.Ids);
+        if(profile!=null)
+        {
+            var baseline=effective!.Standard ? library!.Baseline?.Keys.ToArray() ?? [] : [];
+            var blocked=baseline.Concat(effective.Include).Except(effective.Exclude,StringComparer.OrdinalIgnoreCase)
+                .Intersect(profile.Incompatible,StringComparer.OrdinalIgnoreCase).ToArray();
+            if(blocked.Length>0) throw new ArgumentException("Remove incompatible mods: "+string.Join(", ",blocked));
+        }
         var manifest = JsonSerializer.Serialize(new {
             requestedMods=modSelection, modSelection=selection,
             scenario, requiredAddonIds = addons.Select(x => x.ToUpperInvariant()).Distinct().ToArray(),

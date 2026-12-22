@@ -215,7 +215,10 @@ testBuilder.Services.AddHttpClient();
 testBuilder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 testBuilder.Services.AddAntiforgery(options=>options.HeaderName="X-CSRF-TOKEN");
 testBuilder.Services.AddSingleton(typeof(WebMissionLaunch).Assembly.GetType("GC.Web.MissionMods",true)!);
-testBuilder.Services.AddAuthorization(o=>o.AddPolicy("mission-launch",policy=>policy.RequireClaim("test","launch")));
+testBuilder.Services.AddAuthorization(o=>{
+    foreach(var policyName in new[]{"mission-launch","manual-mission"})
+        o.AddPolicy(policyName,policy=>policy.RequireClaim("test","launch"));
+});
 await using(var web=testBuilder.Build()){
     web.Use(async (http,next)=>{
         http.User=new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
@@ -249,6 +252,44 @@ await using(var web=testBuilder.Build()){
         throw new Exception("Wrong worker assignment");
     await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,claim.RequestId,new(claim.ClaimId,"failed","Fixture complete","",null),default);
     Console.WriteLine("Authorized mod menu, CSRF validation, website submission and worker claim passed.");
+    async Task<Guid> Save(string path,object data)
+    {
+        var response=await testHttp.PostAsJsonAsync("/api/mission-launch/"+path,data);
+        if(!response.IsSuccessStatusCode)throw new Exception(await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+    var shared=await Save("packs",new LaunchMods.NewPack("Shared kit",["EEEEEEEEEEEEEEEE","eeeeeeeeeeeeeeee"]));
+    var maps=new ManualMissions.Map[]{new("Island","{9999999999999991}Missions/Island.conf"),new("Town","{9999999999999992}Missions/Town.conf")};
+    var mode=new ManualMissions.Input("Fixture mode",maps[0].ScenarioId,["AAAAAAAAAAAAAAAA"],"Mode",48,
+        new(shared.ToString(),maps,["ABCDEF0123456789"],true,true));
+    var modeId=await Save("manual",mode);
+    var url="/api/mission-launch/"+modeId;
+    var menu=await testHttp.GetFromJsonAsync<JsonElement>(url+"/mods");
+    var revision=menu.GetProperty("revision").GetString();
+    if(menu.GetProperty("locked")[0].GetString()!=mode.ModIds[0] ||
+        menu.GetProperty("packs").GetProperty(shared.ToString()).GetProperty("mods").EnumerateObject().Count()!=1)
+        throw new Exception("Missing required mod or duplicated shared pack entry");
+    var plan=new LaunchMods(false,["EEEEEEEEEEEEEEEE"],[],[],maps[1].ScenarioId,revision);
+    foreach(var invalid in new[]{plan with {Standard=true},plan with {Exclude=mode.ModIds},plan with {Optional=mode.ModIds},
+        plan with {ScenarioId=manual.ScenarioId},plan with {Revision="old"}})
+        if((await testHttp.PostAsJsonAsync(url,new WebMissionLaunch.Submission(Guid.NewGuid(),ModSelection:invalid))).StatusCode!=HttpStatusCode.BadRequest)
+            throw new Exception("Invalid game mode plan accepted");
+    foreach(var choice in new LaunchMods[]{null,plan})
+    {
+        var post=await testHttp.PostAsJsonAsync(url,new WebMissionLaunch.Submission(Guid.NewGuid(),ModSelection:choice));
+        if(!post.IsSuccessStatusCode)throw new Exception(await post.Content.ReadAsStringAsync());
+        var job=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);
+        if(job.Manifest.GetProperty("scenario").GetString()!=maps[choice==null?0:1].ScenarioId ||
+            job.Manifest.GetProperty("modSelection").GetProperty("include")[0].GetString()!="EEEEEEEEEEEEEEEE" ||
+            job.Manifest.GetProperty("metadata").GetProperty("profile").GetProperty("playerLimit").GetInt32()!=48)
+            throw new Exception("Invalid game mode assignment");
+        await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,job.RequestId,new(job.ClaimId,"failed","Fixture complete","",null),default);
+    }
+    var change=mode with {EditId=modeId,Revision=revision,MaxPlayers=24};
+    if(await Save("manual",change)!=modeId ||
+        (await testHttp.PostAsJsonAsync("/api/mission-launch/manual",change)).StatusCode!=HttpStatusCode.BadRequest)
+        throw new Exception("Stale profile update accepted");
+    Console.WriteLine("Shared packs, multi-map profiles, compatibility, versioning and protected roots passed.");
     await web.StopAsync();
 }
 var customRequest=new MissionSelection.Launch(Guid.NewGuid(),manualId,"fixture");

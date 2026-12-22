@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace GC.Infrastructure;
 
-public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclude, string[] Optional)
+public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclude, string[] Optional, string? ScenarioId=null, string? Revision=null)
 {
     public sealed record Pack(string Label, Dictionary<string,string> Mods);
     public static readonly Dictionary<string,Pack> Packs = new()
@@ -16,6 +16,36 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
         ["ww2"] = new("World War II", new() { ["66FD25011BDDFB61"]="Operation Fubar WW2 factions" })
     };
 
+    public static async Task<Dictionary<string,Pack>> AllPacks(NpgsqlConnection connection,NpgsqlTransaction? tx,CancellationToken ct)
+    {
+        var packs = new Dictionary<string,Pack>(Packs);
+        await using var cmd = new NpgsqlCommand("SELECT id,label,mod_ids FROM gc.launch_packs ORDER BY label",connection,tx);
+        await using var rows = await cmd.ExecuteReaderAsync(ct);
+        while(await rows.ReadAsync(ct))
+            packs.Add(rows.GetGuid(0).ToString(),new(rows.GetString(1),rows.GetFieldValue<string[]>(2).ToDictionary(id=>id)));
+        return packs;
+    }
+
+    public sealed record NewPack(string Label,string[] ModIds);
+    public static async Task<Guid> SavePack(NpgsqlDataSource db, NewPack pack, Guid creator, CancellationToken ct)
+    {
+        var label=pack.Label?.Trim();
+        if(string.IsNullOrEmpty(label) || label.Length>60 || label.Any(char.IsControl) ||
+            Packs.Values.Any(p=>p.Label.Equals(label,StringComparison.OrdinalIgnoreCase)) ||
+            label.Equals("Mission only",StringComparison.OrdinalIgnoreCase) ||
+            pack.ModIds is not {Length: >0 and <=128} || pack.ModIds.Any(id=>!Valid(id)))
+            throw new ArgumentException("Choose a unique pack name and 1–128 Workshop mods.");
+        await using var cmd=db.CreateCommand("""
+            INSERT INTO gc.launch_packs(id,label,mod_ids,creator) VALUES ($1,$2,$3,$4)
+            ON CONFLICT DO NOTHING RETURNING id
+            """);
+        cmd.Parameters.AddWithValue(Guid.NewGuid());
+        cmd.Parameters.AddWithValue(label);
+        cmd.Parameters.AddWithValue(pack.ModIds.Select(id=>id.ToUpperInvariant()).Distinct().ToArray());
+        cmd.Parameters.AddWithValue(creator);
+        return await cmd.ExecuteScalarAsync(ct) is Guid id ? id : throw new ArgumentException("That pack name is already taken.");
+    }
+
     public static string[] Protected(bool gc, string? owner, string? terrain, string[] dependencies) =>
         (gc ? new[] {"62D55563549DA97C","623555110E2B2CA1","6A115D5DFF7ED870"} : Array.Empty<string>())
         .Concat(dependencies).Append(owner).Append(terrain).Where(Valid)
@@ -24,7 +54,7 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
     public static bool Valid(string? id) => id is {Length:16} && id.All(Uri.IsHexDigit) &&
         id.ToUpperInvariant() is not ("5614BBCCBB55ED1C" or "58D0FB3206B6F859" or "6566A2D70498DA6B" or "6B8E05204D634FA9");
 
-    public sealed record ModLibrary(string[] Ids,Dictionary<string,string>? Baseline,Dictionary<string,string>? Installed);
+    public sealed record ModLibrary(string[] Ids,Dictionary<string,string>? Baseline,Dictionary<string,string>? Installed,Dictionary<string,Pack> Choices);
 
     public static async Task<ModLibrary> Library(NpgsqlConnection connection,NpgsqlTransaction? tx,CancellationToken ct)
     {
@@ -42,12 +72,13 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
             SELECT DISTINCT unnest({MissionCatalog.AddonRootsSql}) FROM gc.catalog_missions m
             WHERE m.available AND m.listed
             """,connection,tx);
-        var ids=Packs.Values.SelectMany(p=>p.Mods.Keys).ToHashSet();
+        var choices=await AllPacks(connection,tx,ct);
+        var ids=choices.Values.SelectMany(p=>p.Mods.Keys).ToHashSet();
         if(baseline!=null)ids.UnionWith(baseline.Keys.Where(Valid));
         if(installed!=null)ids.UnionWith(installed.Keys.Where(Valid));
         await using var row=await cmd.ExecuteReaderAsync(ct);
         while(await row.ReadAsync(ct)) if(Valid(row.GetString(0))) ids.Add(row.GetString(0));
-        return new(ids.Order().ToArray(),baseline,installed);
+        return new(ids.Order().ToArray(),baseline,installed,choices);
     }
 
     public object Resolve(string[] roots,string[] locked,string[] library)

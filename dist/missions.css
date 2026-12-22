@@ -299,3 +299,17 @@
 #launchMods [hidden]{display:none!important}
 .launch-warning{background:#df9f3014;border-left:3px solid #df9f30;padding:.65rem .85rem;color:#efca8b;font-size:.9rem;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:520px){#loadDialog:has(#launchMods:not([hidden])){padding:14px}.launch-list{max-height:29dvh}}
+
+#manualForm [hidden]{display:none}
+#manualForm select{width:100%;min-width:0}
+#modeFields,#modeFields details[open],#extraMaps:not(:empty){display:grid;gap:12px;min-width:0}
+#modeFields{border-top:1px solid var(--line);padding-top:16px}
+#modeFields details[open]> *+*{margin-top:10px}
+#modeFields summary{cursor:pointer;color:var(--accent)}
+#modeFields button{justify-self:start}
+#modeFields .seed-option{display:flex;align-items:center;gap:10px}
+#modeFields input[type=checkbox]{width:auto}
+#extraMaps fieldset{display:grid;gap:10px;min-width:0;border:1px solid var(--line);border-radius:6px}
+#packStatus{display:block}
+#filters .mission-search{grid-template-columns:auto minmax(0,1fr) auto}
+@media(max-width:650px){#filters .mission-search{grid-template-columns:minmax(0,1fr) auto}#filters .mission-search>label:first-child{grid-column:1/-1}}

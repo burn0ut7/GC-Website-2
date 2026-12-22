@@ -1,7 +1,11 @@
 export function selectionModel(data) {
   const locked=new Set(data.locked), roots=new Set(data.roots), baseline=new Set(data.baseline);
   const edits=new Map();
-  let preset, standard, selected, tolerate=data.standard;
+  let preset, standard, selected, tolerate=data.standard, scenarioId;
+  function selectMap(id){
+    if(!data.profile?.maps.some(map=>map.scenarioId===id))throw Error('Choose a map from this profile.');
+    scenarioId=id;
+  }
   function apply(key){
     preset=key;
     standard=key==='standard'||(data.standard && (key==='prop'||key==='ww2'));
@@ -11,7 +15,8 @@ export function selectionModel(data) {
   }
   function reset(){
     tolerate=data.standard;
-    apply(data.standard?'standard':'mission');
+    scenarioId=data.profile?.maps[0].scenarioId;
+    apply(data.profile?.defaultPack??(data.standard?'standard':'mission'));
   }
   reset();
   function state(id){
@@ -30,9 +35,11 @@ export function selectionModel(data) {
       if(mode==='optional')optional.push(id);
       if(mode==='on'&&!roots.has(id)&&!(standard&&baseline.has(id)))include.push(id);
     }
-    return {standard,include,exclude,optional};
+    const plan={standard,include,exclude,optional};
+    if(data.profile)Object.assign(plan,{scenarioId,revision:data.revision});
+    return plan;
   }
-  return {get preset(){return preset;},roots,locked,state,choice,reset,apply,toggle,allowMissing:value=>{tolerate=value;}};
+  return {get preset(){return preset;},roots,locked,state,choice,reset,apply,toggle,selectMap,allowMissing:value=>{tolerate=value;}};
 }
 
 export function launchEditor(container,data){
@@ -102,7 +109,7 @@ export function launchEditor(container,data){
   fallback.append(allow,'Allow missing mission mods');
   manage.append(make('summary','Launch options'),fallback,make('small','Continue if optional mission downloads fail. Gear or scripts may be missing.'),
     make('strong','My packs'),manageRow,feedback);
-  const reset=button('Reset',()=>{model.reset();packs.value=model.preset;allow.checked=data.standard;search.value='';render(true);});
+  const reset=button('Reset',()=>{model.reset();if(data.profile)maps.value=choice().scenarioId;packs.value=model.preset;allow.checked=data.standard;search.value='';render(true);});
   bar.append(search,reset);
   const header=make('label');header.className='launch-bar';header.append('Mod pack',packs,count);
   const items=[...data.mods].sort((a,b)=>a.name.localeCompare(b.name));
@@ -119,6 +126,8 @@ export function launchEditor(container,data){
     const enabled=items.filter(m=>!['off','absent'].includes(state(m.id)));
     count.textContent=enabled.length+' selected';
     const warnings=[];
+    const conflicts=enabled.filter(m=>data.profile?.incompatible.includes(m.id));
+    if(conflicts.length)warnings.push('Remove incompatible mods before launch: '+conflicts.map(m=>m.name).join(', ')+'.');
     const missing=plan.exclude;
     if(missing.some(id=>roots.has(id)))warnings.push('Mission mods disabled. Gear or scripts may be missing.');
 
@@ -179,7 +188,18 @@ export function launchEditor(container,data){
     empty.hidden=!!matches;
   }
   search.oninput=()=>{list.scrollTop=0;render();};
-  container.replaceChildren(header,bar,list,manage,notice);render(true);
+  const maps=make('select'),intro=[];
+  if(data.profile){
+    const label=make('label');label.className='launch-bar';
+    for(const map of data.profile.maps)maps.add(new Option(map.label,map.scenarioId));
+    maps.onchange=()=>model.selectMap(maps.value);
+    label.append('Map',maps);
+    const {playerLimit,disableThirdPerson}=data.profile;
+    const settings=[playerLimit&&playerLimit+' players',disableThirdPerson==null?'':disableThirdPerson?'First person only':'Third person allowed'].filter(Boolean);
+    intro.push(label);
+    if(settings.length)intro.push(make('small',settings.join(' · ')));
+  }
+  container.replaceChildren(...intro,header,bar,list,manage,notice);render(true);
   choice.review=detail=>{
     const id=detail.match(/\b[0-9a-f]{16}\b/i)?.[0].toUpperCase();
     const failed=items.find(m=>m.id===id)??items.find(m=>detail.includes('Last active mod: '+m.name+'.'));

@@ -109,6 +109,9 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                 var assignment=new Dictionary<string,object> {["scenario"]=scenario};
                 if (native)
                 {
+                    if(job.Manifest.GetProperty("source").GetProperty("repository").GetString()=="local/manual" &&
+                        job.Manifest.GetProperty("metadata").TryGetProperty("profile",out var profile) && profile.ValueKind==JsonValueKind.Object)
+                        assignment["profile"]=profile;
                     assignment["requiredAddonIds"] = job.Manifest.GetProperty("requiredAddonIds");
                     if (job.Manifest.GetProperty("metadata").TryGetProperty("world", out var world))
                         assignment["world"] = world;

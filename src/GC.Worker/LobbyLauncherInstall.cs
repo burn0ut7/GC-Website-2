@@ -96,6 +96,25 @@ internal static class LobbyLauncherInstall
             $nativeReadyPattern = '(?is)WORLD +: Entities load [^\r\n]*?' + $marker +
                 '.*?NETWORK +: Starting RPL server, listening on address .*?DEFAULT +: Entered online game state\.'
             """);
-        return script;
+        const string scenarioLine="Set-Field $template.game scenarioId $scenario";
+        if(!script.Contains(scenarioLine,StringComparison.Ordinal))
+            throw new InvalidDataException("Unexpected scenario block in native launcher.");
+        return script.Replace(scenarioLine, """
+            if ($assignment.profile) {
+                $mode = $assignment.profile
+                foreach ($blockedId in $mode.incompatible) {
+                    if ($entries.Contains($blockedId)) { throw "Incompatible game mode addon $blockedId." }
+                }
+                if ($null -ne $mode.playerLimit) {
+                    if ($mode.playerLimit -lt 1 -or $mode.playerLimit -gt 128) { throw 'Invalid profile player limit.' }
+                    Set-Field $template.game maxPlayers ([int]$mode.playerLimit)
+                }
+                if ($null -ne $mode.disableThirdPerson) {
+                    if (!$template.game.gameProperties) { Set-Field $template.game gameProperties ([pscustomobject]@{}) }
+                    Set-Field $template.game.gameProperties disableThirdPerson ([bool]$mode.disableThirdPerson)
+                }
+            }
+            Set-Field $template.game scenarioId $scenario
+            """);
     }
 }
