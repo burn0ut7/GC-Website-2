@@ -23,3 +23,20 @@ test('a single dialog is reachable outside the catalog and detail sections',()=>
     assert.equal(html.split('id="'+id+'"').length,2);
   assert.ok(html.indexOf('id="manualDialog"')<html.indexOf('id="catalog"'));
 });
+
+import {workshopMode,workshopId} from '../../dist/game-modes.mjs';
+test('Workshop manifest import keeps only owned playable scenarios',()=>{
+  const manifest={id,name:'Another mode',revision:{scenarios:[
+    {name:'Town',gameId:scenarioId,ownerId:id},{name:'Duplicate',gameId:scenarioId},
+    {name:'Foreign',ownerId:'1111111111111111',gameId:'{1234567890ABCDEF}Missions/Other.conf'},
+    {name:'Broken',gameId:'invalid'}
+  ]}};
+  assert.deepEqual(workshopMode(manifest),{id,name:'Another mode',maps:[{label:'Town',scenarioId}]});
+  assert.throws(()=>workshopMode({...manifest,revision:{scenarios:[]}}));
+});
+
+test('Workshop lookups accept IDs and Workshop links only',()=>{
+  assert.equal(workshopId(id.toLowerCase()),id);
+  assert.equal(workshopId('https://reforger.armaplatform.com/workshop/'+id+'-SomeMod/scenarios'),id);
+  for(const invalid of ['test','https://example.org/'+id,'../other'])assert.throws(()=>workshopId(invalid));
+});

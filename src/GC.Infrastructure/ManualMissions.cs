@@ -20,6 +20,28 @@ public static class ManualMissions
         repository=="local/manual" && data.TryGetProperty("profile",out var profile)
             ? profile.Deserialize<Profile>(Json) : null;
 
+    public static List<Map> WorkshopMaps(string id,JsonElement list)
+    {
+        static string? Field(JsonElement item,string key) =>
+            item.ValueKind==JsonValueKind.Object && item.TryGetProperty(key,out var field) &&
+            field.ValueKind==JsonValueKind.String ? field.GetString()?.Trim() : null;
+        var maps=new List<Map>();
+        var seen=new HashSet<string>();
+        foreach(var entry in list.EnumerateArray())
+        {
+            if(maps.Count>=512)break;
+            if(Field(entry,"ownerId") is {} owner && !owner.Equals(id,StringComparison.OrdinalIgnoreCase))continue;
+            string scenario;
+            try { scenario=Scenario(Field(entry,"gameId")); }
+            catch(ArgumentException) { continue; }
+            if(!seen.Add(scenario[..18]))continue;
+            var label=Field(entry,"name");
+            if(string.IsNullOrEmpty(label) || label.Any(char.IsControl))label=Path.GetFileNameWithoutExtension(scenario[18..]);
+            maps.Add(new(label.Length>80 ? label[..80] : label,scenario));
+        }
+        return maps;
+    }
+
     static string Scenario(string? value)
     {
         var scenario=value?.Trim().Replace('\\','/') ?? "";

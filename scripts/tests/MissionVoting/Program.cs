@@ -211,7 +211,8 @@ testBuilder.Configuration["MissionLaunch:ServerId"]=MissionLaunchQueue.LocalLobb
 testBuilder.Configuration["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N");
 testBuilder.Services.AddSingleton(db);
 testBuilder.Services.AddMemoryCache();
-testBuilder.Services.AddHttpClient();
+testBuilder.Services.AddHttpClient("reforger-workshop",client=>client.BaseAddress=new Uri("https://example.invalid/"))
+    .ConfigurePrimaryHttpMessageHandler(()=>new WorkshopFixture());
 testBuilder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 testBuilder.Services.AddAntiforgery(options=>options.HeaderName="X-CSRF-TOKEN");
 testBuilder.Services.AddSingleton(typeof(WebMissionLaunch).Assembly.GetType("GC.Web.MissionMods",true)!);
@@ -232,6 +233,14 @@ await using(var web=testBuilder.Build()){
     using var testHttp=new HttpClient{BaseAddress=new Uri(web.Urls.Single())};
     var endpoint="/api/mission-launch/"+manualId+"/mods";
     testHttp.DefaultRequestHeaders.Add("test","launch");
+    var inventory=await testHttp.GetFromJsonAsync<JsonElement>("/api/mission-launch/workshop-modes");
+    if(inventory.GetProperty("installed").GetProperty("1212121212121212").GetString()!="Disk only")
+        throw new Exception("Missing installed mod picker");
+    var discovered=await testHttp.GetFromJsonAsync<JsonElement>("/api/mission-launch/workshop-modes/abcdabcdabcdabcd");
+    if(discovered.GetProperty("maps")[0].GetProperty("label").GetString()!="Town" ||
+        (await testHttp.GetAsync("/api/mission-launch/workshop-modes/invalid")).StatusCode!=HttpStatusCode.BadRequest)
+        throw new Exception("Invalid Workshop lookup");
+    Console.WriteLine("Workshop ID lookup and host inventory passed.");
     var options=await testHttp.GetFromJsonAsync<JsonElement>(endpoint);
     if(options.GetProperty("standard").GetBoolean() || options.GetProperty("roots")[0].GetString()!="1234567890ABCDEF" ||
         options.GetProperty("packs").GetProperty("prop").GetProperty("mods").GetProperty("BC87355FAD000001").GetString()!="Prop Hunt" ||
@@ -321,4 +330,15 @@ sealed class TestClock : TimeProvider
 {
     public DateTimeOffset Now = DateTimeOffset.UtcNow;
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class WorkshopFixture : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        if(request.RequestUri.AbsolutePath!="/ABCDABCDABCDABCD")throw new Exception("Unexpected Workshop address");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""
+            <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"asset":{"id":"ABCDABCDABCDABCD","name":"Example","scenarios":[{"name":"Town","gameId":"{0123456789ABCDEF}Missions/Town.conf"}]}}}}</script>
+            """)});
+    }
 }

@@ -17,7 +17,7 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         int? capacity=null;
         var logs=config["GameHost:LogsPath"] ?? Path.Combine(profile,"..","logs");
         var addons=config["GameHost:AddonsPath"] ?? Path.GetFullPath(Path.Combine(profile,"..","addons"));
-        string? installed=null;
+        string? installed=null,scenarios=null;
         var nextScan=DateTime.MinValue;
         var port=config.GetValue<int?>("GameHost:QueryPort");
         ServerSample? sample=null;
@@ -65,13 +65,15 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                     }
                     if(DateTime.UtcNow>=nextScan)
                     {
-                        installed=ReadInstalledMods(addons);
+                        var modes=new List<WorkshopMode>();
+                        installed=ReadInstalledMods(addons,modes);
+                        scenarios=installed==null ? null : JsonSerializer.Serialize(modes,ManualMissions.Json);
                         nextScan=DateTime.UtcNow.AddSeconds(30);
                     }
                     await using var command = database.CreateCommand("""
-                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live,installed_mods) VALUES(now(),$1,$2,$3,$4,$5,$6)
+                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live,installed_mods,workshop_scenarios) VALUES(now(),$1,$2,$3,$4,$5,$6,$7)
                         ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live,installed_mods=excluded.installed_mods
+                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live,installed_mods=excluded.installed_mods,workshop_scenarios=excluded.workshop_scenarios
                         """);
                     command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
@@ -79,6 +81,7 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)ReadLaunchMods(@"C:\steamCMD\steamapps\common\Arma Reforger Server\configs\new-modpack.json") ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)live ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)installed ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)scenarios ?? DBNull.Value);
                     await command.ExecuteNonQueryAsync(token);
                 }
                 catch (Exception e) when (!token.IsCancellationRequested)
@@ -135,13 +138,14 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
 
     // Workshop projects may use dev.gproj or another name. A folder suffix also
     // identifies a mod while its project file is being replaced during an update.
-    internal static string? ReadInstalledMods(string root)
+    internal static string? ReadInstalledMods(string root,List<WorkshopMode>? modes=null)
     {
         var mods=new Dictionary<string,string>();
         try
         {
             foreach(var folder in new DirectoryInfo(root).EnumerateDirectories())
             {
+                if((folder.Attributes&FileAttributes.ReparsePoint)!=0)continue;
                 var split=folder.Name.LastIndexOf('_');
                 var suffix=folder.Name[(split+1)..].ToUpperInvariant();
                 string? id=LaunchMods.Valid(suffix)?suffix:null;
@@ -175,10 +179,37 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                 var name=split is >0 and <=128 && suffix==id ? folder.Name[..split] : id;
                 if(title!=null)mods[id]=title;
                 else mods.TryAdd(id,name);
+                if(modes!=null && modes.Count<512 && ReadMode(folder,id,mods[id]) is {} mode)modes.Add(mode);
             }
             return JsonSerializer.Serialize(mods);
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal sealed record WorkshopMode(string Id,string Name,List<ManualMissions.Map> Maps);
+
+    // Publish only validated resource IDs and labels from each addon's Workshop manifest.
+    private static WorkshopMode? ReadMode(DirectoryInfo folder,string id,string fallback)
+    {
+        static string? Field(JsonElement item,string key) =>
+            item.ValueKind==JsonValueKind.Object && item.TryGetProperty(key,out var field) &&
+            field.ValueKind==JsonValueKind.String ? field.GetString()?.Trim() : null;
+        try
+        {
+            var file=new FileInfo(Path.Combine(folder.FullName,"ServerData.json"));
+            if(!file.Exists || file.Length>2*1024*1024 || (file.Attributes&FileAttributes.ReparsePoint)!=0)return null;
+            using var stream=file.OpenRead();
+            using var doc=JsonDocument.Parse(stream);
+            var root=doc.RootElement;
+            if(Field(root,"id")?.ToUpperInvariant()!=id || !root.TryGetProperty("revision",out var revision) ||
+                revision.ValueKind!=JsonValueKind.Object || !revision.TryGetProperty("scenarios",out var list) ||
+                list.ValueKind!=JsonValueKind.Array)return null;
+            var maps=ManualMissions.WorkshopMaps(id,list);
+            var name=Field(root,"name");
+            if(string.IsNullOrEmpty(name) || name.Length>128 || name.Any(char.IsControl))name=fallback;
+            return maps.Count==0 ? null : new(id,name,maps);
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
     private static DateTime? ServerStart()

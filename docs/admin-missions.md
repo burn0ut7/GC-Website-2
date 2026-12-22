@@ -127,3 +127,21 @@ Queued launches keep the selected scenario, required mods, settings and source
 revision. Standard GC resolves the host baseline at launch time. Separate remote
 workers do not support these profiles. Apply migration 051 and the updated runtime
 grants with the web and worker release.
+
+### Add a Workshop mode
+
+Choose **Missions → Add game mode** or go to /missions?add=mode. Select a
+Workshop mod or paste a Workshop ID or link and click **Look up**. Check its
+playable scenarios, then choose **Use selected scenarios**. This lookup reads
+public Workshop data without installing the mod. Use **Choose mods from the server**
+to search and check additional required mods. Shared packs have their own checklist.
+The first checked scenario becomes the primary map. Review the required mods,
+choose the pack and save. This adds a catalog entry without launching it.
+
+Migration 052 adds a scenario inventory to the host's 30-second addon scan.
+Only mods with scenarios in ServerData.json appear in the picker. If the host
+doesn't have the mod yet, import its ServerData.json from your local Reforger
+addons folder and choose the scenarios. For a mode distributed separately
+from its maps, select the addon with the playable scenario and add any other
+required Workshop IDs to the profile. Adding a script mod alone cannot convert
+an unrelated scenario into a playable game mode.

@@ -313,3 +313,17 @@
 #packStatus{display:block}
 #filters .mission-search{grid-template-columns:auto minmax(0,1fr) auto}
 @media(max-width:650px){#filters .mission-search{grid-template-columns:minmax(0,1fr) auto}#filters .mission-search>label:first-child{grid-column:1/-1}}
+
+#workshopPicker{display:grid;gap:10px;min-width:0}
+#workshopMaps{max-height:200px;overflow:auto}
+#workshopMaps label{display:flex;align-items:center;gap:10px;padding:6px 0;overflow-wrap:anywhere}
+#workshopMaps input[type=checkbox]{width:auto;flex:none}
+#workshopPicker button{justify-self:start}
+#catalog>.mission-heading h1{margin-right:auto}
+#catalog>.mission-heading{gap:10px}
+
+.workshop-lookup{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+#manualForm .server-mods{max-height:230px;overflow:auto;margin-top:8px}
+#manualForm .server-mods label{display:flex;align-items:center;padding:6px 0;overflow-wrap:anywhere;font-size:14px}
+#manualForm .server-mods input{width:auto;flex:none}
+#requiredPicker summary,#packPicker summary{cursor:pointer;color:var(--accent);margin-bottom:10px}

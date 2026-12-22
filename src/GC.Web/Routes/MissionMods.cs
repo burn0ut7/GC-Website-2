@@ -211,20 +211,44 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
 
     private static bool ValidId(string id) => id.Length == 16 && id.All(Uri.IsHexDigit);
 
+    private async Task<JsonElement> WorkshopAsset(string id,CancellationToken ct)
+    {
+        using var client=clients.CreateClient("reforger-workshop");
+        var html=await client.GetStringAsync(id+"?check="+DateTimeOffset.UtcNow.ToUnixTimeSeconds(),ct);
+        var script=Regex.Match(html, """<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""",RegexOptions.Singleline);
+        if(!script.Success)throw new InvalidDataException();
+        using var json=JsonDocument.Parse(script.Groups[1].Value);
+        var asset=json.RootElement.GetProperty("props").GetProperty("pageProps").GetProperty("asset");
+        if(asset.GetProperty("id").GetString()!=id)throw new InvalidDataException();
+        return asset.Clone();
+    }
+
+    internal async Task<IResult> LookupMode(string id,CancellationToken ct)
+    {
+        if(!LaunchMods.Valid(id))return Results.BadRequest();
+        id=id.ToUpperInvariant();
+        var key=("workshop-scenarios",id);
+        if(cache.TryGetValue(key,out object? existing))return Results.Ok(existing);
+        await downloads.WaitAsync(ct);
+        try
+        {
+            var asset=await WorkshopAsset(id,ct);
+            var name=asset.GetProperty("name").GetString();
+            if(string.IsNullOrWhiteSpace(name) || name.Length>200 || name.Any(char.IsControl))name=id;
+            var maps=asset.TryGetProperty("scenarios",out var list) && list.ValueKind==JsonValueKind.Array
+                ? ManualMissions.WorkshopMaps(id,list) : [];
+            return Results.Ok(cache.Set(key,new {id,name,maps},TimeSpan.FromMinutes(5)));
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested && e is HttpRequestException or IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or TaskCanceledException)
+        {
+            return Results.StatusCode(502);
+        }
+        finally { downloads.Release(); }
+    }
+
     private async Task<Mod[]> Fetch(string id, CancellationToken ct)
     {
-        using var client = clients.CreateClient("reforger-workshop");
-        async Task<JsonElement> Page(string suffix)
-        {
-            var html = await client.GetStringAsync(id + suffix, ct);
-            var script = Regex.Match(html, """<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOptions.Singleline);
-            if (!script.Success) throw new InvalidDataException();
-            using var json = JsonDocument.Parse(script.Groups[1].Value);
-            var props = json.RootElement.GetProperty("props").GetProperty("pageProps");
-            if (props.GetProperty("asset").GetProperty("id").GetString() != id) throw new InvalidDataException();
-            return props.Clone();
-        }
-        var asset = (await Page("?check=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds())).GetProperty("asset");
+        var asset=await WorkshopAsset(id,ct);
         var result = new List<Mod> { new(id, asset.GetProperty("name").GetString()!,
             asset.TryGetProperty("currentVersionSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) && bytes >= 0 ? bytes : null) };
         var deps = asset.GetProperty("dependencies");

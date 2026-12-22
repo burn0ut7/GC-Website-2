@@ -31,7 +31,22 @@ try
     var mods=System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(GameHostMonitor.ReadInstalledMods(addons.FullName)!)!;
     if(mods.Count!=3 || mods["ABCDEF0123456789"]!="Dev Kit" || mods["1234567890ABCDEF"]!="FolderOnly" ||
         mods["2222222222222222"]!="Custom")throw new Exception("Wrong installed mod inventory");
-    Console.WriteLine("Installed mod inventory passed.");
+    File.WriteAllText(Path.Combine(dev.FullName,"ServerData.json"),"""
+        {"name":"Custom game","id":"abcdef0123456789","private":"ignored","revision":{"scenarios":[
+          {"name":"Town","ownerId":"ABCDEF0123456789","gameId":"{0123456789ABCDEF}Missions/Town.conf"},
+          {"name":"Duplicate","gameId":"{0123456789ABCDEF}Missions/Duplicate.conf"},
+          {"name":"Other","ownerId":"1111111111111111","gameId":"{1234567890ABCDEF}Missions/Other.conf"},
+          {"name":"Bad","gameId":"{1234567890ABCDEF}../Other.conf"},
+          {"name":"Hill","gameId":"{2222222222222222}Missions/Hill.conf"}
+        ]}}
+        """);
+    File.WriteAllText(Path.Combine(local.FullName,"ServerData.json"),"{broken");
+    var modes=new List<GameHostMonitor.WorkshopMode>();
+    GameHostMonitor.ReadInstalledMods(addons.FullName,modes);
+    if(modes.Count!=1 || modes[0].Name!="Custom game" || modes[0].Maps.Count!=2 ||
+        modes[0].Maps[1].Label!="Hill" || System.Text.Json.JsonSerializer.Serialize(modes).Contains("ignored"))
+        throw new Exception("Wrong Workshop mode inventory");
+    Console.WriteLine("Installed mods and Workshop scenario filtering passed.");
 }
 finally { addons.Delete(true); }
 var connection = new NpgsqlConnectionStringBuilder(args.Single());

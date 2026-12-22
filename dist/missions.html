@@ -1,7 +1,7 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=profiles-1">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=profiles-2">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-<link rel="modulepreload" href="/missions.js?v=profiles-1">
+<link rel="modulepreload" href="/missions.js?v=profiles-2">
 <script src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -9,9 +9,19 @@
     <form id="manualForm">
       <h2 id="manualTitle">Add manual mission</h2>
       <label>Entry type<select id="entryKind"><option value="manual">Manual mission</option><option value="mode">Game mode</option></select></label>
-      <label id="templateRow" hidden>Start from<select id="modeTemplate"><option value="">Blank profile</option></select></label>
+      <section id="workshopPicker" hidden>
+        <label>Workshop mod<select id="workshopMode"><option value="">Choose an installed mod</option></select></label>
+        <div class="workshop-lookup">
+          <label>Workshop ID or link<input id="lookupId" type="text" maxlength="350" placeholder="Paste a mod ID or Workshop URL"></label>
+          <button type="button" id="lookupMode">Look up</button>
+        </div>
+        <small role="status" id="modeStatus"></small>
+        <div id="workshopMaps"></div>
+        <button id="useMode" type="button" hidden>Use selected scenarios</button>
+      </section>
+      <label id="templateRow" hidden>Or start from a template<select id="modeTemplate"><option value="">Blank profile</option></select></label>
       <details id="importMission">
-        <summary>Import a Reforger config or game mode profile</summary>
+        <summary>Import ServerData.json, a Reforger config or a profile</summary>
         <small>Paste JSON or choose a file. Only the scenario ID, mod IDs, player limit and supported game mode settings are copied. The original config stays on this device.</small>
         <input id="missionFile" type="file" accept=".json,application/json" aria-label="Choose server JSON">
         <textarea id="missionJson" rows="4" autocomplete="off" spellcheck="false" aria-label="Server configuration JSON" placeholder="Paste the full config or its game section"></textarea>
@@ -22,6 +32,7 @@
       <label>Scenario ID (mission header)<input name="scenarioId" required maxlength="512" spellcheck="false" placeholder="{0123456789ABCDEF}Missions/Example.conf"></label>
       <label>Workshop mods<textarea name="mods" rows="4" maxlength="24000" spellcheck="false" placeholder="One mod ID per line, comma-separated IDs or a JSON mods array"></textarea>
         <small>Include the mod that provides the scenario. Leave blank for vanilla. Reforger resolves dependencies and downloads current releases.</small></label>
+      <details id="requiredPicker"><summary>Choose mods from the server</summary></details>
       <div class="manual-options">
         <label>Mission type (optional)<input name="missionType" maxlength="60" placeholder="Hide and seek"></label>
         <label>Max players (optional)<input name="maxPlayers" type="number" min="1" max="10000"></label>
@@ -35,6 +46,7 @@
         <details><summary>Create shared pack</summary>
           <label>Pack name<input id="packName" maxlength="60"></label>
           <label>Workshop IDs<textarea id="packMods" rows="3" placeholder="Paste IDs or a JSON mods array"></textarea></label>
+          <details id="packPicker"><summary>Choose pack mods from the server</summary></details>
           <button type="button" id="saveShared">Save shared pack</button>
           <small id="packStatus" role="status"></small>
         </details>
@@ -53,7 +65,7 @@
     </form>
   </dialog>
 <section id="catalog">
-  <div class="mission-heading"><h1>Missions</h1><button id="addMission" hidden>Add mission</button></div>
+  <div class="mission-heading"><h1>Missions</h1><button id="addMission" hidden>Add mission</button><button type="button" id="addMode" hidden>Add game mode</button></div>
   <p id="manualAccess" role="status" hidden></p>
   <div class="mission-catalog-panel">
     <form id="filters" role="search" aria-label="Mission catalog">
@@ -125,4 +137,4 @@
   </section>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Post to Discord</h2><p id="loadMessage"></p><section id="launchMods" aria-label="Launch mods" hidden></section><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch progress" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="reviewMods" hidden>Review mods</button><button type="button" id="silentLoad" aria-label="Launch without posting to Discord">Launch quietly</button><button type="button" id="confirmLoad" aria-label="Launch and post to Discord">Launch &amp; post to Discord</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=profiles-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=profiles-2"></script></body></html>

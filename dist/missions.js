@@ -1,5 +1,5 @@
 import {launchEditor} from './launch-mods.mjs?v=5';
-import {modeEditor} from './game-modes.mjs?v=1';
+import {modeEditor} from './game-modes.mjs?v=2';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
 import {searchableFilter} from './mission-filter.mjs?v=5';
@@ -219,7 +219,8 @@ async function showCatalogIssues() {
 async function enableManualMissions() {
   const endpoint='/api/mission-launch/manual';
   const access=await fetch(endpoint,{cache:'no-store'}).catch(()=>null);
-  const direct=!missionId && new URLSearchParams(location.search).get('add')==='manual';
+  const entry=new URLSearchParams(location.search).get('add');
+  const direct=!missionId && ['manual','mode'].includes(entry);
   if(access?.status!==204) {
     if(direct) {
       const message=$('manualAccess');
@@ -241,6 +242,10 @@ async function enableManualMissions() {
   }
   const editor=modeEditor(form,get,post);
   add.onclick=()=>{editor.reset();dialog.showModal();};
+  if(!missionId){
+    $('addMode').hidden=false;
+    $('addMode').onclick=()=>{editor.reset();editor.startMode();dialog.showModal();};
+  }
   if(missionId){
     const mission=await get('/api/catalog/'+encodeURIComponent(missionId)).catch(()=>null);
     if(mission?.repository==='local/manual' && mission.metadata?.profile){
@@ -283,6 +288,7 @@ async function enableManualMissions() {
       const config=readMissionConfig($('missionJson').value);
       form.elements.scenarioId.value=config.scenarioId;
       form.elements.mods.value=config.modIds.join('\n');
+      form.elements.mods.dispatchEvent(new Event('input'));
       form.elements.maxPlayers.value=config.maxPlayers;
       clearConfig();
       $('importMission').open=false;
@@ -290,7 +296,7 @@ async function enableManualMissions() {
       form.elements.namedItem('name').focus();
     } catch(e) { $('importError').textContent=e.message; }
   };
-  if(direct)dialog.showModal();
+  if(direct){editor.reset();if(entry==='mode')editor.startMode();dialog.showModal();}
   form.onsubmit=async event=>{
     event.preventDefault();
     const submit=form.querySelector('[type=submit]');

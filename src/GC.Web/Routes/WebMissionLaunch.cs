@@ -44,6 +44,18 @@ public static class WebMissionLaunch
             if (!managedLauncher || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
             return await mods.LaunchOptions(db,id,ct);
         }).RequireAuthorization("mission-launch");
+        group.MapGet("/workshop-modes/{id}", (string id,MissionMods mods,CancellationToken ct) =>
+            mods.LookupMode(id,ct)).RequireAuthorization("manual-mission").RequireRateLimiting("intake");
+        group.MapGet("/workshop-modes", async (HttpContext http,CancellationToken ct) =>
+        {
+            if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
+            await using var query=db.CreateCommand("""
+                SELECT jsonb_build_object('modes',coalesce(workshop_scenarios,'[]'::jsonb),
+                    'installed',coalesce(installed_mods,'{}'::jsonb))::text FROM gc.game_host_status
+                WHERE checked_at>now()-interval '2 minutes'
+                """);
+            return Results.Text(await query.ExecuteScalarAsync(ct) as string ?? "{}","application/json");
+        }).RequireAuthorization("manual-mission");
         group.MapGet("/packs", async (HttpContext http,CancellationToken ct) =>
         {
             if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
