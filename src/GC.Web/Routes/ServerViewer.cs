@@ -54,6 +54,11 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
     {
         var sample=await viewer.Read(db,ct);
         var activity=viewer.PublishedActivity;
+        await using var diagnostic=db.CreateCommand("""
+            SELECT json_build_object('source',live->'source','config',live->'config','a2s',live->'a2s')::text
+            FROM gc.game_host_status
+            """);
+        var host=await diagnostic.ExecuteScalarAsync(ct) as string;
         if (viewer.Guild is not {} guild || guild.GetTextChannel(Channel) is not {} room)
             return Results.Ok(new {verified=false,error="Channel unavailable",activity});
         var permissions=guild.CurrentUser.GetPermissions(room);
@@ -87,12 +92,13 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
         }
         var post=id.HasValue ? await ((IMessageChannel)room).GetMessageAsync(id.Value,CacheMode.AllowDownload,options) : null;
         var embed=post?.Embeds.FirstOrDefault();
-        var verified=post?.Author.Id==guild.CurrentUser.Id && embed?.Title==ViewerEmbed.Title &&
+        var verified=(!sample.Presence.Playing || !string.IsNullOrWhiteSpace(sample.Mission)) &&
+            post?.Author.Id==guild.CurrentUser.Id && embed?.Title==ViewerEmbed.Title &&
             embed.Timestamp>DateTimeOffset.UtcNow.AddMinutes(-2) && existing.Length<=1 &&
             embed.Fields.Take(4).Select(f=>f.Value).SequenceEqual(
                 ViewerEmbed.Build(sample,guild.IconUrl).Fields.Take(4).Select(f=>f.Value)) &&
             embed.Fields.Any(f=>f.Name=="Player list") && activity==sample.Presence.Text;
-        return Results.Ok(new {verified,activity,expected=sample.Presence.Text,room.Name,permissions.SendMessages,
+        return Results.Ok(new {verified,activity,host,expected=sample.Presence.Text,room.Name,permissions.SendMessages,
             permissions.EmbedLinks,messageId=id?.ToString(),edited=post?.EditedTimestamp,updated=embed?.Timestamp,
             status=embed?.Fields.Take(4).Select(f=>f.Value),sample.Presence.Players,roster=sample.Names?.Length,owned=existing.Length,
             recent=recent.Take(4).Select(m=>new {m.Author.IsBot,ours=m.Author.Id==guild.CurrentUser.Id,

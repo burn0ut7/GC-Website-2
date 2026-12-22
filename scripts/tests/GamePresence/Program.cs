@@ -188,6 +188,25 @@ foreach (var (resource,title) in new[]{("$TTT:Worlds/TTT_Everon","Trouble in Ter
 }
 Console.WriteLine("Host-only activity, roster, embed limits, A2S and engine log transitions passed.");
 
+if (OperatingSystem.IsWindows())
+{
+    var folder=Directory.CreateTempSubdirectory("gc-host-");
+    var log=Path.Combine(folder.CreateSubdirectory("logs_2").FullName,"console.log");
+    var settings=Path.Combine(folder.FullName,"Test server.json");
+    File.WriteAllText(settings,"""{"a2s":{"port":17800},"game":{"scenarioId":"{ABC}Missions/AnotherMission.conf","maxPlayers":80,"password":"private"}}""");
+    File.WriteAllText(log,$"21:09:52.100 ENGINE       : CLI Params: -config \"{settings}\" -maxFPS 60\n21:09:55.270 DEFAULT      : Entered online game state.\n");
+    using (var tracker=new ServerSample())
+    {
+        var result=tracker.Read(folder.FullName,File.GetCreationTimeUtc(log));
+        if (result.Mission!="Another Mission" || tracker.QueryPort!=17800 || tracker.Capacity!=80)
+            throw new Exception("Launch configuration fallback");
+        File.AppendAllText(log,"21:10:00.222 WORLD        : Entities load 'Worlds/TTT_Everon.ent'\n");
+        if (tracker.Read(folder.FullName,File.GetCreationTimeUtc(log)).Mission!="Trouble in Terrorist Town Everon")
+            throw new Exception("World without a resource prefix");
+    }
+    folder.Delete(true);
+}
+
 // Optional full log replay without printing player identities.
 foreach (var path in (Environment.GetEnvironmentVariable("GC_VIEWER_REPLAY") ?? "").Split(';',StringSplitOptions.RemoveEmptyEntries))
 {

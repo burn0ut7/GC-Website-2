@@ -16,7 +16,7 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         DateTime? sampledStart=null;
         int? capacity=null;
         var logs=config["GameHost:LogsPath"] ?? Path.Combine(profile,"..","logs");
-        var port=config.GetValue("GameHost:QueryPort",17777);
+        var port=config.GetValue<int?>("GameHost:QueryPort");
         ServerSample? sample=null;
         try
         {
@@ -43,7 +43,6 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                         }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
                         { logger.LogWarning("Lobby identity unavailable ({Cause})",e.GetType().Name); }
-                        var query=await ServerSample.Query(port,token);
                         (string? Mission,string? Phase,int? Count,string[]? Names) log=default;
                         try
                         {
@@ -54,10 +53,12 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                         }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         { logger.LogWarning("Game log unavailable ({Cause})",e.GetType().Name); }
+                        var query=await ServerSample.Query(port ?? sample.QueryPort ?? 17777,token);
                         var count=query.Count ?? log.Count;
                         if (count!=null)
                             live=JsonSerializer.Serialize(new { mission=log.Mission ?? query.Map, phase=log.Phase,
-                                count, names=count==log.Count ? log.Names : null, capacity=query.Capacity });
+                                count, names=count==log.Count ? log.Names : null, capacity=query.Capacity ?? sample.Capacity,
+                                source=sample.Source, config=sample.ConfigFound, a2s=query.Count!=null });
                     }
                     await using var command = database.CreateCommand("""
                         INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live) VALUES(now(),$1,$2,$3,$4,$5)

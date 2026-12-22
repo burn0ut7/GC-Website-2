@@ -248,22 +248,23 @@ poll without posting results. A null answers field means none was available.
 
 ### Discord game server presence
 
-On the Windows game host the delivery worker samples the dedicated server process
-every 10 seconds. Migration 042 stores one observation with the process start and
-profile server ID. The web host reads this observation and projected GC Lobby
-history every 15 seconds over the existing Discord gateway. The bot sends only
-changes and refreshes its activity after reconnecting. No game profile access is
-needed by IIS.
+The Windows delivery worker samples one dedicated process every ten seconds.
+It queries A2S on loopback and follows the console log created at process start.
+GameHost:QueryPort overrides the launch configuration and default port 17777.
+Set GameHost:LogsPath for a custom logs directory. The default checks beside
+the capture profile and in the dedicated server's standard logs folder.
+Only display names and game metadata leave the worker.
 
-- Green shows the current mission and connected player count, including zero.
-- Red shows Server offline when a fresh host observation finds no game process.
-- Amber covers startup, mission end or unavailable data. Offline and amber states
-  clear the previous mission and count. A host observation expires after 45
-  seconds and occupied history after 100 seconds. GC Lobby pauses periodic
-  history when empty, so zero stays valid for the same running process.
+GC Lobby adds mission titles and phases when available. The bot updates its
+activity independently of the viewer. A stopped process shows offline. A host
+sample older than 45 seconds shows unavailable. The player list requires a
+matching count. Use /players for a paginated list when the embed is full.
 
-Use the signed site operations diagnostics report to check gamePresence. It
-shows the last status and activity sent by the bot in this gateway session.
+The signed site operations workflow provides check-server-viewer for inspection
+and setup-server-viewer for one-time enrollment. Setup adopts a matching GC
+message or claims the channel before sending once. The background job edits
+the saved message every 30 seconds. It never sends a replacement. If setup
+loses the Discord response, rerun setup to adopt the existing message.
 
 ### Member game chat
 
