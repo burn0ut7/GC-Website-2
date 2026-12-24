@@ -1,0 +1,78 @@
+using GC.Infrastructure;
+using Npgsql;
+
+// Run only against a disposable local cluster. Refuse a database with an existing GC schema.
+var port = int.Parse(args[0]);
+await using var db = Database.Open($"Host=127.0.0.1;Port={port};Database=postgres;Username=postgres");
+async Task<object?> Sql(string sql) => await db.CreateCommand(sql).ExecuteScalarAsync();
+if (await Sql("SELECT EXISTS(SELECT FROM pg_namespace WHERE nspname='gc')") is true)
+    throw new Exception("Expected empty test database");
+await Sql("CREATE ROLE gc_worker");
+await Database.Migrate(db);
+var root = Directory.CreateTempSubdirectory("replay-retention-").FullName;
+var archive = Directory.CreateDirectory(Path.Combine(root, "archive")).FullName;
+var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+var telemetry = Directory.CreateDirectory(Path.Combine(profile, "Lobby2Telemetry")).FullName;
+var server = Guid.NewGuid();
+var old = Guid.NewGuid();
+var active = Guid.NewGuid();
+var pending = Guid.NewGuid();
+var other = Guid.NewGuid();
+File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(profile,"Lobby2History")).FullName,"server-id.txt"),server.ToString());
+async Task<string> Seed(Guid host, Guid id, int revision, int days, string stream="telemetry", string status="projected")
+{
+    byte[] bytes = [1,2,3,(byte)revision];
+    await Intake.Receive(db,archive,host,stream,id,revision,bytes,default);
+    await Sql($"""
+        UPDATE gc.ingest_receipts SET received_at=now()-interval '{days} days',status='{status}'
+        WHERE server_id='{host}' AND stream='{stream}' AND recording_id='{id}' AND revision={revision}
+        """);
+    if (stream=="telemetry" && status=="projected")
+        await Sql($"INSERT INTO gc.telemetry_batches VALUES ('{host}','{id}',{revision},'{{}}',0,1,0,1,false,0,'{{}}','{{}}','{old}')");
+    var file = Path.Combine(Directory.CreateDirectory(Path.Combine(profile,OutboxDelivery.Folders[stream])).FullName,
+        $"{id:D}-{stream}-{revision}."+(stream=="telemetry"?"l2t":"json"));
+    if (host==server) File.WriteAllBytes(file,bytes);
+    return file;
+}
+var first = await Seed(server,old,0,61);
+var last = await Seed(server,old,1,60);
+await Seed(other,old,0,1);
+await Seed(server,active,0,65);
+await Seed(server,active,1,59);
+await Seed(server,pending,0,90,"telemetry","received_unvalidated");
+var permanent = new List<string>();
+foreach (var stream in new[]{"session","stats","history"})
+    permanent.Add(await Seed(server,old,0,90,stream));
+await Sql($"INSERT INTO gc.session_events VALUES ('{server}','{old}',1,10,'kill','a','b','kill event')");
+await Sql($"INSERT INTO gc.mission_batches VALUES ('{server}','{old}','stats',0,'{{}}','world',0,true,true,0,null,null,null,null)");
+await Sql("GRANT USAGE ON SCHEMA gc TO gc_worker; GRANT SELECT ON gc.ingest_receipts TO gc_worker");
+await using var worker = Database.Open($"Host=127.0.0.1;Port={port};Database=postgres;Username=postgres;Options=-c role=gc_worker");
+async Task Run(long retired,int cleared,int deferred)
+{
+    var result=await ReplayRetention.Run(worker,archive,profile,server,default);
+    if(result!=(retired,cleared,deferred)) throw new Exception($"Unexpected cleanup {result}");
+}
+await Run(2,0,0);
+if (!File.Exists(first) || await Sql("SELECT count(*) FROM gc.telemetry_batches") is not 3L) throw new Exception("Grace period or recording isolation");
+File.WriteAllText(first+".ready","ready");
+File.WriteAllText(last,"changed");
+await Sql("UPDATE gc.expired_replay_files SET remove_after=now()");
+await Run(0,0,2);
+if(!File.Exists(first)||!File.Exists(last)) throw new Exception("Unsafe removal");
+File.Delete(first+".ready");
+File.WriteAllBytes(last,[1,2,3,1]);
+await Sql("UPDATE gc.expired_replay_files SET remove_after=now()");
+await Run(0,2,0);
+await Run(0,0,0);
+if (File.Exists(first)||File.Exists(last)||permanent.Any(path=>!File.Exists(path))||
+    Directory.GetFiles(archive).Length!=7 || await Sql("SELECT count(*) FROM gc.ingest_receipts") is not 7L ||
+    await Sql("SELECT detail FROM gc.session_events") is not "kill event" ||
+    await Sql("SELECT stream FROM gc.mission_batches") is not "stats")
+    throw new Exception("Retention boundary failed");
+var reimported = await Seed(server,old,0,61);
+await Run(1,0,0);
+await Seed(server,old,0,0);
+await Sql("UPDATE gc.expired_replay_files SET remove_after=now()");
+await Run(0,1,0);
+if(!File.Exists(reimported) || Directory.GetFiles(archive).Length!=8) throw new Exception("Reimport was lost");
+Console.WriteLine("Passed replay expiry, server isolation, incomplete delivery, retries, reimport, stats, history and kill preservation.");

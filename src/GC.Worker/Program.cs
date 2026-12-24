@@ -71,6 +71,10 @@ builder.Services.AddQuartz("GC", options =>
             .RepeatForever()));
     if (telemetryEnabled)
     {
+        var retention = new JobKey("replay-retention");
+        options.AddJob<ReplayRetentionJob>(job => job.WithIdentity(retention));
+        options.AddTrigger(trigger => trigger.WithIdentity("expire-replays-hourly").ForJob(retention)
+            .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromHours(1)).RepeatForever()));
         var telemetry = new JobKey("telemetry-projection");
         options.AddJob<TelemetryJob>(job => job.WithIdentity(telemetry));
         options.AddTrigger(trigger => trigger.WithIdentity("telemetry-every-5-seconds").ForJob(telemetry)

@@ -86,7 +86,7 @@ public static class CaptureCleanup
         return removed;
     }
 
-    private static void RejectLinks(string path)
+    internal static void RejectLinks(string path)
     {
         for (string? current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
             if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))

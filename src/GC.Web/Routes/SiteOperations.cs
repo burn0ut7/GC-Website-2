@@ -129,13 +129,15 @@ internal static class SiteOperations
         });
         group.MapGet("/diagnostics/capture", async (NpgsqlDataSource db,CancellationToken ct) =>
         {
+            await using var retention = db.CreateCommand("SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='replay-retention'");
+            var replayRetentionAt = await retention.ExecuteScalarAsync(ct);
             var page = JsonSerializer.SerializeToElement(await MissionCatalog.Sessions(db,null,null,0,ct,status:"incomplete"));
             var sessions = page.GetProperty("sessions");
-            if (sessions.GetArrayLength()==0) return Results.Ok(new { incompleteOnPage=0 });
+            if (sessions.GetArrayLength()==0) return Results.Ok(new { incompleteOnPage=0,replayRetentionAt });
             var sample = sessions[0];
             var detail = JsonSerializer.SerializeToElement(await GameRecords.Session(db,sample.GetProperty("serverId").GetGuid(),
                 sample.GetProperty("missionId").GetGuid(),ct));
-            return Results.Ok(new { incompleteOnPage=sessions.GetArrayLength(),detailStatus=detail.GetProperty("status") });
+            return Results.Ok(new { incompleteOnPage=sessions.GetArrayLength(),detailStatus=detail.GetProperty("status"),replayRetentionAt });
         });
         group.MapGet("/diagnostics/admin-audit", CheckAdminAudit);
         group.MapGet("/diagnostics/aar-replay", CheckAarReplay);

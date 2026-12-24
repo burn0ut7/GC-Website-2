@@ -59,3 +59,5 @@ GRANT SELECT ON gc.eligible_play TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.game_host_status TO gc_worker;
 GRANT SELECT ON gc.game_host_status TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.server_viewer TO gc_web;
+GRANT EXECUTE ON FUNCTION gc.expire_replays() TO gc_worker;
+GRANT SELECT, DELETE, UPDATE(remove_after) ON gc.expired_replay_files TO gc_worker;

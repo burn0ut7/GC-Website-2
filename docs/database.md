@@ -110,3 +110,11 @@ The website still has to pass its authenticated database and schema check to acc
 4. Check /api/ready, open a known mission and play, and verify an archived recording and an uploaded map. A readable dump index alone does not verify recovery. The managed setup.xml can be decrypted only under its original Windows identity and machine. On another host use fresh logins and the logical dump.
 
 Reference: https://www.postgresql.org/docs/current/backup-dump.html
+
+## Replay retention
+
+With telemetry processing enabled, the worker checks hourly for recordings whose latest server receipt is at least 60 days old. Only recordings with every received batch successfully projected qualify. This includes abandoned recordings without a closing batch. A fresh segment has its own recording ID.
+
+Each run unlists up to 16 recordings and queues their files in the same transaction. An hour of grace lets an in-progress backup copy its files. Subsequent runs process up to 8,192 queued batches each. The worker verifies hashes before removing active archive files and matching delivered copies in the configured server's Lobby2Telemetry directory. Files awaiting delivery or failing validation stay queued for retry. Check the replay-retention heartbeat in capture diagnostics and worker logs for deferred counts.
+
+Stats, session events including kills, mission history, admin logs and independent backup snapshots are outside this policy. Preserve backup objects referenced by retained manifests.
