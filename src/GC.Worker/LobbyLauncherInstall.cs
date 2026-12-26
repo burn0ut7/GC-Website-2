@@ -57,11 +57,11 @@ internal static class LobbyLauncherInstall
             throw new InvalidDataException("GC Lobby launcher changed before desktop handoff.");
         const string pause = """start "" /b "%ComSpec%" /d /c pause <CON >CON 2>&1""";
         var script = System.Text.Encoding.UTF8.GetString(bytes).Replace(pause, "rem Shared console stays open.");
-        // Apply the host's FPS cap to both GC and native mission launches.
+        // Keep the host's FPS cap and five-second stats interval on both launch paths.
         const string originalCap = "'-maxFPS','60'";
         if (!script.Contains(originalCap, StringComparison.Ordinal))
             throw new InvalidDataException("Unexpected FPS argument in the pinned launcher.");
-        script = script.Replace(originalCap, "'-maxFPS','120'");
+        script = script.Replace(originalCap, "'-maxFPS','120','-logStats','5000'");
         if (native) script = NativeBatch(script);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
     }

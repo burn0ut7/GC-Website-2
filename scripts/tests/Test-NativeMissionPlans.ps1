@@ -13,6 +13,10 @@ foreach ($native in @($false, $true)) {
     if ([regex]::Matches($script, '-maxFPS').Count -ne 1 -or !$script.Contains("'-maxFPS','120'")) {
         throw "Expected a single 120 FPS server cap (native=$native)"
     }
+    if ([regex]::Matches($script, '(?i)-logStats').Count -ne 1 -or
+        $script -notmatch '(?m)^\s*\$arguments = @\(.*''-logStats'',''5000''[,)]') {
+        throw "Expected exactly one five-second server performance log interval (native=$native)"
+    }
     $script.Substring($script.IndexOf('#requires -Version 5.1')) | Set-Content "$dir/plan.ps1" -Encoding utf8BOM
     if (!$native) {
         # Portable metadata exercises the GC merge without a remote Workshop review.
