@@ -456,6 +456,17 @@ function Install-GCMod($Row, $Client, $Progress = $null, $Control = $null) {
     } finally { if ($response) { $response.Dispose() } }
 }
 
+function Format-GCDownloadEta([long]$Remaining, [double]$Rate) {
+    if ($Remaining -le 0) { return 'Finishing installation' }
+    if ($Rate -le 0) { return 'Estimating time left...' }
+    $seconds = [math]::Ceiling($Remaining / $Rate)
+    if ($seconds -ge 3600) {
+        return '{0}h {1}m left' -f [math]::Floor($seconds / 3600), [math]::Floor(($seconds % 3600) / 60)
+    }
+    if ($seconds -ge 60) { return '{0}m {1}s left' -f [math]::Floor($seconds / 60), ($seconds % 60) }
+    return "$($seconds)s left"
+}
+
 function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 2, [ValidateRange(1,24)][int]$Lanes = 24) {
     if (!$Rows.Count) { return }
     if ($Workers -eq 1) { $Lanes = 1 }
@@ -515,6 +526,7 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
             $jobs += [pscustomobject]@{ Shell = $ps; Result = $ps.BeginInvoke() }
         }
         $previous = 0L
+        $lastMovement = 0.0
         $last = 0.0
         $rate = 0.0
         while ($jobs.Result.IsCompleted -contains $false) {
@@ -532,9 +544,13 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
             }
             $sample = ($received - $previous) / ($now - $last)
             $rate = if ($rate) { 0.6 * $rate + 0.4 * $sample } else { $sample }
+            # Discard stale speed during a pause and restart with the next sample.
+            if ($sample -gt 0) { $lastMovement = $now }
+            elseif ($now - $lastMovement -ge 3) { $rate = 0.0 }
             $last = $now
             $previous = $received
-            $status = '{0}/{1} installed | {2:N1} of {3:N1} MiB | {4:N1} MiB/s ({5:N0} Mbps) combined' -f $done, $Rows.Count, ($received / 1MB), ($total / 1MB), ($rate / 1MB), ($rate * 8 / 1e6)
+            $eta = Format-GCDownloadEta ($total - $received) $rate
+            $status = '{0:N1} MiB/s ({1:N0} Mbps) combined | {2} | {3}/{4} installed | {5:N1} of {6:N1} MiB' -f ($rate / 1MB), ($rate * 8 / 1e6), $eta, $done, $Rows.Count, ($received / 1MB), ($total / 1MB)
             if ($waiting) { $status += " | $waiting waiting for server slots" }
             Write-Progress -Activity $activity -Status $status -PercentComplete (100 * $received / $total)
         }

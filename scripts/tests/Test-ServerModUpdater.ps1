@@ -5,6 +5,19 @@ Add-Type -AssemblyName System.Net.Http
 $testOrigin = $Origin
 . (Join-Path $PSScriptRoot '..\GC-Mod-Updater.ps1')
 
+foreach ($case in @(
+    @(1GB, 0, 'Estimating time left...'),
+    @(0, 0, 'Finishing installation'),
+    @(1, 1MB, '1s left'),
+    @(119, 2, '1m 0s left'),
+    @(65MB, 1MB, '1m 5s left'),
+    @(10GB, 2MB, '1h 25m left'),
+    @(90GB, 1MB, '25h 36m left')
+)) {
+    $eta = Format-GCDownloadEta $case[0] $case[1]
+    if ($eta -ne $case[2]) { throw "Expected $($case[2]), got $eta." }
+}
+
 function Test-ModReportLink {
     $ids = 'aBCDEF1234567890','0000000000000001','9999999999999999','FC5301BB118822AA','0000123456789ABC'
     $versions = '1.0.21','4.5.6','11.2','2.3.4','02.0.0'
