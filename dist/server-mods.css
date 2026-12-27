@@ -5,36 +5,41 @@
 .setup li {display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 18px; padding: 22px 0; counter-increment: step}
 .setup li::before {content: counter(step); align-self: start; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #323c2a; color: var(--accent); border: 1px solid #59644b; font-weight: 700}
 .setup li + li {border-top: 1px solid var(--line)}
-.setup h2, #windows h2 {font-size: 20px}
-.setup p, .library p, #windows p {margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere}
-#windows {display: flex; align-items: center; gap: 24px; margin-top: 16px; padding: 20px 26px; border: 1px solid var(--line); border-radius: 9px}
-#windows .actions {flex: none; text-align: center}
-#windows p + p, #browserHelp {margin-top: 6px}
-#windows strong {color: var(--ink)}
-#windows .source {padding: 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-size: 14px}
+.setup h2 {font-size: 20px}
+.mod-page p {margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere}
+.mod-page p + p {margin-top: 4px}
+.mod-page strong, #active {color: var(--ink)}
+.setup .source {padding: 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; text-align: center}
 .mod-page .path {color: var(--ink); font: 14px/1.7 Consolas, monospace; overflow-wrap: anywhere}
-.setup .path {margin: 5px 0}
-.actions {display: grid; gap: 8px; justify-items: stretch}
+.mod-page .actions {display: grid; gap: 6px; justify-items: stretch}
 .mod-page .btn {min-width: 176px; gap: 10px; padding: 12px 18px; font-size: 15px; font-weight: 650; justify-content: center; border-radius: 5px}
-.mod-page .btn:hover:enabled {background: #e5cb8a}
+.mod-page .btn:hover:enabled, .mod-page a.btn:hover {background: #e5cb8a}
 .mod-page .btn:disabled {color: #9ea48f; background: #3b4435; cursor: default}
 .mod-page .subtle, #choose.secondary {background: none; border: 1px solid #636e56; border-radius: 5px; padding: 10px 14px; color: var(--ink); font-size: 14px}
 .mod-page .subtle:hover:enabled, #choose.secondary:hover:enabled {background: #37432f}
 #notice {border-left: 3px solid var(--accent); margin: 16px 0; padding: 10px 16px; background: var(--panel); color: var(--ink)}
-#manual {margin-top: 16px}
-#manual summary {color: var(--accent); cursor: pointer; width: fit-content; padding: 5px 0; font-weight: 550}
+#browserHelp, #browserInstall {margin: 16px 0 4px}
+.mod-page summary {color: var(--accent); cursor: pointer; width: fit-content; padding: 7px 0; font-weight: 550}
+.mod-page summary:hover {text-decoration: underline; text-underline-offset: 3px}
+.direct {display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 8px 0; padding: 18px 22px; border: 1px solid var(--line); border-radius: 8px}
 #manual ol {max-width: 80ch; line-height: 1.6; padding-left: 24px; color: var(--muted)}
 #manual li + li {margin-top: 6px}
-#manual strong, #active {color: var(--ink)}
 #transfer {margin-top: 14px}
 #progress {width: 100%; height: 10px; accent-color: var(--accent); margin: 8px 0}
 #speed, .library {font-variant-numeric: tabular-nums}
-.library {margin-top: 38px}
-.list-head, .filters {display: flex; align-items: center; gap: 10px; flex-wrap: wrap}
-.list-head {justify-content: space-between; margin-bottom: 18px}
-.filters input, .filters select {font-size: 14px; min-height: 42px; padding: 8px 12px; background: var(--panel); border: 1px solid #535f49; border-radius: 5px; color: var(--ink); max-width: 100%}
-.filters input::placeholder {color: var(--muted)}
-.mod-page table {border-collapse: collapse; width: 100%; text-align: left}
+.library {margin-top: 32px; scroll-margin-top: 24px}
+.list-head, .list-tools, #filters {display: flex; align-items: center; gap: 10px; flex-wrap: wrap}
+.list-head, .list-tools {justify-content: space-between; margin-bottom: 14px}
+#filters {gap: 6px}
+#filters button, #search {font-size: 14px; min-height: 40px; padding: 8px 14px; border: 1px solid #535f49; border-radius: 5px; color: var(--ink); max-width: 100%}
+#search {background: var(--panel); width: 265px}
+#search::placeholder {color: var(--muted)}
+#filters button {background: transparent}
+#filters button:hover {background: var(--panel)}
+#filters button[aria-pressed="true"] {color: var(--accent); border-color: var(--accent); background: #302f20; font-weight: 600}
+#unchecked {background: var(--panel); border-radius: 6px; padding: 16px 20px}
+#summary:empty {display: none}
+.mod-page table {border-collapse: collapse; width: 100%; margin-top: 14px; text-align: left}
 .mod-page th, .mod-page td {border-bottom: 1px solid var(--line); padding: 14px 12px; font-size: 14px}
 .mod-page th {background: var(--panel); color: #c4cbb9; font-size: 13px; font-weight: 600}
 .mod-page :is(td,th):first-child {padding-left: 16px; width: 40%; overflow-wrap: anywhere}
@@ -50,13 +55,14 @@
 .local:is([data-state="missing"],[data-state="update"],[data-state="repair"],[data-state="conflict"]) {color: #e6bf78}
 #empty {padding: 20px 0}
 @media (max-width: 760px) {
-  #windows {flex-direction: column; gap: 14px; align-items: start; padding: 16px}
+  .direct {flex-direction: column; align-items: start; padding: 16px}
   .setup {padding: 0 16px}
   .setup li {grid-template-columns: auto minmax(0,1fr); gap: 12px; padding: 18px 0}
   .setup li::before {width: 26px; height: 26px}
-  .actions {grid-column: 2; justify-items: start}
-  .filters {width: 100%}
-  .filters > * {flex: 1 1 135px; min-width: 0}
+  .setup .actions {grid-column: 2; justify-self: start}
+  .mod-page .btn {min-width: 0; padding: 12px 14px}
+  #search {width: 100%}
+  #filters button {padding-inline: 10px}
   .mod-page table, .mod-page tbody {display: block}
   .mod-page thead {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
   .mod-page tr {display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line)}
@@ -64,6 +70,5 @@
   .mod-page td:first-child {grid-column: 1/-1}
   .mod-page td:nth-child(2)::before {content: 'Server '; color: var(--muted)}
   .mod-page td:nth-child(3) {grid-column: 1; grid-row: 3}
-  .mod-page td:nth-child(3)::before {content: 'Yours '; color: var(--muted)}
   .mod-page td:nth-child(4) {grid-column: 2; grid-row: 2}
 }

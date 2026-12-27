@@ -5,6 +5,93 @@ Add-Type -AssemblyName System.Net.Http
 $testOrigin = $Origin
 . (Join-Path $PSScriptRoot '..\GC-Mod-Updater.ps1')
 
+function Test-ModReportLink {
+    $ids = 'aBCDEF1234567890','0000000000000001','9999999999999999','FC5301BB118822AA','0000123456789ABC'
+    $versions = '1.0.21','4.5.6','11.2','2.3.4','02.0.0'
+    $states = 'current','missing','update','repair','conflict'
+    $rows = for ($i = 0; $i -lt $ids.Count; $i++) {
+        [pscustomobject]@{
+            Mod = @{ id = $ids[$i]; version = $versions[$i] }
+            Status = $states[$i]; Folder = 'C:\private\addons'; Version = '90.91.92'
+        }
+    }
+    # Fixed example also catches sorting, ID case changes and accidental local version use.
+    $link = Get-GCModReportLink -Plan $rows
+    if ($link -cne 'https://new.globalconflicts.net/server-mods#mods=054afd0f0900d04b.cmurx') { throw 'Incorrect mod report URL.' }
+    $rows[0].Folder = 'D:\another folder'
+    $rows[0].Version = '3.3.3'
+    if ((Get-GCModReportLink -Plan $rows) -cne $link) { throw 'The URL depends on private local information.' }
+}
+
+function Test-ModFolderSelection($Sandbox) {
+    $answers = [Collections.Generic.Queue[string]]::new()
+    $warnings = [Collections.Generic.List[string]]::new()
+    function Read-Host($Prompt) {
+        if (!$answers.Count) { throw "Unexpected prompt: $Prompt" }
+        return $answers.Dequeue()
+    }
+    function Write-Warning($Message) { $warnings.Add($Message) }
+    $storage = Join-Path $Sandbox 'settings'
+    $prefs = Join-Path $storage 'GlobalConflicts\ModUpdater\addons.txt'
+    $docs = Join-Path $Sandbox 'redirected documents'
+    $normal = [IO.Directory]::CreateDirectory((Join-Path $docs 'My Games\ArmaReforger\addons')).FullName
+    $custom = [IO.Directory]::CreateDirectory((Join-Path $Sandbox 'My custom mods')).FullName
+    $workbench = [IO.Directory]::CreateDirectory((Join-Path $docs 'My Games\ArmaReforgerWorkbench\addons')).FullName
+    $logs = Join-Path $docs 'My Games\ArmaReforger\logs'
+    $game = [IO.Directory]::CreateDirectory((Join-Path $logs 'logs_2026-01-01_01-01-01')).FullName
+    $tools = [IO.Directory]::CreateDirectory((Join-Path $logs 'logs_2026-01-02_01-01-01')).FullName
+    $header = @(
+        "14:00:01 ENGINE : FileSystem: Current working directory: 'C:\Steam\Arma Reforger\'"
+        '14:00:01 ENGINE : Addon dirs:'
+        "14:00:01 ENGINE : dir: './addons'"
+        "14:00:01 ENGINE : dir: '$($custom.Replace('\', '/'))'"
+        '14:00:01 ENGINE : Available addons:'
+    )
+    [IO.File]::WriteAllLines((Join-Path $game 'console.log'), $header)
+    $header[0] = "ENGINE : FileSystem: Current working directory: 'C:\Steam\Arma Reforger Tools\Workbench\'"
+    $header[3] = "ENGINE : dir: '$normal'"
+    [IO.File]::WriteAllLines((Join-Path $tools 'console.log'), $header)
+    $candidates = @(Get-GCAddonCandidates -Documents $docs -Homes @($Sandbox))
+    if ($candidates[0] -ne $custom -or $candidates[1] -ne $normal -or
+        $candidates[2] -ne (Join-Path $Sandbox 'Documents\My Games\ArmaReforger\addons')) { throw 'Incorrect folder detection order.' }
+    $answers.Enqueue('')
+    $selected = Select-GCAddonRoot -Storage $storage -Candidates $candidates
+    if ($selected.FullName -ne $custom -or [IO.File]::ReadAllText($prefs) -ne $custom) { throw 'Did not save detected folder.' }
+    $answers.Enqueue('')
+    $selected = Select-GCAddonRoot -Storage $storage -Candidates @($normal)
+    if ($selected.FullName -ne $custom) { throw 'A valid saved folder should take precedence.' }
+    $answers.Enqueue($workbench)
+    $answers.Enqueue('"' + $normal + '"')
+    $selected = Select-GCAddonRoot -Storage $storage -Candidates @()
+    if ($selected.FullName -ne $normal -or [IO.File]::ReadAllText($prefs) -ne $normal -or $answers.Count) {
+        throw 'Expected another prompt after an invalid Workbench selection.'
+    }
+    [IO.File]::WriteAllText($prefs, (Join-Path $Sandbox 'removed folder'))
+    $answers.Enqueue($custom)
+    $selected = Select-GCAddonRoot -Storage $storage -Candidates @()
+    if ($selected.FullName -ne $custom -or !($warnings -match 'unavailable')) { throw 'Did not recover from an unavailable preference.' }
+    $answers.Enqueue('')
+    $selected = Select-GCAddonRoot -Storage $prefs -Candidates @($normal)
+    if ($selected.FullName -ne $normal -or !($warnings -match 'Could not remember')) { throw 'Could not continue with read-only settings.' }
+
+    $child = [IO.Directory]::CreateDirectory((Join-Path $workbench 'Example\addons')).FullName
+    $project = [IO.Directory]::CreateDirectory((Join-Path $Sandbox 'project\addons')).FullName
+    [IO.File]::WriteAllText((Join-Path $project 'example.gproj'), 'project')
+    $forbidden = @($workbench, $child, $project)
+    foreach ($marker in '.gc-launch-website','.gc-runtime-check') {
+        $directory = [IO.Directory]::CreateDirectory((Join-Path $Sandbox ("case$marker\addons\$marker")))
+        $forbidden += $directory.Parent.FullName
+    }
+    foreach ($path in $forbidden) {
+        try { Get-GCModPlan -Folder $path -Mods @() | Out-Null }
+        catch {
+            if ($_.Exception.Message -match 'Workbench' -and $_.Exception.Message.Contains('ArmaReforger\addons')) { continue }
+            throw
+        }
+        throw "Accepted a Workbench destination: $path"
+    }
+}
+
 function Assert-ModState([string]$Expected, [string]$Path) {
     $result = @(Get-GCModPlan -Folder $Path -Mods @($sample))
     if ($result.Count -ne 1 -or $result[0].Status -ne $Expected) {
@@ -33,8 +120,11 @@ $name = 'GC mod test ' + [guid]::NewGuid().ToString('N')
 $sandbox = [IO.Directory]::CreateDirectory((Join-Path $temp $name)).FullName
 $handler = [Net.Http.HttpClientHandler]::new()
 $handler.AllowAutoRedirect = $false
+$handler.MaxConnectionsPerServer = 3
 $http = [Net.Http.HttpClient]::new($handler)
 try {
+    Test-ModReportLink
+    Test-ModFolderSelection $sandbox
     $http.BaseAddress = $testOrigin
     $http.Timeout = [TimeSpan]::FromSeconds(60)
     $catalog = @(Get-GCModCatalog -Client $http)
@@ -42,6 +132,28 @@ try {
         ($_.files | Measure-Object -Property size -Sum).Sum -lt 500KB
     } | Sort-Object { ($_.files | Measure-Object -Property size -Sum).Sum } -Descending | Select-Object -First 1
     if (!$sample) { throw 'The local site needs a Workshop addon smaller than 500 KiB.' }
+    # Exercise the actual in-process workers with one or more real packages.
+    $batch = @($catalog | Where-Object {
+        ($_.files | Measure-Object size -Sum).Sum -lt 500KB
+    } | Select-Object -First 5)
+    foreach ($workers in 1,2,3) {
+        $destination = [IO.Directory]::CreateDirectory((Join-Path $sandbox "batch-$workers\addons")).FullName
+        $pending = @(Get-GCModPlan $destination $batch)
+        Install-GCModBatch -Rows $pending -Client $http -Workers $workers
+        $result = @(Get-GCModPlan $destination $batch)
+        if ($result.Count -ne $batch.Count -or ($result | Where-Object Status -ne 'current')) {
+            throw "Incomplete batch with $workers workers."
+        }
+    }
+    # A scan that became stale must surface the worker error to the main script.
+    $rejected = $false
+    try { Install-GCModBatch -Rows $pending -Client $http }
+    catch { $rejected = $_.Exception.Message -match 'local addon changed' }
+    if (!$rejected) { throw 'The worker failed to report a stale plan.' }
+    $rejected = $false
+    try { Install-GCModBatch -Rows @($pending[0], $pending[0]) -Client $http }
+    catch { $rejected = $_.Exception.Message -match 'Duplicate addon ID' }
+    if (!$rejected) { throw 'Two workers could target the same addon.' }
     if ($sample.folder -notmatch '^[^\\/:]+_[A-F0-9]{16}$' -or $sample.id -notmatch '^[A-F0-9]{16}$') {
         throw 'Unexpected test addon name.'
     }

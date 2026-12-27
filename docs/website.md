@@ -14,18 +14,32 @@ Change the site-wide cap and gutter through `--site-width` and `--site-gutter` i
 `ServerMods:ProfileDirectory`. The default profile is
 `C:\Users\Administrator\Documents\My Games\ArmaReforger`. Loose files, duplicate
 IDs, links, nested folders and files outside the selected Workshop package are
-excluded. Desktop Chrome and Edge can install directly with folder permission.
-Firefox can compare the files selected with its folder input locally. The
-read-only picker must be opened again to refresh the snapshot. The manual
-download streams a ZIP without compression.
+excluded. The Windows updater is the primary option in every browser.
+Desktop browsers with `showDirectoryPicker`, including Chrome and Edge, also
+offer direct installation with folder permission. Firefox can display a
+report and download individual ZIPs without opening an upload dialog.
+Manual ZIPs stream without compression. Automatic installs stream the addon
+files directly into place and leave no archive to unpack.
 
 The [Windows updater](../scripts/GC-Mod-Updater.ps1) is a standalone MIT-licensed
 PowerShell script. The website serves the same source file at
-`/server-mods/updater`. It defaults to the player's Documents folder, asks
-before changes, downloads one addon at a time and exits when finished. It
-uses the same public catalog and install stream as the browser. An interrupted
-update leaves a marker so the next run can repair the addon. Do not run the
-browser installer and script at the same time.
+`/server-mods/updater`. It checks the last confirmed path in
+`%LOCALAPPDATA%\GlobalConflicts\ModUpdater\addons.txt`, then recent Reforger
+client startup logs, redirected Documents and standard game folders. The
+player can confirm or replace the suggested path before each scan. Choosing
+**Y** installs missing, changed or incomplete addons. The updater starts with
+the largest addons and downloads two at a time, showing combined throughput.
+Use `-ParallelDownloads 1` for a single stream or `-ParallelDownloads 3`
+for higher latency connections. All workers share one HTTP client and obey
+the same server limits as the browser. An interrupted update leaves a marker
+so the next run can repair the addon. Run only one installer at a time.
+
+Choosing **M** opens a read-only report on the page. The URL fragment contains
+a catalog fingerprint and one status letter per server addon. It contains no
+local paths, files or installed version numbers. The browser strips the
+fragment from the address bar and rejects a report if the server list or
+versions changed. Reports cannot authorize writes. The initial filter shows
+missing mods. **All mods** works even without a scan.
 
 One bandwidth budget covers automatic installs and ZIPs in the IIS worker.
 Keep a single website worker per host. Up to eight transfers share the budget,
@@ -51,9 +65,10 @@ Run `dotnet run --project scripts/tests/ServerModBandwidth` to check pacing and
 `node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000` against a
 running site with at least one small addon. The installer test uses a temporary
 directory and leaves the real game profile untouched. Run
-`node --test scripts/tests/server-mod-folder.test.mjs` for read-only folder
-selection and `powershell.exe -NoProfile -File scripts/tests/Test-ServerModUpdater.ps1 -Origin http://127.0.0.1:5000`
-for script installation, update, repair and folder safety tests.
+`node --test scripts/tests/server-mod-folder.test.mjs scripts/tests/server-mod-report.test.mjs`
+for folder and report checks. With the game closed, run
+`powershell.exe -NoProfile -File scripts/tests/Test-ServerModUpdater.ps1 -Origin http://127.0.0.1:5000`
+for script installation, parallel downloads, update, repair and folder safety tests.
 
 ## PostgreSQL and migrations
 

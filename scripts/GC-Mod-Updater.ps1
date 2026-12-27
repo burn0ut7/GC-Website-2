@@ -21,18 +21,24 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+param([ValidateRange(1,3)][int]$ParallelDownloads = 2)
+
 Add-Type -AssemblyName System.Net.Http
 
-function Get-GCResponse($Client, $Path) {
-    # Wait if the server is busy. Never run parallel downloads or follow redirects.
+function Get-GCResponse($Client, $Path, $Progress = $null) {
+    # All clients share the same server limits. Honor its backoff before retrying.
     for ($attempt = 0; $attempt -lt 12; $attempt++) {
         $response = $Client.GetAsync($Path, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-        if ($response.StatusCode -eq 200) { return $response }
+        if ($response.StatusCode -eq 200) {
+            if ($Progress) { $Progress.Waiting = $false }
+            return $response
+        }
         $status = [int]$response.StatusCode
         $retry = $response.Headers.RetryAfter.Delta.TotalSeconds
         $response.Dispose()
         if ($status -ne 429) { throw "Server returned HTTP $status. Run the updater again to refresh the list." }
-        Write-Host 'Server busy. Waiting for a download slot...'
+        if ($Progress) { $Progress.Waiting = $true }
+        else { Write-Host 'Server busy. Waiting for a download slot...' }
         Start-Sleep -Seconds ([Math]::Max(5, [int]$retry))
     }
     throw 'All download slots are busy. Please try again later.'
@@ -73,9 +79,110 @@ function Read-GCMetadata($Path) {
     }
 }
 
-function Get-GCModPlan($Folder, $Mods) {
+function Get-GCAddonRoot($Folder) {
     $root = [IO.DirectoryInfo]::new($Folder)
-    if (!$root.Exists -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Choose a real addons folder.' }
+    $workbench = $root.FullName -match '[\\/](ArmaReforgerWorkbench[\\/]addons|\.gc-launch-website|\.gc-runtime-check)([\\/]|$)'
+    if ($root.Exists -and ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Choose the real addons folder, not a link.' }
+    if ($workbench -or $root.Name -eq 'ArmaReforgerWorkbench' -or
+        ($root.Exists -and $root.GetFiles('*.gproj').Length) -or
+        [IO.Directory]::Exists([IO.Path]::Combine($root.FullName, '.gc-launch-website')) -or
+        [IO.Directory]::Exists([IO.Path]::Combine($root.FullName, '.gc-runtime-check'))) {
+        throw 'This is a Workbench folder. Choose the game folder Documents\My Games\ArmaReforger\addons or your custom game addons folder.'
+    }
+    if (!$root.Exists -or $root.Name -match '(^saves$|_[a-f0-9]{16}$)' -or
+        ($root.Name -ne 'addons' -and !($root.GetDirectories().Name -match '_[a-f0-9]{16}$') -and $root.GetFileSystemInfos().Length)) {
+        throw 'Choose your addons folder or an empty custom folder.'
+    }
+    return $root
+}
+
+function Get-GCLoggedAddonRoot($Documents) {
+    $logs = [IO.Path]::Combine($Documents, 'My Games\ArmaReforger\logs')
+    if (![IO.Directory]::Exists($logs)) { return }
+    # Reforger Tools shares this log directory. Only inspect the startup block
+    # from a game client, ignoring relative paths to the game's own assets.
+    $recent = Get-ChildItem -LiteralPath $logs -Directory -Filter 'logs_*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 32
+    foreach ($log in $recent) {
+        $file = [IO.Path]::Combine($log.FullName, 'console.log')
+        try { $lines = @(Get-Content -LiteralPath $file -TotalCount 32 -Encoding UTF8 -ErrorAction Stop) }
+        catch { continue }
+        if (!($lines -match "ENGINE\s*:\s*FileSystem: Current working directory: '.*[\\/]Arma Reforger[\\/]?'") -or
+            $lines -match 'ENGINE\s*:\s*CLI Params:.*\s-(server|config|gproj)\b') { continue }
+        $paths = @{}
+        $reading = $false
+        foreach ($line in $lines) {
+            if ($line -match 'ENGINE\s*:\s*Addon dirs:') { $reading = $true; continue }
+            if ($line -match 'ENGINE\s*:\s*Available addons:') { break }
+            if ($reading -and $line -match "ENGINE\s*:\s*dir: '([A-Za-z]:[\\/].*)'") {
+                $path = $Matches[1]
+                if ($path -match '[\\/]Arma Reforger( Tools)?[\\/]addons([\\/]|$)') { continue }
+                try { $valid = Get-GCAddonRoot $path } catch { continue }
+                $paths[$valid.FullName] = $true
+            }
+        }
+        if ($paths.Count -eq 1) { return $paths.Keys }
+        return
+    }
+}
+
+function Get-GCAddonCandidates(
+    $Documents = [Environment]::GetFolderPath('MyDocuments'),
+    $Homes = @([Environment]::GetFolderPath('UserProfile'), $env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial)
+) {
+    # Windows resolves Documents even when it has been redirected to another drive.
+    $relative = 'My Games\ArmaReforger\addons'
+    if ($Documents) {
+        Get-GCLoggedAddonRoot $Documents
+        [IO.Path]::Combine($Documents, $relative)
+    }
+    foreach ($base in $Homes) {
+        if ($base) { [IO.Path]::Combine($base, 'Documents', $relative) }
+    }
+}
+
+function Select-GCAddonRoot(
+    $Storage = [Environment]::GetFolderPath('LocalApplicationData'),
+    $Candidates = $null
+) {
+    $preference = if ($Storage) { [IO.Path]::Combine($Storage, 'GlobalConflicts', 'ModUpdater', 'addons.txt') }
+    $suggestion = $null
+    if ($preference -and [IO.File]::Exists($preference)) {
+        try {
+            $saved = [IO.File]::ReadAllText($preference).Trim()
+            if (![IO.Path]::IsPathRooted($saved)) { throw 'The saved path is invalid.' }
+            $suggestion = Get-GCAddonRoot $saved
+            Write-Host "Saved addons folder: $($suggestion.FullName)"
+        } catch { Write-Warning "Your saved addons folder is unavailable. $($_.Exception.Message)" }
+    }
+    if (!$suggestion) {
+        if ($null -eq $Candidates) { $Candidates = @(Get-GCAddonCandidates) }
+        foreach ($candidate in ($Candidates | Select-Object -Unique)) {
+            try { $suggestion = Get-GCAddonRoot $candidate } catch { continue }
+            Write-Host "Detected addons folder: $($suggestion.FullName)"
+            break
+        }
+    }
+    if (!$suggestion) { Write-Host 'Find your game folder in Documents\My Games\ArmaReforger\addons or wherever you moved it.' }
+    $prompt = if ($suggestion) { 'Press Enter to use this folder, or paste another addons folder path' }
+              else { 'Paste your game addons folder path' }
+    while ($true) {
+        $path = (Read-Host $prompt).Trim().Trim('"')
+        if (!$path -and $suggestion) { $path = $suggestion.FullName }
+        if (!$path) { Write-Warning 'Enter your game addons folder path.'; continue }
+        try { $selected = Get-GCAddonRoot $path; break }
+        catch { Write-Warning $_.Exception.Message }
+    }
+    try {
+        if (!$preference) { throw 'Local application data is unavailable.' }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($preference))
+        [IO.File]::WriteAllText($preference, $selected.FullName)
+    } catch { Write-Warning "Could not remember this folder for next time. $($_.Exception.Message)" }
+    return $selected
+}
+
+function Get-GCModPlan($Folder, $Mods) {
+    $root = Get-GCAddonRoot $Folder
     $installed = @{}
     foreach ($entry in $root.GetFileSystemInfos()) {
         if ($entry.Name -match '_([0-9a-f]{16})\z') {
@@ -130,7 +237,25 @@ function Get-GCModPlan($Folder, $Mods) {
     }
 }
 
-function Install-GCMod($Row, $Client) {
+function Get-GCModReportLink($Plan) {
+    # Keep the catalog order. Only a catalog fingerprint and one status code per
+    # addon go in the fragment. Browsers leave fragments out of HTTP requests.
+    $codes = @{ current = 'c'; missing = 'm'; update = 'u'; repair = 'r'; conflict = 'x' }
+    $states = [Text.StringBuilder]::new()
+    $pairs = foreach ($row in $Plan) {
+        if (!$codes.ContainsKey($row.Status)) { throw 'Unknown addon status.' }
+        [void]$states.Append($codes[$row.Status])
+        $row.Mod.id + '=' + $row.Mod.version
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($pairs -join ',')))
+        $fingerprint = [BitConverter]::ToString($hash, 0, 8).Replace('-', '').ToLowerInvariant()
+    } finally { $sha.Dispose() }
+    return "https://new.globalconflicts.net/server-mods#mods=$fingerprint.$states"
+}
+
+function Install-GCMod($Row, $Client, $Progress = $null) {
     $mod = $Row.Mod
     Assert-GCPackage $mod
     $dir = [IO.DirectoryInfo]::new($Row.Folder)
@@ -139,7 +264,7 @@ function Install-GCMod($Row, $Client) {
     # Recheck the target before writing. Never follow links or merge duplicate IDs.
     $check = Get-GCModPlan $dir.Parent.FullName @($mod)
     if ($check.Folder -ne $dir.FullName -or $check.Status -ne $Row.Status) { throw 'The local addon changed. Check again.' }
-    $response = Get-GCResponse $Client ('/server-mods/install/' + $mod.key + '?offset=0')
+    $response = Get-GCResponse $Client ('/server-mods/install/' + $mod.key + '?offset=0') $Progress
     try {
         $total = [long]($mod.files | Measure-Object -Property size -Sum).Sum
         $headers = $response.Content.Headers
@@ -154,8 +279,7 @@ function Install-GCMod($Row, $Client) {
             if ($lock.Length) { throw 'Unexpected update marker in the addon folder.' }
             $buffer = [byte[]]::new(262144)
             $received = 0L
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            $next = 500
+            $next = 256KB
             foreach ($part in $mod.files) {
                 $target = [IO.Path]::Combine($dir.FullName, $part.name)
                 $temp = [IO.Path]::Combine($dir.FullName, [IO.Path]::GetRandomFileName())
@@ -170,10 +294,9 @@ function Install-GCMod($Row, $Client) {
                             $output.Write($buffer, 0, $count)
                             $remaining -= $count
                             $received += $count
-                            if ($timer.ElapsedMilliseconds -ge $next) {
-                                $speed = $received / 1MB / $timer.Elapsed.TotalSeconds
-                                Write-Progress -Activity $mod.folder -Status ('{0:N1} MiB/s' -f $speed) -PercentComplete (100 * $received / $total)
-                                $next = $timer.ElapsedMilliseconds + 500
+                            if ($Progress -and $received -ge $next) {
+                                $Progress.Bytes = $received
+                                $next = $received + 256KB
                             }
                         }
                     } finally { $output.Dispose() }
@@ -200,28 +323,109 @@ function Install-GCMod($Row, $Client) {
             }
         } finally { $lock.Dispose() }
         [IO.File]::Delete($marker)
+        if ($Progress) { $Progress.Bytes = $received; $Progress.Done = $true }
+    } finally { $response.Dispose() }
+}
+
+function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 2) {
+    if (!$Rows.Count) { return }
+    $Workers = [Math]::Min($Workers, [int]$Rows.Count)
+    $queue = [Collections.Concurrent.ConcurrentQueue[object]]::new()
+    $stats = @{}
+    $total = 0L
+    # Start larger addons first so one large file is less likely to finish alone.
+    foreach ($row in ($Rows | Sort-Object { ($_.Mod.files | Measure-Object size -Sum).Sum } -Descending)) {
+        $id = $row.Mod.id
+        if ($stats.ContainsKey($id)) { throw 'Duplicate addon ID in download list.' }
+        $stats[$id] = [hashtable]::Synchronized(@{ Bytes = 0L; Done = $false; Waiting = $false })
+        $total += ($row.Mod.files | Measure-Object size -Sum).Sum
+        $queue.Enqueue($row)
+    }
+
+    # In-process runspaces share one HTTP client. Use only functions from this
+    # script so a downloaded copy needs to be opened just once on PowerShell 5.1.
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    foreach ($name in 'Get-GCResponse','Assert-GCPackage','Read-GCMetadata','Get-GCAddonRoot','Get-GCModPlan','Install-GCMod') {
+        $definition = (Get-Command -Name $name -CommandType Function).Definition
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $definition))
+    }
+    $worker = {
+        param($Queue, $Client, $Stats, $Control)
+        $ErrorActionPreference = 'Stop'
+        $row = $null
+        try {
+            while (!$Control.Stop -and $Queue.TryDequeue([ref]$row)) {
+                if (Get-Process -Name ArmaReforger,ArmaReforgerSteam -ErrorAction SilentlyContinue) {
+                    throw 'Close Arma Reforger and run the updater again.'
+                }
+                Install-GCMod $row $Client $Stats[$row.Mod.id]
+            }
+        } catch {
+            $Control.Stop = $true
+            throw "$($row.Mod.folder) - $($_.Exception.Message)"
+        }
+    }
+    $control = [hashtable]::Synchronized(@{ Stop = $false })
+    $pool = [RunspaceFactory]::CreateRunspacePool($state)
+    $jobs = @()
+    $activity = 'Updating server addons'
+    try {
+        [void]$pool.SetMaxRunspaces($Workers)
+        $pool.Open()
+        if ($Workers -gt 1) { Write-Host "Downloading up to $Workers addons at a time. Keep Arma Reforger closed." }
+        else { Write-Host 'Downloading addons. Keep Arma Reforger closed.' }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        for ($i = 0; $i -lt $Workers; $i++) {
+            $ps = [PowerShell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript($worker.ToString()).AddArgument($queue).AddArgument($Client).AddArgument($stats).AddArgument($control)
+            $jobs += [pscustomobject]@{ Shell = $ps; Result = $ps.BeginInvoke() }
+        }
+        $previous = 0L
+        $last = 0.0
+        $rate = 0.0
+        while ($jobs.Result.IsCompleted -contains $false) {
+            $active = $jobs.Result | Where-Object { !$_.IsCompleted } | Select-Object -First 1
+            if (!$active) { break }
+            [void]$active.AsyncWaitHandle.WaitOne(250)
+            $now = $clock.Elapsed.TotalSeconds
+            if ($now - $last -lt 0.5) { continue }
+            $received = 0L
+            $done = $waiting = 0
+            foreach ($stat in $stats.Values) {
+                $received += $stat.Bytes
+                if ($stat.Done) { $done++ }
+                if ($stat.Waiting) { $waiting++ }
+            }
+            $sample = ($received - $previous) / ($now - $last)
+            $rate = if ($rate) { 0.6 * $rate + 0.4 * $sample } else { $sample }
+            $last = $now
+            $previous = $received
+            $status = '{0}/{1} installed | {2:N1} of {3:N1} MiB | {4:N1} MiB/s ({5:N0} Mbps) combined' -f $done, $Rows.Count, ($received / 1MB), ($total / 1MB), ($rate / 1MB), ($rate * 8 / 1e6)
+            if ($waiting) { $status += " | $waiting waiting for server slots" }
+            Write-Progress -Activity $activity -Status $status -PercentComplete (100 * $received / $total)
+        }
+        foreach ($job in $jobs) { [void]$job.Shell.EndInvoke($job.Result) }
+        foreach ($stat in $stats.Values) { if (!$stat.Done) { throw 'Update interrupted. Run the updater again.' } }
+        $average = $total / $clock.Elapsed.TotalSeconds
+        Write-Host ('Download complete. Average speed {0:N1} MiB/s ({1:N0} Mbps).' -f ($average / 1MB), ($average * 8 / 1e6))
     } finally {
-        $response.Dispose()
-        Write-Progress -Activity $mod.folder -Completed
+        $control.Stop = $true
+        foreach ($job in $jobs) { $job.Shell.Dispose() }
+        $pool.Dispose()
+        Write-Progress -Activity $activity -Completed
     }
 }
 
 function Start-GCModUpdater {
     $ErrorActionPreference = 'Stop'
     Write-Host 'Global Conflicts - Arma Reforger addon updater' -ForegroundColor Cyan
-    Write-Host 'Close Arma Reforger before updating. No files will be changed until you confirm.'
-    $default = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\ArmaReforger\addons'
-    Write-Host "Default folder: $default"
-    $folder = (Read-Host 'Press Enter for this folder, or paste your custom addons folder path').Trim().Trim('"')
-    if (!$folder) { $folder = $default }
-    $root = [IO.DirectoryInfo]::new($folder)
-    if (!$root.Exists -or $root.Name -match '(^saves$|_[a-f0-9]{16}$)' -or
-        ($root.Name -ne 'addons' -and !($root.GetDirectories().Name -match '_[a-f0-9]{16}$') -and $root.GetFileSystemInfos().Length)) {
-        throw 'Choose your addons folder or an empty custom folder.'
-    }
+    Write-Host 'Close Arma Reforger before updating. No addon files will change until you confirm.'
+    $root = Select-GCAddonRoot
 
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
+    $handler.MaxConnectionsPerServer = $ParallelDownloads
     $client = [Net.Http.HttpClient]::new($handler)
     $client.BaseAddress = [Uri]'https://new.globalconflicts.net/'
     try {
@@ -238,19 +442,23 @@ function Start-GCModUpdater {
                 Write-Host ('{0}  {1}  {2}' -f $row.Status, $row.Mod.folder, $row.Mod.version)
             }
             Write-Host ('{0} addons, {1:N1} MiB to download into {2}' -f $pending.Count, ($total / 1MB), $root.FullName)
-            if ((Read-Host 'Update all now? [y/N]') -ne 'y') { return }
-            $i = 0
-            foreach ($row in $pending) {
-                if (Get-Process -Name ArmaReforger,ArmaReforgerSteam -ErrorAction SilentlyContinue) {
-                    throw 'Close Arma Reforger and run the updater again.'
-                }
-                Write-Host ('[{0}/{1}] {2}' -f (++$i), $pending.Count, $row.Mod.folder)
-                Install-GCMod $row $client
-            }
-            $plan = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
-        }
-        if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }
+        } elseif ($blocked.Count) { Write-Warning 'Resolve the folder conflicts and check again.' }
         else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }
+
+        Write-Host 'M shows your mod status in the browser. The link contains no folder paths or installed version numbers.'
+        $prompt = if ($pending.Count) { '[Y] Update all  [M] View mod status  [Enter] Cancel' }
+                  else { '[M] View mod status  [Enter] Finish' }
+        $choice = Read-Host $prompt
+        if ($choice -eq 'm') {
+            Start-Process -FilePath (Get-GCModReportLink -Plan $plan)
+            if ($pending.Count) { $choice = Read-Host 'Update all now? [y/N]' }
+        }
+        if ($pending.Count -and $choice -eq 'y') {
+            Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads
+            $plan = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
+            if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }
+            else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }
+        }
     } finally { $client.Dispose() }
 }
 

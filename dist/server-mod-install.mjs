@@ -37,27 +37,59 @@ async function metadata(folder, name) {
   catch (error) { if (!(error instanceof SyntaxError)) throw error; }
 }
 
+const gamePath = ['Documents', 'My Games', 'ArmaReforger', 'addons'];
+const checkedRows = new WeakMap();
+
+function wrongFolder(workbench = false) {
+  const reason = workbench ? 'This looks like a Workbench project folder. ' : '';
+  const error = Error(reason + 'Choose ' + gamePath.join('\\') + ' or your custom game addons folder.');
+  error.name = 'WrongFolderError';
+  return error;
+}
+
+// Directory handles expose only the last path component. Both Workbench and
+// the game call it "addons", so check the contents even for a saved handle.
+async function addonIndex(root) {
+  if (/^(?:arma\s*reforger\s*)?workbench$/i.test(root.name)) throw wrongFolder(true);
+  if (folderId(root.name) || same(root.name, 'saves') || gamePath.slice(0, -1).some(p => same(p, root.name)))
+    throw wrongFolder();
+  const byId = new Map(), otherFolders = [];
+  let empty = true, hasMods = false;
+  for await (const entry of root.values()) {
+    empty = false;
+    if (/^\.gc-(launch-website|runtime-check)$/i.test(entry.name) ||
+        (entry.kind === 'file' && /\.gproj$/i.test(entry.name))) throw wrongFolder(true);
+    const id = folderId(entry.name);
+    if (id) {
+      if (entry.kind === 'directory') hasMods = true;
+      byId.set(id, byId.has(id) || entry.kind !== 'directory' ? null : entry);
+    } else if (entry.kind === 'directory' && !same(entry.name, 'saves')) otherFolders.push(entry);
+  }
+  if (!empty && !hasMods && !same(root.name, 'addons')) throw wrongFolder();
+  // Projects contain a .gproj directly under an unsuffixed folder. Check
+  // names one level down without reading files or traversing source trees.
+  for (const folder of otherFolders) {
+    for await (const child of folder.values()) {
+      if (child.kind === 'file' && /\.gproj$/i.test(child.name)) throw wrongFolder(true);
+    }
+  }
+  return byId;
+}
+
 // Accept the usual parent folders as well as an explicitly selected custom location.
 export async function addonsFolder(picked) {
-  const name = picked.name.toLowerCase();
-  if (name === 'addons') return picked;
-  const path = ['Documents', 'My Games', 'ArmaReforger', 'addons'];
-  const parent = path.findIndex(part => same(part, name));
+  const parent = gamePath.findIndex(part => same(part, picked.name));
+  let dir = picked;
   if (parent >= 0) {
     try {
-      let dir = picked;
-      for (const child of path.slice(parent + 1)) dir = await dir.getDirectoryHandle(child);
-      return dir;
-    } catch (error) { if (error.name !== 'NotFoundError') throw error; }
-  } else if (!folderId(name) && name !== 'saves') {
-    let empty = true;
-    for await (const entry of picked.values()) {
-      empty = false;
-      if (entry.kind === 'directory' && folderId(entry.name)) return picked;
+      for (const child of gamePath.slice(parent + 1)) dir = await dir.getDirectoryHandle(child);
+    } catch (error) {
+      if (error.name === 'NotFoundError' || error.name === 'TypeMismatchError') throw wrongFolder();
+      throw error;
     }
-    if (empty) return picked;
   }
-  throw Error('Choose the addons folder itself, or an empty custom addons folder.');
+  await addonIndex(dir);
+  return dir;
 }
 
 async function inspect(folder, mod) {
@@ -93,11 +125,8 @@ async function inspect(folder, mod) {
 }
 
 export async function scanMods(root, mods) {
-  const byId = new Map();
-  for await (const entry of root.values()) {
-    const id = folderId(entry.name);
-    if (id) byId.set(id, byId.has(id) || entry.kind !== 'directory' ? null : entry);
-  }
+  checkedRows.delete(root);
+  const byId = await addonIndex(root);
   const rows = [];
   // Bound the number of concurrent filesystem calls on large libraries.
   for (let i = 0; i < mods.length; i += 6) {
@@ -108,6 +137,7 @@ export async function scanMods(root, mods) {
       return {mod, folder:dir?.name ?? mod.folder, ...state};
     })));
   }
+  checkedRows.set(root, new WeakSet(rows));
   return rows;
 }
 
@@ -180,7 +210,8 @@ async function obsoleteFiles(folder, mod) {
 export async function installMod(root, row, {signal, onBytes = () => {}, onWait = () => {}}) {
   const {mod, folder} = row;
   validate(mod);
-  if (!safe(folder) || folderId(folder) !== mod.id || !['update','missing','repair'].includes(row.status))
+  if (!checkedRows.get(root)?.has(row) || !safe(folder) || folderId(folder) !== mod.id ||
+      !['update','missing','repair'].includes(row.status))
     throw Error('Check the addons folder before updating.');
   const stream = download(mod, {signal, onBytes, onWait});
   try {

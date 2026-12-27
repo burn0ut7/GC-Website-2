@@ -1,11 +1,13 @@
 // node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000
 // Uses a disposable directory, never the player's Reforger profile.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
 import {inflateRawSync} from 'node:zlib';
 import {addonsFolder, installMod, scanMods} from '../../dist/server-mod-install.mjs';
+import {reportRows} from '../../dist/server-mod-report.mjs';
 
 const base = new URL(process.argv[2]);
 const request = globalThis.fetch;
@@ -93,18 +95,24 @@ async function compareZip(mod, path) {
 }
 
 const page = await (await get('/server-mods')).text();
-assert.match(page, /Update all/i);
-assert.doesNotMatch(page, /<h1\b|class="game-label"/i);
+assert.doesNotMatch(page, /<h1\b|class="game-label"|webkitdirectory|id="folderFiles"/i);
+assert.match(page, /href="\/server-mods\/updater"[^>]*download="GC-Mod-Updater\.ps1"/);
+assert.match(page, /Run with PowerShell/i);
+assert.match(page, /<strong>Y<\/strong>/);
+assert.match(page, /<details id="browserInstall" hidden>/);
 assert.match(page, /<details id="manual">/);
+assert.match(page, /<strong>M<\/strong>/);
+assert.match(page, /data-filter="missing" aria-pressed="true"/);
+assert.match(page, /data-filter="changes" aria-pressed="false" hidden/);
+assert.match(page, /data-filter="all" aria-pressed="false"/);
+assert.match(page, /<table id="modTable" hidden>/);
 assert.match(page, /<button id="update"[^>]*\bhidden\b/);
-assert.match(page, /Choose your addons folder in step 2 to check for updates/);
-assert.match(page, /type="file" id="folderFiles" webkitdirectory/);
 assert.match(page, /href="https:\/\/github\.com\/burn0ut7\/GC-Website-2\/blob\/main\/scripts\/GC-Mod-Updater\.ps1"/);
 const updater = await get('/server-mods/updater');
 assert.match(updater.headers.get('content-disposition'), /attachment;.*GC-Mod-Updater\.ps1/i);
 const script = await readFile(new URL('../GC-Mod-Updater.ps1', import.meta.url), 'utf8');
 assert.ok((await updater.text()).replaceAll('\r\n','\n') === script.replaceAll('\r\n','\n'), 'Stale Windows updater');
-for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs', 'server-mod-folder.mjs']) {
+for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs', 'server-mod-report.mjs']) {
   if (asset.startsWith('server-mods.')) assert.ok(page.includes('/' + asset), asset);
   const response = await get('/' + asset);
   assert.match(response.headers.get('content-type'), asset.endsWith('.css') ? /text\/css/ : /javascript/);
@@ -119,6 +127,10 @@ const size = mod => mod.files.reduce((total, file) => total + file.size, 0);
 const candidates = mods.filter(mod => size(mod) <= 524288 && mod.files.some(file => /^ServerData\.json$/i.test(file.name)));
 const mod = candidates.find(mod => size(mod) >= 50000) ?? candidates[0];
 assert.ok(mod, 'Need a small mod with ServerData.json');
+const fingerprint = createHash('sha256').update(mods.map(m => m.id + '=' + m.version).join(',')).digest('hex').slice(0, 16);
+const states = mods.map(m => m === mod ? 'm' : 'c').join('');
+const report = await reportRows(`#mods=${fingerprint}.${states}`, mods);
+assert.deepEqual(report.filter(row => row.status === 'missing'), [{mod, status:'missing'}]);
 const temp = resolve(tmpdir());
 const sandbox = await mkdtemp(join(temp, 'gc-mod-check-'));
 try {
@@ -142,6 +154,11 @@ try {
   }
   const missing = await scan();
   assert.equal(missing.status, 'missing');
+  // Even a matching manual report cannot be used as a local installation plan.
+  const reported = report.find(row => row.mod === mod);
+  await assert.rejects(installMod(root, {...reported, folder:mod.folder}, {signal:AbortSignal.abort()}),
+    /Check the addons folder/);
+  assert.deepEqual(await readdir(addons), []);
   await install(missing);
   const folder = child(addons, mod.folder);
   const data = child(folder, mod.files.find(file => /^ServerData\.json$/i.test(file.name)).name);
