@@ -115,12 +115,64 @@ function Assert-InstalledMod {
     if ($offset -ne $payload.Length) { throw 'Unexpected trailing bytes in the install stream.' }
 }
 
+function Test-LargeModDownload($Catalog, $Http, $Sandbox) {
+    # Bound the double download to one modest local fixture.
+    $large = $Catalog | Where-Object {
+        $packs = @($_.files | Where-Object name -match '\.pak$')
+        $packs.Count -eq 1 -and $packs[0].size -ge 64MB -and $packs[0].size -le 140MB -and
+            ($_.files | Measure-Object size -Sum).Sum -lt 160MB
+    } | Sort-Object { ($_.files | Measure-Object size -Sum).Sum } | Select-Object -First 1
+    if (!$large) {
+        Write-Host 'Skipping segmented download check. No eligible 64-140 MiB package.'
+        return
+    }
+    $destination = [IO.Directory]::CreateDirectory((Join-Path $Sandbox 'segmented\addons')).FullName
+    $pending = @(Get-GCModPlan -Folder $destination -Mods @($large))
+    if ($pending.Count -ne 1 -or $pending[0].Status -ne 'missing') { throw 'Expected one missing large addon.' }
+    Install-GCModBatch -Rows $pending -Client $Http -Workers 2
+    $result = @(Get-GCModPlan -Folder $destination -Mods @($large))
+    if ($result.Count -ne 1 -or $result[0].Status -ne 'current') { throw 'Incomplete large addon installation.' }
+
+    # Compare the segmented result against an independent, unsplit download.
+    # Each file boundary comes from the catalog, including the metadata at the end.
+    $response = Get-GCResponse $Http ("/server-mods/install/" + $large.key + '?offset=0')
+    try {
+        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        if ($stream.CanTimeout) { $stream.ReadTimeout = 60000 }
+        $buffer = [byte[]]::new(256KB)
+        foreach ($part in $large.files) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+                $remaining = [long]$part.size
+                while ($remaining -gt 0) {
+                    $count = $stream.Read($buffer, 0, [int][Math]::Min([long]$buffer.Length, $remaining))
+                    if (!$count) { throw "Reference download ended during $($part.name)." }
+                    [void]$sha.TransformBlock($buffer, 0, $count, $buffer, 0)
+                    $remaining -= $count
+                }
+                [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
+                $expected = [BitConverter]::ToString($sha.Hash).Replace('-', '')
+            } finally { $sha.Dispose() }
+            $path = Join-Path $result[0].Folder $part.name
+            $local = [IO.File]::OpenRead($path)
+            $check = [Security.Cryptography.SHA256]::Create()
+            try {
+                if ([BitConverter]::ToString($check.ComputeHash($local)).Replace('-', '') -ne $expected) {
+                    throw "Segmented download differs from the single stream in $($part.name)."
+                }
+            } finally { $local.Dispose(); $check.Dispose() }
+        }
+        if ($stream.ReadByte() -ne -1) { throw 'Unexpected trailing bytes in the reference download.' }
+    } finally { $response.Dispose() }
+    Write-Host "Verified $($large.folder) against the single download stream."
+}
+
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $name = 'GC mod test ' + [guid]::NewGuid().ToString('N')
 $sandbox = [IO.Directory]::CreateDirectory((Join-Path $temp $name)).FullName
 $handler = [Net.Http.HttpClientHandler]::new()
 $handler.AllowAutoRedirect = $false
-$handler.MaxConnectionsPerServer = 3
+$handler.MaxConnectionsPerServer = 12
 $http = [Net.Http.HttpClient]::new($handler)
 try {
     Test-ModReportLink
@@ -128,6 +180,7 @@ try {
     $http.BaseAddress = $testOrigin
     $http.Timeout = [TimeSpan]::FromSeconds(60)
     $catalog = @(Get-GCModCatalog -Client $http)
+    if ($testOrigin.IsLoopback) { Test-LargeModDownload $catalog $http $sandbox }
     $sample = $catalog | Where-Object {
         ($_.files | Measure-Object -Property size -Sum).Sum -lt 500KB
     } | Sort-Object { ($_.files | Measure-Object -Property size -Sum).Sum } -Descending | Select-Object -First 1

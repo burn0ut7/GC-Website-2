@@ -21,15 +21,15 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-param([ValidateRange(1,3)][int]$ParallelDownloads = 2)
+param([ValidateRange(1,3)][int]$ParallelDownloads = 2, [ValidateRange(1,24)][int]$MaxConnections = 24)
 
 Add-Type -AssemblyName System.Net.Http
 
-function Get-GCResponse($Client, $Path, $Progress = $null) {
+function Get-GCResponse($Client, $Path, $Progress = $null, $Expected = 200) {
     # All clients share the same server limits. Honor its backoff before retrying.
     for ($attempt = 0; $attempt -lt 12; $attempt++) {
         $response = $Client.GetAsync($Path, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-        if ($response.StatusCode -eq 200) {
+        if ([int]$response.StatusCode -eq $Expected) {
             if ($Progress) { $Progress.Waiting = $false }
             return $response
         }
@@ -255,7 +255,112 @@ function Get-GCModReportLink($Plan) {
     return "https://new.globalconflicts.net/server-mods#mods=$fingerprint.$states"
 }
 
-function Install-GCMod($Row, $Client, $Progress = $null) {
+function Assert-GCPartResponse($Response, $Offset, $Length, $Total) {
+    $headers = $Response.Content.Headers
+    $range = $headers.ContentRange
+    if ([int]$Response.StatusCode -ne 206 -or $headers.ContentType.MediaType -ne 'application/octet-stream' -or
+        $headers.ContentLength -ne $Length -or $range.Unit -ne 'bytes' -or $range.From -ne $Offset -or
+        $range.To -ne ($Offset + $Length - 1) -or $range.Length -ne $Total) {
+        throw "Unexpected response for addon segment (HTTP $([int]$Response.StatusCode)). Run the updater again."
+    }
+}
+
+# A single large Workshop file can occupy multiple connections. All writes go to
+# disjoint offsets of the same temporary file. Publish only after every copy ends.
+function Receive-GCPart($Client, $Url, $Output, $Offset, $Length, $Total, $Progress, $Control) {
+    $Output.SetLength($Length)
+    $pending = [Collections.Generic.Queue[object]]::new()
+    for ($pos = 0L; $pos -lt $Length; $pos += $size) {
+        $size = [math]::Min([long]4MB, [long]($Length - $pos))
+        if ($Length - $pos - $size -lt 4MB) { $size = $Length - $pos }
+        $pending.Enqueue([pscustomobject]@{ Start = $pos; Size = $size; Attempts = 0 })
+    }
+    $cancel = [Threading.CancellationTokenSource]::new()
+    $jobs = [Collections.ArrayList]::new()
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $resume = 0L
+    $complete = 0L
+    try {
+        while ($pending.Count -or $jobs.Count) {
+            if ($Control.Stop) { throw 'The update was interrupted.' }
+            while ($pending.Count -and $clock.ElapsedMilliseconds -ge $resume) {
+                # Share the host's current allowance across all active addon workers.
+                # Existing copies may finish when the host asks us to scale down.
+                if ($Control.Slots.CurrentCount -le $Control.Max - $Control.Limit -or !$Control.Slots.Wait(0)) { break }
+                $piece = $pending.Dequeue()
+                $path = $Url + '?offset=' + ($Offset + $piece.Start) + '&length=' + $piece.Size
+                $task = $Client.GetAsync($path, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $cancel.Token)
+                [void]$jobs.Add([pscustomobject]@{
+                    Piece = $piece; Task = $task; Response = $null; File = $null
+                    Written = 0L; LastProgress = $clock.ElapsedMilliseconds
+                })
+            }
+            if (!$jobs.Count) { Start-Sleep -Milliseconds 50; continue }
+            [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]$jobs.Task, 250)
+            $inFlight = 0L
+            for ($i = $jobs.Count - 1; $i -ge 0; $i--) {
+                $job = $jobs[$i]
+                if (!$job.Task.IsCompleted) {
+                    if ($job.File) {
+                        $written = $job.File.Position - $job.Piece.Start
+                        if ($written -gt $job.Written) {
+                            $job.LastProgress = $clock.ElapsedMilliseconds
+                            $job.Written = $written
+                        }
+                        $inFlight += $job.Written
+                    }
+                    if ($clock.ElapsedMilliseconds - $job.LastProgress -gt 90000) { throw 'Download stalled. Run the updater again.' }
+                    continue
+                }
+                $piece = $job.Piece
+                if (!$job.Response) {
+                    $job.Response = $job.Task.GetAwaiter().GetResult()
+                    if ([int]$job.Response.StatusCode -eq 429) {
+                        $piece.Attempts++
+                        if ($piece.Attempts -gt 12) { throw 'Server busy. Run the updater again later.' }
+                        $delay = [math]::Max(5, [int]$job.Response.Headers.RetryAfter.Delta.TotalSeconds)
+                        $resume = [math]::Max($resume, $clock.ElapsedMilliseconds + 1000L * $delay)
+                        $pending.Enqueue($piece)
+                    } else {
+                        Assert-GCPartResponse $job.Response ($Offset + $piece.Start) $piece.Size $Total
+                        if ($job.Response.Headers.Contains('X-GC-Segment-Limit')) {
+                            $limit = [int]($job.Response.Headers.GetValues('X-GC-Segment-Limit') | Select-Object -First 1)
+                            $Control.Limit = [math]::Max(1, [math]::Min([int]$Control.Max, $limit))
+                        }
+                        $job.File = [IO.FileStream]::new($Output.Name, 'Open', 'Write', 'ReadWrite', 65536, $true)
+                        $job.File.Position = $piece.Start
+                        $job.Task = $job.Response.Content.CopyToAsync($job.File)
+                        continue
+                    }
+                } else {
+                    [void]$job.Task.GetAwaiter().GetResult()
+                    if ($job.File.Position -ne $piece.Start + $piece.Size) { throw 'Incomplete addon segment. Run the updater again.' }
+                    $job.File.Dispose()
+                    $complete += $piece.Size
+                }
+                $job.Response.Dispose()
+                $jobs.RemoveAt($i)
+                [void]$Control.Slots.Release()
+            }
+            if ($Progress) {
+                $Progress.Waiting = $clock.ElapsedMilliseconds -lt $resume
+                $Progress.Bytes = $Offset + $complete + $inFlight
+            }
+        }
+        if ($complete -ne $Length) { throw 'Incomplete addon download. Run the updater again.' }
+    } finally {
+        $cancel.Cancel()
+        $cancel.Dispose()
+        foreach ($job in $jobs) {
+            if (!$job.Response -and $job.Task.Status -eq 'RanToCompletion') { $job.Response = $job.Task.Result }
+            if ($job.Response) { $job.Response.Dispose() }
+            if ($job.File) { $job.File.Dispose() }
+            [void]$Control.Slots.Release()
+        }
+    }
+}
+
+function Install-GCMod($Row, $Client, $Progress = $null, $Control = $null) {
     $mod = $Row.Mod
     Assert-GCPackage $mod
     $dir = [IO.DirectoryInfo]::new($Row.Folder)
@@ -264,14 +369,11 @@ function Install-GCMod($Row, $Client, $Progress = $null) {
     # Recheck the target before writing. Never follow links or merge duplicate IDs.
     $check = Get-GCModPlan $dir.Parent.FullName @($mod)
     if ($check.Folder -ne $dir.FullName -or $check.Status -ne $Row.Status) { throw 'The local addon changed. Check again.' }
-    $response = Get-GCResponse $Client ('/server-mods/install/' + $mod.key + '?offset=0') $Progress
+    $url = '/server-mods/install/' + $mod.key
+    $response = $null
+    $total = [long]($mod.files | Measure-Object -Property size -Sum).Sum
+    $segmented = $Control.Max -gt 1 -and ($mod.files | Where-Object { $_.size -ge 32MB })
     try {
-        $total = [long]($mod.files | Measure-Object -Property size -Sum).Sum
-        $headers = $response.Content.Headers
-        if ($headers.ContentType.MediaType -ne 'application/octet-stream' -or
-            ($null -ne $headers.ContentLength -and $headers.ContentLength -ne $total)) { throw 'Unexpected server response.' }
-        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        if ($stream.CanTimeout) { $stream.ReadTimeout = 60000 }
         if (!$dir.Exists) { $dir.Create() }
         $marker = [IO.Path]::Combine($dir.FullName, 'gc-addon-update.pending')
         $lock = [IO.File]::Open($marker, 'OpenOrCreate', 'Write', 'None')
@@ -280,14 +382,41 @@ function Install-GCMod($Row, $Client, $Progress = $null) {
             $buffer = [byte[]]::new(262144)
             $received = 0L
             $next = 256KB
-            foreach ($part in $mod.files) {
+            for ($index = 0; $index -lt $mod.files.Count; $index++) {
+                $part = $mod.files[$index]
+                $split = $segmented -and $part.size -ge 32MB
+                if ($split -and $response) { $response.Dispose(); $response = $null }
+                if (!$split -and !$response) {
+                    # Coalesce consecutive small files so metadata needs just one request.
+                    if ($segmented) {
+                        $length = 0L
+                        for ($j = $index; $j -lt $mod.files.Count -and $mod.files[$j].size -lt 32MB; $j++) {
+                            $length += $mod.files[$j].size
+                        }
+                        $response = Get-GCResponse $Client ($url + "?offset=$received&length=$length") $Progress 206
+                        Assert-GCPartResponse $response $received $length $total
+                    } else {
+                        $response = Get-GCResponse $Client ($url + '?offset=0') $Progress
+                        $headers = $response.Content.Headers
+                        if ($headers.ContentType.MediaType -ne 'application/octet-stream' -or
+                            ($null -ne $headers.ContentLength -and $headers.ContentLength -ne $total)) { throw 'Unexpected server response.' }
+                    }
+                    $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+                    if ($stream.CanTimeout) { $stream.ReadTimeout = 60000 }
+                }
                 $target = [IO.Path]::Combine($dir.FullName, $part.name)
                 $temp = [IO.Path]::Combine($dir.FullName, [IO.Path]::GetRandomFileName())
-                $output = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+                $share = if ($split) { 'ReadWrite' } else { 'None' }
+                $output = [IO.File]::Open($temp, 'CreateNew', 'Write', $share)
                 try {
                     # Commit one complete file at a time. No ZIP or backup mod folder.
                     try {
                         $remaining = [long]$part.size
+                        if ($split) {
+                            Receive-GCPart $Client $url $output $received $remaining $total $Progress $Control
+                            $received += $remaining
+                            $remaining = 0
+                        }
                         while ($remaining -gt 0) {
                             $count = $stream.Read($buffer, 0, [int][Math]::Min([long]$buffer.Length, $remaining))
                             if (!$count) { throw 'Download interrupted. Run Update all again before playing.' }
@@ -324,11 +453,12 @@ function Install-GCMod($Row, $Client, $Progress = $null) {
         } finally { $lock.Dispose() }
         [IO.File]::Delete($marker)
         if ($Progress) { $Progress.Bytes = $received; $Progress.Done = $true }
-    } finally { $response.Dispose() }
+    } finally { if ($response) { $response.Dispose() } }
 }
 
-function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 2) {
+function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 2, [ValidateRange(1,24)][int]$Lanes = 24) {
     if (!$Rows.Count) { return }
+    if ($Workers -eq 1) { $Lanes = 1 }
     $Workers = [Math]::Min($Workers, [int]$Rows.Count)
     $queue = [Collections.Concurrent.ConcurrentQueue[object]]::new()
     $stats = @{}
@@ -345,7 +475,8 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
     # In-process runspaces share one HTTP client. Use only functions from this
     # script so a downloaded copy needs to be opened just once on PowerShell 5.1.
     $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-    foreach ($name in 'Get-GCResponse','Assert-GCPackage','Read-GCMetadata','Get-GCAddonRoot','Get-GCModPlan','Install-GCMod') {
+    foreach ($name in 'Get-GCResponse','Assert-GCPackage','Read-GCMetadata','Get-GCAddonRoot','Get-GCModPlan',
+        'Assert-GCPartResponse','Receive-GCPart','Install-GCMod') {
         $definition = (Get-Command -Name $name -CommandType Function).Definition
         $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $definition))
     }
@@ -358,14 +489,16 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
                 if (Get-Process -Name ArmaReforger,ArmaReforgerSteam -ErrorAction SilentlyContinue) {
                     throw 'Close Arma Reforger and run the updater again.'
                 }
-                Install-GCMod $row $Client $Stats[$row.Mod.id]
+                Install-GCMod $row $Client $Stats[$row.Mod.id] $Control
             }
         } catch {
             $Control.Stop = $true
             throw "$($row.Mod.folder) - $($_.Exception.Message)"
         }
     }
-    $control = [hashtable]::Synchronized(@{ Stop = $false })
+    $control = [hashtable]::Synchronized(@{
+        Stop = $false; Max = $Lanes; Limit = $Lanes; Slots = [Threading.SemaphoreSlim]::new($Lanes, $Lanes)
+    })
     $pool = [RunspaceFactory]::CreateRunspacePool($state)
     $jobs = @()
     $activity = 'Updating server addons'
@@ -413,6 +546,7 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
         $control.Stop = $true
         foreach ($job in $jobs) { $job.Shell.Dispose() }
         $pool.Dispose()
+        $control.Slots.Dispose()
         Write-Progress -Activity $activity -Completed
     }
 }
@@ -425,7 +559,7 @@ function Start-GCModUpdater {
 
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
-    $handler.MaxConnectionsPerServer = $ParallelDownloads
+    $handler.MaxConnectionsPerServer = if ($ParallelDownloads -eq 1) { 1 } else { $MaxConnections }
     $client = [Net.Http.HttpClient]::new($handler)
     $client.BaseAddress = [Uri]'https://new.globalconflicts.net/'
     try {
@@ -454,7 +588,7 @@ function Start-GCModUpdater {
             if ($pending.Count) { $choice = Read-Host 'Update all now? [y/N]' }
         }
         if ($pending.Count -and $choice -eq 'y') {
-            Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads
+            Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads -Lanes $MaxConnections
             $plan = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
             if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }
             else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }

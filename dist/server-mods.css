@@ -28,16 +28,10 @@
 #progress {width: 100%; height: 10px; accent-color: var(--accent); margin: 8px 0}
 #speed, .library {font-variant-numeric: tabular-nums}
 .library {margin-top: 32px; scroll-margin-top: 24px}
-.list-head, .list-tools, #filters {display: flex; align-items: center; gap: 10px; flex-wrap: wrap}
-.list-head, .list-tools {justify-content: space-between; margin-bottom: 14px}
-#filters {gap: 6px}
-#filters button, #search {font-size: 14px; min-height: 40px; padding: 8px 14px; border: 1px solid #535f49; border-radius: 5px; color: var(--ink); max-width: 100%}
-#search {background: var(--panel); width: 265px}
+.list-head, .list-tools {display: flex; align-items: center; gap: 10px; flex-wrap: wrap}
+.list-head {justify-content: space-between; margin-bottom: 14px}
+#search {font-size: 14px; min-height: 40px; padding: 8px 14px; border: 1px solid #535f49; border-radius: 5px; color: var(--ink); background: var(--panel); width: 265px; max-width: 100%}
 #search::placeholder {color: var(--muted)}
-#filters button {background: transparent}
-#filters button:hover {background: var(--panel)}
-#filters button[aria-pressed="true"] {color: var(--accent); border-color: var(--accent); background: #302f20; font-weight: 600}
-#unchecked {background: var(--panel); border-radius: 6px; padding: 16px 20px}
 #summary:empty {display: none}
 .mod-page table {border-collapse: collapse; width: 100%; margin-top: 14px; text-align: left}
 .mod-page th, .mod-page td {border-bottom: 1px solid var(--line); padding: 14px 12px; font-size: 14px}
@@ -61,8 +55,7 @@
   .setup li::before {width: 26px; height: 26px}
   .setup .actions {grid-column: 2; justify-self: start}
   .mod-page .btn {min-width: 0; padding: 12px 14px}
-  #search {width: 100%}
-  #filters button {padding-inline: 10px}
+  .list-tools, #search {width: 100%}
   .mod-page table, .mod-page tbody {display: block}
   .mod-page thead {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden}
   .mod-page tr {display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line)}

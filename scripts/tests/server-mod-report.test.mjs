@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inFilter, reportRows} from '../../dist/server-mod-report.mjs';
+import {reportRows} from '../../dist/server-mod-report.mjs';
 
 // This is the exact catalog and fragment used in Test-ServerModUpdater.ps1.
 // Keep the original order, mixed case and leading zeroes.
@@ -39,13 +39,8 @@ test('missing, malformed, truncated and extended fragments yield no statuses', a
   ]) assert.equal(await reportRows(input, mods), null, input);
 });
 
-test('manual filters keep missing, changed and unchecked mods distinct', async () => {
-  const rows = await reportRows(fragment, mods);
-  const visible = filter => rows.filter(row => inFilter(row.status, filter)).map(row => row.status);
-  assert.deepEqual(visible('missing'), ['missing']);
-  assert.deepEqual(visible('changes'), ['update', 'repair', 'conflict']);
-  assert.deepEqual(visible('all'), ['current', 'missing', 'update', 'repair', 'conflict']);
-  assert.equal(inFilter(undefined, 'all'), true);
-  assert.equal(inFilter(undefined, 'missing'), false);
-  assert.equal(inFilter(undefined, 'changes'), false);
+test('the report retains all server mods in catalog order even when nothing is missing', async () => {
+  const rows = await reportRows(fragment.replace('cmurx', 'cucrx'), mods);
+  assert.deepEqual(rows.map(row => row.mod), mods);
+  assert.deepEqual(rows.map(row => row.status), ['current', 'update', 'current', 'repair', 'conflict']);
 });

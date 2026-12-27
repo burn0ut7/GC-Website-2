@@ -33,10 +33,11 @@ internal sealed class ServerModBandwidth
     // Short bounded slices cannot consume the slots for ZIPs and whole addons.
     // All transfers still share one byte budget and the same attempt counters.
     private readonly Slots downloads = new(4, 8);
-    private readonly Slots slices = new(12, 24);
+    private readonly Slots slices = new(24, 48);
     private Attempts total = new();
     private long resetAt;
-    private readonly SemaphoreSlim turn = new(1, 1);
+    private readonly Schedule schedule = new();
+    private bool dispatching;
     private readonly int busyMbps;
     private readonly int quietMbps;
     private long quietUntil;
@@ -83,10 +84,10 @@ internal sealed class ServerModBandwidth
                 resetAt = now + 10_000;
             }
 
-            // Check global capacity before inserting a new IP. At most 768 + 64
+            // Check global capacity before inserting a new IP. At most 1152 + 64
             // addresses fit in a window, and only active transfers outlive it.
             var wait = (int)((resetAt - now + 999) / 1000);
-            if (slots is not null ? total.Downloads >= 768 : total.Metadata >= 64) return wait;
+            if (slots is not null ? total.Downloads >= 1152 : total.Metadata >= 64) return wait;
             if (!attempts.TryGetValue(address, out var client)) attempts.Add(address, client = new());
             if (slots is null)
             {
@@ -97,7 +98,7 @@ internal sealed class ServerModBandwidth
             }
 
             // Allow a complete sequential install, including retries and small mods.
-            if (client.Downloads >= 256) return wait;
+            if (client.Downloads >= 384) return wait;
             client.Downloads++;
             total.Downloads++;
             return slots.TryEnter(address) ? 0 : 5;
@@ -126,13 +127,25 @@ internal sealed class ServerModBandwidth
             }
 
             var original = http.Response.Body;
+            Schedule.Peer? peer = null;
             try
             {
                 var payload = create();
+                if (payload is IStatusCodeHttpResult { StatusCode: >= 400 })
+                {
+                    await payload.ExecuteAsync(http);
+                    return;
+                }
+                lock (bandwidth.schedule)
+                {
+                    peer = bandwidth.schedule.Join(address, Environment.TickCount64);
+                    if (slots == bandwidth.slices)
+                        http.Response.Headers["X-GC-Segment-Limit"] = bandwidth.schedule.SegmentLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
                 http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
                 // Replacing Body also sends ASP.NET physical file ranges through our stream.
                 // Coalesce small synchronous ZIP headers so they don't each need a turn.
-                var output = new BufferedStream(new PacedStream(bandwidth, original, http.RequestAborted), 64 * 1024);
+                var output = new BufferedStream(new PacedStream(bandwidth, peer, original, http.RequestAborted), 64 * 1024);
                 http.Response.Body = output;
                 await payload.ExecuteAsync(http);
                 await output.FlushAsync(http.RequestAborted);
@@ -140,41 +153,159 @@ internal sealed class ServerModBandwidth
             finally
             {
                 http.Response.Body = original;
+                if (peer is not null)
+                    lock (bandwidth.schedule) bandwidth.schedule.Leave(peer, Environment.TickCount64);
                 lock (bandwidth.attempts) slots.Leave(address);
             }
         }
     }
 
-    // Each active transfer queues at most one chunk. Only the head waits on a timer.
-    // Release the turn before network I/O so a slow client cannot stall other clients.
-    private async ValueTask<int> WaitForTurn(int remaining, CancellationToken ct)
+    // Each address has one place in the ordering, however many connections it opens.
+    // Only admitted transfers can submit work, with one outstanding chunk per stream.
+    internal sealed class Schedule
     {
-        await turn.WaitAsync(ct);
-        try
+        internal const int Chunk = 128 * 1024;
+        internal sealed class Turn(int remaining)
         {
-            // Re-evaluate after queuing. Existing downloads follow a player-count
-            // change on their next chunk without reconnecting.
-            var rate = DownloadMbps;
-            var bytesPerSecond = rate * 125_000;
-            var bytes = Math.Min(remaining, Math.Min(256 * 1024, bytesPerSecond / 32));
-            var now = Stopwatch.GetTimestamp();
-            // Accommodate up to 20 ms of Windows timer jitter. Start from zero
-            // credit after an idle period or rate change.
-            var start = rate != previousMbps || now - nextWrite > Stopwatch.Frequency / 50 ? now : nextWrite;
-            var due = start + (bytes * Stopwatch.Frequency + bytesPerSecond - 1) / bytesPerSecond;
-            while (due > now)
-            {
-                await Task.Delay((int)Math.Ceiling((due - now) * 1000d / Stopwatch.Frequency), ct);
-                now = Stopwatch.GetTimestamp();
-            }
-            previousMbps = rate;
-            nextWrite = due;
-            return bytes;
+            internal int Remaining => remaining;
+            internal readonly TaskCompletionSource<int> Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal readonly TaskCompletionSource Accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
-        finally { turn.Release(); }
+
+        internal sealed class Peer(long order)
+        {
+            internal long Order => order;
+            internal readonly LinkedList<Turn> Pending = new();
+            internal int Requests;
+            internal long Expires, Service;
+        }
+
+        private readonly Dictionary<IPAddress, Peer> recent = new();
+        private readonly List<Peer> active = new();
+        private long sequence, serviceFloor, nextSweep;
+
+        internal int SegmentLimit => Math.Clamp(36 / active.Count, 1, 24);
+
+        internal Peer Join(IPAddress address, long now)
+        {
+            // Bound recent history to active slots and at most two request windows.
+            if (now >= nextSweep)
+            {
+                foreach (var (key, seen) in recent)
+                    if (seen.Requests == 0 && seen.Expires <= now) recent.Remove(key);
+                nextSweep = now + 1000;
+            }
+            if (!recent.TryGetValue(address, out var peer) || (peer.Requests == 0 && peer.Expires <= now))
+                recent[address] = peer = new(++sequence);
+            if (++peer.Requests == 1)
+            {
+                peer.Service = Math.Max(peer.Service, serviceFloor);
+                active.Add(peer);
+                active.Sort((a, b) => a.Order.CompareTo(b.Order));
+            }
+            return peer;
+        }
+
+        internal void Leave(Peer peer, long now)
+        {
+            if (--peer.Requests != 0) return;
+            active.Remove(peer);
+            peer.Expires = now + 5000;
+        }
+
+        internal LinkedListNode<Turn> Enqueue(Peer peer, int remaining)
+        {
+            // Allow one competing turn to pass while a single-stream writer
+            // resubmits. A stalled connection cannot accrue unbounded credit.
+            peer.Service = Math.Max(peer.Service, serviceFloor - 2 * Chunk);
+            return peer.Pending.AddLast(new Turn(remaining));
+        }
+
+        internal Peer? Next()
+        {
+            Peer? selected = null;
+            foreach (var peer in active)
+                if (peer.Pending.Count != 0 && (selected is null || peer.Service < selected.Service))
+                    selected = peer;
+            return selected;
+        }
+
+        internal Turn Grant(Peer peer, int bytes)
+        {
+            // Serve the least charged address. Charging the oldest active address
+            // half as much per byte gives it a 2:1 share while both have work.
+            serviceFloor = Math.Max(serviceFloor, peer.Service);
+            peer.Service += peer == active[0] ? bytes : 2 * bytes;
+            var turn = peer.Pending.First!.Value;
+            peer.Pending.RemoveFirst();
+            return turn;
+        }
     }
 
-    private sealed class PacedStream(ServerModBandwidth bandwidth, Stream destination, CancellationToken aborted) : Stream
+    private async ValueTask<int> WaitForTurn(Schedule.Peer peer, int remaining, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        LinkedListNode<Schedule.Turn> node;
+        bool start;
+        lock (schedule)
+        {
+            node = schedule.Enqueue(peer, remaining);
+            start = !dispatching;
+            dispatching = true;
+        }
+        if (start) _ = Dispatch();
+        try { return await node.Value.Ready.Task.WaitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            lock (schedule) node.List?.Remove(node);
+            throw;
+        }
+        finally { node.Value.Accepted.SetResult(); }
+    }
+
+    // One timer for the entire site. Pick the ready address at grant time so
+    // disk and network waits never reserve bandwidth or hold the scheduler lock.
+    private async Task Dispatch()
+    {
+        var starting = true;
+        while (true)
+        {
+            int bytes, delay;
+            Schedule.Turn? grant = null;
+            lock (schedule)
+            {
+                var peer = schedule.Next();
+                if (peer is null) { dispatching = false; return; }
+                var rate = DownloadMbps;
+                var bytesPerSecond = rate * 125_000;
+                bytes = Math.Min(peer.Pending.First!.Value.Remaining, Math.Min(Schedule.Chunk, bytesPerSecond / 32));
+                var now = Stopwatch.GetTimestamp();
+                var frequency = Stopwatch.Frequency;
+                // Carry at most 20 ms across a late Windows timer. Reset the
+                // deadline entirely on a rate change or after 50 ms idle.
+                if (rate != previousMbps || (starting && now - nextWrite > frequency / 20)) nextWrite = now;
+                starting = false;
+                previousMbps = rate;
+                var due = nextWrite + (bytes * frequency + bytesPerSecond - 1) / bytesPerSecond;
+                delay = (int)Math.Ceiling((due - now) * 1000d / frequency);
+                if (due <= now)
+                {
+                    nextWrite = Math.Max(due, now - frequency / 50);
+                    grant = schedule.Grant(peer, bytes);
+                }
+            }
+            if (grant is null) await Task.Delay(delay);
+            else
+            {
+                grant.Ready.SetResult(bytes);
+                // Hand off before the next grant, without running synchronous ZIP
+                // descriptors on the dispatcher or waiting for actual socket I/O.
+                await grant.Accepted.Task;
+            }
+        }
+    }
+
+    private sealed class PacedStream(ServerModBandwidth bandwidth, Schedule.Peer peer, Stream destination, CancellationToken aborted) : Stream
     {
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
@@ -183,7 +314,7 @@ internal sealed class ServerModBandwidth
             var ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : aborted);
             while (!buffer.IsEmpty)
             {
-                var count = await bandwidth.WaitForTurn(buffer.Length, ct);
+                var count = await bandwidth.WaitForTurn(peer, buffer.Length, ct);
                 await destination.WriteAsync(buffer[..count], ct);
                 buffer = buffer[count..];
             }

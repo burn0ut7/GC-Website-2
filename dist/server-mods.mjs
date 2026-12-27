@@ -1,13 +1,11 @@
 import {addonsFolder, installMod, modSize, scanMods} from './server-mod-install.mjs';
-import {reportRows, inFilter} from './server-mod-report.mjs';
+import {reportRows} from './server-mod-report.mjs';
 
 const byId = id => document.getElementById(id);
 const choose = byId('choose'), change = byId('change'), update = byId('update'), stop = byId('stop');
 const search = byId('search'), summary = byId('summary'), notice = byId('notice');
 const folderStatus = byId('folderStatus');
 const canInstall = typeof window.showDirectoryPicker === 'function';
-const filters = [...byId('filters').querySelectorAll('button')];
-let filter = 'missing';
 const access = {mode:'readwrite'};
 const pending = row => ['missing', 'update', 'repair'].includes(row.status);
 const labels = {current:'Up to date', update:'Update', repair:'Repair', missing:'Missing', conflict:'Check folder'};
@@ -58,7 +56,6 @@ async function remembered(handle) {
 function disconnect() {
   root = null;
   rows = [];
-  filter = 'missing';
   folderStatus.classList.remove('connected');
   folderStatus.textContent = saved ? 'Allow access to your saved folder, or choose another one.' :
     'Choose your addons folder to check installed versions.';
@@ -80,39 +77,19 @@ function controls(working) {
   else describe();
 }
 
-function applyFilter() {
+function applySearch() {
   const q = search.value.trim().toLowerCase();
-  const checked = rows.length > 0;
-  const unchecked = !checked && filter !== 'all';
-  const counts = {missing:0, changes:0, all:mods.length};
   let count = 0, size = 0;
-  for (const {tr, text, local, mod} of cells.values()) {
-    const state = local.dataset.state;
-    if (inFilter(state, 'missing')) counts.missing++;
-    if (inFilter(state, 'changes')) counts.changes++;
-    tr.hidden = unchecked || !text.includes(q) || !inFilter(state, filter);
+  for (const {tr, text, mod} of cells.values()) {
+    tr.hidden = !text.includes(q);
     if (!tr.hidden) { count++; size += modSize(mod); }
   }
-  const labels = {missing:'Missing', changes:'Updates & repairs', all:'All mods'};
-  for (const button of filters) {
-    const key = button.dataset.filter;
-    button.hidden = key === 'changes' && !checked;
-    button.setAttribute('aria-pressed', String(key === filter));
-    button.textContent = labels[key] + (checked || key === 'all' ? ' (' + counts[key] + ')' : '');
-  }
-  byId('unchecked').hidden = !unchecked || !mods.length || busy;
   byId('modTable').hidden = !count;
-  byId('empty').hidden = count > 0 || unchecked || !mods.length;
-  byId('empty').textContent = q ? 'No matches for this search.' :
-    filter === 'missing' ? 'No missing mods.' : 'No updates or repairs needed.';
+  byId('empty').hidden = count > 0 || !mods.length;
   byId('totals').textContent = !mods.length ? 'No server mods available.' :
-    unchecked ? mods.length + ' server mods' : count + ' of ' + mods.length + ' mods · ' + bytes(size);
+    (q ? count + ' of ' : '') + mods.length + ' mods · ' + bytes(size);
 }
-for (const button of filters) button.onclick = () => { filter = button.dataset.filter; applyFilter(); };
-search.oninput = () => {
-  if (!rows.length && search.value.trim()) filter = 'all';
-  applyFilter();
-};
+search.oninput = applySearch;
 
 function showLocal(row) {
   const {local} = cells.get(row.mod.id);
@@ -146,7 +123,7 @@ function render() {
     cells.set(mod.id, {tr, mod, text:[mod.name, mod.folder, mod.id].join(' ').toLowerCase(), local});
   }
   byId('list').replaceChildren(list);
-  applyFilter();
+  applySearch();
 }
 
 async function catalog() {
@@ -164,7 +141,6 @@ async function catalog() {
 }
 
 function describe() {
-  applyFilter();
   if (!rows.length) {
     summary.textContent = root ? 'Couldn’t check your addons. Choose Check again in the browser installer.' : '';
     return;
@@ -189,7 +165,6 @@ async function scan() {
   summary.textContent = 'Checking installed versions…';
   rows = await scanMods(root, mods);
   for (const row of rows) showLocal(row);
-  applyFilter();
 }
 
 function folderError(error) {
@@ -214,8 +189,6 @@ async function connect(pick) {
     if (await dir.requestPermission(access) !== 'granted') throw new DOMException('', 'NotAllowedError');
     root = dir;
     rows = [];
-    filter = 'missing';
-    search.value = '';
     await catalog();
     await scan();
     saved = root;
@@ -270,7 +243,6 @@ async function run(signal) {
       row.status = 'current';
       row.version = row.mod.version;
       showLocal(row);
-      applyFilter();
     }
   } finally {
     finish();

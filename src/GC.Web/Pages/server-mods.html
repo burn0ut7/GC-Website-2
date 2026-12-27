@@ -64,7 +64,7 @@
       <details id="manual">
         <summary>How to install manually</summary>
         <ol>
-          <li>Close the game. In the Windows updater, press <strong>M</strong> after the check to see missing mods here. Or select <strong>All mods</strong> to browse without checking.</li>
+          <li>Close the game and find the mod by name or ID below. To see each mod’s status, press <strong>M</strong> after the Windows updater checks your folder.</li>
           <li>Choose <strong>Download ZIP</strong> beside a mod. Open the ZIP and drag the folder inside into <span class="path">Documents\My Games\ArmaReforger\addons</span> or your custom game folder.</li>
           <li>Replace matching files. Keep one folder per mod ID with <strong>data.pak</strong> directly inside. You can delete the ZIP afterward.</li>
         </ol>
@@ -76,16 +76,11 @@
             <h2 id="listTitle">Manual downloads</h2>
             <p id="totals">Loading addons…</p>
           </div>
-          <input type="search" id="search" placeholder="Search name or ID" aria-label="Search addons by name or ID">
-        </div>
-        <div class="list-tools">
-          <div id="filters" role="group" aria-label="Filter mods">
-            <button data-filter="missing" aria-pressed="true">Missing</button>
-            <button data-filter="changes" aria-pressed="false" hidden>Updates &amp; repairs</button>
-            <button data-filter="all" aria-pressed="false">All mods</button>
+          <div class="list-tools">
+            <input type="search" id="search" placeholder="Search name or ID" aria-label="Search addons by name or ID">
+            <button id="update" class="btn" aria-describedby="summary" hidden disabled>Update all</button>
+            <button class="subtle" id="stop" hidden>Stop update</button>
           </div>
-          <button id="update" class="btn" aria-describedby="summary" hidden disabled>Update all</button>
-          <button class="subtle" id="stop" hidden>Stop update</button>
         </div>
         <p id="notice" role="alert" hidden></p>
         <p id="summary" role="status"></p>
@@ -94,12 +89,11 @@
           <progress id="progress" max="1" value="0" aria-label="Overall download progress"></progress>
           <p id="speed"></p>
         </div>
-        <p id="unchecked" hidden>To see your missing mods, run the Windows updater and press <strong>M</strong> after it checks your folder. Select <strong>All mods</strong> to browse without a check.</p>
         <table id="modTable" hidden>
           <thead><tr><th>Addon</th><th>Server</th><th>Status</th><th>Size</th><th>Manual install</th></tr></thead>
           <tbody id="list"></tbody>
         </table>
-        <p id="empty" hidden></p>
+        <p id="empty" hidden>No matches for this search.</p>
       </section>
     </div>
   </main>

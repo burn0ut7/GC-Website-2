@@ -29,30 +29,40 @@ client startup logs, redirected Documents and standard game folders. The
 player can confirm or replace the suggested path before each scan. Choosing
 **Y** installs missing, changed or incomplete addons. The updater starts with
 the largest addons and downloads two at a time, showing combined throughput.
-Use `-ParallelDownloads 1` for a single stream or `-ParallelDownloads 3`
-for higher latency connections. All workers share one HTTP client and obey
-the same server limits as the browser. An interrupted update leaves a marker
+For files of at least 32 MiB the updater requests 4 MiB segments and writes
+each one to its own offset in the same temporary file. It checks the range,
+length and completed writes before replacing the installed file. Workers
+share one HTTP client with up to 24 connections in total. The server can
+request fewer connections through the `X-GC-Segment-Limit` response header.
+Use `-MaxConnections` to set a lower ceiling or `-ParallelDownloads 1` for
+one ordinary stream without segments. An interrupted update leaves a marker
 so the next run can repair the addon. Run only one installer at a time.
 
 Choosing **M** opens a read-only report on the page. The URL fragment contains
 a catalog fingerprint and one status letter per server addon. It contains no
 local paths, files or installed version numbers. The browser strips the
 fragment from the address bar and rejects a report if the server list or
-versions changed. Reports cannot authorize writes. The initial filter shows
-missing mods. **All mods** works even without a scan.
+versions changed. Reports cannot authorize writes. Manual downloads always
+lists every server addon, with optional search by name or Workshop ID.
 
 One bandwidth budget covers automatic installs and ZIPs in the IIS worker.
 Keep a single website worker per host. Whole addons and manual downloads have
 eight slots, with at most four from one IP. The install route accepts an
 optional byte `length` with `offset` and returns HTTP 206 with the exact
-`Content-Range`. Segments of 4 through 64 MiB use a separate set of 24 slots
-with at most 12 per IP. Both groups share the same bandwidth and request
-limits. Per ten seconds the server accepts up to 256
-download attempts per IP and 768 overall, plus 12 catalog requests per IP
+`Content-Range`. Segments of 4 through 64 MiB use a separate set of 48 slots
+with at most 24 per IP. Both groups share the same bandwidth and request
+limits. Per ten seconds the server accepts up to 384
+download attempts per IP and 1,152 overall, plus 12 catalog requests per IP
 and 64 overall. The site uses the connection address reported by IIS. Verify
 client addresses before introducing a reverse proxy. Excess requests receive
 HTTP 429 and a retry delay. Upstream protection is still needed for traffic
 that would saturate the host's connection before it reaches IIS.
+
+When multiple clients have data ready, the earliest active IP gets two shares
+of the available bandwidth and each later IP gets one. An IP retains its
+place across gaps of up to five seconds. Unused capacity is available to
+other clients immediately. Opening multiple connections shares the same IP's
+allocation. Players behind a shared public IP also share that allocation.
 
 | Host player count | Shared cap | Configuration key |
 | --- | ---: | --- |

@@ -11,7 +11,3 @@ export async function reportRows(hash, mods) {
   if (fingerprint !== match[1]) return null;
   return mods.map((mod, i) => ({mod, status:status[match[2][i]]}));
 }
-
-export function inFilter(state, filter) {
-  return filter === 'all' || (filter === 'missing' ? state === 'missing' : ['update','repair','conflict'].includes(state));
-}

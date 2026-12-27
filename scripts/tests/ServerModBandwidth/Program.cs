@@ -9,6 +9,84 @@ static void Check(bool ok, string message)
     if (!ok) throw new Exception(message);
 }
 
+static void CheckScheduling()
+{
+    var order = new ServerModBandwidth.Schedule();
+    var first = IPAddress.Parse("192.0.2.1");
+    var second = IPAddress.Parse("192.0.2.2");
+    var early = order.Join(first, 0);
+    order.Enqueue(early, 64 * 1024);
+    var later = order.Join(second, 1);
+    for (var i = 0; i < 24; i++)
+    {
+        if (i > 0) Check(order.Join(second, i) == later, "All lanes share an address.");
+        order.Enqueue(later, 128 * 1024);
+    }
+    // Simulate continuous demand with unequal write sizes, independently of the
+    // OS timer or thread scheduling. Each late lane must also get at least one turn.
+    var initial = later.Pending.ToHashSet();
+    long firstBytes = 0, secondBytes = 0;
+    for (var i = 0; i < 500; i++)
+    {
+        var peer = order.Next()!;
+        var count = peer.Pending.First!.Value.Remaining;
+        initial.Remove(order.Grant(peer, count));
+        if (peer == early) firstBytes += count;
+        else secondBytes += count;
+        order.Enqueue(peer, count);
+    }
+    Check(firstBytes == 2 * secondBytes && secondBytes > 0 && initial.Count == 0,
+        "One earlier stream must get twice the byte share of 24 later streams combined.");
+    early.Pending.Clear();
+    for (var i = 0; i < 50; i++)
+    {
+        Check(order.Next() == later, "An idle address must not reserve capacity.");
+        order.Grant(later, 128 * 1024);
+        order.Enqueue(later, 128 * 1024);
+    }
+    order.Leave(early, 100);
+    Check(order.SegmentLimit == 24 && order.Join(first, 5099) == early, "Brief gaps retain priority without reserving capacity.");
+    order.Enqueue(early, 64 * 1024);
+    Check(early.Service >= later.Service - 256 * 1024, "An idle downloader must not bank a catch-up burst.");
+    early.Pending.Clear();
+    order.Leave(early, 5100);
+    Check(order.Join(first, 10100).Order > later.Order, "Priority expires after five seconds without requests.");
+}
+CheckScheduling();
+
+static async Task CheckActiveShares(IServiceProvider services)
+{
+    var limiter = new ServerModBandwidth(new ConfigurationManager());
+    limiter.SetPlayers(0, TimeSpan.Zero);
+    var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+    var data = new byte[256 * 1024];
+    long firstBytes = 0, total = 0;
+    async Task StreamUntilStopped(bool early)
+    {
+        var context = new DefaultHttpContext { RequestServices = services, RequestAborted = stop.Token };
+        context.Connection.RemoteIpAddress = IPAddress.Parse(early ? "192.0.2.1" : "192.0.2.2");
+        context.Response.Body = new Sink(count =>
+        {
+            if (early) Interlocked.Add(ref firstBytes, count);
+            if (Interlocked.Add(ref total, count) >= 64 * 1024 * 1024) stop.Cancel();
+        });
+        IResult Payload() => Results.Stream(async output =>
+        {
+            await start.Task;
+            while (true) await output.WriteAsync(data, stop.Token);
+        });
+        try { await (early ? limiter.Limit(Payload) : limiter.Slice(Payload)).ExecuteAsync(context); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+    var first = StreamUntilStopped(true);
+    var other = Enumerable.Range(0, 24).Select(_ => StreamUntilStopped(false)).ToArray();
+    start.SetResult();
+    await Task.WhenAll(other.Append(first));
+    Console.WriteLine($"One older stream received {firstBytes * 100d / total:N1}% against 24 newer slices from another IP.");
+    Check(total >= 64 * 1024 * 1024 && firstBytes > total / 2 && firstBytes < total * .8, "Both downloaders must progress with earlier priority.");
+}
+
 var settings = new ConfigurationManager();
 var defaults = new ServerModBandwidth(settings);
 Check(defaults.DownloadMbps == 500, "Start conservatively before the first sample.");
@@ -119,9 +197,10 @@ try
         Check(await Attempt(IPAddress.IPv6Loopback) == 429 && calls == aggregate,
             "Rejection must precede any filesystem or catalog work.");
     }
-    await CheckBudget(true, 256, 768);
+    await CheckBudget(true, 384, 1152);
     await CheckBudget(false, 12, 64);
     var reset = Task.Delay(10_050);
+    await CheckActiveShares(app.Services);
     foreach (var path in new[] { "/catalog", "/0/invalid", "/install/invalid?offset=bad", "/install/invalid?length=8388608", "/updater" })
     {
         using var denied = await client.GetAsync("/server-mods" + path);
@@ -166,16 +245,21 @@ try
         Console.WriteLine($"Eight multi-entry ZIPs shared {actual:N2} Mbps with {players} players (cap {limit} Mbps).");
     }
 
-    var slices = await Task.WhenAll(Enumerable.Range(0, 24).Select(i =>
-        client.GetAsync("/hold-slice?peer=" + (i / 12 + 1), HttpCompletionOption.ResponseHeadersRead)));
-    Check(slices.All(s => s.IsSuccessStatusCode), "Expected 12 slices per address.");
+    async Task<HttpResponseMessage[]> HoldSlices(int peer, int suggested)
+    {
+        var requests = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ =>
+            client.GetAsync("/hold-slice?peer=" + peer, HttpCompletionOption.ResponseHeadersRead)));
+        Check(requests.All(r => r.IsSuccessStatusCode && r.Headers.GetValues("X-GC-Segment-Limit").Single() == suggested.ToString()),
+            $"Expected 24 admitted slices and a {suggested}-connection suggestion for peer {peer}.");
+        return requests;
+    }
+    var firstSlices = await HoldSlices(1, 24);
+    using var overIp = await client.GetAsync("/hold-slice", HttpCompletionOption.ResponseHeadersRead);
+    Check((int)overIp.StatusCode == 429, "A 25th slice from one address should wait.");
+    var secondSlices = await HoldSlices(2, 18);
     using var overflow = await client.GetAsync("/hold-slice?peer=3", HttpCompletionOption.ResponseHeadersRead);
     Check((int)overflow.StatusCode == 429, "Too many slices across addresses.");
-    foreach (var slice in slices.Skip(12)) slice.Dispose();
-    await Task.Delay(200);
-    using var overIp = await client.GetAsync("/hold-slice", HttpCompletionOption.ResponseHeadersRead);
-    Check((int)overIp.StatusCode == 429, "A thirteenth slice from one address should wait.");
-    foreach (var slice in slices.Take(12)) slice.Dispose();
+    foreach (var slice in firstSlices.Concat(secondSlices)) slice.Dispose();
 
     // Switch while a single large response write is in progress. A per-request
     // or per-write snapshot would send the entire 800 KB in about 200 ms.
@@ -220,4 +304,14 @@ finally
 {
     await app.StopAsync();
     File.Delete(file);
+}
+
+sealed class Sink(Action<int> receive) : MemoryStream
+{
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        receive(buffer.Length);
+        return ValueTask.CompletedTask;
+    }
 }
