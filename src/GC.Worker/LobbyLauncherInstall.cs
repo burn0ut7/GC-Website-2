@@ -4,9 +4,9 @@ namespace GC.Worker;
 
 internal static class LobbyLauncherInstall
 {
-    internal const string Revision = "72d3727bd8d94cb5dfb3b009c1e07bb0163f6e3b";
-    private const string Digest = "749CEC97E730ED9D6190A0CE78D8B37A2C76FE8E55A6581B1131C35852171C01";
-    private const string CheckoutDigest = "177697FD907EC88772D138F1A5014020338B7AC9D63EF51AD397D7031CD11539";
+    internal const string Revision = "b932234012889845bfd5cdbe5fc563a651f4ee99";
+    private const string Digest = "E1FE723E307C04D0F438877A084413A175506FF669BE04D9ABFA42B210E44BF0";
+    private const string CheckoutDigest = "A65F065641AC8AAE89A4823B78BC939BA50B45E049DFF53E6BBE5E7B8170C3A9";
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
 
     internal static bool IsGameHost => Directory.Exists(Path.GetDirectoryName(LocalLobbyLauncher.Batch)) ||
@@ -61,7 +61,7 @@ internal static class LobbyLauncherInstall
         const string originalCap = "'-maxFPS','60'";
         if (!script.Contains(originalCap, StringComparison.Ordinal))
             throw new InvalidDataException("Unexpected FPS argument in the pinned launcher.");
-        script = script.Replace(originalCap, "'-maxFPS','120','-logStats','5000'");
+        script = script.Replace(originalCap, "'-maxFPS','120'");
         if (native) script = NativeBatch(script);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
     }

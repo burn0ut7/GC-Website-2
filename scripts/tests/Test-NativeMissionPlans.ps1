@@ -6,7 +6,7 @@ $dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("mission-plans-" + 
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path $WorkerDll).Path)
 $method = $asm.GetType('GC.Worker.LobbyLauncherInstall').GetMethod('PrepareConsoleBatch',[Reflection.BindingFlags]'Static,NonPublic')
 $excluded = 'cccccccccccccccc'
-'{"game":{"mods":[{"modId":"62D55563549DA97C"},{"modId":"CCCCCCCCCCCCCCCC"}]}}' | Set-Content "$dir/config.json"
+'{"game":{"mods":[{"modId":"62D55563549DA97C"},{"modId":"CCCCCCCCCCCCCCCC"},{"modId":"69d0c0e789ff456c"}]}}' | Set-Content "$dir/config.json"
 foreach ($native in @($false, $true)) {
     $null = $method.Invoke($null,@((Resolve-Path $Batch).Path,$dir,[Threading.CancellationToken]::None,$native)).GetAwaiter().GetResult()
     $script = Get-Content "$dir/mission.bat" -Raw
