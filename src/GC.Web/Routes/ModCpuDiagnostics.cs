@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Npgsql;
 
 namespace GC.Web;
@@ -10,9 +11,49 @@ internal static class ModCpuDiagnostics
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    private static (Dictionary<int, double> Times, int Unreadable) Cpu()
+    // IIS cannot open individual service process handles on the game host.
+    // Use Windows' system-wide accounting snapshot with the existing identity.
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int informationClass, [Out] byte[] buffer,
+        int length, out int returned);
+
+    private static bool Snapshot(byte[] buffer, HashSet<int> ids, Dictionary<int, double> times)
+    {
+        const int systemProcessInformation = 5;
+        if (NtQuerySystemInformation(systemProcessInformation, buffer, buffer.Length, out var length) != 0
+            || length > buffer.Length) return false;
+        // SYSTEM_PROCESS_INFORMATION on 64-bit Windows: NextEntryOffset,
+        // UserTime and KernelTime (100 ns ticks), UniqueProcessId.
+        for (int offset = 0; offset <= length - 88;)
+        {
+            long pid = BitConverter.ToInt64(buffer, offset + 80);
+            if (pid is > 0 and <= int.MaxValue && ids.Contains((int)pid))
+            {
+                long user = BitConverter.ToInt64(buffer, offset + 40);
+                long kernel = BitConverter.ToInt64(buffer, offset + 48);
+                if (user < 0 || kernel < 0) return false;
+                times[(int)pid] = (user + (double)kernel) / TimeSpan.TicksPerMillisecond;
+            }
+            int next = BitConverter.ToInt32(buffer, offset);
+            if (next == 0) return true;
+            if (next < 88 || next > length - offset) return false;
+            offset += next;
+        }
+        return false;
+    }
+
+    private static (Dictionary<int, double> Times, int Unreadable) Cpu(byte[]? buffer)
     {
         var times = new Dictionary<int, double>();
+        if (buffer != null)
+        {
+            var ids = new HashSet<int>();
+            foreach (var process in Process.GetProcessesByName("postgres"))
+                using (process) ids.Add(process.Id);
+            if (Snapshot(buffer, ids, times) && times.Count > 0)
+                return (times, ids.Count - times.Count);
+            times.Clear();
+        }
         var unreadable = 0;
         foreach (var process in Process.GetProcessesByName("postgres"))
         {
@@ -57,6 +98,7 @@ internal static class ModCpuDiagnostics
                 WHERE d.datname = current_database()
                 """, connection) { CommandTimeout = 3 };
             var samples = new List<object>();
+            var buffer = OperatingSystem.IsWindows() && Environment.Is64BitProcess ? new byte[4 * 1024 * 1024] : null;
             using var web = Process.GetCurrentProcess();
             var previous = new Dictionary<int, double>();
             double lastWeb = 0;
@@ -77,7 +119,7 @@ internal static class ModCpuDiagnostics
                         reads = reader.GetInt64(4);
                     }
                 }
-                var (times, unreadable) = Cpu();
+                var (times, unreadable) = Cpu(buffer);
                 var webTime = web.TotalProcessorTime.TotalMilliseconds;
                 var bytes = bandwidth.GrantedBytes;
                 var now = Stopwatch.GetTimestamp();
@@ -91,10 +133,12 @@ internal static class ModCpuDiagnostics
                         var group = roles.GetValueOrDefault(pid, "unmatched");
                         cpu[group] = cpu.GetValueOrDefault(group) + Math.Round(value - before, 1);
                     }
+                    var observed = times.Keys.Count(previous.ContainsKey);
                     samples.Add(new {
                         utc = DateTime.UtcNow, intervalMs = Math.Round(ms),
                         modMbps = Math.Round((bytes - lastBytes) * .008 / ms, 1),
-                        webMs = Math.Round(webTime - lastWeb, 1), postgresMs = Math.Round(cpu.Values.Sum(), 1),
+                        webMs = Math.Round(webTime - lastWeb, 1), logicalProcessors = Environment.ProcessorCount,
+                        postgresMs = observed == 0 ? (double?)null : Math.Round(cpu.Values.Sum(), 1), observed,
                         processCount = times.Count, unreadable, cpuMsByEndState = cpu,
                         transactions = tx - lastTx, rowsReturned = rows - lastRows, diskBlocks = reads - lastReads
                     });

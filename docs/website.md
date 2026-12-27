@@ -80,8 +80,10 @@ on demand. Compare `modMbps` (payload granted by the limiter) with `webMs`
 and `postgresMs` (CPU milliseconds across cores). One fully occupied logical
 processor uses about 1,000 CPU milliseconds per second. PostgreSQL totals
 include local postgres processes readable at both ends of an interval.
-Check `unreadable` and `processCount` before interpreting a zero. The category
-describes activity at the end of the interval and cannot identify a query
+On 64-bit Windows the probe uses a system process snapshot. Check `observed`
+(matched processes) and `unreadable` for coverage. With no matched processes
+the CPU total is null. The category describes activity at the end of the
+interval and cannot identify a query
 that already finished. The probe itself runs one read per second.
 
 Run `dotnet run --project scripts/tests/ServerModBandwidth` to check pacing and
