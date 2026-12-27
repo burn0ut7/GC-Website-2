@@ -43,6 +43,9 @@ Check(changing.DownloadMbps == 32, "The configured quiet limit should apply.");
 var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders();
 builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Configuration["ServerMods:ProfileDirectory"] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+var guard = new ServerModBandwidth(settings);
+builder.Services.AddSingleton(guard);
 await using var app = builder.Build();
 var file = Path.GetTempFileName();
 try
@@ -51,14 +54,26 @@ try
     Random.Shared.NextBytes(data);
     await File.WriteAllBytesAsync(file, data);
     var transitionData = new byte[800_000];
-    app.MapGet("/transition", () => changing.Limit(Results.Stream(async output => await output.WriteAsync(transitionData))));
-    app.MapGet("/file", () => bandwidth.Limit(Results.File(file, enableRangeProcessing: true)));
-    app.MapGet("/zip", () => bandwidth.Limit(Results.Stream(async output =>
+    // Simulate distinct transport peers inside this loopback-only fixture.
+    app.Use((http, next) =>
+    {
+        http.Connection.RemoteIpAddress = http.Request.Query["peer"].ToString() switch
+        {
+            "2" => IPAddress.Parse("192.0.2.2"),
+            "3" => IPAddress.Parse("192.0.2.3"),
+            _ => IPAddress.Parse("192.0.2.1")
+        };
+        return next(http);
+    });
+    ServerModDownloads.Map(app);
+    app.MapGet("/transition", () => changing.Limit(() => Results.Stream(async output => await output.WriteAsync(transitionData))));
+    app.MapGet("/file", () => bandwidth.Limit(() => Results.File(file, enableRangeProcessing: true)));
+    app.MapGet("/zip", () => bandwidth.Limit(() => Results.Stream(async output =>
     {
         await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null);
         await zip.CreateEntryFromFileAsync(file, "mod/data.pak", CompressionLevel.NoCompression);
     }, "application/zip")));
-    app.MapGet("/many", () => defaults.Limit(Results.Stream(async output =>
+    app.MapGet("/many", () => defaults.Limit(() => Results.Stream(async output =>
     {
         await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null);
         for (var i = 0; i < 16; i++)
@@ -67,7 +82,7 @@ try
             await zip.CreateEntryFromFileAsync(file, $"mod/{i}/data.pak", CompressionLevel.NoCompression);
         }
     }, "application/zip")));
-    app.MapGet("/hold", (HttpContext http) => bandwidth.Limit(Results.Stream(async output =>
+    app.MapGet("/hold", (HttpContext http) => bandwidth.Limit(() => Results.Stream(async output =>
     {
         await output.WriteAsync(data, http.RequestAborted);
         await Task.Delay(Timeout.Infinite, http.RequestAborted);
@@ -75,6 +90,38 @@ try
     await app.StartAsync();
     using var client = new HttpClient(new SocketsHttpHandler { MaxResponseDrainSize = 0 })
         { BaseAddress = new Uri(app.Urls.Single()), Timeout = TimeSpan.FromSeconds(12) };
+    async Task CheckBudget(bool download, int perAddress, int aggregate)
+    {
+        var calls = 0;
+        IResult Factory() { calls++; return Results.NoContent(); }
+        var result = download ? guard.Limit(Factory) : guard.Metadata(Factory);
+        async Task<int> Attempt(IPAddress address)
+        {
+            var context = new DefaultHttpContext { RequestServices = app.Services };
+            context.Connection.RemoteIpAddress = address;
+            context.Request.Headers["X-Forwarded-For"] = "192.0.2.99";
+            await result.ExecuteAsync(context);
+            return context.Response.StatusCode;
+        }
+        for (var i = 0; i < aggregate; i++)
+        {
+            var address = IPAddress.Parse($"192.0.2.{1 + i / perAddress}");
+            Check(await Attempt(address) == 204, "Requests within the budget must be admitted.");
+            if (i == perAddress - 1)
+                Check(await Attempt(address.MapToIPv6()) == 429, "Mapped IPv4 addresses must share one budget.");
+        }
+        Check(await Attempt(IPAddress.IPv6Loopback) == 429 && calls == aggregate,
+            "Rejection must precede any filesystem or catalog work.");
+    }
+    await CheckBudget(true, 256, 768);
+    await CheckBudget(false, 12, 64);
+    var reset = Task.Delay(10_050);
+    foreach (var path in new[] { "/catalog", "/0/invalid", "/install/invalid?offset=bad", "/updater" })
+    {
+        using var denied = await client.GetAsync("/server-mods" + path);
+        Check((int)denied.StatusCode == 429 && denied.Headers.RetryAfter?.Delta > TimeSpan.Zero,
+            "Expected the admission guard on " + path);
+    }
     var clock = Stopwatch.StartNew();
     using var range = new HttpRequestMessage(HttpMethod.Get, "/file");
     range.Headers.Range = new RangeHeaderValue(100_000, 399_999);
@@ -98,9 +145,9 @@ try
     {
         defaults.SetPlayers(players, TimeSpan.Zero);
         clock.Restart();
-        var sizes = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        var sizes = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
         {
-            await using var body = await client.GetStreamAsync("/many");
+            await using var body = await client.GetStreamAsync("/many?peer=" + (1 + i / 4));
             var buffer = new byte[64 * 1024];
             var total = 0;
             int count;
@@ -127,10 +174,16 @@ try
         Check(clock.Elapsed.TotalSeconds > .6, "An active response ignored the new busy limit.");
     }
 
-    var active = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-        client.GetAsync("/hold", HttpCompletionOption.ResponseHeadersRead)));
-    Check(active.All(r => r.IsSuccessStatusCode), "Expected eight simultaneous transfers.");
-    using var busy = await client.GetAsync("/file");
+    async Task<HttpResponseMessage[]> Hold(int peer) => await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+        client.GetAsync("/hold?peer=" + peer, HttpCompletionOption.ResponseHeadersRead)));
+    var first = await Hold(1);
+    using var extra = new HttpRequestMessage(HttpMethod.Get, "/file");
+    extra.Headers.Add("X-Forwarded-For", "192.0.2.77");
+    using var deniedExtra = await client.SendAsync(extra);
+    Check((int)deniedExtra.StatusCode == 429, "A fifth transfer must wait despite a spoofed header.");
+    var active = first.Concat(await Hold(2)).ToArray();
+    Check(active.All(r => r.IsSuccessStatusCode), "Expected eight simultaneous transfers from two peers.");
+    using var busy = await client.GetAsync("/file?peer=3");
     Check((int)busy.StatusCode == 429 && busy.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(5),
         "The ninth transfer should be asked to retry.");
     foreach (var held in active) held.Dispose();
@@ -141,6 +194,9 @@ try
         if (retry.IsSuccessStatusCode) break;
         Check(attempt < 40, "Disconnects did not release transfer slots.");
     }
+    await reset;
+    using var recovered = await client.GetAsync("/server-mods/0/invalid");
+    Check(recovered.StatusCode == HttpStatusCode.NotFound, "The request budget should reset after ten seconds.");
     Console.WriteLine($"ZIP + file + range shared {mbps:N2} Mbps. Verified 429, Retry-After and disconnect recovery.");
 }
 finally

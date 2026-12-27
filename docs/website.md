@@ -15,11 +15,26 @@ Change the site-wide cap and gutter through `--site-width` and `--site-gutter` i
 `C:\Users\Administrator\Documents\My Games\ArmaReforger`. Loose files, duplicate
 IDs, links, nested folders and files outside the selected Workshop package are
 excluded. Desktop Chrome and Edge can install directly with folder permission.
-The manual download streams a ZIP without compression.
+Firefox can compare the files selected with its folder input locally. The
+read-only picker must be opened again to refresh the snapshot. The manual
+download streams a ZIP without compression.
+
+The [Windows updater](../scripts/GC-Mod-Updater.ps1) is a standalone MIT-licensed
+PowerShell script. The website serves the same source file at
+`/server-mods/updater`. It defaults to the player's Documents folder, asks
+before changes, downloads one addon at a time and exits when finished. It
+uses the same public catalog and install stream as the browser. An interrupted
+update leaves a marker so the next run can repair the addon. Do not run the
+browser installer and script at the same time.
 
 One bandwidth budget covers automatic installs and ZIPs in the IIS worker.
-Keep a single website worker per host. Up to eight transfers share the budget.
-Extra requests receive HTTP 429 and the updater retries automatically.
+Keep a single website worker per host. Up to eight transfers share the budget,
+with at most four from one IP. Per ten seconds the server accepts up to 256
+download attempts per IP and 768 overall, plus 12 catalog requests per IP
+and 64 overall. The site uses the connection address reported by IIS. Verify
+client addresses before introducing a reverse proxy. Excess requests receive
+HTTP 429 and a retry delay. Upstream protection is still needed for traffic
+that would saturate the host's connection before it reaches IIS.
 
 | Host player count | Shared cap | Configuration key |
 | --- | ---: | --- |
@@ -35,7 +50,10 @@ performance during a busy mission when tuning them.
 Run `dotnet run --project scripts/tests/ServerModBandwidth` to check pacing and
 `node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000` against a
 running site with at least one small addon. The installer test uses a temporary
-directory and leaves the real game profile untouched.
+directory and leaves the real game profile untouched. Run
+`node --test scripts/tests/server-mod-folder.test.mjs` for read-only folder
+selection and `powershell.exe -NoProfile -File scripts/tests/Test-ServerModUpdater.ps1 -Origin http://127.0.0.1:5000`
+for script installation, update, repair and folder safety tests.
 
 ## PostgreSQL and migrations
 

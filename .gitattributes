@@ -1,0 +1,2 @@
+# Keep the downloadable script byte-identical to the public GitHub source.
+scripts/GC-Mod-Updater.ps1 text eol=lf

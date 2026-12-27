@@ -1,15 +1,17 @@
 .mod-page {max-width: 1080px; margin-inline: auto}
 .mod-page [hidden] {display: none !important}
-.mod-page .game-label {margin: 0 0 6px; font-weight: 700; font-size: 12px; color: var(--accent); letter-spacing: .15em; text-transform: uppercase}
-.mod-page h1 {margin-bottom: 8px}
-.mod-page .intro {font-size: 17px; margin-bottom: 24px}
 .mod-page h2 {margin: 0 0 4px; font-weight: 600; letter-spacing: -.025em}
 .setup {background: var(--panel); border: 1px solid #4d5642; border-radius: 9px; padding: 0 26px; margin: 0; counter-reset: step}
 .setup li {display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 18px; padding: 22px 0; counter-increment: step}
 .setup li::before {content: counter(step); align-self: start; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #323c2a; color: var(--accent); border: 1px solid #59644b; font-weight: 700}
 .setup li + li {border-top: 1px solid var(--line)}
-.setup h2 {font-size: 20px}
-.setup p, .library p {margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere}
+.setup h2, #windows h2 {font-size: 20px}
+.setup p, .library p, #windows p {margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere}
+#windows {display: flex; align-items: center; gap: 24px; margin-top: 16px; padding: 20px 26px; border: 1px solid var(--line); border-radius: 9px}
+#windows .actions {flex: none; text-align: center}
+#windows p + p, #browserHelp {margin-top: 6px}
+#windows strong {color: var(--ink)}
+#windows .source {padding: 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-size: 14px}
 .mod-page .path {color: var(--ink); font: 14px/1.7 Consolas, monospace; overflow-wrap: anywhere}
 .setup .path {margin: 5px 0}
 .actions {display: grid; gap: 8px; justify-items: stretch}
@@ -43,9 +45,12 @@
 .mod-page td a:hover {text-decoration: underline}
 .local {color: var(--muted)}
 .local[data-state="current"], #folderStatus.connected {color: #b4d49b}
+#summary.current {color: #b4d49b; font-weight: 650}
+#summary.current::before {content: '✓'; margin-right: 6px}
 .local:is([data-state="missing"],[data-state="update"],[data-state="repair"],[data-state="conflict"]) {color: #e6bf78}
 #empty {padding: 20px 0}
 @media (max-width: 760px) {
+  #windows {flex-direction: column; gap: 14px; align-items: start; padding: 16px}
   .setup {padding: 0 16px}
   .setup li {grid-template-columns: auto minmax(0,1fr); gap: 12px; padding: 18px 0}
   .setup li::before {width: 26px; height: 26px}

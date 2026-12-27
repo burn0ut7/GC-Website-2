@@ -21,13 +21,16 @@ internal static class ServerModDownloads
             return await next(context);
         });
         group.MapGet("", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "server-mods.html"), "text/html"));
-        group.MapGet("/catalog", () => catalog.List() is {} mods
-            ? Results.Ok(new { bandwidth.DownloadMbps, mods }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+        group.MapGet("/catalog", () => bandwidth.Metadata(() => catalog.List() is {} mods
+            ? Results.Ok(new { bandwidth.DownloadMbps, mods }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)));
+        group.MapGet("/updater", () => bandwidth.Limit(() => Results.File(
+            Path.Combine(AppContext.BaseDirectory, "scripts", "GC-Mod-Updater.ps1"),
+            "application/octet-stream", "GC-Mod-Updater.ps1")));
 
-        group.MapGet("/0/{key}", (string key, HttpContext http) =>
+        group.MapGet("/0/{key}", (string key, HttpContext http) => bandwidth.Limit(() =>
         {
             if (catalog.Find(key) is not {} mod) return Results.NotFound();
-            return bandwidth.Limit(Results.Stream(async output =>
+            return Results.Stream(async output =>
             {
                 var ct = http.RequestAborted;
                 await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null, ct);
@@ -38,18 +41,21 @@ internal static class ServerModDownloads
                     await Copy(file, target, 0, ct);
                 }
                 if (catalog.Find(key) is null) http.Abort();
-            }, "application/zip", mod.Folder + ".zip"));
-        });
+            }, "application/zip", mod.Folder + ".zip");
+        }));
 
         // One request per addon. The catalog gives exact file boundaries, so neither side
         // needs to stage a multi-GB archive. Reconnects can continue at the last byte written.
-        group.MapGet("/install/{key}", (string key, long? offset, HttpContext http) =>
+        group.MapGet("/install/{key}", (string key, HttpContext http) => bandwidth.Limit(() =>
         {
+            var skip = 0L;
+            if (http.Request.Query.TryGetValue("offset", out var offset) &&
+                !long.TryParse(offset.ToString(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out skip)) return Results.BadRequest();
             if (catalog.Find(key) is not {} mod) return Results.NotFound();
-            var skip = offset ?? 0;
             var total = mod.Files.Sum(file => file.Size);
-            if (skip < 0 || skip >= total) return Results.BadRequest();
-            return bandwidth.Limit(Results.Stream(async output =>
+            if (skip >= total) return Results.BadRequest();
+            return Results.Stream(async output =>
             {
                 http.Response.ContentLength = total - skip;
                 foreach (var file in mod.Files)
@@ -63,8 +69,8 @@ internal static class ServerModDownloads
                     await Copy(file, output, skip, http.RequestAborted);
                     skip = 0;
                 }
-            }, "application/octet-stream"));
-        });
+            }, "application/octet-stream");
+        }));
     }
 
     private static async Task Copy(ServerModCatalog.Part part, Stream output, long skip, CancellationToken ct)

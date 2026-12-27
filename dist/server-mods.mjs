@@ -1,9 +1,12 @@
 import {addonsFolder, installMod, modSize, scanMods} from './server-mod-install.mjs';
+import {selectedFolder} from './server-mod-folder.mjs';
 
 const byId = id => document.getElementById(id);
 const choose = byId('choose'), change = byId('change'), update = byId('update'), stop = byId('stop');
 const search = byId('search'), filter = byId('filter'), summary = byId('summary'), notice = byId('notice');
-const supported = typeof window.showDirectoryPicker === 'function';
+const folderFiles = byId('folderFiles'), folderStatus = byId('folderStatus');
+const canInstall = typeof window.showDirectoryPicker === 'function';
+const canSelect = canInstall || 'webkitdirectory' in folderFiles;
 const access = {mode:'readwrite'};
 const pending = row => ['missing', 'update', 'repair'].includes(row.status);
 const labels = {current:'Up to date', update:'Update', repair:'Repair', missing:'Missing', conflict:'Check folder'};
@@ -51,17 +54,31 @@ async function remembered(handle) {
   } finally { db.close(); }
 }
 
+function disconnect() {
+  root = null;
+  rows = [];
+  filter.value = 'all';
+  folderStatus.classList.remove('connected');
+  folderStatus.textContent = saved ? 'Allow access to your saved folder, or choose another one.' :
+    'Choose your addons folder to check installed versions.';
+  render();
+}
+
 function controls(working) {
   busy = working;
-  choose.hidden = !supported;
-  change.hidden = !supported || !saved;
+  choose.hidden = !canSelect;
+  change.hidden = !saved;
   choose.disabled = change.disabled = working;
   choose.classList.toggle('secondary', Boolean(root));
   byId('chooseLabel').textContent = root ? 'Check again' : saved ? 'Allow folder access' : 'Choose folder';
-  update.disabled = working || !root || !rows.some(pending);
-  update.hidden = Boolean(controller);
+  update.disabled = !canInstall || working || !root || !rows.some(pending);
+  update.hidden = update.disabled;
   stop.hidden = !controller;
   filter.hidden = !root;
+  summary.classList.remove('current');
+  byId('browserHelp').hidden = canInstall || working || (rows.length > 0 && !rows.some(pending));
+  if (working) summary.textContent = root ? 'Checking installed versions…' : 'Waiting for folder access…';
+  else describe();
 }
 
 function applyFilter() {
@@ -114,23 +131,50 @@ function render() {
 }
 
 async function catalog() {
-  const response = await fetch('/server-mods/catalog', {cache:'no-store'});
+  const load = () => fetch('/server-mods/catalog', {cache:'no-store'});
+  let response = await load();
+  if (response.status === 429) {
+    const seconds = Math.max(1, Math.min(30, Number(response.headers.get('Retry-After')) || 5));
+    summary.textContent = 'Server busy. Checking again in ' + seconds + 's…';
+    await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+    response = await load();
+  }
   if (!response.ok) throw Error('The server addon list is unavailable. Reload this page to retry.');
   mods = (await response.json()).mods;
   render();
 }
 
 function describe() {
+  if (!mods.length) {
+    summary.textContent = 'No server addons available to check.';
+    return;
+  }
+  if (!canSelect) {
+    summary.textContent = 'This browser can’t select a folder. The Windows updater can check it for you.';
+    return;
+  }
+  if (!root) {
+    summary.textContent = saved ? 'Allow folder access in step 2 to check for updates.' :
+      'Choose your addons folder in step 2 to check for updates.';
+    return;
+  }
+  if (!rows.length) {
+    summary.textContent = 'Couldn’t check your addons. Select Check again in step 2.';
+    return;
+  }
   const needed = rows.filter(pending);
   const conflicts = rows.filter(row => row.status === 'conflict');
   const missing = needed.filter(row => row.status === 'missing').length;
   if (conflicts.length) message('Skipped ' + conflicts.map(row => row.mod.name).join(', ') +
     '. Check for duplicate folders or conflicting mod IDs, then choose Check again.');
-  if (!rows.length) summary.textContent = 'No server addons available.';
-  else if (!needed.length) summary.textContent = conflicts.length ? 'Check the skipped addons before playing.' :
-    'Your addons match the server. You can start Arma Reforger.';
+  if (rows.every(row => row.status === 'current')) {
+    summary.classList.add('current');
+    summary.textContent = (rows.length === 1 ? 'Your server addon is' : 'All ' + rows.length + ' server addons are') +
+      ' up to date. You can start Arma Reforger.';
+  } else if (!needed.length) summary.textContent = 'Resolve the folder conflicts below, then check again.';
   else summary.textContent = missing + ' missing · ' + (needed.length - missing) + ' to update or repair · ' +
-    bytes(needed.reduce((n, row) => n + modSize(row.mod), 0)) + ' to download. Files install directly into your folder.';
+    bytes(needed.reduce((n, row) => n + modSize(row.mod), 0)) + ' to download.' +
+    (canInstall ? ' Files install directly into your folder.' : '');
 }
 
 async function scan() {
@@ -139,7 +183,6 @@ async function scan() {
   rows = await scanMods(root, mods);
   for (const row of rows) showLocal(row);
   applyFilter();
-  describe();
 }
 
 async function connect(pick) {
@@ -147,28 +190,35 @@ async function connect(pick) {
   controls(true);
   message();
   try {
-    let dir = saved;
-    if (pick || !dir) {
-      const selected = await window.showDirectoryPicker({id:'reforger-addons', startIn:saved || 'documents', ...access});
-      dir = await addonsFolder(selected);
+    if (canInstall) {
+      let dir = saved;
+      if (pick || !dir) {
+        const selected = await window.showDirectoryPicker({id:'reforger-addons', startIn:saved || 'documents', ...access});
+        dir = await addonsFolder(selected);
+      }
+      if (await dir.requestPermission(access) !== 'granted') throw new DOMException('', 'NotAllowedError');
+      saved = root = dir;
+      remembered(root).catch(() => {});
+    } else {
+      const files = Array.from(folderFiles.files);
+      folderFiles.value = '';
+      root = selectedFolder(files);
     }
-    if (await dir.requestPermission(access) !== 'granted') throw new DOMException('', 'NotAllowedError');
-    saved = root = dir;
-    byId('folderStatus').textContent = 'Connected to ' + root.name + ' · Versions are checked on your PC.';
-    byId('folderStatus').classList.add('connected');
-    remembered(root).catch(() => {});
+    folderStatus.textContent = (canInstall ? 'Connected to ' : 'Selected ') + root.name + ' · Versions are checked on your PC.';
+    folderStatus.classList.add('connected');
     filter.value = 'all';
     rows = [];
     await catalog();
     await scan();
   } catch (error) {
     if (error.name !== 'AbortError') {
+      if (!canInstall || error.name === 'NotAllowedError') disconnect();
       message(failure(error));
-      if (root && !rows.length) summary.textContent = 'Check again to refresh your addons.';
     }
   } finally { controls(false); }
 }
-choose.onclick = () => connect(false);
+choose.onclick = () => canInstall ? connect(false) : folderFiles.click();
+folderFiles.onchange = () => connect(false);
 change.onclick = () => connect(true);
 
 function meter(total) {
@@ -223,7 +273,7 @@ async function run(signal) {
 }
 
 update.onclick = async () => {
-  if (busy || !root) return;
+  if (!canInstall || busy || !root || !rows.some(pending)) return;
   controller = new AbortController();
   controls(true);
   message();
@@ -237,7 +287,8 @@ update.onclick = async () => {
     } else await run(signal);
   } catch (error) {
     const reason = controller.signal.aborted ? 'Update stopped.' : failure(error);
-    await scan().catch(() => { summary.textContent = 'Choose your addons folder again.'; });
+    if (error.name === 'NotAllowedError') disconnect();
+    else await scan().catch(() => { rows = []; });
     message(reason + ' Keep the game closed until all updates finish.');
   } finally {
     controller = null;
@@ -251,22 +302,27 @@ window.addEventListener('beforeunload', event => {
 
 async function start() {
   controls(true);
+  summary.textContent = 'Loading server addons…';
   try {
-    if (!supported) {
-      byId('folderStatus').textContent = 'Automatic installation needs desktop Chrome or Edge. You can install ZIPs manually below.';
-      byId('manual').open = true;
+    if (!canInstall) {
+      const browser = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : 'This browser';
+      byId('browserHelp').textContent = (canSelect ? browser + ' can check versions only. ' : '') +
+        'To install directly, use the Windows updater below or open this page in desktop Chrome or Edge.';
+      folderStatus.textContent = canSelect ? 'If the browser says “Upload”, confirm to scan locally. No files are uploaded.' :
+        'Use desktop Chrome or Edge to check and install mods automatically.';
     }
     await catalog();
-    if (supported) {
+    if (canInstall) {
       saved = await remembered().catch(() => null);
       if (saved && await saved.queryPermission(access) === 'granted') {
         root = saved;
-        byId('folderStatus').textContent = 'Connected to ' + root.name + ' · Versions are checked on your PC.';
-        byId('folderStatus').classList.add('connected');
+        folderStatus.textContent = 'Connected to ' + root.name + ' · Versions are checked on your PC.';
+        folderStatus.classList.add('connected');
         await scan();
-      } else if (saved) byId('folderStatus').textContent = 'Allow access to your saved folder, or choose another one.';
+      } else if (saved) folderStatus.textContent = 'Allow access to your saved folder, or choose another one.';
     }
   } catch (error) {
+    if (error.name === 'NotAllowedError') disconnect();
     if (!mods.length) byId('totals').textContent = 'Could not load addons.';
     message(failure(error));
   } finally { controls(false); }

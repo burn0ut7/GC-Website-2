@@ -28,6 +28,7 @@
     <Content Remove="dist/**/*" />
     <Content Include="dist/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="src/GC.Web/Pages/*.html" Link="Pages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="scripts/GC-Mod-Updater.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Discord.Net.WebSocket" Version="3.20.2" />

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace GC.Web;
@@ -6,7 +7,12 @@ namespace GC.Web;
 // One instance per site, shared by ZIP, individual file and range responses.
 internal sealed class ServerModBandwidth
 {
-    private readonly SemaphoreSlim transfers = new(8, 8);
+    private sealed class Attempts { public int Downloads; public int Metadata; }
+    private readonly Dictionary<IPAddress, Attempts> attempts = new();
+    private readonly Dictionary<IPAddress, int> active = new();
+    private Attempts total = new();
+    private int transfers;
+    private long resetAt;
     private readonly SemaphoreSlim turn = new(1, 1);
     private readonly int busyMbps;
     private readonly int quietMbps;
@@ -36,23 +42,82 @@ internal sealed class ServerModBandwidth
         Volatile.Write(ref quietUntil, until);
     }
 
-    internal IResult Limit(IResult payload) => new Download(this, payload);
+    // Defer lookup and file access until the request has passed both guards.
+    internal IResult Limit(Func<IResult> payload) => new Request(this, payload, true);
+    internal IResult Metadata(Func<IResult> describe) => new Request(this, describe, false);
 
-    private sealed class Download(ServerModBandwidth bandwidth, IResult payload) : IResult
+    // Return zero when admitted, otherwise the delay in seconds before retrying.
+    private int Enter(IPAddress address, bool download)
+    {
+        lock (attempts)
+        {
+            var now = Environment.TickCount64;
+            if (now >= resetAt)
+            {
+                attempts.Clear();
+                total = new();
+                resetAt = now + 10_000;
+            }
+
+            // Check global capacity before inserting a new IP. At most 768 + 64
+            // addresses fit in a window, and only active transfers outlive it.
+            var wait = (int)((resetAt - now + 999) / 1000);
+            if (download ? total.Downloads >= 768 : total.Metadata >= 64) return wait;
+            if (!attempts.TryGetValue(address, out var client)) attempts.Add(address, client = new());
+            if (!download)
+            {
+                if (client.Metadata >= 12) return wait;
+                client.Metadata++;
+                total.Metadata++;
+                return 0;
+            }
+
+            // Allow a complete sequential install, including retries and small mods.
+            if (client.Downloads >= 256) return wait;
+            client.Downloads++;
+            total.Downloads++;
+            var count = active.GetValueOrDefault(address);
+            if (transfers >= 8 || count >= 4) return 5;
+            transfers++;
+            active[address] = count + 1;
+            return 0;
+        }
+    }
+
+    private void Leave(IPAddress address)
+    {
+        lock (attempts)
+        {
+            transfers--;
+            if (--active[address] == 0) active.Remove(address);
+        }
+    }
+
+    private sealed class Request(ServerModBandwidth bandwidth, Func<IResult> create, bool download) : IResult
     {
         public async Task ExecuteAsync(HttpContext http)
         {
-            if (!bandwidth.transfers.Wait(0))
+            // Use the connection peer supplied by IIS, never a client-provided header.
+            var address = http.Connection.RemoteIpAddress ?? IPAddress.None;
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            var retry = bandwidth.Enter(address, download);
+            if (retry > 0)
             {
-                http.Response.Headers.RetryAfter = "5";
-                await Results.Text("All mod download slots are busy. Try again in 5 seconds.",
+                http.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                await Results.Text($"Mod downloads are busy. Please try again in {retry} {(retry == 1 ? "second" : "seconds")}.",
                     statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
+                return;
+            }
+            if (!download)
+            {
+                await create().ExecuteAsync(http);
                 return;
             }
 
             var original = http.Response.Body;
             try
             {
+                var payload = create();
                 http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
                 // Replacing Body also sends ASP.NET physical file ranges through our stream.
                 // Coalesce small synchronous ZIP headers so they don't each need a turn.
@@ -64,7 +129,7 @@ internal sealed class ServerModBandwidth
             finally
             {
                 http.Response.Body = original;
-                bandwidth.transfers.Release();
+                bandwidth.Leave(address);
             }
         }
     }

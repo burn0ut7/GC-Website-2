@@ -94,8 +94,18 @@ async function compareZip(mod, path) {
 
 const page = await (await get('/server-mods')).text();
 assert.match(page, /Update all/i);
-for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs']) {
-  if (asset !== 'server-mod-install.mjs') assert.ok(page.includes('/' + asset), asset);
+assert.doesNotMatch(page, /<h1\b|class="game-label"/i);
+assert.match(page, /<details id="manual">/);
+assert.match(page, /<button id="update"[^>]*\bhidden\b/);
+assert.match(page, /Choose your addons folder in step 2 to check for updates/);
+assert.match(page, /type="file" id="folderFiles" webkitdirectory/);
+assert.match(page, /href="https:\/\/github\.com\/burn0ut7\/GC-Website-2\/blob\/main\/scripts\/GC-Mod-Updater\.ps1"/);
+const updater = await get('/server-mods/updater');
+assert.match(updater.headers.get('content-disposition'), /attachment;.*GC-Mod-Updater\.ps1/i);
+const script = await readFile(new URL('../GC-Mod-Updater.ps1', import.meta.url), 'utf8');
+assert.ok((await updater.text()).replaceAll('\r\n','\n') === script.replaceAll('\r\n','\n'), 'Stale Windows updater');
+for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs', 'server-mod-folder.mjs']) {
+  if (asset.startsWith('server-mods.')) assert.ok(page.includes('/' + asset), asset);
   const response = await get('/' + asset);
   assert.match(response.headers.get('content-type'), asset.endsWith('.css') ? /text\/css/ : /javascript/);
   const source = await readFile(new URL('../../dist/' + asset, import.meta.url), 'utf8');

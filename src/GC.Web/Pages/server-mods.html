@@ -15,11 +15,8 @@
 <body class="field">
   <header class="quiet-header"></header>
   <script src="/navigation.js"></script>
-  <main class="site-page">
+  <main class="site-page" aria-label="Server mods">
     <div class="mod-page">
-      <p class="game-label">Arma Reforger</p>
-      <h1>Server mods</h1>
-      <p class="intro">Match your mods to the versions on the Global Conflicts server.</p>
       <ol class="setup" aria-label="Automatic installation">
         <li>
           <div>
@@ -31,10 +28,11 @@
           <div>
             <h2>Choose your addons folder</h2>
             <p class="path">Documents\My Games\ArmaReforger\addons</p>
-            <p>If you moved it, choose your custom folder. Allow access when prompted.</p>
-            <p id="folderStatus">Use desktop Chrome or Edge. Your files stay on your PC.</p>
+            <p>If you moved it, choose your custom folder.</p>
+            <p id="folderStatus">Allow access when prompted. Your files stay on your PC.</p>
           </div>
           <div class="actions">
+            <input type="file" id="folderFiles" webkitdirectory multiple hidden>
             <button id="choose" class="btn" disabled>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
               <span id="chooseLabel">Choose folder</span>
@@ -44,8 +42,9 @@
         </li>
         <li>
           <div>
-            <h2>Update all</h2>
-            <p id="summary" role="status">Missing or different versions install automatically. No ZIPs to unpack.</p>
+            <h2>Update your mods</h2>
+            <p id="summary" role="status">Choose your addons folder in step 2 to check for updates.</p>
+            <p id="browserHelp" hidden></p>
             <div id="transfer" hidden>
               <p id="active" role="status"></p>
               <progress id="progress" max="1" value="0" aria-label="Overall download progress"></progress>
@@ -53,7 +52,7 @@
             </div>
           </div>
           <div class="actions">
-            <button id="update" class="btn" disabled>
+            <button id="update" class="btn" aria-describedby="summary" hidden disabled>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
               Update all
             </button>
@@ -63,6 +62,18 @@
       </ol>
       <p id="notice" role="alert" hidden></p>
       <noscript>Enable JavaScript to load the addon list and download links.</noscript>
+      <section id="windows" aria-labelledby="toolTitle">
+        <div>
+          <h2 id="toolTitle">Windows updater</h2>
+          <p>This open-source PowerShell script checks your folder and asks before installing. No ZIPs or admin access needed.</p>
+          <p>In Downloads, right-click <strong>GC-Mod-Updater.ps1</strong> and choose <strong>Run with PowerShell</strong>. Press Enter for the default folder or paste your own path. Review the list and type <strong>Y</strong> to update.</p>
+          <p>If Windows blocks the script, use Chrome or Edge to install directly.</p>
+        </div>
+        <div class="actions">
+          <a id="downloadTool" class="btn" href="/server-mods/updater" download="GC-Mod-Updater.ps1">Download script</a>
+          <a class="source" href="https://github.com/burn0ut7/GC-Website-2/blob/main/scripts/GC-Mod-Updater.ps1" target="_blank" rel="noopener">View source on GitHub</a>
+        </div>
+      </section>
       <details id="manual">
         <summary>How to install manually</summary>
         <ol>
