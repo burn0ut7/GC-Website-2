@@ -75,6 +75,15 @@ five seconds. Samples expire after 45 seconds. Changes affect active streams.
 These limits cover addon payloads. Monitor total host traffic, latency and game
 performance during a busy mission when tuning them.
 
+The authenticated site operation `check-mod-cpu` takes 32 one-second samples
+on demand. Compare `modMbps` (payload granted by the limiter) with `webMs`
+and `postgresMs` (CPU milliseconds across cores). One fully occupied logical
+processor uses about 1,000 CPU milliseconds per second. PostgreSQL totals
+include local postgres processes readable at both ends of an interval.
+Check `unreadable` and `processCount` before interpreting a zero. The category
+describes activity at the end of the interval and cannot identify a query
+that already finished. The probe itself runs one read per second.
+
 Run `dotnet run --project scripts/tests/ServerModBandwidth` to check pacing and
 `node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000` against a
 running site with at least one small addon. The installer test uses a temporary

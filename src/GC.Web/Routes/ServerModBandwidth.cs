@@ -37,6 +37,7 @@ internal sealed class ServerModBandwidth
     private Attempts total = new();
     private long resetAt;
     private readonly Schedule schedule = new();
+    internal long GrantedBytes { get { lock (schedule) return schedule.GrantedBytes; } }
     private bool dispatching;
     private readonly int busyMbps;
     private readonly int quietMbps;
@@ -183,6 +184,7 @@ internal sealed class ServerModBandwidth
         private readonly Dictionary<IPAddress, Peer> recent = new();
         private readonly List<Peer> active = new();
         private long sequence, serviceFloor, nextSweep;
+        internal long GrantedBytes { get; private set; }
 
         internal int SegmentLimit => Math.Clamp(36 / active.Count, 1, 24);
 
@@ -232,6 +234,7 @@ internal sealed class ServerModBandwidth
 
         internal Turn Grant(Peer peer, int bytes)
         {
+            GrantedBytes += bytes;
             // Serve the least charged address. Charging the oldest active address
             // half as much per byte gives it a 2:1 share while both have work.
             serviceFloor = Math.Max(serviceFloor, peer.Service);

@@ -75,6 +75,7 @@ internal static class SiteOperations
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/postgres", PostgresDiagnostics.Report);
+        group.MapGet("/diagnostics/mod-cpu", ModCpuDiagnostics.Sample);
         group.MapGet("/diagnostics/player-status/{hash}", CheckPlayerStatus);
         group.MapGet("/diagnostics/mission-voting", async (NpgsqlDataSource db, GameMissionCatalog catalog, MissionMods mods, CancellationToken ct) =>
         {

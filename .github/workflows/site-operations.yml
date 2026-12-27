@@ -12,6 +12,7 @@ on:
           - restart
           - diagnostics
           - check-postgres
+          - check-mod-cpu
           - check-playback
           - check-playback-viewer
           - check-mission-playback
@@ -76,6 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
+            check-mod-cpu) ;;
             update)
               if [[ -n "$REVISION" && "$REVISION" != "$GITHUB_SHA" ]]; then
                 echo "A newer main commit will deploy after its package publishes."
@@ -100,6 +102,10 @@ jobs:
           }
           if [[ "$OPERATION" == check-postgres ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/postgres" | jq .
+            exit 0
+          fi
+          if [[ "$OPERATION" == check-mod-cpu ]]; then
+            curl -fsS --max-time 55 -H "Authorization: Bearer $token" "$audience/diagnostics/mod-cpu" | jq -c '.[]'
             exit 0
           fi
           if [[ "$OPERATION" == check-player-status ]]; then
