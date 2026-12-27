@@ -1,108 +1,91 @@
 using System.IO.Compression;
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace GC.Web;
 
 internal static class ServerModDownloads
 {
     private const string Route = "/server-mods";
-    private static readonly EnumerationOptions Entries = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-    private sealed record Item(string Name, string Version, string Key, bool Folder, FileInfo[] Files, string Parent);
 
     internal static void Map(WebApplication app)
     {
         var profile = app.Configuration["ServerMods:ProfileDirectory"] ?? @"C:\Users\Administrator\Documents\My Games\ArmaReforger";
-        var roots = new[] { "addons", "mods" }.Select(name => Path.Combine(profile, name)).ToArray();
-        app.MapGet(Route, (HttpContext http) =>
+        var catalog = new ServerModCatalog(profile, app.Logger);
+        var bandwidth = app.Services.GetRequiredService<ServerModBandwidth>();
+        var group = app.MapGroup(Route).AddEndpointFilter(async (context, next) =>
         {
-            Headers(http);
-            var rows = new StringBuilder();
-            var available = false;
-            foreach (var root in roots)
+            var headers = context.HttpContext.Response.Headers;
+            headers["X-Robots-Tag"] = "noindex, nofollow";
+            headers.CacheControl = "no-store";
+            headers["X-Content-Type-Options"] = "nosniff";
+            headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+            return await next(context);
+        });
+        group.MapGet("", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "server-mods.html"), "text/html"));
+        group.MapGet("/catalog", () => catalog.List() is {} mods
+            ? Results.Ok(new { bandwidth.DownloadMbps, mods }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+
+        group.MapGet("/0/{key}", (string key, HttpContext http) =>
+        {
+            if (catalog.Find(key) is not {} mod) return Results.NotFound();
+            return bandwidth.Limit(Results.Stream(async output =>
             {
-                var entries = ListRoot(root, out var exists);
-                foreach (var entry in entries.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase))
+                var ct = http.RequestAborted;
+                await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null, ct);
+                foreach (var file in mod.Files)
                 {
-                    var item = Describe(entry);
-                    var size = item.Files.Sum(file => file.Length);
-                    rows.Append($"<li><div><strong>{WebUtility.HtmlEncode(item.Name)}</strong><small>{WebUtility.HtmlEncode(item.Version)} · {size / 1048576d:N1} MiB</small></div><a href='{Route}/{Array.IndexOf(roots,root)}/{item.Key}'>Download{(item.Folder ? " ZIP" : "")}</a></li>");
+                    var entry = zip.CreateEntry($"{mod.Folder}/{file.Name}", CompressionLevel.NoCompression);
+                    await using var target = await entry.OpenAsync(ct);
+                    await Copy(file, target, 0, ct);
                 }
-                available |= exists;
-            }
-            var status = available ? 200 : 503;
-            var content = rows.Length > 0 ? $"<ul>{rows}</ul>" : available ? "<p>No mods installed.</p>" : "<p>The server mod folders are unavailable.</p>";
-            return Results.Content($$"""
-                <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>Server mod downloads · Global Conflicts</title><link rel="stylesheet" href="/site.css">
-                <style>body{margin:0;color:#eee;font:1rem 'DM Sans',sans-serif}main{max-width:56rem;margin:auto;padding:2rem 1rem}ul{padding:0}li{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.8rem 0;border-top:1px solid #56604f}strong{overflow-wrap:anywhere}small{display:block;color:#bac4b6}a{color:#d9e9b4;white-space:nowrap}</style>
-                </head><body><main><p>Global Conflicts / Arma Reforger</p><h1>Server mod downloads</h1>
-                <p>For a ZIP download, close the game and extract the mod folder into your Arma Reforger addons folder.</p>{{content}}</main></body></html>
-                """, "text/html", statusCode: status);
+                if (catalog.Find(key) is null) http.Abort();
+            }, "application/zip", mod.Folder + ".zip"));
         });
-        app.MapGet(Route + "/{source:int}/{key}", (int source, string key, HttpContext http) =>
+
+        // One request per addon. The catalog gives exact file boundaries, so neither side
+        // needs to stage a multi-GB archive. Reconnects can continue at the last byte written.
+        group.MapGet("/install/{key}", (string key, long? offset, HttpContext http) =>
         {
-            Headers(http);
-            if (source < 0 || source >= roots.Length || key.Length != 64) return Results.NotFound();
-            var root = roots[source];
-            // Match the name digest first so a download only inspects its own files.
-            foreach (var entry in ListRoot(root, out _))
+            if (catalog.Find(key) is not {} mod) return Results.NotFound();
+            var skip = offset ?? 0;
+            var total = mod.Files.Sum(file => file.Size);
+            if (skip < 0 || skip >= total) return Results.BadRequest();
+            return bandwidth.Limit(Results.Stream(async output =>
             {
-                if (!key.StartsWith(Digest(entry.Name), StringComparison.Ordinal)) continue;
-                var item = Describe(entry);
-                if (item.Key != key) break;
-                if (!item.Folder) return Results.File(entry.FullName, "application/octet-stream", entry.Name, enableRangeProcessing: true);
-                return Results.Stream(async output =>
+                http.Response.ContentLength = total - skip;
+                foreach (var file in mod.Files)
                 {
-                    var ct = http.RequestAborted;
-                    // ZipArchive writes small entry descriptors synchronously even with async file copies.
-                    if (http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>() is {} body)
-                        body.AllowSynchronousIO = true;
-                    await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null, ct);
-                    if (item.Files.Length == 0) zip.CreateEntry(item.Name + "/");
-                    foreach (var file in item.Files)
+                    if (skip >= file.Size) { skip -= file.Size; continue; }
+                    if (file == mod.Files[^1] && catalog.Find(key) is null)
                     {
-                        var path = Path.GetRelativePath(item.Parent, file.FullName).Replace('\\', '/');
-                        await zip.CreateEntryFromFileAsync(file.FullName, path, CompressionLevel.NoCompression, ct);
+                        http.Abort();
+                        return;
                     }
-                    if (Describe(entry).Key != key) http.Abort();
-                }, "application/zip", item.Name + ".zip");
-            }
-            return Results.NotFound();
+                    await Copy(file, output, skip, http.RequestAborted);
+                    skip = 0;
+                }
+            }, "application/octet-stream"));
         });
     }
 
-    private static void Headers(HttpContext http)
+    private static async Task Copy(ServerModCatalog.Part part, Stream output, long skip, CancellationToken ct)
     {
-        http.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
-        http.Response.Headers.CacheControl = "no-store";
-    }
-
-    private static FileSystemInfo[] ListRoot(string path, out bool exists)
-    {
-        var root = new DirectoryInfo(path);
-        exists = root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint);
-        return exists ? root.GetFileSystemInfos("*", Entries) : [];
-    }
-
-    private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..32];
-
-    private static Item Describe(FileSystemInfo entry)
-    {
-        var folder = entry as DirectoryInfo;
-        var parent = Path.GetDirectoryName(entry.FullName)!;
-        FileInfo[] files = folder is null ? [(FileInfo)entry] : folder.GetFiles("*", new EnumerationOptions
+        if (part.Content is {} data)
         {
-            RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false
-        }).OrderBy(file => file.FullName, StringComparer.Ordinal).ToArray();
-        var stamp = new StringBuilder();
-        foreach (var file in files)
-            stamp.Append(file.FullName).Append('\0').Append(file.Length).Append('\0').Append(file.LastWriteTimeUtc.Ticks).Append('\0');
-        const string prefix = "addon.gproj_";
-        const string suffix = "_manifest.json";
-        var manifest = files.Select(file => file.Name).FirstOrDefault(name => name.StartsWith(prefix) && name.EndsWith(suffix) && name.Length > prefix.Length + suffix.Length);
-        return new(entry.Name, manifest is null ? "Server copy" : manifest[prefix.Length..^suffix.Length],
-            Digest(entry.Name) + Digest(stamp.ToString()), folder is not null, files, parent);
+            await output.WriteAsync(data.AsMemory((int)skip), ct);
+            return;
+        }
+
+        // Don't lock Workshop files against updates while a slow client is connected.
+        var path = part.Source.FullName;
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
+            || File.GetAttributes(part.Source.DirectoryName!).HasFlag(FileAttributes.ReparsePoint)
+            || File.GetLastWriteTimeUtc(path) != part.Source.LastWriteTimeUtc)
+            throw new IOException("Server addon changed during download.");
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (input.Length != part.Size) throw new IOException("Server addon size changed.");
+        input.Position = skip;
+        await input.CopyToAsync(output, 64 * 1024, ct);
+        if (input.Position != part.Size) throw new IOException("Incomplete server addon.");
     }
 }

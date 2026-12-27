@@ -30,6 +30,7 @@ foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret
 }
 
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(new ServerModBandwidth(builder.Configuration));
 builder.Services.AddSingleton(new GameMissionCatalog(Integrations.GameServer(builder.Configuration) == MissionLaunchQueue.LocalLobby, TimeProvider.System));
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 builder.Services.AddSingleton<CatalogBrowseCache>();
@@ -89,6 +90,7 @@ if (Array.IndexOf(args,"--import-local-mission") is var importAt && importAt >= 
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
     builder.Services.AddSingleton(_ => Database.Open(connectionString));
+    builder.Services.AddHostedService<ServerModTraffic>();
     builder.Services.AddHostedService<MissionAarPosts>();
     builder.Services.AddSingleton<AarReplayPosts>();
     builder.Services.AddHostedService(sp=>sp.GetRequiredService<AarReplayPosts>());

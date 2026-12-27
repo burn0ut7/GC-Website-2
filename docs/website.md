@@ -8,6 +8,35 @@ Use `<body class="field">` and put `site-page` on the main content container. Fo
 
 Change the site-wide cap and gutter through `--site-width` and `--site-gutter` in [dist/site.css](../dist/site.css).
 
+## Server addon downloads
+
+`/server-mods` lists complete Workshop packages under the `addons` directory in
+`ServerMods:ProfileDirectory`. The default profile is
+`C:\Users\Administrator\Documents\My Games\ArmaReforger`. Loose files, duplicate
+IDs, links, nested folders and files outside the selected Workshop package are
+excluded. Desktop Chrome and Edge can install directly with folder permission.
+The manual download streams a ZIP without compression.
+
+One bandwidth budget covers automatic installs and ZIPs in the IIS worker.
+Keep a single website worker per host. Up to eight transfers share the budget.
+Extra requests receive HTTP 429 and the updater retries automatically.
+
+| Host player count | Shared cap | Configuration key |
+| --- | ---: | --- |
+| 0–9 | 800 Mbps | `ServerMods:QuietDownloadMbps` |
+| 10 or more, offline, unknown or stale | 500 Mbps | `ServerMods:DownloadMbps` |
+
+Set only `DownloadMbps` for a fixed limit or set both to tune the two rates.
+Use whole decimal Mbps. The website checks the existing game host status every
+five seconds. Samples expire after 45 seconds. Changes affect active streams.
+These limits cover addon payloads. Monitor total host traffic, latency and game
+performance during a busy mission when tuning them.
+
+Run `dotnet run --project scripts/tests/ServerModBandwidth` to check pacing and
+`node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000` against a
+running site with at least one small addon. The installer test uses a temporary
+directory and leaves the real game profile untouched.
+
 ## PostgreSQL and migrations
 
 Use a dedicated GC database. Do not point migrations at the Lobby2 telemetry

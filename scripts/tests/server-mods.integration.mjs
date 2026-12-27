@@ -1,0 +1,185 @@
+// node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000
+// Uses a disposable directory, never the player's Reforger profile.
+import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {basename, dirname, join, resolve} from 'node:path';
+import {inflateRawSync} from 'node:zlib';
+import {addonsFolder, installMod, scanMods} from '../../dist/server-mod-install.mjs';
+
+const base = new URL(process.argv[2]);
+const request = globalThis.fetch;
+globalThis.fetch = (path, options) => {
+  const url = new URL(path, base);
+  assert.equal(url.origin, base.origin);
+  return request(url, {...options, redirect:'error'});
+};
+async function get(path) {
+  const response = await fetch(path);
+  assert.equal(response.status, 200, `${path} returned HTTP ${response.status}`);
+  return response;
+}
+
+// Model just the File System Access calls made by the updater. Buffer this small
+// fixture's writes until close, so abort leaves an existing file untouched.
+function child(path, name) {
+  assert.ok(name && !/[\\/:\0]/.test(name) && !/[. ]$/.test(name), 'Expected a single safe name');
+  return join(path, name);
+}
+function directory(path) {
+  async function handle(name, kind, {create = false} = {}) {
+    const target = child(path, name);
+    const info = await stat(target).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      if (!create) throw new DOMException(name, 'NotFoundError');
+    });
+    if (info && info.isDirectory() !== (kind === 'directory')) throw new DOMException(name, 'TypeMismatchError');
+    if (kind === 'directory') {
+      if (!info) await mkdir(target);
+      return directory(target);
+    }
+    if (!info) await writeFile(target, '', {flag:'wx'});
+    return {
+      name, kind,
+      async getFile() { return new File([await readFile(target)], name); },
+      async createWritable() {
+        const parts = [];
+        return {
+          async write(bytes) { parts.push(Buffer.from(bytes)); },
+          async close() { await writeFile(target, Buffer.concat(parts)); },
+          async abort() { parts.length = 0; }
+        };
+      }
+    };
+  }
+  return {
+    name:basename(path), kind:'directory',
+    getDirectoryHandle:(name, options) => handle(name, 'directory', options),
+    getFileHandle:(name, options) => handle(name, 'file', options),
+    removeEntry:name => unlink(child(path, name)),
+    async *values() {
+      for (const item of await readdir(path, {withFileTypes:true}))
+        yield await handle(item.name, item.isDirectory() ? 'directory' : 'file');
+    }
+  };
+}
+
+// Small non-ZIP64 fixture. Read the central directory because streamed ZIPs
+// carry data descriptors instead of sizes in the local file headers.
+async function compareZip(mod, path) {
+  const response = await get(`/server-mods/0/${mod.key}`);
+  assert.match(response.headers.get('content-type'), /application\/zip/);
+  const zip = Buffer.from(await response.arrayBuffer());
+  const end = zip.length - 22;
+  assert.equal(zip.readUInt32LE(end), 0x06054b50);
+  assert.equal(zip.readUInt16LE(end + 10), mod.files.length);
+  let pos = zip.readUInt32LE(end + 16);
+  const names = new Set(mod.files.map(file => file.name));
+  for (let i = 0; i < mod.files.length; i++) {
+    assert.equal(zip.readUInt32LE(pos), 0x02014b50);
+    const method = zip.readUInt16LE(pos + 10);
+    const length = zip.readUInt16LE(pos + 28);
+    const member = zip.toString('utf8', pos + 46, pos + 46 + length);
+    const name = member.slice(mod.folder.length + 1);
+    assert.ok(member.startsWith(mod.folder + '/') && names.delete(name), member);
+    const local = zip.readUInt32LE(pos + 42);
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const bytes = zip.subarray(start, start + zip.readUInt32LE(pos + 20));
+    assert.ok(method === 0 || method === 8);
+    const unpacked = method === 0 ? bytes : inflateRawSync(bytes, {maxOutputLength:524288});
+    assert.ok(unpacked.equals(await readFile(child(path, name))), `ZIP differs for ${member}`);
+    pos += 46 + length + zip.readUInt16LE(pos + 30) + zip.readUInt16LE(pos + 32);
+  }
+}
+
+const page = await (await get('/server-mods')).text();
+assert.match(page, /Update all/i);
+for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs']) {
+  if (asset !== 'server-mod-install.mjs') assert.ok(page.includes('/' + asset), asset);
+  const response = await get('/' + asset);
+  assert.match(response.headers.get('content-type'), asset.endsWith('.css') ? /text\/css/ : /javascript/);
+  const source = await readFile(new URL('../../dist/' + asset, import.meta.url), 'utf8');
+  assert.ok((await response.text()).replaceAll('\r\n','\n') === source.replaceAll('\r\n','\n'), `Stale ${asset}`);
+}
+const {mods, downloadMbps} = await (await get('/server-mods/catalog')).json();
+assert.ok(downloadMbps > 0);
+assert.equal(new Set(mods.map(mod => mod.id.toUpperCase())).size, mods.length);
+assert.ok(!mods.some(mod => /^saves$/i.test(mod.folder)));
+const size = mod => mod.files.reduce((total, file) => total + file.size, 0);
+const candidates = mods.filter(mod => size(mod) <= 524288 && mod.files.some(file => /^ServerData\.json$/i.test(file.name)));
+const mod = candidates.find(mod => size(mod) >= 50000) ?? candidates[0];
+assert.ok(mod, 'Need a small mod with ServerData.json');
+const temp = resolve(tmpdir());
+const sandbox = await mkdtemp(join(temp, 'gc-mod-check-'));
+try {
+  const addons = join(sandbox, 'addons');
+  await mkdir(addons);
+  const root = directory(addons);
+  assert.equal((await addonsFolder(root)).name, 'addons');
+  const saves = join(sandbox, 'saves');
+  await mkdir(saves);
+  await assert.rejects(addonsFolder(directory(saves)));
+  const scan = async () => (await scanMods(root, [mod]))[0];
+  async function install(row) {
+    let received = 0;
+    await installMod(root, row, {
+      signal:AbortSignal.timeout(60000),
+      onBytes:delta => { received += delta; },
+      onWait:() => {}
+    });
+    assert.equal(received, size(mod));
+    assert.equal((await scan()).status, 'current');
+  }
+  const missing = await scan();
+  assert.equal(missing.status, 'missing');
+  await install(missing);
+  const folder = child(addons, mod.folder);
+  const data = child(folder, mod.files.find(file => /^ServerData\.json$/i.test(file.name)).name);
+  const metadata = JSON.parse((await readFile(data, 'utf8')).replace(/^\uFEFF/, ''));
+  assert.equal(metadata.revision.version, mod.version);
+  metadata.revision.version = mod.version === '0.0.0' ? '0.0.1' : '0.0.0';
+  await writeFile(data, JSON.stringify(metadata));
+  const mismatch = await scan();
+  assert.ok(['update','repair'].includes(mismatch.status), mismatch.status);
+  await install(mismatch);
+  assert.deepEqual(await readdir(addons), [mod.folder]);
+  assert.deepEqual((await readdir(folder)).sort(), mod.files.map(file => file.name).sort());
+  await compareZip(mod, folder);
+  // A different prefix with the same Workshop ID must update in place.
+  const renamed = 'MyCopy_' + mod.id;
+  const local = child(addons, renamed);
+  await rename(folder, local);
+  await writeFile(child(local, 'notes.txt'), 'keep');
+  await writeFile(child(local, 'data.pak_99.99.99_manifest.json'), '{}');
+  await writeFile(child(local, 'meta'), 'invalid');
+  const repair = await scan();
+  assert.equal(repair.status, 'repair');
+  assert.equal(repair.folder, renamed);
+
+  // Simulate an interrupted response and require a byte-exact continuation.
+  const original = globalThis.fetch;
+  let offset = 0;
+  globalThis.fetch = async (path, options) => {
+    assert.equal(Number(new URL(path, base).searchParams.get('offset')), offset);
+    const response = await original(path, options);
+    if (offset) return response;
+    const bytes = await response.arrayBuffer();
+    offset = Math.floor(bytes.byteLength / 2);
+    return new Response(bytes.slice(0, offset), {headers:response.headers});
+  };
+  try { await install(repair); } finally { globalThis.fetch = original; }
+  assert.ok(offset > 0);
+  assert.deepEqual(await readdir(addons), [renamed]);
+  assert.equal(await readFile(child(local, 'notes.txt'), 'utf8'), 'keep');
+  assert.ok(!(await readdir(local)).includes('data.pak_99.99.99_manifest.json'));
+  const {meta} = JSON.parse(await readFile(child(local, 'meta'), 'utf8'));
+  assert.ok(meta.versions[meta.selectedRev].package.files.every(f => f.filePath.includes('/' + renamed + '/')));
+  await mkdir(folder);
+  assert.equal((await scan()).status, 'conflict');
+  assert.equal((await get('/server-mods/catalog')).headers.get('x-robots-tag'), 'noindex, nofollow');
+  console.log(`Verified ${mods.length} mods at ${downloadMbps} Mbps. Installed and updated ${mod.folder} (${size(mod)} bytes), matching the manual ZIP.`);
+} finally {
+  assert.equal(dirname(sandbox), temp);
+  assert.ok(basename(sandbox).startsWith('gc-mod-check-'));
+  await rm(sandbox, {recursive:true, force:true});
+}
