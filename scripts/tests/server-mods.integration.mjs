@@ -132,7 +132,7 @@ const page = await (await get('/server-mods')).text();
 assert.doesNotMatch(page, /<h1\b|class="game-label"|webkitdirectory|id="folderFiles"/i);
 assert.match(page, /href="\/server-mods\/updater"[^>]*download="GC-Mod-Updater\.ps1"/);
 assert.match(page, /Run with PowerShell/i);
-assert.match(page, /<strong>Y<\/strong>/);
+assert.match(page, /press <strong>Enter<\/strong> again to install all missing mods and updates/i);
 assert.match(page, /<details id="browserInstall" hidden>/);
 assert.match(page, /<details id="manual">/);
 assert.match(page, /<strong>M<\/strong>/);

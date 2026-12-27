@@ -26,8 +26,9 @@ PowerShell script. The website serves the same source file at
 `/server-mods/updater`. It checks the last confirmed path in
 `%LOCALAPPDATA%\GlobalConflicts\ModUpdater\addons.txt`, then recent Reforger
 client startup logs, redirected Documents and standard game folders. The
-player can confirm or replace the suggested path before each scan. Choosing
-**Y** installs missing, changed or incomplete addons. The updater starts with
+player can confirm or replace the suggested path before each scan. Press
+**Enter** again to install all missing, changed or incomplete addons, or
+type **N** to cancel. The updater starts with
 the largest addons and downloads two at a time, showing combined throughput.
 For files of at least 32 MiB the updater requests 4 MiB segments and writes
 each one to its own offset in the same temporary file. It checks the range,

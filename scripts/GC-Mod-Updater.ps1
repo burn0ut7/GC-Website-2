@@ -567,6 +567,18 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
     }
 }
 
+function Confirm-GCModUpdate($Plan, [bool]$HasUpdates) {
+    Write-Host 'M opens your mod status in the browser. The link contains no folder paths or installed version numbers.'
+    $prompt = if ($HasUpdates) { '[Enter] Update all  [M] View mod status  [N] Cancel' }
+              else { '[Enter] Finish  [M] View mod status' }
+    $choice = Read-Host $prompt
+    if ($choice -eq 'm') {
+        Start-Process -FilePath (Get-GCModReportLink -Plan $Plan)
+        if ($HasUpdates) { $choice = Read-Host '[Enter] Update all  [N] Cancel' }
+    }
+    return $HasUpdates -and ($choice -eq '' -or $choice -eq 'y')
+}
+
 function Start-GCModUpdater {
     $ErrorActionPreference = 'Stop'
     Write-Host 'Global Conflicts - Arma Reforger addon updater' -ForegroundColor Cyan
@@ -595,15 +607,7 @@ function Start-GCModUpdater {
         } elseif ($blocked.Count) { Write-Warning 'Resolve the folder conflicts and check again.' }
         else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }
 
-        Write-Host 'M shows your mod status in the browser. The link contains no folder paths or installed version numbers.'
-        $prompt = if ($pending.Count) { '[Y] Update all  [M] View mod status  [Enter] Cancel' }
-                  else { '[M] View mod status  [Enter] Finish' }
-        $choice = Read-Host $prompt
-        if ($choice -eq 'm') {
-            Start-Process -FilePath (Get-GCModReportLink -Plan $plan)
-            if ($pending.Count) { $choice = Read-Host 'Update all now? [y/N]' }
-        }
-        if ($pending.Count -and $choice -eq 'y') {
+        if (Confirm-GCModUpdate -Plan $plan -HasUpdates ($pending.Count -gt 0)) {
             Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads -Lanes $MaxConnections
             $plan = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
             if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }

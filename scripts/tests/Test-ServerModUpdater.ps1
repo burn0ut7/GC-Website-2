@@ -36,6 +36,31 @@ function Test-ModReportLink {
     if ((Get-GCModReportLink -Plan $rows) -cne $link) { throw 'The URL depends on private local information.' }
 }
 
+function Test-ModUpdatePrompt {
+    $answers = [Collections.Generic.Queue[string]]::new()
+    $reports = [Collections.Generic.List[string]]::new()
+    function Read-Host($Prompt) { return $answers.Dequeue() }
+    function Start-Process($FilePath) { $reports.Add($FilePath) }
+    function Get-GCModReportLink($Plan) { return 'report' }
+    foreach ($case in @(
+        @($true, $true, ''),
+        @($true, $true, 'Y'),
+        @($true, $false, 'n'),
+        @($true, $false, 'unknown'),
+        @($true, $true, 'M', ''),
+        @($true, $false, 'm', 'N'),
+        @($false, $false, ''),
+        @($false, $false, 'M')
+    )) {
+        $reports.Clear()
+        foreach ($answer in $case[2..($case.Count - 1)]) { $answers.Enqueue($answer) }
+        $install = Confirm-GCModUpdate -Plan @() -HasUpdates $case[0]
+        if ($install -ne $case[1] -or $answers.Count -or $reports.Count -ne [int]($case[2] -eq 'm')) {
+            throw "Unexpected update decision for $case"
+        }
+    }
+}
+
 function Test-ModFolderSelection($Sandbox) {
     $answers = [Collections.Generic.Queue[string]]::new()
     $warnings = [Collections.Generic.List[string]]::new()
@@ -189,6 +214,7 @@ $handler.MaxConnectionsPerServer = 12
 $http = [Net.Http.HttpClient]::new($handler)
 try {
     Test-ModReportLink
+    Test-ModUpdatePrompt
     Test-ModFolderSelection $sandbox
     $http.BaseAddress = $testOrigin
     $http.Timeout = [TimeSpan]::FromSeconds(60)
