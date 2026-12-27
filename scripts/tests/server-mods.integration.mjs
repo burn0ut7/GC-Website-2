@@ -94,6 +94,40 @@ async function compareZip(mod, path) {
   }
 }
 
+async function compareRanges(mod, folder) {
+  const path = `/server-mods/install/${mod.key}`;
+  const parts = await Promise.all(mod.files.map(file => readFile(child(folder, file.name))));
+  const expected = Buffer.concat(parts);
+  const total = expected.length;
+  const meta = mod.files.findIndex(file => file.name.toLowerCase() === 'meta');
+  const metaStart = parts.slice(0, meta).reduce((n, file) => n + file.length, 0);
+  const insideMeta = metaStart + Math.floor(parts[meta].length / 2);
+  // Split across physical files, inside rewritten metadata and at the final byte.
+  const ranges = [[0, 1], [1, insideMeta - 1], [insideMeta, total - insideMeta - 1], [total - 1, 1]];
+  const pieces = [];
+  for (const [offset, length] of ranges) {
+    const response = await fetch(path + '?' + (offset ? `offset=${offset}&` : '') + `length=${length}`);
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('content-range'), `bytes ${offset}-${offset + length - 1}/${total}`);
+    assert.equal(response.headers.get('content-length'), String(length));
+    assert.match(response.headers.get('content-type'), /^application\/octet-stream/);
+    const piece = Buffer.from(await response.arrayBuffer());
+    assert.equal(piece.length, length);
+    pieces.push(piece);
+  }
+  assert.ok(Buffer.concat(pieces).equals(expected), 'Bounded requests must reassemble the exact addon.');
+  const tail = await get(path + '?offset=' + insideMeta);
+  assert.equal(tail.headers.get('content-range'), null);
+  assert.ok(Buffer.from(await tail.arrayBuffer()).equals(expected.subarray(insideMeta)), 'Legacy offset changed.');
+  for (const query of ['length=0', 'length=-1', 'length=', 'length=1&length=2', 'offset=-1&length=1',
+    `offset=${total}&length=1`, `offset=1&length=${total}`, 'offset=1&length=9223372036854775807',
+    'offset=9223372036854775808&length=1']) {
+    const invalid = await fetch(path + '?' + query);
+    await invalid.body?.cancel();
+    assert.equal(invalid.status, 400, query);
+  }
+}
+
 const page = await (await get('/server-mods')).text();
 assert.doesNotMatch(page, /<h1\b|class="game-label"|webkitdirectory|id="folderFiles"/i);
 assert.match(page, /href="\/server-mods\/updater"[^>]*download="GC-Mod-Updater\.ps1"/);
@@ -172,6 +206,7 @@ try {
   assert.deepEqual(await readdir(addons), [mod.folder]);
   assert.deepEqual((await readdir(folder)).sort(), mod.files.map(file => file.name).sort());
   await compareZip(mod, folder);
+  await compareRanges(mod, folder);
   // A different prefix with the same Workshop ID must update in place.
   const renamed = 'MyCopy_' + mod.id;
   const local = child(addons, renamed);
@@ -204,7 +239,7 @@ try {
   await mkdir(folder);
   assert.equal((await scan()).status, 'conflict');
   assert.equal((await get('/server-mods/catalog')).headers.get('x-robots-tag'), 'noindex, nofollow');
-  console.log(`Verified ${mods.length} mods at ${downloadMbps} Mbps. Installed and updated ${mod.folder} (${size(mod)} bytes), matching the manual ZIP.`);
+  console.log(`Verified ${mods.length} mods at ${downloadMbps} Mbps. Installed and updated ${mod.folder} (${size(mod)} bytes), matching the ZIP and bounded downloads.`);
 } finally {
   assert.equal(dirname(sandbox), temp);
   assert.ok(basename(sandbox).startsWith('gc-mod-check-'));

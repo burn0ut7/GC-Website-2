@@ -42,8 +42,12 @@ versions changed. Reports cannot authorize writes. The initial filter shows
 missing mods. **All mods** works even without a scan.
 
 One bandwidth budget covers automatic installs and ZIPs in the IIS worker.
-Keep a single website worker per host. Up to eight transfers share the budget,
-with at most four from one IP. Per ten seconds the server accepts up to 256
+Keep a single website worker per host. Whole addons and manual downloads have
+eight slots, with at most four from one IP. The install route accepts an
+optional byte `length` with `offset` and returns HTTP 206 with the exact
+`Content-Range`. Segments of 4 through 64 MiB use a separate set of 24 slots
+with at most 12 per IP. Both groups share the same bandwidth and request
+limits. Per ten seconds the server accepts up to 256
 download attempts per IP and 768 overall, plus 12 catalog requests per IP
 and 64 overall. The site uses the connection address reported by IIS. Verify
 client addresses before introducing a reverse proxy. Excess requests receive

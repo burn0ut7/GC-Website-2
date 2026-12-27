@@ -9,9 +9,32 @@ internal sealed class ServerModBandwidth
 {
     private sealed class Attempts { public int Downloads; public int Metadata; }
     private readonly Dictionary<IPAddress, Attempts> attempts = new();
-    private readonly Dictionary<IPAddress, int> active = new();
+    private sealed class Slots(int perIp, int capacity)
+    {
+        private readonly Dictionary<IPAddress, int> active = new();
+        private int transfers;
+
+        // Enter and leave are both protected by the request budget lock.
+        public bool TryEnter(IPAddress address)
+        {
+            var count = active.GetValueOrDefault(address);
+            if (transfers >= capacity || count >= perIp) return false;
+            transfers++;
+            active[address] = count + 1;
+            return true;
+        }
+
+        public void Leave(IPAddress address)
+        {
+            transfers--;
+            if (--active[address] == 0) active.Remove(address);
+        }
+    }
+    // Short bounded slices cannot consume the slots for ZIPs and whole addons.
+    // All transfers still share one byte budget and the same attempt counters.
+    private readonly Slots downloads = new(4, 8);
+    private readonly Slots slices = new(12, 24);
     private Attempts total = new();
-    private int transfers;
     private long resetAt;
     private readonly SemaphoreSlim turn = new(1, 1);
     private readonly int busyMbps;
@@ -43,11 +66,12 @@ internal sealed class ServerModBandwidth
     }
 
     // Defer lookup and file access until the request has passed both guards.
-    internal IResult Limit(Func<IResult> payload) => new Request(this, payload, true);
-    internal IResult Metadata(Func<IResult> describe) => new Request(this, describe, false);
+    internal IResult Limit(Func<IResult> payload) => new Request(this, payload, downloads);
+    internal IResult Slice(Func<IResult> payload) => new Request(this, payload, slices);
+    internal IResult Metadata(Func<IResult> describe) => new Request(this, describe, null);
 
     // Return zero when admitted, otherwise the delay in seconds before retrying.
-    private int Enter(IPAddress address, bool download)
+    private int Enter(IPAddress address, Slots? slots)
     {
         lock (attempts)
         {
@@ -62,9 +86,9 @@ internal sealed class ServerModBandwidth
             // Check global capacity before inserting a new IP. At most 768 + 64
             // addresses fit in a window, and only active transfers outlive it.
             var wait = (int)((resetAt - now + 999) / 1000);
-            if (download ? total.Downloads >= 768 : total.Metadata >= 64) return wait;
+            if (slots is not null ? total.Downloads >= 768 : total.Metadata >= 64) return wait;
             if (!attempts.TryGetValue(address, out var client)) attempts.Add(address, client = new());
-            if (!download)
+            if (slots is null)
             {
                 if (client.Metadata >= 12) return wait;
                 client.Metadata++;
@@ -76,31 +100,18 @@ internal sealed class ServerModBandwidth
             if (client.Downloads >= 256) return wait;
             client.Downloads++;
             total.Downloads++;
-            var count = active.GetValueOrDefault(address);
-            if (transfers >= 8 || count >= 4) return 5;
-            transfers++;
-            active[address] = count + 1;
-            return 0;
+            return slots.TryEnter(address) ? 0 : 5;
         }
     }
 
-    private void Leave(IPAddress address)
-    {
-        lock (attempts)
-        {
-            transfers--;
-            if (--active[address] == 0) active.Remove(address);
-        }
-    }
-
-    private sealed class Request(ServerModBandwidth bandwidth, Func<IResult> create, bool download) : IResult
+    private sealed class Request(ServerModBandwidth bandwidth, Func<IResult> create, Slots? slots) : IResult
     {
         public async Task ExecuteAsync(HttpContext http)
         {
             // Use the connection peer supplied by IIS, never a client-provided header.
             var address = http.Connection.RemoteIpAddress ?? IPAddress.None;
             if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-            var retry = bandwidth.Enter(address, download);
+            var retry = bandwidth.Enter(address, slots);
             if (retry > 0)
             {
                 http.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -108,7 +119,7 @@ internal sealed class ServerModBandwidth
                     statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
                 return;
             }
-            if (!download)
+            if (slots is null)
             {
                 await create().ExecuteAsync(http);
                 return;
@@ -129,7 +140,7 @@ internal sealed class ServerModBandwidth
             finally
             {
                 http.Response.Body = original;
-                bandwidth.Leave(address);
+                lock (bandwidth.attempts) slots.Leave(address);
             }
         }
     }
@@ -145,7 +156,7 @@ internal sealed class ServerModBandwidth
             // change on their next chunk without reconnecting.
             var rate = DownloadMbps;
             var bytesPerSecond = rate * 125_000;
-            var bytes = Math.Min(remaining, Math.Min(64 * 1024, bytesPerSecond / 32));
+            var bytes = Math.Min(remaining, Math.Min(256 * 1024, bytesPerSecond / 32));
             var now = Stopwatch.GetTimestamp();
             // Accommodate up to 20 ms of Windows timer jitter. Start from zero
             // credit after an idle period or rate change.

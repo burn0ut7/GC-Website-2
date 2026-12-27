@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Globalization;
 using System.IO.Compression;
 
 namespace GC.Web;
@@ -5,6 +7,7 @@ namespace GC.Web;
 internal static class ServerModDownloads
 {
     private const string Route = "/server-mods";
+    private const int CopyBufferSize = 256 * 1024;
 
     internal static void Map(WebApplication app)
     {
@@ -38,46 +41,77 @@ internal static class ServerModDownloads
                 {
                     var entry = zip.CreateEntry($"{mod.Folder}/{file.Name}", CompressionLevel.NoCompression);
                     await using var target = await entry.OpenAsync(ct);
-                    await Copy(file, target, 0, ct);
+                    await Copy(file, target, 0, file.Size, ct);
                 }
                 if (catalog.Find(key) is null) http.Abort();
             }, "application/zip", mod.Folder + ".zip");
         }));
 
-        // One request per addon. The catalog gives exact file boundaries, so neither side
-        // needs to stage a multi-GB archive. Reconnects can continue at the last byte written.
-        group.MapGet("/install/{key}", (string key, HttpContext http) => bandwidth.Limit(() =>
+        // Offsets address the concatenated catalog files, including rewritten metadata.
+        // A length requests a bounded segment. Existing offset-only clients get the tail.
+        group.MapGet("/install/{key}", (string key, HttpContext http) =>
         {
-            var skip = 0L;
-            if (http.Request.Query.TryGetValue("offset", out var offset) &&
-                !long.TryParse(offset.ToString(), System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out skip)) return Results.BadRequest();
-            if (catalog.Find(key) is not {} mod) return Results.NotFound();
-            var total = mod.Files.Sum(file => file.Size);
-            if (skip >= total) return Results.BadRequest();
-            return Results.Stream(async output =>
+            var query = http.Request.Query;
+            var length = 0L;
+            var bounded = query.TryGetValue("length", out var count);
+            var validLength = bounded && ParseBytes(count.ToString(), out length) && length > 0;
+            // Only short, explicitly bounded transfers qualify for extra slots.
+            return length is >= (4 << 20) and <= (64 << 20) && validLength
+                ? bandwidth.Slice(Download) : bandwidth.Limit(Download);
+
+            IResult Download()
             {
-                http.Response.ContentLength = total - skip;
-                foreach (var file in mod.Files)
+                var offset = 0L;
+                if (query.TryGetValue("offset", out var start) && !ParseBytes(start.ToString(), out offset))
+                    return Results.BadRequest();
+                if (bounded && !validLength) return Results.BadRequest();
+                if (catalog.Find(key) is not {} mod) return Results.NotFound();
+                var total = mod.Files.Sum(file => file.Size);
+                if (offset >= total || length > total - offset) return Results.BadRequest();
+                if (!bounded) length = total - offset;
+                return Results.Stream(async output =>
                 {
-                    if (skip >= file.Size) { skip -= file.Size; continue; }
-                    if (file == mod.Files[^1] && catalog.Find(key) is null)
+                    if (bounded)
                     {
-                        http.Abort();
-                        return;
+                        http.Response.StatusCode = StatusCodes.Status206PartialContent;
+                        http.Response.Headers.ContentRange = FormattableString.Invariant($"bytes {offset}-{offset + length - 1}/{total}");
                     }
-                    await Copy(file, output, skip, http.RequestAborted);
-                    skip = 0;
-                }
-            }, "application/octet-stream");
-        }));
+                    http.Response.ContentLength = length;
+                    var skip = offset;
+                    var remaining = length;
+                    foreach (var file in mod.Files)
+                    {
+                        if (skip >= file.Size) { skip -= file.Size; continue; }
+                        var take = Math.Min(remaining, file.Size - skip);
+                        await Copy(file, output, skip, take, http.RequestAborted, take == remaining ? Verify : null);
+                        remaining -= take;
+                        if (remaining == 0) break;
+                        skip = 0;
+                    }
+
+                    // A range may end inside a multi-GB file. Revalidate the key before
+                    // releasing the last bytes, even when the response spans only one file.
+                    void Verify()
+                    {
+                        if (catalog.Find(key) is not null) return;
+                        http.Abort();
+                        throw new IOException("Server addon changed during download.");
+                    }
+                }, "application/octet-stream");
+            }
+        });
     }
 
-    private static async Task Copy(ServerModCatalog.Part part, Stream output, long skip, CancellationToken ct)
+    private static bool ParseBytes(string value, out long bytes) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out bytes) && !value.Contains('\0');
+
+    private static async Task Copy(ServerModCatalog.Part part, Stream output, long skip, long count,
+        CancellationToken ct, Action? verify = null)
     {
         if (part.Content is {} data)
         {
-            await output.WriteAsync(data.AsMemory((int)skip), ct);
+            verify?.Invoke();
+            await output.WriteAsync(data.AsMemory((int)skip, (int)count), ct);
             return;
         }
 
@@ -88,10 +122,21 @@ internal static class ServerModDownloads
             || File.GetLastWriteTimeUtc(path) != part.Source.LastWriteTimeUtc)
             throw new IOException("Server addon changed during download.");
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (input.Length != part.Size) throw new IOException("Server addon size changed.");
         input.Position = skip;
-        await input.CopyToAsync(output, 64 * 1024, ct);
-        if (input.Position != part.Size) throw new IOException("Incomplete server addon.");
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try
+        {
+            while (count > 0)
+            {
+                var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(count, CopyBufferSize)), ct);
+                if (read == 0) throw new IOException("Incomplete server addon.");
+                count -= read;
+                if (count == 0) verify?.Invoke();
+                await output.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 }

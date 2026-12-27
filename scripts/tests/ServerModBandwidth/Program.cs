@@ -68,6 +68,12 @@ try
     ServerModDownloads.Map(app);
     app.MapGet("/transition", () => changing.Limit(() => Results.Stream(async output => await output.WriteAsync(transitionData))));
     app.MapGet("/file", () => bandwidth.Limit(() => Results.File(file, enableRangeProcessing: true)));
+    app.MapGet("/slice", () => bandwidth.Slice(() => Results.Stream(output => output.WriteAsync(data).AsTask())));
+    app.MapGet("/hold-slice", (HttpContext http) => defaults.Slice(() => Results.Stream(async output =>
+    {
+        await output.WriteAsync(data, http.RequestAborted);
+        await Task.Delay(Timeout.Infinite, http.RequestAborted);
+    })));
     app.MapGet("/zip", () => bandwidth.Limit(() => Results.Stream(async output =>
     {
         await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null);
@@ -116,7 +122,7 @@ try
     await CheckBudget(true, 256, 768);
     await CheckBudget(false, 12, 64);
     var reset = Task.Delay(10_050);
-    foreach (var path in new[] { "/catalog", "/0/invalid", "/install/invalid?offset=bad", "/updater" })
+    foreach (var path in new[] { "/catalog", "/0/invalid", "/install/invalid?offset=bad", "/install/invalid?length=8388608", "/updater" })
     {
         using var denied = await client.GetAsync("/server-mods" + path);
         Check((int)denied.StatusCode == 429 && denied.Headers.RetryAfter?.Delta > TimeSpan.Zero,
@@ -125,12 +131,12 @@ try
     var clock = Stopwatch.StartNew();
     using var range = new HttpRequestMessage(HttpMethod.Get, "/file");
     range.Headers.Range = new RangeHeaderValue(100_000, 399_999);
-    var raw = client.GetByteArrayAsync("/file");
+    var raw = client.GetByteArrayAsync("/slice");
     var partial = client.SendAsync(range);
     var archive = client.GetByteArrayAsync("/zip");
     await Task.WhenAll(raw, partial, archive);
     var seconds = clock.Elapsed.TotalSeconds;
-    Check((await raw).SequenceEqual(data), "Physical file mismatch.");
+    Check((await raw).SequenceEqual(data), "Slice mismatch.");
     using var response = await partial;
     Check(response.StatusCode == HttpStatusCode.PartialContent &&
         (await response.Content.ReadAsByteArrayAsync()).SequenceEqual(data.Skip(100_000)), "Range mismatch.");
@@ -159,6 +165,17 @@ try
         Check(actual > limit * .6 && actual < limit * 1.05, $"Expected a shared {limit} Mbps cap, got {actual:N2} Mbps.");
         Console.WriteLine($"Eight multi-entry ZIPs shared {actual:N2} Mbps with {players} players (cap {limit} Mbps).");
     }
+
+    var slices = await Task.WhenAll(Enumerable.Range(0, 24).Select(i =>
+        client.GetAsync("/hold-slice?peer=" + (i / 12 + 1), HttpCompletionOption.ResponseHeadersRead)));
+    Check(slices.All(s => s.IsSuccessStatusCode), "Expected 12 slices per address.");
+    using var overflow = await client.GetAsync("/hold-slice?peer=3", HttpCompletionOption.ResponseHeadersRead);
+    Check((int)overflow.StatusCode == 429, "Too many slices across addresses.");
+    foreach (var slice in slices.Skip(12)) slice.Dispose();
+    await Task.Delay(200);
+    using var overIp = await client.GetAsync("/hold-slice", HttpCompletionOption.ResponseHeadersRead);
+    Check((int)overIp.StatusCode == 429, "A thirteenth slice from one address should wait.");
+    foreach (var slice in slices.Take(12)) slice.Dispose();
 
     // Switch while a single large response write is in progress. A per-request
     // or per-write snapshot would send the entire 800 KB in about 200 ms.
