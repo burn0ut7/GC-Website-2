@@ -1,6 +1,7 @@
 // node scripts/tests/server-mods.integration.mjs http://127.0.0.1:5000
 // Uses a disposable directory, never the player's Reforger profile.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -130,8 +131,10 @@ async function compareRanges(mod, folder) {
 
 const page = await (await get('/server-mods')).text();
 assert.doesNotMatch(page, /<h1\b|class="game-label"|webkitdirectory|id="folderFiles"/i);
-assert.match(page, /href="\/server-mods\/updater"[^>]*download="GC-Mod-Updater\.ps1"/);
-assert.match(page, /Run with PowerShell/i);
+assert.match(page, /href="\/server-mods\/updater\.cmd"[^>]*download="GC-Mod-Updater\.cmd"/);
+assert.match(page, /double-click <strong>GC-Mod-Updater\.cmd/i);
+assert.match(page, /scripts\/GC-Mod-Launcher\.cmd"/);
+assert.doesNotMatch(page, /Run with PowerShell/i);
 assert.match(page, /press <strong>Enter<\/strong> again to install all missing mods and updates/i);
 assert.match(page, /<details id="browserInstall" hidden>/);
 assert.match(page, /<details id="manual">/);
@@ -145,6 +148,11 @@ const updater = await get('/server-mods/updater');
 assert.match(updater.headers.get('content-disposition'), /attachment;.*GC-Mod-Updater\.ps1/i);
 const script = await readFile(new URL('../GC-Mod-Updater.ps1', import.meta.url), 'utf8');
 assert.ok((await updater.text()).replaceAll('\r\n','\n') === script.replaceAll('\r\n','\n'), 'Stale Windows updater');
+const command = await get('/server-mods/updater.cmd');
+assert.match(command.headers.get('content-disposition'), /attachment;.*GC-Mod-Updater\.cmd/i);
+const header = await readFile(new URL('../GC-Mod-Launcher.cmd', import.meta.url), 'utf8');
+assert.doesNotMatch(header, /Set-ExecutionPolicy|\s-ExecutionPolicy|Unblock-File|Invoke-WebRequest|RunAs/i);
+assert.equal(await command.text(), (header.trimEnd() + '\n' + script).replace(/\r?\n/g, '\r\n'));
 for (const asset of ['server-mods.css', 'server-mods.mjs', 'server-mod-install.mjs', 'server-mod-report.mjs']) {
   if (asset.startsWith('server-mods.')) assert.ok(page.includes('/' + asset), asset);
   const response = await get('/' + asset);
@@ -167,6 +175,22 @@ assert.deepEqual(report.filter(row => row.status === 'missing'), [{mod, status:'
 const temp = resolve(tmpdir());
 const sandbox = await mkdtemp(join(temp, 'gc-mod-check-'));
 try {
+  if (process.platform === 'win32') {
+    // Exercise the actual launcher with local test code and no access to player settings.
+    const name = 'GC-Mod-Updater (1) & test!.cmd';
+    const fixture = header.trimEnd() + '\n' + [
+      "if ((Get-ExecutionPolicy -Scope Process) -ne 'Restricted') { exit 2 }",
+      "if ((Read-Host 'Press Enter') -ne '') { exit 3 }",
+      "Write-Host 'Launcher passed'"
+    ].join('\n');
+    await writeFile(join(sandbox, name), fixture.replace(/\r?\n/g, '\r\n'));
+    const result = spawnSync(process.env.ComSpec, ['/d', '/s', '/c', '""' + name + '""'], {
+      cwd: sandbox, windowsVerbatimArguments: true, timeout: 15000, encoding: 'utf8',
+      input: '\r\n', env: {...process.env, PSExecutionPolicyPreference:'Restricted'}
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, /Launcher passed/);
+  }
   const addons = join(sandbox, 'addons');
   await mkdir(addons);
   const root = directory(addons);

@@ -21,8 +21,13 @@ report and download individual ZIPs without opening an upload dialog.
 Manual ZIPs stream without compression. Automatic installs stream the addon
 files directly into place and leave no archive to unpack.
 
-The [Windows updater](../scripts/GC-Mod-Updater.ps1) is a standalone MIT-licensed
-PowerShell script. The website serves the same source file at
+The default Windows download at `/server-mods/updater.cmd` combines the
+[Command Prompt launcher](../scripts/GC-Mod-Launcher.cmd) and the
+[MIT-licensed updater](../scripts/GC-Mod-Updater.ps1) in one readable file.
+Double-clicking it starts Windows PowerShell without changing execution
+policy, requesting elevation or fetching any additional code. The launcher
+exits if Group Policy manages PowerShell execution. Browser installation and
+manual ZIPs remain available. The standalone PowerShell script is still at
 `/server-mods/updater`. It checks the last confirmed path in
 `%LOCALAPPDATA%\GlobalConflicts\ModUpdater\addons.txt`, then recent Reforger
 client startup logs, redirected Documents and standard game folders. The

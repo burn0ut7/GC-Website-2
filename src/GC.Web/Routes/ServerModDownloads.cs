@@ -26,8 +26,15 @@ internal static class ServerModDownloads
         group.MapGet("", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "server-mods.html"), "text/html"));
         group.MapGet("/catalog", () => bandwidth.Metadata(() => catalog.List() is {} mods
             ? Results.Ok(new { bandwidth.DownloadMbps, mods }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)));
+        var scripts = Path.Combine(AppContext.BaseDirectory, "scripts");
+        var updater = Path.Combine(scripts, "GC-Mod-Updater.ps1");
+        var windows = new Lazy<byte[]>(() => System.Text.Encoding.UTF8.GetBytes(
+            (File.ReadAllText(Path.Combine(scripts, "GC-Mod-Launcher.cmd")).TrimEnd() + "\n" +
+             File.ReadAllText(updater)).ReplaceLineEndings("\r\n")));
+        group.MapGet("/updater.cmd", () => bandwidth.Limit(() => Results.File(
+            windows.Value, "application/octet-stream", "GC-Mod-Updater.cmd")));
         group.MapGet("/updater", () => bandwidth.Limit(() => Results.File(
-            Path.Combine(AppContext.BaseDirectory, "scripts", "GC-Mod-Updater.ps1"),
+            updater,
             "application/octet-stream", "GC-Mod-Updater.ps1")));
 
         group.MapGet("/0/{key}", (string key, HttpContext http) => bandwidth.Limit(() =>
