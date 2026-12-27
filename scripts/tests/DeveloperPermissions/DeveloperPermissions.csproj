@@ -5,6 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../src/GC.Web/Routes/DeveloperPermissions.cs" Link="DeveloperPermissions.cs" />
+    <ProjectReference Include="../../../GC.Web.csproj" />
   </ItemGroup>
 </Project>

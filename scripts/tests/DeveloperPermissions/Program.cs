@@ -17,16 +17,47 @@ foreach (var method in new[] { "GET", "POST", "POST", "GET" })
 }
 if (api.Writes != 1) throw new Exception("Expected one channel edit");
 Console.WriteLine("Channel-only role mentions, preserved overrides, readback and idempotence passed.");
+using var server=new Fake();
+foreach (var method in new[]{"GET","POST","POST","GET"})
+{
+    var context=new DefaultHttpContext();
+    context.Request.Method=method;
+    context.Request.QueryString=new QueryString("?scope=mentions");
+    var result=(IValueHttpResult)await DeveloperPermissions.Run(context,config,server,default);
+    var state=JsonSerializer.SerializeToElement(result.Value);
+    if (state.GetProperty("verified").GetBoolean()!=server.Patched ||
+        state.GetProperty("channelsChecked").GetInt32()!=4 ||
+        !state.GetProperty("otherPermissionsPreserved").GetBoolean()) throw new Exception(state.ToString());
+}
+if (!server.Patched || !server.Category || server.Writes!=1) throw new Exception("Missing mention edits");
+Console.WriteLine("Server mentions, inherited permissions, category sync, independent denies and repeat checks passed.");
 
 sealed class Fake : HttpMessageHandler, IHttpClientFactory
 {
     public const string Guild = "635885194288562206";
     public int Writes;
+    public bool Patched,Category;
     const int Mention = 1 << 17;
     public HttpClient CreateClient(string name) => new(this,false) { BaseAddress=new Uri("https://example.invalid/") };
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var path = request.RequestUri!.AbsolutePath;
+        if (request.Method==HttpMethod.Patch && path=="/guilds/"+Guild+"/roles/2")
+        {
+            var body=await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (Patched || body.GetProperty("permissions").GetString()!=(268435456|Mention).ToString())
+                throw new Exception("Unexpected role change");
+            Patched=true;
+            return new(System.Net.HttpStatusCode.OK);
+        }
+        if (request.Method==HttpMethod.Put && path=="/channels/5/permissions/2")
+        {
+            var body=await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (!Patched || Category || body.GetProperty("allow").GetString()!=Mention.ToString() ||
+                body.GetProperty("deny").GetString()!="0") throw new Exception("Unexpected category change");
+            Category=true;
+            return new(System.Net.HttpStatusCode.NoContent);
+        }
         if (request.Method == HttpMethod.Put && path == "/channels/3/permissions/2")
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
@@ -40,13 +71,17 @@ sealed class Fake : HttpMessageHandler, IHttpClientFactory
         var room = new { id="3", name="announcements", type=5, permission_overwrites=new[] {
             new { id="2", type=0, allow=(4096 | (Writes==0 ? 0 : Mention)).ToString(),
                 deny=(8192 | (Writes==0 ? Mention : 0)).ToString() } } };
+        object Synced(string id,int type)=>new {id,type,name="test",permission_overwrites=new[]{
+            new {id=Guild,type=0,allow="0",deny=Mention.ToString()},
+            new {id="2",type=0,allow=Category?Mention.ToString():"0",deny="0"}}};
         object data = path switch {
             "/guilds/"+Guild+"/roles" => new[] {
                 new { id=Guild, name="@everyone", position=0, permissions="3072", managed=false },
-                new { id="2", name="Developer", position=1, permissions="268435456", managed=false } },
+                new { id="2", name="Developer", position=1, permissions=(268435456|(Patched?Mention:0)).ToString(), managed=false } },
             "/users/@me" => new { id="4" },
             "/guilds/"+Guild+"/members/4" => new { roles=Array.Empty<string>() },
-            "/guilds/"+Guild+"/channels" => new[] {room},
+            "/guilds/"+Guild+"/channels" => new object[] {room,Synced("6",0),Synced("5",4),
+                new {id="7",name="inherited",type=2,permission_overwrites=Array.Empty<object>()}},
             "/channels/3" => room,
             _ => throw new Exception(path)
         };
