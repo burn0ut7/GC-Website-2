@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/navigation.css">
   <link rel="stylesheet" href="/server-mods.css">
-  <script type="module" src="/server-mods.mjs"></script>
+  <script type="module" src="/server-mods.mjs?v=sources"></script>
 </head>
 <body class="field">
   <header class="quiet-header"></header>
@@ -27,7 +27,7 @@
         <li>
           <div>
             <h2>Run the Windows updater</h2>
-            <p>In Downloads, double-click <strong>GC-Mod-Updater.cmd</strong>. It uses Windows PowerShell without changing your settings or asking for admin access.</p>
+            <p>In Downloads, double-click <strong>GC-Mod-Updater.cmd</strong>.</p>
             <p>Versions are checked on your PC. If Windows blocks the updater, use the browser or manual options below.</p>
           </div>
           <div class="actions">
@@ -35,8 +35,9 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
               Download updater
             </a>
-            <a class="source" href="https://github.com/burn0ut7/GC-Website-2/blob/main/scripts/GC-Mod-Launcher.cmd" target="_blank" rel="noopener">Launcher source</a>
-            <a class="source" href="https://github.com/burn0ut7/GC-Website-2/blob/main/scripts/GC-Mod-Updater.ps1" target="_blank" rel="noopener">Updater source</a>
+            <a id="updaterSources" class="source" href="https://github.com/burn0ut7/GC-Website-2/blob/main/scripts/GC-Mod-Updater.ps1"
+               data-launcher="https://github.com/burn0ut7/GC-Website-2/blob/main/scripts/GC-Mod-Launcher.cmd"
+               target="_blank" rel="noopener" title="Open the updater and launcher on GitHub in two tabs">Updater sources</a>
           </div>
         </li>
         <li>

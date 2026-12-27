@@ -2,6 +2,10 @@ import {addonsFolder, installMod, modSize, scanMods} from './server-mod-install.
 import {reportRows} from './server-mod-report.mjs';
 
 const byId = id => document.getElementById(id);
+// Leave the updater as a normal link even if the browser blocks the extra tab.
+byId('updaterSources').addEventListener('click', event => {
+  window.open(event.currentTarget.dataset.launcher, '_blank', 'noopener');
+});
 const choose = byId('choose'), change = byId('change'), update = byId('update'), stop = byId('stop');
 const search = byId('search'), summary = byId('summary'), notice = byId('notice');
 const folderStatus = byId('folderStatus');
