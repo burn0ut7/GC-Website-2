@@ -6,6 +6,10 @@ This repository owns the website and its offline map extractor. Website source, 
 
 Do not link source files from sibling projects or bundle MCP into the website. Optional developer tools may be used through an explicitly defined API; they are not application dependencies. Existing API data contracts are allowed.
 
+# Website launch on the game host
+
+The operator reported that Arma Reforger was already running when the website launch stalled during managed PostgreSQL setup. The operator resolved the issue, and the cause remains unconfirmed. If this recurs, check whether the game server is running and review `data/postgres.log` and `data/postgres-diagnostic.log` before retrying. Keep the game server running unless the operator has authorized an interruption.
+
 # Website release verification
 
 The production website at https://new.globalconflicts.net is the acceptance environment for website changes. Test the affected behavior locally, then commit and push the verified changes to GitHub. Confirm GitHub published the package. Deploy each published website update to production and verify it without asking the operator to choose the timing. Check that production serves the intended Git SHA at /api/health, reports database readiness at /api/ready, and that the affected feature works on the live site.
