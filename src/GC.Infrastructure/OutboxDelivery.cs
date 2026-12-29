@@ -123,9 +123,10 @@ public static class OutboxDelivery
         return int.TryParse(name.AsSpan(name.LastIndexOf('-')+1),out var value) ? value : int.MaxValue;
     }
 
-    // Restrict diagnostics to decoder code locations. Exception text may contain player data.
+    // Use contract rule names or code locations only. Exception text may contain player data.
     internal static string TelemetryFailureCode(Exception error)
     {
+        if (TelemetryContract.FailureRule(error) is { } rule) return "decoder_rule_" + rule;
         var frames=new System.Diagnostics.StackTrace(error).GetFrames()
             .Where(frame=>frame.GetMethod()?.DeclaringType?.Assembly==typeof(LobbyBatch).Assembly)
             .Take(5)

@@ -205,4 +205,4 @@ Development environment for local integration tests.
 
 ## Shared game data contract
 
-NuGet restores the pinned `Lobby2.Contracts` 1.1.6 package from `src/packages`. It contains the shared wire types and validators used by the website and worker. Its source revision is `c38900fbdb31266de752c0498d652d97ce6bca19` and its SHA-256 is `fd187f74f8420b2f8c0b7f2de41cd3be86893d650be9cefb0dd9ce39606bbac0`. Update the package and lock files together when changing the contract.
+NuGet restores the pinned `Lobby2.Contracts` 1.1.7 package from `src/packages`. It contains the shared wire types and validators used by the website and worker. Its source revision is `dd52d0d039ddaa051b0bf45e7736e5896fb72099` and its SHA-256 is `ba6a1edaa8834a8cbe8cce081e1260de10878e6bfeb19e84a1dfb3d9fc759882`. Update the package and lock files together when changing the contract.
