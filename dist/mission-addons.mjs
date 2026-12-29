@@ -1,5 +1,9 @@
 // Workshop IDs also identify core entries while mission metadata is still loading.
 const coreModNames = new Map([
+  ['6B8E05204D634FA9', 'Global Conflicts'],
+  ['6A1AF6DD9938A580', 'ACE Medical AI Dev'],
+  ['6A6B47EE931B1A21', 'ACE Wirecutters Dev'],
+  ['647C19ACB69E7915', 'Voice Volume Slider Dev'],
   ['65AD7BE594439A52', 'ACE All in One Dev'],
   ['65AD7C139EB4C1A1', 'ACE Backblast Dev'],
   ['68F77A54920B80AF', 'ACE Ballistics Dev'],

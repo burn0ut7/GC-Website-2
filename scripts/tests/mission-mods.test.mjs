@@ -33,6 +33,16 @@ async function show(pack, repository = 'Global-Conflicts-ArmA/gc-reforger-missio
   return {links:elements.requiredMods.rows.map(row=>row.link), status:elements.modsStatus.textContent, size:elements.modpackSize.size};
 }
 
+test('shared and server-configured mods are hidden without changing the total',async()=>{
+  const size={bytes:3000000000,complete:true};
+  const mods=[{id,name:'Terrain'},{id:core,name:'Core'},{id:'DDDDDDDDDDDDDDDD',name:'Server utility'}];
+  const result=await show({complete:true,size,mods,missionSpecificIds:[id],coreVerified:true});
+  assert.deepEqual(result.links.map(link=>link.name),['Terrain']);
+  assert.equal(result.size,size);
+  for(const id of ['6A1AF6DD9938A580','6A6B47EE931B1A21','647C19ACB69E7915'])
+    assert.equal(isMissionSpecificMod({id,name:'Renamed'}),false);
+});
+
 test('partial responses show only returned Workshop entries and retain the lower bound', async()=>{
   const size = {bytes:21800000000,complete:false};
   const result = await show({complete:false,size,mods:[{id:core,name:'Core'},{id:'ABCDEF1234567890',name:'Weapons'}]});

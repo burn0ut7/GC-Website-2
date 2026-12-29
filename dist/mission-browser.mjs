@@ -1,7 +1,9 @@
+import {isMissionSpecificMod} from './mission-addons.mjs?v=mod-api-2';
+
 const normalize=value=>(value ?? '').trim().toLowerCase();
 const collator=new Intl.Collator(undefined,{sensitivity:'base'});
 const sortFields={name:'displayName',type:'type',map:'map',author:'author',players:'maxPlayers',plays:'playCount',
-  duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',modpack:'modpackSize'};
+  duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',modpack:'modpackSize',extra:'beyondCore'};
 const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
 
@@ -22,12 +24,18 @@ function comparePlayerCount(a,b,players,mode) {
 }
 
 export function createMissionBrowser({missions,modNames},installation=new Map(),serverNames=[]) {
+  const options=new Set();
+  function visibleMods(mission){
+    const p=installation.get(mission.id);
+    const names=p?.mods ? p.mods.map(i=>serverNames[i]) : mission.mods.map(i=>modNames[i]);
+    const visible=names.filter(name=>name && (p?.beyondCore || isMissionSpecificMod({name})));
+    for(const name of visible)options.add(name);
+    return new Set(visible.map(normalize));
+  }
   const rows=missions.map(mission=>({
     mission,name:normalize(mission.displayName),map:normalize(mission.map),author:normalize(mission.author),
     tags:new Set(mission.tags.map(normalize)),
-    mods:new Set([...mission.mods.map(i=>modNames[i]),
-      ...(installation.get(mission.id)?.mods ?? []).map(i=>serverNames[i]),
-      ...(installation.get(mission.id)?.missingAddons ?? [])].map(normalize)),
+    mods:visibleMods(mission),
     missing:new Set((installation.get(mission.id)?.missingAddons ?? []).map(normalize))
   }));
 
@@ -51,6 +59,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
     const value=order.sort==='players'?maxPlayers:order.sort==='modpack'?m=>m.modpackSize?.bytes:
+      order.sort==='extra'?m=>installation.get(m.id)?.beyondCore?.bytes:
       order.sort==='added'?m=>m.catalogSince?Date.parse(m.catalogSince):null:m=>m[sortField];
     if(sortField)matches.sort((a,b)=>{
       const x=value(a),y=value(b);
@@ -67,7 +76,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     map:missions.map(mission=>mission.map),
     author:missions.map(mission=>mission.author),
     label:missions.flatMap(mission=>mission.tags),
-    mod:[...modNames,...serverNames,...Array.from(installation.values()).flatMap(p=>p.missingAddons ?? [])]
+    mod:[...options]
   }};
 }
 

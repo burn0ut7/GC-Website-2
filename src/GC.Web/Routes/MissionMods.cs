@@ -15,6 +15,26 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     private volatile Snapshot snapshot = new([], []);
     internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
 
+    private const string CorePackId = "6B8E05204D634FA9";
+    private volatile HashSet<string> configured = [];
+    private sealed record WorkshopCore(HashSet<string> Ids, bool Complete);
+    private volatile WorkshopCore workshopCore = new([], false);
+    internal sealed record Download(int Count, long? Bytes);
+    internal static Download? Estimate(Mod[]? mods) => mods == null ? null :
+        new(mods.Length, mods.All(m=>m.Bytes.HasValue) ? mods.Sum(m=>m.Bytes) : null);
+
+    internal sealed record Baseline(HashSet<string> Core, bool Complete, HashSet<string> Configured)
+    {
+        internal bool Specific(Mod m) => !Configured.Contains(m.Id) && !Core.Contains(m.Id);
+        // Configured mods can still require a download for players with only the Workshop pack.
+        internal Download? BeyondCore(Mod[]? mods) => !Complete ? null :
+            Estimate(mods?.Where(m=>!Core.Contains(m.Id)).ToArray());
+    }
+    internal Baseline Shared
+    {
+        get { var core=workshopCore; return new(core.Ids,core.Complete,configured); }
+    }
+
     internal Mod[]? VerifiedDependencies(Guid mission) =>
         snapshot.Packs.TryGetValue(mission, out var pack) && pack.Verified && pack.Complete ? pack.Mods : null;
 
@@ -28,10 +48,13 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         {
             try
             {
+                await using (var query = db.CreateCommand("SELECT launch_mods FROM gc.game_host_status WHERE checked_at>now()-interval '2 minutes'"))
+                    if (await query.ExecuteScalarAsync(stoppingToken) is string json)
+                        configured = JsonSerializer.Deserialize<Dictionary<string,string>>(json)?.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
                 var nextRevision = await MissionCatalog.BrowseRevision(db, stoppingToken);
                 if (nextRevision == revision && DateTimeOffset.UtcNow < refreshAt) continue;
                 var packs = await Packs(db, null, stoppingToken);
-                var retry = packs.Values.Any(pack => pack.Verified && !pack.Complete);
+                var retry = !workshopCore.Complete || packs.Values.Any(pack => pack.Verified && !pack.Complete);
                 snapshot = new(packs, packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
                 revision = nextRevision;
                 refreshAt = DateTimeOffset.UtcNow.AddMinutes(retry ? 5 : 10);
@@ -50,7 +73,12 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
         var packs = await Packs(db, [mission], ct);
-        return packs.TryGetValue(mission, out var pack) ? Results.Ok(pack) : Results.NotFound();
+        if (!packs.TryGetValue(mission, out var pack)) return Results.NotFound();
+        var shared = Shared;
+        return Results.Ok(new { pack.Mods, pack.Complete, pack.Size, pack.Verified,
+            missionSpecificIds=pack.Mods.Where(shared.Specific).Select(m=>m.Id).ToArray(),
+            coreVerified=shared.Complete,
+            beyondCore=shared.BeyondCore(pack.Complete ? pack.Mods : null) });
     }
 
     internal sealed record LaunchMenu(bool Standard, string[] Roots, string[] Locked, ModChoice[] Mods,
@@ -150,6 +178,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var releases = new Dictionary<string, Release>();
         var pending = inputs.Values.SelectMany(input => input.Roots).Where(ValidId)
             .Select(id => id.ToUpperInvariant()).ToHashSet();
+        if (missions == null) pending.Add(CorePackId);
         pending.ExceptWith(Vanilla);
         while (pending.Count > 0)
         {
@@ -165,7 +194,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             pending.ExceptWith(Vanilla);
         }
 
-        foreach (var (mission, input) in inputs)
+        Pack BuildPack((string[] Roots, Dictionary<string,string> Labels) input)
         {
             var mods = new Dictionary<string,Mod>();
             var visited = new HashSet<string>();
@@ -188,7 +217,13 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             }
             var sizeComplete = complete && mods.Values.All(mod => mod.Bytes.HasValue);
             long? bytes = sizeComplete || mods.Values.Any(mod => mod.Bytes.HasValue) ? mods.Values.Sum(mod => mod.Bytes) : null;
-            packs.Add(mission, new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete)));
+            return new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete));
+        }
+        foreach (var (mission, input) in inputs) packs.Add(mission, BuildPack(input));
+        if (missions == null)
+        {
+            var core = BuildPack(([CorePackId], new()));
+            workshopCore = new(core.Mods.Select(m=>m.Id).ToHashSet(), core.Complete);
         }
         return packs;
     }

@@ -21,12 +21,16 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
             if (!names.TryGetValue(mod.Name,out var index)) names.Add(mod.Name,index=names.Count);
             return index;
         }
+        var shared=mods.Shared;
         var missions=snapshot.Missions.Select(m=>{
             var dependencies=mods.VerifiedDependencies(m.CatalogId);
+            var missing=dependencies?.Where(mod=>!snapshot.Addons.Contains(mod.Id)).ToArray();
             return new {
                 id=m.CatalogId, m.Installed, m.AddedAt, m.ReturnedAt, m.IdentityChanged,
-                mods=dependencies?.Select(Index).ToArray(),
-                missingAddons=dependencies?.Where(mod=>!snapshot.Addons.Contains(mod.Id)).Select(mod=>mod.Name).ToArray()
+                mods=dependencies?.Where(shared.Specific).Select(Index).ToArray(),
+                beyondCore=shared.BeyondCore(dependencies),
+                missingSize=MissionMods.Estimate(missing),
+                missingAddons=missing?.Select(mod=>mod.Name).ToArray()
             };
         }).ToArray();
         return new {

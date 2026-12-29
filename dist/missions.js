@@ -2,7 +2,7 @@ import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission} from
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=9';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=10';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -77,14 +77,14 @@ async function refreshInstallations(){
   if(p.addedAt)info.push('First observed '+new Date(p.addedAt).toLocaleDateString());
   if(p.returnedAt)info.push('Returned '+new Date(p.returnedAt).toLocaleDateString());
   if(p.identityChanged)info.push('Check changed scenario ID');
-  if(p.missingAddons?.length)info.push('Missing add-ons — '+p.missingAddons.join(', '));
+  if(p.missingAddons?.length)info.push('Server missing '+p.missingAddons.length+(p.missingAddons.length===1?' add-on':' add-ons')+' ('+downloadSize(p.missingSize)+') — '+p.missingAddons.join(', '));
   else if(p.missingAddons)info.push('All listed add-ons present');
   else info.push('Add-on coverage unverified');
   note.classList.toggle('warning',!p.installed || p.identityChanged || !!p.missingAddons?.length);
   note.textContent=info.join(' · ');
 }
 const catalogOrder=GCTables.controls($('catalogTable'),{
-  keys:['name','type','map','author','players','duration','last','plays','modpack'],
+  keys:['name','type','map','author','players','duration','last','plays','modpack','extra'],
   searchable:false,change:()=>updateCatalog()
 });
 for(const [value,label] of Object.entries(missionTypes)) {
@@ -121,7 +121,7 @@ function catalogRow(m) {
   if(m.availability)labels.push(m.availability);
   if(labels.length)name.append(node('small',labels.join(' · ')));
   const availability=installation.get(m.id);
-  const status=inventoryLabel(availability);
+  const status=inventoryLabel(availability)+(availability?.missingAddons?.length?' \u00b7 '+downloadSize(availability.missingSize):'');
   if(status){
     const flag=node('small',status);
     flag.className='history-label';
@@ -133,16 +133,30 @@ function catalogRow(m) {
     if(details.length)flag.title=details.join(' ');
     name.append(flag);
   }
+  const extra=node('td',extraLabel(availability?.beyondCore));
+  extra.title='Estimated download beyond the GC Workshop pack. Players may already have some of these mods.';
   const size=node('td');
   displayPackSize(size,m.modpackSize);
   row.append(name,...[missionTypes[m.type]||m.type||'—',m.map||'—',m.author||'—',
-    playerRange(m),duration(m.averageSeconds),showingNew?historyDay(m.catalogSince.slice(0,10)):lastPlayedDate(m),m.playCount].map(v=>node('td',v)),size);
+    playerRange(m),duration(m.averageSeconds),showingNew?historyDay(m.catalogSince.slice(0,10)):lastPlayedDate(m),m.playCount].map(v=>node('td',v)),size,extra);
   row.cells[7].title=(m.legacyPlayCount??0)+' old website · '+(m.playCount-(m.legacyPlayCount??0))+' new website';
   return row;
 }
 
 const pager=$('catalogBottom');
 let missionBrowser, matches=[], currentPage=1;
+
+function downloadSize(size) {
+  if(size?.bytes==null)return 'Size unknown';
+  const gb=size.bytes/1e9;
+  return (gb>0 && gb<0.01?'<0.01':gb.toLocaleString(undefined,{maximumFractionDigits:2}))+' GB';
+}
+
+function extraLabel(extra) {
+  if(!extra)return '\u2014';
+  if(!extra.count)return 'Core only';
+  return downloadSize(extra)+' \u00b7 '+extra.count+(extra.count===1?' mod':' mods');
+}
 
 function displayPackSize(element,size) {
   if(size?.bytes == null) {
@@ -450,7 +464,7 @@ async function start() {
     const [mission,maps,addons,presentation]=await Promise.all([
       get('/api/catalog/'+encodeURIComponent(missionId)),
       get('/api/catalog/maps').catch(()=>[]),
-      import('./mission-addons.mjs?v=mod-api-1'),
+      import('./mission-addons.mjs?v=mod-api-2'),
       import('./mission-presentation.mjs?v=manual-detail-header-1')
     ]);
     ({isMissionSpecificMod}=addons);
@@ -514,13 +528,16 @@ async function showMods(m) {
       return;
     }
     const gc = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions';
-    const items = gc ? pack.mods.filter(isMissionSpecificMod) : pack.mods;
+    const specific=pack.missionSpecificIds && new Set(pack.missionSpecificIds);
+    const items=pack.mods.filter(mod=>(!specific || specific.has(mod.id)) &&
+      (pack.coreVerified || !gc || isMissionSpecificMod(mod)));
     list.replaceChildren(...items.map(mod => {
       const row = node('li');
       row.append(link(mod.name,'https://reforger.armaplatform.com/workshop/'+mod.id));
       return row;
     }));
     displayPackSize($('modpackSize'),pack.size);
+    if(pack.beyondCore)$('modpackSize').textContent+=' total \u00b7 Beyond core '+extraLabel(pack.beyondCore);
     status.textContent = !pack.complete ? 'Some Workshop dependencies could not be verified. Additional mods may be required.'
       : items.length ? '' : 'No mission-specific mods listed.';
   } catch {

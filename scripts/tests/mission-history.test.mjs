@@ -165,6 +165,8 @@ test('Mods combines searchable dependencies and server status independently of p
     if(u.pathname==='/api/catalog/browse')return {modNames:['Direct'],missions};
     if(u.pathname==='/api/catalog/installations')return {...pack,modNames:['Terrain','Radio'],missions:
       missions.map((m,i)=>({...ready,id:m.id,installed:i!==3,mods:i<3?[0,1]:null,
+        beyondCore:[{count:1,bytes:2100000000},{count:0,bytes:0}][i],
+        missingSize:i===0?{count:1,bytes:450000000}:null,
         missingAddons:[['Terrain'],['Radio'],[],[],null][i]}))};
     if(u.pathname==='/api/catalog/status')return {sources:[]};
   });
@@ -184,6 +186,13 @@ test('Mods combines searchable dependencies and server status independently of p
     assert.match($('missions').querySelector('.history-label').title,/release or server update/);
     status('unknown');assert.match($('missions').textContent,/Unchecked/);
     status('missing-mods');assert.equal($('missions').rows.length,2);
+    assert.match($('missions').textContent,/1 add-on missing.*0\.45 GB/);
+    assert.match($('missions').textContent,/Size unknown/);
+    const extra=$('catalogTable').querySelector('th:last-child button');
+    extra.click();
+    assert.equal($('missions').rows[0].cells[9].textContent,'Core only');
+    extra.click();
+    assert.match($('missions').rows[0].cells[9].textContent,/2\.1 GB.*1 mod$/);
     $('filter-mod').click();
     Array.from($('filter-mod-options').children).find(li=>li.textContent==='Terrain').click();
     assert.equal($('missions').rows.length,1);
