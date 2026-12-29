@@ -29,8 +29,8 @@ function showAvatar(url){
 
 const loadedSections=new Set();
 function showSection(){
- const section=['connections','roles'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';
- for(const name of ['preferences','connections','roles'])$('#'+name).hidden=name!==section;
+ const section=['connections','roles','media'].includes(location.hash.slice(1))?location.hash.slice(1):'preferences';
+ for(const name of ['preferences','connections','roles','media'])$('#'+name).hidden=name!==section;
  document.querySelectorAll('[data-section]').forEach(link=>{
   if(link.dataset.section===section)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
@@ -67,6 +67,7 @@ async function loadAccount(){
   $('#authState').hidden=true;
   $('#profile').hidden=false;
   showSection();loadRoles();loadSteam();
+  void import('./media-account.mjs').then(({mount})=>mount()).catch(()=>{$('#accountChannels').textContent='Media unavailable.';});
   fetch('/api/mission-launch/access',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(access=>{
     if(access?.records){const sessions=$('#playedSessionsLink');sessions.href='/sessions?mine=true';sessions.hidden=false;}
   }).catch(()=>{});

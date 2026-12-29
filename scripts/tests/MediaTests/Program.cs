@@ -1,0 +1,306 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using GC.Infrastructure;
+using GC.Web;
+using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+
+static void Check(bool condition,string message)
+{
+    if (!condition) throw new Exception(message);
+}
+
+var settings=new NpgsqlConnectionStringBuilder(args.Single());
+if (settings.Host!="127.0.0.1" || settings.Database is null || !settings.Database.StartsWith("gc_media_test_") ||
+    !Guid.TryParseExact(settings.Database["gc_media_test_".Length..],"N",out _)) throw new ArgumentException("Fresh local test database required");
+await using var admin=Database.Open(settings.ConnectionString);
+async Task Sql(string sql)
+{
+    await using var q=admin.CreateCommand(sql);
+    await q.ExecuteNonQueryAsync();
+}
+await Sql("CREATE SCHEMA gc");
+await Database.Migrate(admin);
+await Database.Migrate(admin);
+Check(await Database.IsReady(admin,default),"Readiness failed");
+await Sql(await File.ReadAllTextAsync("scripts/Grant-Runtime-Access.sql"));
+await Sql("""
+    INSERT INTO gc.media_spaces(guild_id,role_id,channel_id,alerts_id,after_message) VALUES ('1','22','33','44','1');
+    INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash,listed)
+    VALUES ('11111111-1111-1111-1111-111111111111','local/manual','1111AAAA2222AAAA','2222AAAA1111AAAA','path','Operation Birch','Alpha','', '{}','{"data":{"map":"Everon"}}','a',true),
+           ('22222222-2222-2222-2222-222222222222','local/manual','ABCDEF1234567890','2222AAAA1111BBBB','path','Hidden','Alpha','', '{}','{}','b',false),
+           ('33333333-3333-3333-3333-333333333333','local/manual','1111AAAA2222BBBB','2222AAAA1111CCCC','path','An older mission','Alpha','', '{}','{}','c',true);
+    INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+    VALUES (gen_random_uuid(),gen_random_uuid(),'history',1,'{"scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","status":"completed"}',
+        'world',extract(epoch FROM now())::bigint-10,true,true,0);
+    """);
+settings.Username="gc_web";
+await using var db=Database.Open(settings.ConnectionString);
+var fixture=new ProviderFixture();
+var builder=WebApplication.CreateBuilder(new WebApplicationOptions {EnvironmentName="Development",WebRootPath=Path.GetFullPath("dist")});
+builder.Configuration.Sources.Clear();
+builder.Configuration.AddInMemoryCollection();
+var config=builder.Configuration;
+config["Discord:GuildId"]="1";
+config["Discord:ClientId"]="3";
+config["Discord:ClientSecret"]="mock";
+config["Discord:BotToken"]="fixture";
+config["Media:TwitchClientId"]="fixture";
+config["Media:TwitchClientSecret"]="fixture";
+config["ConnectionStrings:Gc"]=settings.ConnectionString;
+config["Auth:KeysPath"]=Path.GetFullPath(".local/media-test-keys");
+builder.Logging.ClearProviders();
+builder.Logging.AddSimpleConsole();
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+using var key=RSA.Create(2048);
+var request=new CertificateRequest("CN=localhost",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+using var generated=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
+// Schannel requires a keyed certificate handle for the loopback HTTPS listener.
+using var cert=X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12),null);
+builder.WebHost.ConfigureKestrel(o=>o.Listen(IPAddress.Loopback,0,l=>l.UseHttps(cert)));
+builder.Services.AddSingleton(db);
+builder.Services.AddMemoryCache();
+MediaRoutes.Configure(builder.Services);
+Identity.Configure(builder);
+builder.Services.RemoveAll<IHostedService>();
+builder.Services.AddSingleton<IHttpClientFactory>(fixture);
+builder.Services.Configure<OAuthOptions>("discord",o=>o.Backchannel=fixture.CreateClient("oauth"));
+builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+await using var app=builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+MediaRoutes.Map(app);
+Identity.Map(app);
+await app.StartAsync();
+HttpClient Client()=>new(new HttpClientHandler{AllowAutoRedirect=false,
+    ServerCertificateCustomValidationCallback=(_,current,_,_)=>current?.Equals(cert)==true}){BaseAddress=new Uri(app.Urls.Single())};
+var store=app.Services.GetRequiredService<MediaStore>();
+var bot=app.Services.GetRequiredService<MediaDiscord>();
+var access=app.Services.GetRequiredService<DiscordDeveloperAccess>();
+var providers=app.Services.GetRequiredService<MediaProviders>();
+var cache=app.Services.GetRequiredService<IMemoryCache>();
+var sync=new MediaSync(store,bot,access,providers,new GameChat(),NullLogger<MediaSync>.Instance);
+await bot.Load(default);
+var space=bot.Current!;
+var mission=Guid.Parse("11111111-1111-1111-1111-111111111111");
+var hidden=Guid.Parse("22222222-2222-2222-2222-222222222222");
+using var visitor=Client();
+async Task<MediaPage> Page(string query="")=>(await visitor.GetFromJsonAsync<MediaPage>("/api/media"+query))!;
+async Task<JsonElement> Me(HttpClient client,string query="")=>await client.GetFromJsonAsync<JsonElement>("/api/media/me"+query);
+async Task Expect(Task<HttpResponseMessage> task,HttpStatusCode expected)
+{
+    using var response=await task;
+    Check(response.StatusCode==expected,$"{response.RequestMessage?.RequestUri?.AbsolutePath}: expected {expected}, got {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+}
+async Task<string> Consent(HttpClient client,string subject,HttpResponseMessage start,bool media)
+{
+    Check(start.StatusCode==HttpStatusCode.Redirect,"Challenge absent "+start.StatusCode);
+    var parameters=QueryHelpers.ParseQuery(start.Headers.Location!.Query);
+    Check(parameters["scope"].ToString().Split(' ').Contains("connections")==media,"Wrong OAuth scope");
+    Check(parameters.ContainsKey("code_challenge"),"No OAuth PKCE");
+    fixture.Subject=subject;
+    var uri=QueryHelpers.AddQueryString("/auth/discord/callback","state",parameters["state"].ToString())+"&code=fixture";
+    using var callback=await client.GetAsync(uri);
+    Check(callback.StatusCode==HttpStatusCode.Redirect,"Callback failed "+await callback.Content.ReadAsStringAsync());
+    return callback.Headers.Location!.ToString();
+}
+async Task<HttpClient> SignIn(string subject)
+{
+    var client=Client();
+    var result=await Consent(client,subject,await client.GetAsync("/auth/discord"),false);
+    Check(result.EndsWith("/account.html",StringComparison.Ordinal),"Login did not return to account");
+    return client;
+}
+async Task<string> Csrf(HttpClient client)
+{
+    var token=(await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString()!;
+    client.DefaultRequestHeaders.Add("X-CSRF-TOKEN",token);
+    return token;
+}
+Check((await Page()).Items.Count==3 && !(await Me(visitor)).GetProperty("publish").GetBoolean(),"Public originals");
+await Expect(visitor.GetAsync("/api/media?kind=sound"),HttpStatusCode.BadRequest);
+await Expect(visitor.GetAsync("/api/media?limit=1000"),HttpStatusCode.BadRequest);
+await Expect(visitor.GetAsync("/api/media/missions"),HttpStatusCode.Unauthorized);
+var listed=await store.Choices("",default);
+Check(listed.Length==2 && listed[0].Id==mission && listed[0].LastPlayed.HasValue,"Mission ordering");
+Check((await store.Choices("everon",default)).Single().Id==mission &&
+    (await store.Choices("hidden",default)).Length==0,"Map search and listed filter");
+Check(MediaCommands.Label(listed[0],DateTime.UtcNow).StartsWith("Today") &&
+    MediaCommands.Commands().Length==2,"Command choices");
+Check(MediaCommands.MessageId("https://discord.com/channels/1/33/101",space)=="101" &&
+    MediaCommands.MessageId("https://discord.com/channels/1/44/101",space)==null,"Cross-channel link");
+Check(MediaSetup.Available("media",["media"])=="gc-media" && MediaSetup.Available("Media",["Media","GC Media"]) is null,
+    "Existing resources must not be repurposed");
+Console.WriteLine("PASS migrations, runtime grants, gallery, recent/listed missions, commands and channel scoping");
+
+var parsed=MediaDiscord.Parse(fixture.Upload(),"33")!;
+Check(parsed.Files.Length==2 && MediaDiscord.Parse(fixture.Upload(),"44")==null,"Unsafe attachment accepted");
+await bot.Receive(parsed with {Author="12"},space,default);
+Check((await Page()).Items.Count==3,"Non-creator published");
+await bot.CatchUp(space,default);
+await bot.Receive(parsed,space,default);
+var first=await Page("?limit=2");
+var photo=first.Items.Single(i=>i.Kind=="photo");
+var video=first.Items.Single(i=>i.Kind=="video");
+var creator=photo.CreatorId!.Value;
+var file=$"/api/media/{photo.Id}/file";
+Check(first.Next==2 && video.GroupId==photo.GroupId && photo.Files==2 && photo.Creator=="Field reporter" &&
+    (await Page("?offset=2")).Items.Count==3,"Discord attribution, paging or idempotency");
+Check(!(await visitor.GetStringAsync("/api/media")).Contains("test-one") && photo.Key is null,"Leaked attachment URL");
+cache.Remove("media:"+fixture.Message);
+fixture.Signature="test-two";
+fixture.Throttle=true;
+var lookups=fixture.Lookups;
+var redirects=await Task.WhenAll(Enumerable.Range(0,6).Select(_=>visitor.GetAsync(file)));
+Check(redirects.All(r=>r.StatusCode==HttpStatusCode.Redirect && r.Headers.Location!.Host=="cdn.discordapp.com" &&
+    r.Headers.Location.Query.Contains("test-two") && r.Headers.CacheControl!.NoStore) && fixture.Lookups==lookups+2,"CDN refresh or rate limit retry not shared");
+Check(await store.Tag(null,fixture.Message,mission,"12",false,default)==0 &&
+    await store.Tag(null,fixture.Message,hidden,"11",false,default)==0,"Unauthorized or hidden mission");
+Check(await store.Tag(null,fixture.Message,mission,"11",false,default)==2 &&
+    (await Page("?mission="+mission)).Items.Count==2 && (await Page("?search=birch")).Items.Count==2,"Discord group tag");
+Console.WriteLine("PASS Discord intake, unsafe-file rejection, URL renewal, attribution, deduplication and group tagging");
+
+using var owner=await SignIn("11");
+using var member=await SignIn("12");
+using var moderator=await SignIn("99");
+using var other=await SignIn("14");
+var me=await Me(owner);
+Check(me.GetProperty("creatorId").GetGuid()==creator && me.GetProperty("publish").GetBoolean() &&
+    !(await Me(member)).GetProperty("publish").GetBoolean() && (await Me(moderator)).GetProperty("moderate").GetBoolean(),"Role separation");
+Check((await Page("?creator="+creator)).Items.All(i=>i.Creator=="Test11"),"Discord first-login attribution");
+var path="/api/media/"+photo.Id;
+await Expect(visitor.DeleteAsync(path),HttpStatusCode.Unauthorized);
+await Expect(owner.DeleteAsync(path),HttpStatusCode.BadRequest);
+var token=await Csrf(owner);
+await Csrf(member);await Csrf(moderator);await Csrf(other);
+await Expect(member.PostAsync("/api/media/connect/youtube",null),HttpStatusCode.Forbidden);
+await Expect(member.DeleteAsync(path),HttpStatusCode.NotFound);
+await Expect(other.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NotFound);
+await Expect(owner.DeleteAsync(path+"/mission"),HttpStatusCode.NoContent);
+Check((await Page("?mission="+mission)).Items.Count==0,"Tag not cleared");
+await Expect(moderator.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NoContent);
+Check((await Page("?mission="+mission)).Items.Count==2,"Moderator tag failed");
+fixture.Failed=true;
+await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
+fixture.Failed=false;
+Console.WriteLine("PASS real OAuth, session cookies, CSRF, ownership, PR access and fail-closed role checks");
+async Task<string> Connect(string provider,string subject="11")
+{
+    var route="/api/media/connect/"+provider;
+    owner.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+    var result=await Consent(owner,subject,await owner.PostAsync(route,
+        new FormUrlEncodedContent(new Dictionary<string,string>{{"__RequestVerificationToken",token}})),true);
+    owner.DefaultRequestHeaders.Add("X-CSRF-TOKEN",token);
+    return result;
+}
+Check((await Connect("youtube","12")).Contains("mediaError=access") &&
+    (await Me(owner)).GetProperty("publish").GetBoolean(),"Cross-account consent");
+fixture.Unverified=true;
+Check((await Connect("youtube")).Contains("mediaError=youtube"),"Accepted unverified channel");
+fixture.Unverified=false;
+foreach(var provider in new[]{"youtube","twitch"})
+{
+    var url=await Connect(provider);
+    var choice=QueryHelpers.ParseQuery(new Uri(owner.BaseAddress!,url).Query)["mediaChoice"].ToString();
+    Check(Guid.TryParse(choice,out _),"Missing verified choice "+url);
+    var pick=await Me(owner,"?choice="+choice);
+    Check(pick.GetProperty("selection").GetProperty("channels").GetArrayLength()==1,"Incorrect channel selection");
+    var activation="/api/media/activate/"+choice+"/0";
+    await Expect(other.PostAsync(activation,null),HttpStatusCode.NotFound);
+    await Expect(owner.PostAsync(activation,null),HttpStatusCode.NoContent);
+    await Expect(owner.PostAsync(activation,null),HttpStatusCode.NotFound);
+}
+var channels=await store.Channels(creator,default);
+var youtube=channels.Single(c=>c.Provider=="youtube");
+var twitch=channels.Single(c=>c.Provider=="twitch");
+Check(channels.Count==2 && !await store.Link(creator,"youtube","taken","Other",default),"Provider duplication");
+var profiles=await visitor.GetFromJsonAsync<MediaCreator[]>("/api/media/creators?search=Test11");
+Check(profiles is [{Posts:2,YouTube:ProviderFixture.YouTube,Twitch:"Player11"}],"Creator credits and channel links");
+await Expect(visitor.GetAsync("/api/media/creators?manage=true"),HttpStatusCode.Forbidden);
+Check(await store.Claim(default) is not null,"Source claim");
+Check(MediaProviders.Matches("#ArmaReforger night")&&!MediaProviders.Matches("ReforgerXYZ"),"Game match");
+Check((await providers.Read(youtube,default)).Videos is [{Live:false}],"Keyless YouTube feed");
+MediaVideo[] archive=[new("z1234567890","",DateTime.UtcNow.AddMonths(-1),false)];
+Check((await providers.Read(youtube,default,archive)).Videos.Any(v=>v.Title.Contains("Updated title")),"Older video not updated");
+fixture.Private=true;
+Check((await providers.Read(youtube,default,archive)).Unavailable?.Contains("z1234567890")==true,"Removed video stayed public");
+config["Media:YouTubeApiKey"]="fixture";
+Check((await providers.Read(youtube,default)).Videos.Length==0,"Private video found");
+fixture.Private=false;
+Check((await providers.Read(youtube,default)).Videos is [{Live:true}],"YouTube live state");
+fixture.Live=false;
+await sync.Poll(space,youtube,default);
+fixture.Live=true;
+await sync.Poll(space,twitch,default);
+await sync.Poll(space,twitch,default);
+await sync.Alerts(space,default);await sync.Alerts(space,default);
+Check(fixture.Posts==3 && (await Page("?kind=live")).Items.Count==1 &&
+    (await Page("?creator="+creator)).Items.Count==5,"Relevant new uploads and live alerts exactly once");
+fixture.Live=false;
+await sync.Poll(space,twitch,default);
+await bot.Clean(space,default);
+Check((await Page("?kind=live")).Items.Count==0 && fixture.Deletes.Count==1,"Offline stream remains");
+await store.Save(twitch,new([new("live-321","Test outage",DateTime.UtcNow,true)],true),default);
+await sync.Alerts(space,default);
+await Sql("UPDATE gc.media_posts SET verified_at=now()-interval '11 minutes' WHERE remote_id='live-321'");
+await store.Expire(default);
+await bot.Clean(space,default);
+Check((await Page("?kind=live")).Items.Count==0 && fixture.Deletes.Count==2,"Stale live alert left in Discord");
+await store.Save(youtube,new([new("z1234567890","Reforger | Old link",DateTime.UtcNow.AddMinutes(1),false)],false),default);
+await sync.Alerts(space,default);
+await Sql("UPDATE gc.media_posts SET verified_at=now()-interval '2 days' WHERE remote_id='z1234567890'");
+Check(await store.Older(youtube.Id,default) is [{Id:"z1234567890"}],"Review queue");
+await sync.Poll(space,youtube,default);
+await bot.Clean(space,default);
+Check(fixture.Deletes.Count==3 && (await Page("?search=Old%20link")).Items.Count==0,"Deleted provider video or alert remains");
+var yt=(await Page("?creator="+creator)).Items.Single(p=>p.Provider=="youtube");
+await Expect(moderator.DeleteAsync("/api/media/"+yt.Id),HttpStatusCode.NoContent);
+await sync.Poll(space,youtube,default);
+await sync.Alerts(space,default);
+Check((await Page("?post="+yt.Id)).Items.Count==0 && fixture.Posts==5,"Moderated video resurrected");
+await Expect(owner.DeleteAsync("/api/media/channels/"+twitch.Id),HttpStatusCode.NoContent);
+Check(await store.Link(creator,"twitch","521","Player11",default,false),"Profile-only channel");
+var profileOnly=(await store.Channels(creator,default)).Single(c=>c.Provider=="twitch");
+Check(!profileOnly.AlertsEnabled,"Profile-only channel silently enabled alerts");
+await sync.Poll(space,profileOnly,default);
+Check(await store.Link(creator,"twitch","521","Player11",default),"Upgrade after explicit opt-in");
+await Expect(owner.DeleteAsync("/api/media/channels/"+profileOnly.Id),HttpStatusCode.NoContent);
+Check((await store.Channels(creator,default)).Count==1 && (await Page("?creator="+creator)).Items.Count==2,"Disconnect cleanup");
+Console.WriteLine("PASS channel consent and selection, provider filters, live-to-offline, notifications, disconnect and tombstones");
+
+var role="/api/media/creators/"+creator+"/role";
+await Expect(other.DeleteAsync(role),HttpStatusCode.Forbidden);
+await Expect(moderator.DeleteAsync(role),HttpStatusCode.NoContent);
+Check(!(await Me(owner)).GetProperty("publish").GetBoolean(),"Revoke did not take effect");
+await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
+await Expect(moderator.DeleteAsync(path),HttpStatusCode.NoContent);
+Check((await Page("?creator="+creator)).Items.Count==0,"Message not hidden");
+await Expect(visitor.GetAsync(file),HttpStatusCode.NotFound);
+fixture.CanPublish=true;
+await bot.Receive(parsed,space,default);
+Check((await Page("?creator="+creator)).Items.Count==0,"Moderated Discord post resurrected");
+fixture.FailDelete=true;
+try { await bot.Clean(space,default);throw new Exception("Delete outage not detected"); }
+catch(HttpRequestException) { }
+fixture.FailDelete=false;
+await Sql("UPDATE gc.media_deletions SET retry_at=now()");
+await bot.Clean(space,default);
+Check(fixture.Deletes.Contains("/api/v10/channels/33/messages/"+fixture.Message),"Lost remote delete during outage");
+fixture.Message=(ulong.Parse(fixture.Message)+100).ToString();
+fixture.Member="14";
+var fresh=MediaDiscord.Parse(fixture.Upload(),"33")!;
+await bot.Receive(fresh,space,default);
+var removed=(await Page("?kind=photo")).Items.First();
+fixture.Deleted=true;
+cache.Remove("media:"+fixture.Message);
+await Expect(visitor.GetAsync("/api/media/"+removed.Id+"/file"),HttpStatusCode.NotFound);
+Check((await Page()).Items.Count==3,"Missed Discord delete not recovered");
+Console.WriteLine("PASS revoke, moderated message removal, deletion retries, missed Discord deletion and cached-file denial");
+await app.StopAsync();

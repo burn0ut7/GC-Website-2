@@ -345,6 +345,7 @@ async function start() {
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
     mapNames=maps;
     $('detail').hidden=false;
+    void import('./media-gallery.mjs').then(({preview})=>preview($('missionMedia'),{mission:missionId}));
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;
     await showMission(mission);

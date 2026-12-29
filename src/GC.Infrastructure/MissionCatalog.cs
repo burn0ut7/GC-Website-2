@@ -16,6 +16,8 @@ public static class MissionCatalog
 {
     public const string VerifiedRuntimeSql = "coalesce(m.metadata->'data'->>'addonCoverage' = 'runtime', false)";
 
+    public sealed record MediaMission(Guid Id, string Name, string? Map, long? LastPlayed);
+
     // GC headers carry their launch roots. Native missions also require their
     // owning project, terrain and declared project dependencies.
     public const string AddonRootsSql = $$"""
@@ -181,7 +183,8 @@ public static class MissionCatalog
 
     private static readonly string CatalogPlays = $"""
         WITH plays AS MATERIALIZED (
-            SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds
+            SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds,
+                max(started_at) FILTER (WHERE play_status<>'idle') AS last_active
             FROM ({MissionSessionLinks.Query}) s WHERE catalog_id IS NOT NULL AND play_status IS NOT NULL
             GROUP BY catalog_id
         )
@@ -198,7 +201,7 @@ public static class MissionCatalog
     }
 
     public static async Task<object> Browse(NpgsqlDataSource db, SessionMapIdentity[] maps, CancellationToken ct,
-        IReadOnlyDictionary<Guid, MissionModpackSize>? packSizes = null)
+        IReadOnlyDictionary<Guid, MissionModpackSize>? packSizes = null, List<MediaMission>? media = null)
     {
         await using var query = db.CreateCommand($"""
             {CatalogPlays}
@@ -209,7 +212,7 @@ public static class MissionCatalog
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
                     WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
                 coalesce(plays.play_count,0),plays.last_play,plays.average_seconds,player_range.max_players,
-                meta.data->>'era',labels.factions,meta.data->>'startTime'
+                meta.data->>'era',labels.factions,meta.data->>'startTime',plays.last_active
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             {BrowseFields}
             {PlayerRangeFields}
@@ -238,6 +241,8 @@ public static class MissionCatalog
                 mods.Add(index);
             }
 
+            media?.Add(new(row.GetGuid(0),row.GetString(1),row.IsDBNull(5)?null:row.GetString(5),
+                row.IsDBNull(18)?null:row.GetInt64(18)));
             missions.Add(new
             {
                 id = row.GetGuid(0), displayName = row.GetString(1), description = row.GetString(2), author = row.GetString(3),

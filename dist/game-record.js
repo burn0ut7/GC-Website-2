@@ -485,6 +485,18 @@ async function showPlayer(identity){
   const participation=panel('Participation'),participationTab=panels.at(-1)[0];
   const refreshParticipation=participationProfile(participation,identity);
   participationTab.addEventListener('click',refreshParticipation);
+  const media=panel('Media'),mediaTab=panels.at(-1)[0];
+  mediaTab.addEventListener('click',async()=>{
+    if(media.dataset.ready)return;
+    media.dataset.ready='true';
+    const container=el('div');media.append(container);
+    try{
+      const {creatorId}=await get(api+'/player/media?identity='+enc(identity));
+      if(!creatorId){container.textContent='No media';return;}
+      const {preview}=await import('./media-gallery.mjs');
+      await preview(container,{creator:creatorId},true);
+    }catch{container.remove();delete media.dataset.ready;$('status').textContent='Media unavailable.';}
+  });
   const lifetime=record.querySelector('.mission-stats');
   for(const [tab] of panels)tab.addEventListener('click',()=>{
     lifetime.hidden=tab===participationTab;
@@ -527,6 +539,7 @@ async function showPlayer(identity){
     });
   }
   if(location.hash==='#participation')participationTab.click();
+  else if(location.hash==='#media')mediaTab.click();
   else panels[location.hash==='#sessions'?1:0][0].click();
 }
 

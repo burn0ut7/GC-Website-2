@@ -105,6 +105,9 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     }
     builder.Services.AddHttpClient("discord-aar", ConfigureDiscord)
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddHttpClient("discord-media", ConfigureDiscord).RemoveAllLoggers()
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    MediaRoutes.Configure(builder.Services);
     // Discord includes the webhook secret in the request path.
     builder.Services.AddHttpClient("game-chat-webhook", ConfigureDiscord).RemoveAllLoggers()
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -192,6 +195,7 @@ MapPackages.Map(app);
 ServerModDownloads.Map(app);
 Integrations.Map(app);
 CatalogRoutes.Map(app);
+MediaRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
 var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;

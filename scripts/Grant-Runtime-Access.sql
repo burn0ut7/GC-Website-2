@@ -61,3 +61,7 @@ GRANT SELECT ON gc.game_host_status TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.server_viewer TO gc_web;
 GRANT EXECUTE ON FUNCTION gc.expire_replays() TO gc_worker;
 GRANT SELECT, DELETE, UPDATE(remove_after) ON gc.expired_replay_files TO gc_worker;
+GRANT SELECT,INSERT,UPDATE ON gc.media_spaces,gc.media_creators,gc.media_channels,gc.media_posts TO gc_web;
+GRANT INSERT ON gc.media_actions TO gc_web;
+GRANT SELECT ON gc.media_gallery TO gc_web;
+GRANT SELECT,INSERT,UPDATE,DELETE ON gc.media_deletions TO gc_web;

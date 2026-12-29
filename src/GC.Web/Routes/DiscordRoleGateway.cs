@@ -94,6 +94,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             }
         }
         var polls = new DiscordPolls(db, client, guildId, logger, stoppingToken);
+        services.GetRequiredService<MediaCommands>().Listen(client,stoppingToken);
         var adminChat=services.GetRequiredService<AdminGameChat>();
         client.MessageReceived += message => adminChat.Receive(message,db,stoppingToken);
         client.MessageReceived += message => chat.Receive(message,db,logger,stoppingToken);

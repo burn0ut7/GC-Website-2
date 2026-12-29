@@ -84,6 +84,14 @@ public static class PlayerProfileRoutes
             return Results.Ok((await Read()) with { RefreshPending = stale.Count > 8 });
         }
         if (admin) routes.MapGet("/players", ReadParticipation);
+        routes.MapGet("/player/media", async Task<IResult> (string identity,HttpContext http,NpgsqlDataSource db,CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl="no-store";
+            var store=http.RequestServices.GetRequiredService<MediaStore>();
+            Guid? creator=Guid.TryParse(identity,out var id) && await SteamAccounts.Resolve(db,id,ct) is {} account
+                ? await store.Creator(account.DiscordId,null,ct) : null;
+            return Results.Ok(new {creatorId=creator});
+        });
         routes.MapGet("/participation", ReadParticipation);
         routes.MapGet("/player",async(string identity,HttpContext context,CancellationToken ct)=>
             identity.Length is 0 or >256?Results.BadRequest():await GameRecords.Player(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),identity,ct) is {} player?Results.Ok(player):Results.NotFound());

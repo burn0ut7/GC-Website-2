@@ -72,6 +72,7 @@ internal static class SiteOperations
         group.MapMethods("/game-chat", ["GET","POST"], GameChat.Setup);
         group.MapMethods("/server-viewer", ["GET","POST"], ServerViewer.Operation);
         group.MapMethods("/polls", ["GET","POST"], DeveloperPermissions.Polls);
+        group.MapMethods("/media", ["GET","POST"], MediaSetup.Operation);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/postgres", PostgresDiagnostics.Report);

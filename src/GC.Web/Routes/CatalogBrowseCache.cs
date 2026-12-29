@@ -9,7 +9,8 @@ namespace GC.Web;
 internal sealed class CatalogBrowseCache(IServiceProvider services, IConfiguration configuration,
     IWebHostEnvironment environment, MissionMods mods, ILogger<CatalogBrowseCache> logger) : BackgroundService
 {
-    internal sealed record Snapshot(byte[] Json, EntityTagHeaderValue Tag, DateTimeOffset BuiltAt)
+    internal sealed record Snapshot(byte[] Json, EntityTagHeaderValue Tag, DateTimeOffset BuiltAt,
+        IReadOnlyList<MissionCatalog.MediaMission> Media)
     {
         public bool IsStale => DateTimeOffset.UtcNow - BuiltAt >= TimeSpan.FromMinutes(2);
     }
@@ -47,11 +48,12 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
                 var sizes = mods.CatalogSizes;
                 if (sizes != lastSizes || revision != lastRevision || DateTimeOffset.UtcNow - rebuiltAt >= PlayStatsInterval)
                 {
-                    var data = await MissionCatalog.Browse(db, CatalogRoutes.CatalogMaps(configuration, environment), stoppingToken, sizes);
+                    List<MissionCatalog.MediaMission> media=[];
+                    var data = await MissionCatalog.Browse(db, CatalogRoutes.CatalogMaps(configuration, environment), stoppingToken, sizes, media);
                     var bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
                     var tag = new EntityTagHeaderValue("\"" + Convert.ToHexString(SHA256.HashData(bytes)) + "\"", isWeak: true);
                     rebuiltAt = DateTimeOffset.UtcNow;
-                    Volatile.Write(ref current, new Snapshot(bytes, tag, rebuiltAt));
+                    Volatile.Write(ref current, new Snapshot(bytes, tag, rebuiltAt, media));
                     lastRevision = revision;
                     lastSizes = sizes;
                 }

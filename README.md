@@ -9,4 +9,5 @@ The website serves public assets from `dist`. Its server code and routed HTML pa
 - [IIS deployment and updates](docs/windows-production.md)
 - [Database, maps and backups](docs/database.md)
 - [Website development and page width standard](docs/website.md)
+- [Discord media, creator channels and moderation](docs/media.md)
 - [Offline map import](docs/map-import.md) and [Workbench map export](docs/manual-map-import.md)

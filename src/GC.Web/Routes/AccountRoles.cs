@@ -179,6 +179,16 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids, names.ToArray(), fresh, token, knownRoles);
     }
 
+    internal Task<string[]> MediaModeratorIds(bool fresh, CancellationToken token)
+    {
+        var ids = new List<string?>();
+        var names = new List<string>();
+        AddEventStaffRoles(ids, names);
+        if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staff) ids.Add(staff);
+        else names.Add("Staff");
+        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
+    }
+
     internal Task<string[]> ManualMissionIds(bool fresh, CancellationToken token)
     {
         var ids = new List<string?>();

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><link rel="icon" href="/favicon.ico">
+  <title>Media — Global Conflicts</title>
+  <meta name="description" content="Arma Reforger photos, videos and live streams from Global Conflicts.">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/media.css">
+</head>
+<body class="field">
+<header class="quiet-header"></header><script src="/navigation.js"></script>
+<main class="site-page media-page">
+  <div class="media-heading">
+    <h1>Media</h1>
+    <div class="media-tools" id="mediaTools" hidden>
+      <a class="media-link" href="/account.html#media">My channels</a>
+      <a class="media-link media-primary" id="mediaUpload" target="_blank" rel="noopener">
+        <img alt="" src="/discord.svg" width="20" height="20">Post on Discord
+      </a>
+    </div>
+  </div>
+  <div class="media-filters">
+    <div class="media-types" role="group" aria-label="Media type">
+      <button type="button" data-kind="" aria-pressed="true">All</button>
+      <button type="button" data-kind="photo" aria-pressed="false">Photos</button>
+      <button type="button" data-kind="video" aria-pressed="false">Videos</button>
+      <button type="button" data-kind="live" aria-pressed="false">Live</button>
+      <button type="button" data-kind="creators" aria-pressed="false">Creators</button>
+    </div>
+    <label class="media-search"><input type="search" maxlength="120" id="mediaSearch" placeholder="Search media, missions, creators" aria-label="Search media, missions, creators"></label>
+  </div>
+  <div class="media-context" id="mediaContext" hidden></div>
+  <div id="mediaFeed"></div>
+  <div id="mediaCreators" hidden></div>
+</main>
+<script type="module" src="/media.js"></script>
+</body></html>

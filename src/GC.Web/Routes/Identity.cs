@@ -177,6 +177,11 @@ public static class Identity
                 response.EnsureSuccessStatusCode();
                 using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(context.HttpContext.RequestAborted));
                 var subject = json.RootElement.GetProperty("id").GetString()!;
+                if (context.Properties.Items.TryGetValue(MediaConnections.Provider, out var provider) && provider is not null)
+                {
+                    await MediaConnections.Finish(context, provider, subject);
+                    return;
+                }
                 var name = (json.RootElement.TryGetProperty("global_name", out var global) ? global.GetString() : null)
                     ?? json.RootElement.GetProperty("username").GetString()!;
                 var database = context.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
@@ -190,9 +195,24 @@ public static class Identity
                 context.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
                 context.Identity.AddClaim(new Claim(ClaimTypes.Name, membership.DisplayName ?? name));
             };
+            options.Events.OnTicketReceived = context =>
+            {
+                if (context.Properties?.Items.ContainsKey(MediaConnections.Provider) == true)
+                {
+                    // Linking a channel must never switch or renew the signed-in website account.
+                    context.HandleResponse();
+                    context.Response.Redirect(context.ReturnUri ?? "/account.html#media");
+                }
+                return Task.CompletedTask;
+            };
             options.Events.OnRemoteFailure = context =>
             {
                 context.HandleResponse();
+                if (context.Properties?.Items.ContainsKey(MediaConnections.Provider) == true)
+                {
+                    context.Response.Redirect("/account.html?mediaError=cancelled#media");
+                    return Task.CompletedTask;
+                }
                 var cause = context.Failure?.GetBaseException();
                 context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("DiscordSignIn")
                     .LogWarning("Discord sign-in failed ({Cause}, trace {Trace})", cause?.GetType().Name, context.HttpContext.TraceIdentifier);

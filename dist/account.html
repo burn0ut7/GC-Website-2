@@ -5,6 +5,7 @@
 <head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Account — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/account.css?v=role-cache-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+  <link rel="stylesheet" href="/media.css">
 </head>
 
 <body class="field account-page">
@@ -23,7 +24,7 @@
 
 <div class="account-person"><span class="account-avatar" aria-hidden="true"><span id="initials">GC</span><img id="discordAvatar" alt="" referrerpolicy="no-referrer" width="44" height="44" hidden></span><div><strong id="accountName"></strong><span id="accountRole"></span></div></div>
 
-<nav class="account-navigation" aria-label="Account settings"><a href="#preferences" data-section="preferences" aria-current="page">Profile &amp; preferences</a><a href="#connections" data-section="connections">Connected accounts</a><a href="#roles" data-section="roles">Roles &amp; access</a><a id="playedSessionsLink" hidden>Missions played</a><a id="playerStatsLink" hidden>Stats</a><button type="button" id="signOut">Sign out</button></nav>
+<nav class="account-navigation" aria-label="Account settings"><a href="#preferences" data-section="preferences" aria-current="page">Profile &amp; preferences</a><a href="#connections" data-section="connections">Connected accounts</a><a href="#roles" data-section="roles">Roles &amp; access</a><a href="#media" id="accountMediaLink" data-section="media" hidden>Media</a><a id="playedSessionsLink" hidden>Missions played</a><a id="playerStatsLink" hidden>Stats</a><button type="button" id="signOut">Sign out</button></nav>
 
 
 <p id="sessionMessage" class="feedback" role="status"></p>
@@ -31,6 +32,10 @@
 </aside>
 
 <div class="account-content">
+<section id="media" class="account-section" aria-labelledby="accountMediaTitle" hidden>
+  <div class="section-heading"><h2 id="accountMediaTitle">Media</h2></div>
+  <div id="accountChannels"></div><div class="media-preview" id="accountMedia"></div>
+</section>
 
 <section id="preferences" class="account-section" aria-labelledby="preferencesTitle">
 
@@ -65,6 +70,7 @@
 <div class="section-heading"><h2 id="connectionsTitle">Connected accounts</h2></div>
 
 <div class="connection-list">
+<a class="connection-row" href="#media" id="mediaConnectionsLink" hidden>YouTube &amp; Twitch ↗</a>
 
 <article class="connection-row"><span class="provider-mark provider-discord"><img src="/discord.svg" alt="" width="28" height="28"></span><div class="connection-info"><h3>Discord <span class="connection-state connected">Connected</span></h3></div><span class="provider-note">Sign-in account</span></article>
 

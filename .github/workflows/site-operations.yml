@@ -34,6 +34,8 @@ on:
           - setup-server-viewer
           - check-polls
           - setup-polls
+          - check-media
+          - setup-media
           - check-developer-permissions
           - update-developer-permissions
           - check-developer-mentions
@@ -80,6 +82,7 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             check-mod-cpu) ;;
+            check-media|setup-media) ;;
             update)
               if [[ -n "$REVISION" && "$REVISION" != "$GITHUB_SHA" ]]; then
                 echo "A newer main commit will deploy after its package publishes."
@@ -120,7 +123,7 @@ jobs:
               jq -e '., (.firstPage > 0 and .firstPage == .distinctMissions)'
             exit 0
           fi
-          if [[ "$OPERATION" == *-server-viewer || "$OPERATION" == *-polls || "$OPERATION" == *-game-chat ]]; then
+          if [[ "$OPERATION" == *-media || "$OPERATION" == *-server-viewer || "$OPERATION" == *-polls || "$OPERATION" == *-game-chat ]]; then
             method=GET
             if [[ "$OPERATION" == setup-* ]]; then method=POST; fi
             target=${OPERATION#*-}
@@ -131,6 +134,7 @@ jobs:
             if [[ "$OPERATION" == probe-*-chat ]]; then method=POST; target="$target?probe=true"; fi
             result=$(curl -sS --max-time 150 -X "$method" -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/$target")
             jq . <<< "$result"
+            if [[ "$OPERATION" == check-media ]] && jq -e '.configured == false' <<< "$result" >/dev/null; then exit 0; fi
             if [[ "$OPERATION" == probe-*-chat ]]; then jq -e '.probe == true' <<< "$result" >/dev/null; fi
             jq -e '.verified' <<< "$result" >/dev/null
             exit 0
