@@ -51,8 +51,8 @@
       },
       "Lobby2.Contracts": {
         "type": "Transitive",
-        "resolved": "1.1.7",
-        "contentHash": "R2NvM9rY4xULtcwAUlxYcz85QXTnU2mLUPQFisbXtJYJ1gXdWF+4JZKva4eHoyXvDacXdEAWCPIGtk8AvFE5wA=="
+        "resolved": "1.1.8",
+        "contentHash": "hMOMJKhv0dWDjXlRuom+vM8uY5WBtE7FDLTHp60yg8sI6OujVq7T3pvskgjyfdKmLd9BguXNV/BBXXDHoGmDBw=="
       },
       "Microsoft.IdentityModel.Abstractions": {
         "type": "Transitive",
@@ -123,7 +123,7 @@
       "gc.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Lobby2.Contracts": "[1.1.7, )",
+          "Lobby2.Contracts": "[1.1.8, )",
           "Npgsql": "[10.0.3, )"
         }
       }

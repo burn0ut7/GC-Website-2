@@ -4,9 +4,9 @@
     "net10.0": {
       "Lobby2.Contracts": {
         "type": "Direct",
-        "requested": "[1.1.7, )",
-        "resolved": "1.1.7",
-        "contentHash": "R2NvM9rY4xULtcwAUlxYcz85QXTnU2mLUPQFisbXtJYJ1gXdWF+4JZKva4eHoyXvDacXdEAWCPIGtk8AvFE5wA=="
+        "requested": "[1.1.8, )",
+        "resolved": "1.1.8",
+        "contentHash": "hMOMJKhv0dWDjXlRuom+vM8uY5WBtE7FDLTHp60yg8sI6OujVq7T3pvskgjyfdKmLd9BguXNV/BBXXDHoGmDBw=="
       },
       "Npgsql": {
         "type": "Direct",

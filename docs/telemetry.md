@@ -82,3 +82,10 @@ delivered. Use the operator check-session diagnostic to compare serverTelemetry
 and serverContinuity after delivery and projection finish. Check for missing
 revisions and sequence breaks separately from recordings that never closed.
 The check-playback diagnostic reports these counts for one recording.
+
+Version 1.1.7 added validation rule codes so optimized worker builds can
+distinguish record failures without logging player data. Version 1.1.8 bounds
+finite L2TB movement animation values to 0–3 during decoding. It leaves the
+source bytes, timing, positions and velocity untouched. Migration 062 retries
+only binary movement range errors. Invalid JSON and nonfinite samples remain
+subject to normal validation.
