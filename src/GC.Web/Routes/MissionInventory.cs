@@ -7,7 +7,7 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
     MissionMods mods, ILogger<MissionInventory> logger) : BackgroundService
 {
     private sealed record Snapshot(DateTime CheckedAt,string Version,
-        List<ScenarioInventory.Observation> Missions, HashSet<string> Addons);
+        List<ScenarioInventory.Observation> Missions, HashSet<string> Addons, HashSet<string> Recent);
     private volatile Snapshot? current;
     private volatile bool failed;
     public object Report()
@@ -28,6 +28,7 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
             return new {
                 id=m.CatalogId, m.Installed, m.AddedAt, m.ReturnedAt, m.IdentityChanged,
                 mods=dependencies?.Where(shared.Specific).Select(Index).ToArray(),
+                newMods=dependencies?.Where(mod=>snapshot.Recent.Contains(mod.Id)).Select(Index).ToArray(),
                 beyondCore=shared.BeyondCore(dependencies),
                 missingSize=MissionMods.Estimate(missing),
                 missingAddons=missing?.Select(mod=>mod.Name).ToArray()
@@ -61,7 +62,9 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
                 var resources=ScenarioInventory.ReadIndex(bytes);
                 if (catalog.Find(pack.Key) is null) throw new InvalidDataException("Mission pack changed during scan");
                 var observations=await ScenarioInventory.Observe(db,server,resources,token);
-                current=new(DateTime.UtcNow,pack.Version,observations,all.Select(m=>m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                var addons=all.Select(m=>m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var recent=await ScenarioInventory.RecentMods(db,server,addons.ToArray(),token);
+                current=new(DateTime.UtcNow,pack.Version,observations,addons,recent);
                 failed=false;
             }
             catch (Exception e) when (!token.IsCancellationRequested)

@@ -7,7 +7,10 @@ const recent=(date,now)=>!!date && Date.parse(date)>=now-30*86400000 && Date.par
 export const newMission=(m,now=Date.now())=>m.regularMission && m.afterInitialSync && !m.hasLegacyEntry &&
   !m.availability && m.playCount===0 && recent(m.catalogSince,now);
 
+export const updatedMission=(m,now=Date.now())=>m.regularMission && !m.availability && recent(m.lastUpdated,now);
+
 export function historyMatches(m,p,history,server,now=Date.now()){
+  if(history==='updated' && !updatedMission(m,now))return false;
   if(history==='new' && !newMission(m,now))return false;
   if(history==='first' && !(m.regularMission && noRecordedPlays(m) && addonsPresent(p)))return false;
   if(history==='none' && !noRecordedPlays(m))return false;
@@ -15,14 +18,11 @@ export function historyMatches(m,p,history,server,now=Date.now()){
   if(history==='review' && !needsReview(m))return false;
   if(history==='legacy' && !m.legacyPlayCount)return false;
   if(history==='absent' && (m.hasLegacyEntry || m.availability))return false;
-  if(server==='present')return !!p?.installed;
-  if(server==='absent')return p?.installed===false;
+  if(server==='addons')return p?.missingAddons?.length===0;
   if(server==='missing-mods')return !!p?.missingAddons?.length;
-  if(server==='unknown')return !!p && p.missingAddons==null;
-  if(server==='addons')return !!addonsPresent(p);
-  if(server==='new')return !!p?.installed && !p.returnedAt && recent(p.addedAt,now);
-  if(server==='returned')return !!p?.installed && recent(p.returnedAt,now);
-  if(server==='missing')return p?.installed===false || !!p?.missingAddons?.length || !!p?.identityChanged;
+  if(server==='present')return p?.beyondCore?.count===0;
+  if(server==='absent')return p?.beyondCore?.count>0;
+  if(server==='new')return !!p?.newMods?.length;
   return true;
 }
 

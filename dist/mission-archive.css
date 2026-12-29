@@ -11,6 +11,17 @@
 .archive-results,.archive-pages{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0}
 .archive-results p{color:var(--text);font-weight:600}
 #archiveList{border-top:1px solid var(--line)}
+#archiveList:has(table){overflow-x:auto}
+#archiveList table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.4}
+#archiveList th,#archiveList td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
+#archiveList th{color:var(--muted);font-size:13px;background:var(--panel);white-space:nowrap}
+#archiveList tr:hover,#archiveList td[colspan]{background:var(--panel)}
+#archiveList td:nth-child(n+4),#archiveList th:nth-child(n+4){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#archiveList td button{display:flex;gap:10px;min-width:170px;text-align:left;color:var(--accent);border:0;background:none;font:inherit;font-weight:600;padding:2px 0}
+#archiveList td button::before{content:"+"}
+#archiveList td button[aria-expanded=true]::before{content:"−"}
+#archiveList td button:hover{text-decoration:underline}
+#archiveList td .archive-body{padding:4px 12px 8px 20px}
 #archiveList details{border-bottom:1px solid var(--line)}
 #archiveList details[open]{background:var(--panel)}
 #archiveList summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:14px minmax(0,1fr) 130px 90px 140px;gap:12px;align-items:center;padding:14px}

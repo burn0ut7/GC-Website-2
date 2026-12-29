@@ -58,20 +58,52 @@ function item(m,expand){
   summary.append(title,element('span',m.state==='linked' && !m.catalogId?'Archived':states[m.state]),element('span',total(m.plays,'play')),element('time',last?historyDay(last.slice(0,10)):'—'));
   box.append(summary,detail(m));box.open=expand;return box;
 }
+const terrain=a=>a.terrainName || a.terrain;
+function armaTable(rows){
+  const table=element('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  table.setAttribute('aria-label','Arma 3 missions');
+  for(const label of ['Mission','Type','Terrain','Players','Plays','Last played']){
+    const th=element('th',label);th.scope='col';head.append(th);
+  }
+  for(const m of rows){
+    const a=m.metadata,last=latest(m),row=body.insertRow(),button=element('button',m.name);
+    const size=a.size?.max>0?(a.size.min>0?a.size.min+'–':'≤')+a.size.max:'—';
+    row.insertCell().append(button);
+    for(const value of [a.type,terrain(a),size,m.plays,last?historyDay(last.slice(0,10)):'—'])
+      row.insertCell().textContent=value ?? '—';
+    const more=body.insertRow(),cell=more.insertCell();
+    cell.colSpan=head.cells.length;
+    const toggle=open=>{
+      if(open && !cell.firstChild)cell.append(detail(m));
+      more.hidden=!open;
+      button.setAttribute('aria-expanded',String(open));
+    };
+    toggle(rows.length===1);
+    button.onclick=()=>toggle(more.hidden);
+  }
+  return table;
+}
 function show(reset=true){
+  const arma=$('Game').value==='arma3',players=Number($('Players').value);
   const term=$('Search').value.trim().toLowerCase(),filter=$('State').value,sort=$('Order').value;
   const found=missions.filter(m=>{
     if(filter==='retired' && !['disabled','removed'].includes(m.state) && !(m.state==='linked' && !m.catalogId))return false;
     if(filter==='linked' && !m.catalogId)return false;
     if(filter==='merged' && m.state!=='merged')return false;
     const a=m.metadata;
-    return !term || [m.name,m.sourceId,m.scenarioGuid,a.slug,a.terrainName,a.terrain,a.type,...(a.tags || [])].join(' ').toLowerCase().includes(term);
+    if(arma){
+      if($('Type').value && a.type!==$('Type').value)return false;
+      if($('Terrain').value && terrain(a)!==$('Terrain').value)return false;
+      if(players>0 && (!(a.size?.max>=players) || a.size.min>players))return false;
+    }
+    return !term || [m.name,m.sourceId,m.scenarioGuid,a.slug,a.terrainName,a.terrain,a.type,a.era,a.timeOfDay,...(a.tags || [])].join(' ').toLowerCase().includes(term);
   });
   if(sort==='plays')found.sort((a,b)=>b.plays-a.plays);
   if(sort==='date')found.sort((a,b)=>latest(b).localeCompare(latest(a)));
   const pages=Math.max(1,Math.ceil(found.length/limit));
   page=reset?1:Math.max(1,Math.min(page,pages));
-  $('List').replaceChildren(...found.slice((page-1)*limit,page*limit).map(m=>item(m,found.length===1)));
+  const rows=found.slice((page-1)*limit,page*limit);
+  $('List').replaceChildren(...(arma && rows.length?[armaTable(rows)]:rows.map(m=>item(m,found.length===1))));
   $('Count').textContent=found.length?total(found.length,'mission')+' · '+total(found.reduce((n,m)=>n+m.plays,0),'play'):'No matching missions.';
   $('Page').textContent='Page '+page+' of '+pages;
   $('Prev').disabled=page===1;$('Next').disabled=page===pages;
@@ -80,6 +112,7 @@ function show(reset=true){
 async function load(){
   const game=$('Game').value,version=++request;
   $('StateField').hidden=game==='arma3';$('Retry').hidden=true;
+  for(const id of ['Type','Terrain','Players'])$(id).parentElement.hidden=game!=='arma3';
   $('Count').textContent='Loading history…';$('List').replaceChildren();
   missions=[];document.querySelector('.archive-pages').hidden=true;
   try{
@@ -87,13 +120,21 @@ async function load(){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(version!==request)return;
-    missions=data.missions;show();
+    missions=data.missions;
+    if(game==='arma3'){
+      for(const [id,get] of [['Type',a=>a.type],['Terrain',terrain]]){
+        const options=[...new Set(missions.map(m=>get(m.metadata)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+        $(id).replaceChildren($(id).options[0],...options.map(value=>new Option(value,value)));
+      }
+    }
+    show();
   }catch{
     if(version!==request)return;
     $('Count').textContent='Could not load the mission archive.';$('Retry').hidden=false;
   }
 }
 function clear(){
+  for(const id of ['Type','Terrain','Players'])$(id).value='';
   $('Search').value='';$('State').value='';$('Order').value='name';
   history.replaceState(null,'','/missions/archive?game='+$('Game').value);
 }
@@ -101,12 +142,12 @@ $('Game').value=params.get('game')==='arma3'?'arma3':'reforger';
 $('Search').value=params.get('mission') || '';
 if(params.get('state')==='retired' && $('Game').value==='reforger')$('State').value='retired';
 $('Filters').onsubmit=event=>event.preventDefault();
-$('Search').oninput=()=>show();
-$('Order').onchange=$('State').onchange=()=>show();
+$('Search').oninput=$('Players').oninput=()=>show();
+$('Order').onchange=$('State').onchange=$('Type').onchange=$('Terrain').onchange=()=>show();
 $('Game').onchange=()=>{clear();void load();};
 $('Clear').onclick=()=>{clear();show();};
 $('Retry').onclick=load;
 for(const [id,step] of [['Prev',-1],['Next',1]])$(id).onclick=()=>{
-  page+=step;show(false);$('List').querySelector('summary')?.focus();
+  page+=step;show(false);$('List').querySelector('summary,button')?.focus();
 };
 void load();

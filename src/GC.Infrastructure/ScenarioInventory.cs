@@ -13,6 +13,28 @@ public static class ScenarioInventory
     public const string Addon = "62D55563549DA97C";
     public sealed record Observation(Guid CatalogId, bool Installed, DateTime? AddedAt, DateTime? ReturnedAt, bool IdentityChanged);
 
+    public static async Task<HashSet<string>> RecentMods(NpgsqlDataSource db,Guid server,string[] ids,CancellationToken ct)
+    {
+        // The first complete scan establishes a baseline. Reinstalling or
+        // updating an existing Workshop ID never resets its arrival date.
+        await using var command=db.CreateCommand("""
+            WITH added AS (
+                INSERT INTO gc.server_mod_first_seen(server_id,addon_id,added_at)
+                SELECT $1,id,CASE WHEN EXISTS(SELECT FROM gc.server_mod_first_seen WHERE server_id=$1) THEN now() END
+                FROM unnest($2::text[]) id ON CONFLICT DO NOTHING RETURNING addon_id,added_at
+            )
+            SELECT addon_id FROM added WHERE added_at IS NOT NULL
+            UNION ALL SELECT addon_id FROM gc.server_mod_first_seen
+            WHERE server_id=$1 AND addon_id=ANY($2) AND added_at>=now()-interval '30 days'
+            """);
+        command.Parameters.AddWithValue(server);
+        command.Parameters.AddWithValue(ids);
+        var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var row=await command.ExecuteReaderAsync(ct);
+        while(await row.ReadAsync(ct)) result.Add(row.GetString(0));
+        return result;
+    }
+
     // Only read the observed RDBC 7 layout. Each path is length-prefixed, UTF-8
     // and NUL-terminated, with a six-byte type field before the resource GUID.
     public static Dictionary<string,string> ReadIndex(ReadOnlySpan<byte> bytes)

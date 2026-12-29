@@ -3,7 +3,7 @@ import {isMissionSpecificMod} from './mission-addons.mjs?v=mod-api-2';
 const normalize=value=>(value ?? '').trim().toLowerCase();
 const collator=new Intl.Collator(undefined,{sensitivity:'base'});
 const sortFields={name:'displayName',type:'type',map:'map',author:'author',players:'maxPlayers',plays:'playCount',
-  duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',modpack:'modpackSize',extra:'beyondCore'};
+  duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',updated:'lastUpdated',modpack:'modpackSize',extra:'beyondCore'};
 const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
 
@@ -36,6 +36,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     mission,name:normalize(mission.displayName),map:normalize(mission.map),author:normalize(mission.author),
     tags:new Set(mission.tags.map(normalize)),
     mods:visibleMods(mission),
+    recent:new Set((installation.get(mission.id)?.newMods ?? []).map(i=>normalize(serverNames[i]))),
     missing:new Set((installation.get(mission.id)?.missingAddons ?? []).map(normalize))
   }));
 
@@ -49,7 +50,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     const excludedTags=excluded.label?.map(normalize) ?? [];
     const excludedMods=excluded.mod?.map(normalize) ?? [];
     const matches=rows.filter(row=>{
-      const m=row.mission,matchingMods=fields.server==='missing-mods'?row.missing:row.mods;
+      const m=row.mission,matchingMods=fields.server==='missing-mods'?row.missing:fields.server==='new'?row.recent:row.mods;
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
         (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>matchingMods.has(mod))) &&
@@ -60,7 +61,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     const sortField=sortFields[order.sort];
     const value=order.sort==='players'?maxPlayers:order.sort==='modpack'?m=>m.modpackSize?.bytes:
       order.sort==='extra'?m=>installation.get(m.id)?.beyondCore?.bytes:
-      order.sort==='added'?m=>m.catalogSince?Date.parse(m.catalogSince):null:m=>m[sortField];
+      ['added','updated'].includes(order.sort)?m=>m[sortField]?Date.parse(m[sortField]):null:m=>m[sortField];
     if(sortField)matches.sort((a,b)=>{
       const x=value(a),y=value(b);
       if(x==null)return y==null?0:1;

@@ -62,6 +62,9 @@ internal static class CatalogSyncChecks
         await Refresh();
         if (repo.Trees!=reads) throw new Exception("Pending metadata forced a full refresh on every poll");
         var items=JsonSerializer.SerializeToElement(await MissionCatalog.Browse(db,[],default)).GetProperty("missions").EnumerateArray().ToArray();
+        if (items.Single(m=>m.GetProperty("displayName").GetString()=="Keep").GetProperty("lastUpdated").ValueKind!=JsonValueKind.String ||
+            items.Single(m=>m.GetProperty("displayName").GetString()=="Newly listed").GetProperty("lastUpdated").ValueKind!=JsonValueKind.Null)
+            throw new Exception("Edits and additions were not distinguished");
         if (items.Single(m=>m.GetProperty("displayName").GetString()=="Proving Grounds").GetProperty("type").GetString()!="TRNG")
             throw new Exception("An untyped training-pack header escaped the Training filter");
         if (items.Single(m=>m.GetProperty("displayName").GetString()=="Keep").GetProperty("afterInitialSync").GetBoolean() ||

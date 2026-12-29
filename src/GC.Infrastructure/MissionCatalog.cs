@@ -188,7 +188,7 @@ public static class MissionCatalog
     public static async Task<string> BrowseRevision(NpgsqlDataSource db, CancellationToken ct)
     {
         await using var query = db.CreateCommand("""
-            SELECT md5(coalesce(string_agg(concat_ws(':',m.id,m.source_hash,m.updated_at,m.available), ',' ORDER BY m.id),''))
+            SELECT md5(coalesce(string_agg(concat_ws(':',m.id,m.source_hash,m.updated_at,m.mission_changed_at,m.available), ',' ORDER BY m.id),''))
             FROM gc.catalog_missions m WHERE m.listed
             """);
         return (string)(await query.ExecuteScalarAsync(ct))!;
@@ -214,7 +214,7 @@ public static class MissionCatalog
                 coalesce(({MissionVoting.Eligible}) AND lower(m.repository)='global-conflicts-arma/gc-reforger-missions'
                     AND lower(m.scenario_path)<>'missions/templateheader.conf' AND coalesce(meta.data->>'missionType','') NOT IN ('TRNG','SEED','TEST')
                     AND NOT coalesce(plays.legacy_special,false),false),
-                m.first_seen_at>baseline.initial_import
+                m.first_seen_at>baseline.initial_import,m.mission_changed_at
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             -- A source's initial transaction timestamps its entire back catalogue
             -- together. Include retired rows so removals cannot move the baseline.
@@ -263,7 +263,8 @@ public static class MissionCatalog
                 startTime = row.IsDBNull(17) ? null : row.GetString(17),
                 lastPlayedDay=row.IsDBNull(19)?null:row.GetString(19),legacyPlayCount=row.GetInt64(20),
                 nativeRecords=row.GetInt64(21),chartSamples=row.GetInt64(22),hasLegacyEntry=!row.IsDBNull(23),
-                catalogSince=row.GetDateTime(24),regularMission=row.GetBoolean(25),afterInitialSync=row.GetBoolean(26)
+                catalogSince=row.GetDateTime(24),regularMission=row.GetBoolean(25),afterInitialSync=row.GetBoolean(26),
+                lastUpdated=row.IsDBNull(27)?(DateTime?)null:row.GetDateTime(27)
             });
         }
         return new { missions, modNames };

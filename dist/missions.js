@@ -1,8 +1,8 @@
-import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission} from './mission-history.mjs?v=4';
+import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission,updatedMission} from './mission-history.mjs?v=5';
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=10';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=11';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -35,23 +35,21 @@ let installation=new Map(),packInfo=null,checkingPack=false;
 function historyHelp(history,server){
   const hints=[];
   if(history==='new')hints.push('Unplayed missions first seen on GitHub by this site in the last 30 days.');
+  if(history==='updated')hints.push('Existing GC missions edited in the last 30 days, including changes to mission layers.');
   if(history==='first')hints.push('Installed GC missions with all listed add-ons and no sign of play on either site.');
   if(history==='none')hints.push('No play, session or matching server chart entry was found. Older records may be incomplete.');
   if(history==='review')hints.push('A session was recorded or the title appeared on the old server chart. Neither confirmed a play.');
-  if(history==='absent')hints.push('No match in the old catalog. Use New on server under Mods to check recent installations.');
-  if(server==='addons')hints.push('The mission and all verified dependencies are installed on the GC server.');
-  if(server==='missing-mods')hints.push('The server lacks at least one required mod. Select a mod to find missions missing that specific dependency.');
-  if(server==='unknown')hints.push('The full dependency list could not be verified.');
-  if(server==='present')hints.push('The mission is in the server pack. Some required mods may still be missing.');
-  if(server==='absent')hints.push('The installed pack does not contain this mission yet. A pack release or server update may be pending.');
-  if(server==='new')hints.push('First installed in the last 30 days. Existing missions and returns are excluded.');
-  if(server==='returned')hints.push('Previously installed missions that reappeared in the last 30 days.');
-  if(server==='missing')hints.push('Header or listed add-on missing, or a scenario ID changed. Check before scheduling.');
+  if(history==='absent')hints.push('No match in the old catalog.');
+  if(server==='addons')hints.push('All required mods are installed on the GC server.');
+  if(server==='missing-mods')hints.push('At least one required mod is missing from the server. Select a mod to narrow the results.');
+  if(server==='present')hints.push('All required mods are included in the GC Workshop pack.');
+  if(server==='absent')hints.push('Requires at least one mod outside the GC Workshop pack.');
+  if(server==='new')hints.push('Uses a mod first installed on the GC server in the last 30 days. The initial scan is excluded.');
   if(server || history==='first'){
     if(!packInfo)hints.push('Checking the installed pack…');
     else if(!packInfo.available || packInfo.stale)hints.push('Current server inventory unavailable. Installation filters will resume after a complete scan.');
     else {
-      hints.push('GC Missions Dev '+packInfo.version+' · checked '+new Date(packInfo.checkedAt).toLocaleString()+'.');
+      hints.push('Server mods checked '+new Date(packInfo.checkedAt).toLocaleString()+'.');
       if((server==='addons' || history==='first') && Array.from(installation.values()).some(p=>p.installed && p.missingAddons==null))
         hints.push('Missions with unverified dependencies are excluded.');
     }
@@ -94,11 +92,11 @@ for(const [value,label] of Object.entries(missionTypes)) {
 }
 const catalogFilters=new Map([['type',searchableFilter(filters.elements.type,['TRNG','TEST','BROKEN'])]]);
 
-const newButton=$('newMissions'),playHistory=$('filter-history');
+const newButton=$('newMissions'),updatedButton=$('updatedMissions'),playHistory=$('filter-history');
 const dateHeading=$('catalogDate').querySelector('.column-sort');
-let showingNew=false;
-newButton.addEventListener('click',()=>{
-  playHistory.value=playHistory.value==='new'?'':'new';
+let showingNew=false,showingUpdated=false;
+for(const [button,value] of [[newButton,'new'],[updatedButton,'updated']])button.addEventListener('click',()=>{
+  playHistory.value=playHistory.value===value?'':value;
   playHistory.dispatchEvent(new Event('change',{bubbles:true}));
 });
 
@@ -138,7 +136,7 @@ function catalogRow(m) {
   const size=node('td');
   displayPackSize(size,m.modpackSize);
   row.append(name,...[missionTypes[m.type]||m.type||'—',m.map||'—',m.author||'—',
-    playerRange(m),duration(m.averageSeconds),showingNew?historyDay(m.catalogSince.slice(0,10)):lastPlayedDate(m),m.playCount].map(v=>node('td',v)),size,extra);
+    playerRange(m),duration(m.averageSeconds),showingUpdated?historyDay(m.lastUpdated.slice(0,10)):showingNew?historyDay(m.catalogSince.slice(0,10)):lastPlayedDate(m),m.playCount].map(v=>node('td',v)),size,extra);
   row.cells[7].title=(m.legacyPlayCount??0)+' old website · '+(m.playCount-(m.legacyPlayCount??0))+' new website';
   return row;
 }
@@ -197,20 +195,25 @@ function updateCatalog(resetPage=true) {
     !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
   const history=data.get('history'),server=data.get('server'),now=Date.now();
-  if(showingNew!==(history==='new')){
+  if(showingNew!==(history==='new') || showingUpdated!==(history==='updated')){
+    showingUpdated=history==='updated';
+    updatedButton.setAttribute('aria-pressed',String(showingUpdated));
     showingNew=history==='new';
     newButton.setAttribute('aria-pressed',String(showingNew));
-    dateHeading.firstChild.nodeValue=showingNew?'Added':'Last played';
+    dateHeading.firstChild.nodeValue=showingUpdated?'Last updated':showingNew?'Added':'Last played';
     catalogOrder.resetSort();
   }
-  const order=showingNew && (!catalogOrder.sort || catalogOrder.sort==='last')
-    ?{sort:'added',direction:catalogOrder.sort?catalogOrder.direction:'desc'}:catalogOrder;
+  const order=(showingNew || showingUpdated) && (!catalogOrder.sort || catalogOrder.sort==='last')
+    ?{sort:showingUpdated?'updated':'added',direction:catalogOrder.sort?catalogOrder.direction:'desc'}:catalogOrder;
   fields.server=server;
   matches=missionBrowser.find(fields,order);
   if(server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),'',server,now));
   const recent=matches.filter(m=>newMission(m,now));
   $('newMissionCount').textContent=String(recent.length);
-  if(showingNew)matches=recent;
+  const updated=matches.filter(m=>updatedMission(m,now));
+  $('updatedMissionCount').textContent=String(updated.length);
+  if(showingUpdated)matches=updated;
+  else if(showingNew)matches=recent;
   else if(history)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,'',now));
   historyHelp(history,server);
   if(resetPage)currentPage=1;

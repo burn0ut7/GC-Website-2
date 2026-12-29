@@ -81,6 +81,13 @@ internal static class MissionHistoryChecks
         await Batch("stats",3,new {durationSeconds=180,population=new[]{new {players=0,fromSeconds=0}}});
         await Check(6);
         await Inventory(db,server);
+        var first="AAAAAAAAAAAAAAAA";
+        var next="BBBBBBBBBBBBBBBB";
+        if((await ScenarioInventory.RecentMods(db,server,[first],default)).Count!=0 ||
+           !(await ScenarioInventory.RecentMods(db,server,[first,next],default)).SetEquals([next]) ||
+           (await ScenarioInventory.RecentMods(db,server,[first],default)).Count!=0 ||
+           !(await ScenarioInventory.RecentMods(db,server,[first,next],default)).SetEquals([next]))
+            throw new Exception("Workshop baseline or new mod tracking failed");
         Console.WriteLine("Archive replay, media isolation, prior dates, activity, amendments, ballot parity and inventory changes passed.");
     }
 

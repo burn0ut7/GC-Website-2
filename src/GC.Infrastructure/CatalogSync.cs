@@ -164,6 +164,11 @@ public sealed class CatalogSync(HttpClient http)
                 ON CONFLICT {conflict} DO UPDATE SET world_guid=excluded.world_guid,scenario_path=excluded.scenario_path,
                     name=excluded.name,author=excluded.author,description=excluded.description,tags=excluded.tags,max_players=excluded.max_players,
                     metadata=excluded.metadata,source_hash=excluded.source_hash,available=excluded.available,listed=true,
+                    mission_changed_at=CASE WHEN
+                        (gc.catalog_missions.source_hash<>excluded.source_hash AND
+                         gc.catalog_missions.metadata->'data'->>'parserVersion' = excluded.metadata->'data'->>'parserVersion')
+                        OR gc.catalog_missions.metadata->'snapshot'->>'briefingHash' IS DISTINCT FROM excluded.metadata->'snapshot'->>'briefingHash'
+                        THEN now() ELSE gc.catalog_missions.mission_changed_at END,
                     updated_at=CASE WHEN gc.catalog_missions.source_hash<>excluded.source_hash THEN now() ELSE gc.catalog_missions.updated_at END
                 """,connection,transaction);
             save.Parameters.AddWithValue(Guid.NewGuid());save.Parameters.AddWithValue(source.Repository);save.Parameters.AddWithValue(NpgsqlDbType.Text,m.ScenarioGuid.Length==0 ? DBNull.Value : m.ScenarioGuid);

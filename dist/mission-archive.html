@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/missions.css?v=mission-history-1">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-  <link rel="stylesheet" href="/mission-archive.css?v=1">
+  <link rel="stylesheet" href="/mission-archive.css?v=2">
 </head>
 <body class="field">
 <header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
@@ -27,6 +27,9 @@
       <option value="">All missions</option><option value="linked">Linked to catalog</option>
       <option value="retired">Disabled or removed</option><option value="merged">Merged names</option>
     </select></label>
+    <label hidden>Type<select id="archiveType"><option value="">All types</option></select></label>
+    <label hidden>Terrain<select id="archiveTerrain"><option value="">All terrains</option></select></label>
+    <label hidden>Players<input id="archivePlayers" type="number" min="1" step="1" placeholder="Any count"></label>
     <label>Order<select id="archiveOrder"><option value="name">Mission name</option>
       <option value="date">Last played</option><option value="plays">Most played</option>
     </select></label>
@@ -42,5 +45,5 @@
     <button id="archivePrev">Previous</button><span id="archivePage"></span><button id="archiveNext">Next</button>
   </nav>
 </main>
-<script type="module" src="/mission-archive.mjs?v=2"></script>
+<script type="module" src="/mission-archive.mjs?v=3"></script>
 </body></html>

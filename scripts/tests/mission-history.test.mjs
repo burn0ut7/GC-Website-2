@@ -33,17 +33,17 @@ test('installation, chart and actual play history are independent',()=>{
   assert.ok(noRecordedPlays(fresh));
   assert.ok(needsReview(review) && !noRecordedPlays(review));
   assert.ok(needsReview({...fresh,nativeRecords:2}));
-  assert.ok(historyMatches(fresh,ready,'first','present',now));
+  assert.ok(historyMatches(fresh,ready,'first','addons',now));
   for(const p of [undefined,{...ready,missingAddons:null},{...ready,missingAddons:['terrain']},{...ready,identityChanged:true}]){
     assert.ok(!historyMatches(fresh,p,'first','',now));
   }
   assert.ok(!historyMatches(fresh,ready,'none','new',now));
   const added={...ready,addedAt:'2026-12-26T12:00:00Z'};
-  assert.ok(historyMatches(old,added,'legacy','new',now));
+  assert.ok(!historyMatches(old,added,'legacy','new',now));
+  assert.ok(historyMatches(old,{...added,newMods:[0]},'legacy','new',now));
   assert.ok(!historyMatches(old,added,'none','new',now));
   assert.ok(!historyMatches(fresh,{...added,addedAt:'2026-11-01T00:00:00Z'},'','new',now));
-  const back={...added,returnedAt:'2026-12-28T12:00:00Z'};
-  assert.ok(historyMatches(fresh,back,'','returned',now) && !historyMatches(fresh,back,'','new',now));
+  assert.ok(!historyMatches({...old,lastUpdated:'2026-11-01'},ready,'updated','',now));
 });
 
 const getText=file=>readFileSync(new URL('../../dist/'+file,import.meta.url),'utf8');
@@ -86,8 +86,8 @@ test('first picks, old plays and review filters in the catalog',async()=>{
     choose('history','review');
     assert.equal($('missions').querySelector('a').textContent,'Review');
     assert.equal($('missions').querySelector('.history-label'),null);
-    choose('history','legacy');choose('server','missing');
-    assert.equal(w.location.search,'?history=legacy&server=missing');
+    choose('history','legacy');choose('server','addons');
+    assert.equal(w.location.search,'?history=legacy&server=addons');
     assert.match($('missions').textContent,/Not in installed pack/);
     assert.equal($('missions').rows[0].cells[6].textContent,historyDay('2025-07-01'));
     assert.equal($('missions').rows[0].cells[7].textContent,'5');
@@ -103,10 +103,10 @@ test('New missions ignores baseline imports and preserves download and session w
   const since=days=>new Date(Date.now()-days*86400000).toISOString();
   const added={...fresh,id:'added',displayName:'New one',afterInitialSync:true,catalogSince:since(5)};
   const newer={...added,id:'latest',displayName:'Newer',catalogSince:since(1),nativeRecords:2};
-  const baseline={...added,id:'baseline',displayName:'Baseline',afterInitialSync:false};
+  const baseline={...added,id:'baseline',displayName:'Baseline',afterInitialSync:false,lastUpdated:since(2)};
   const initial={...added,id:'initial',hasLegacyEntry:true,displayName:'Old website entry'};
   const older={...added,id:'stale',displayName:'Out of window',catalogSince:since(31)};
-  const played={...added,id:'played',displayName:'Played',playCount:1};
+  const played={...added,id:'played',displayName:'Played',playCount:1,lastUpdated:since(1)};
   const excluded=['TRNG','TEST','BROKEN'].map(type=>({...fresh,id:type,type,displayName:type,regularMission:false}));
   const missions=[added,newer,baseline,initial,older,played,...excluded];
   const {w,$}=setup('/missions?history=new',u=>{
@@ -150,6 +150,15 @@ test('New missions ignores baseline imports and preserves download and session w
     assert.equal(w.location.search,'?history=new');
     assert.equal($('missions').rows.length,2);
     assert.equal(first().querySelector('a').textContent,'Newer');
+    $('updatedMissions').click();
+    assert.equal(w.location.search,'?history=updated');
+    assert.equal($('updatedMissionCount').textContent,'2');
+    assert.match($('catalogDate').textContent,/Last updated/);
+    assert.equal(first().querySelector('a').textContent,'Played');
+    assert.equal(first().cells[6].textContent,historyDay(played.lastUpdated.slice(0,10)));
+    $('catalogDate').querySelector('button').click();
+    assert.equal(first().querySelector('a').textContent,'Baseline');
+    $('newMissions').click();
     $('filter-server').value='addons';
     $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.equal($('missions').rows.length,1);
@@ -165,7 +174,7 @@ test('Mods combines searchable dependencies and server status independently of p
     if(u.pathname==='/api/catalog/browse')return {modNames:['Direct'],missions};
     if(u.pathname==='/api/catalog/installations')return {...pack,modNames:['Terrain','Radio'],missions:
       missions.map((m,i)=>({...ready,id:m.id,installed:i!==3,mods:i<3?[0,1]:null,
-        beyondCore:[{count:1,bytes:2100000000},{count:0,bytes:0}][i],
+        newMods:i===1?[1]:[],beyondCore:[{count:1,bytes:2100000000},{count:0,bytes:0}][i],
         missingSize:i===0?{count:1,bytes:450000000}:null,
         missingAddons:[['Terrain'],['Radio'],[],[],null][i]}))};
     if(u.pathname==='/api/catalog/status')return {sources:[]};
@@ -182,9 +191,11 @@ test('Mods combines searchable dependencies and server status independently of p
       $('filter-server').value=value;
       $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
     };
-    status('absent');assert.match($('missions').textContent,/Not in installed pack/);
-    assert.match($('missions').querySelector('.history-label').title,/release or server update/);
-    status('unknown');assert.match($('missions').textContent,/Unchecked/);
+    assert.deepEqual(Array.from($('filter-server').options,o=>o.value),['','addons','missing-mods','present','absent','new']);
+    status('absent');assert.equal($('missions').rows.length,1);
+    assert.match($('missions').textContent,/Needs map/);
+    status('new');assert.equal($('missions').rows.length,1);
+    assert.match($('missions').textContent,/Needs radio/);
     status('missing-mods');assert.equal($('missions').rows.length,2);
     assert.match($('missions').textContent,/1 add-on missing.*0\.45 GB/);
     assert.match($('missions').textContent,/Size unknown/);
@@ -199,7 +210,7 @@ test('Mods combines searchable dependencies and server status independently of p
     assert.match($('missions').textContent,/Needs map/);
     status('addons');assert.equal($('missions').rows.length,1);
     assert.match($('missions').textContent,/Complete/);
-    status('present');assert.equal($('missions').rows.length,3);
+    status('present');assert.equal($('missions').rows.length,1);
     $('clearFilters').click();await wait(10);
     assert.equal($('filter-server').value,'');
     assert.equal($('missions').rows.length,5);
@@ -255,7 +266,8 @@ test('old catalog links, retired scenarios and separate Arma 3 history',async()=
   const record={name:'Old <img>',metadata:{tags:['Night']},sourceId:'old-source',state:'linked',catalogId:'old',
     priorPlays:5,priorLastDay:'2025-07-01',plays:5,history:[]};
   const {w,$}=setup('/missions/archive?mission=old-source',u=>({missions:u.searchParams.get('game')==='arma3'
-    ?[{...record,name:'PBO',state:'archive',catalogId:null}]:[record,
+    ?[{...record,name:'PBO',state:'archive',catalogId:null,metadata:{type:'CO',terrainName:'Altis',size:{min:10,max:20}}},
+      {...record,name:'Second',state:'archive',catalogId:null,metadata:{type:'TVT',terrainName:'Stratis'}}]:[record,
       {...record,name:'Retired',sourceId:'removed',state:'removed',catalogId:null},
       {...record,name:'Deleted after import',sourceId:'recently-removed',catalogId:null}]}));
   await import('../../dist/mission-archive.mjs?test=archive');
@@ -268,6 +280,13 @@ test('old catalog links, retired scenarios and separate Arma 3 history',async()=
   assert.equal($('List').querySelectorAll('a').length,0);
   $('Game').value='arma3';$('Game').dispatchEvent(new w.Event('change'));
   await until(()=>$('List').textContent.includes('PBO'));
+  assert.equal($('List').querySelectorAll('th').length,6);
+  $('Terrain').value='Altis';$('Terrain').dispatchEvent(new w.Event('change'));
+  assert.doesNotMatch($('List').textContent,/Second/);
+  $('Players').value='21';$('Players').dispatchEvent(new w.Event('input'));
+  assert.match($('Count').textContent,/No matching/);
+  $('Clear').click();$('Search').value='stratis';$('Search').dispatchEvent(new w.Event('input'));
+  assert.match($('List').textContent,/Second/);
   assert.ok($('StateField').hidden);assert.equal($('List').querySelectorAll('a').length,0);
   w.close();
 });

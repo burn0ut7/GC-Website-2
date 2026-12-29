@@ -24,6 +24,7 @@ GRANT DELETE ON gc.ingest_receipts,gc.telemetry_batches,gc.mission_batches,gc.mi
 GRANT SELECT ON gc.catalog_sources,gc.catalog_missions,gc.catalog_sessions TO gc_web,gc_worker;
 GRANT SELECT ON gc.legacy_missions,gc.legacy_mission_plays,gc.legacy_chart_activity,gc.legacy_totals,gc.catalog_legacy TO gc_web;
 GRANT SELECT,INSERT,UPDATE(scenario_path,returned_at,present) ON gc.server_mission_inventory TO gc_web;
+GRANT SELECT,INSERT ON gc.server_mod_first_seen TO gc_web;
 -- FOR SHARE validates an available mission while its launch manifest is snapshotted.
 GRANT INSERT ON gc.catalog_missions TO gc_web;
 GRANT UPDATE(available) ON gc.catalog_missions TO gc_web;

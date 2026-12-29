@@ -337,10 +337,10 @@
 #filters .mod-filter-field #filter-server:has(option:checked:not([value=""])){color:var(--accent)}
 #catalog #filters .mission-search select{max-width:100%}
 #catalog .archive-link{font-size:15px;font-weight:600;padding:8px 4px}
-#catalog #newMissions{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:7px 12px;border:1px solid var(--line);background:var(--panel);color:var(--accent);font-size:15px;font-weight:600}
-#catalog #newMissions:hover{border-color:var(--accent)}
-#catalog #newMissions[aria-pressed=true]{color:var(--bg);background:var(--accent);border-color:var(--accent)}
-#newMissionCount:not(:empty){padding-left:8px;border-left:1px solid currentColor;font-variant-numeric:tabular-nums}
+#catalog :is(#newMissions,#updatedMissions){display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:7px 12px;border:1px solid var(--line);background:var(--panel);color:var(--accent);font-size:15px;font-weight:600}
+#catalog :is(#newMissions,#updatedMissions):hover{border-color:var(--accent)}
+#catalog :is(#newMissions,#updatedMissions)[aria-pressed=true]{color:var(--bg);background:var(--accent);border-color:var(--accent)}
+:is(#newMissionCount,#updatedMissionCount):not(:empty){padding-left:8px;border-left:1px solid currentColor;font-variant-numeric:tabular-nums}
 #catalogTable .catalog-new{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
 #historyHint{margin:0;padding:10px 14px;font-size:14px;line-height:1.5}
 #catalogTable .history-label{color:var(--accent);display:block;line-height:1.45;margin-top:5px}
