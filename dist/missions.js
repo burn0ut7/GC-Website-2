@@ -1,4 +1,4 @@
-import {activityLabel,historyDay,historyMatches,inventoryLabel,lastPlayedDate,needsReview,newMission} from './mission-history.mjs?v=3';
+import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission} from './mission-history.mjs?v=4';
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
@@ -34,7 +34,7 @@ function syncHistoryFilters(){
 let installation=new Map(),packInfo=null,checkingPack=false;
 function historyHelp(history,server){
   const hints=[];
-  if(history==='new')hints.push('Added to the catalog from GitHub in the last 30 days with no confirmed plays. Dates show when the website first saw each mission.');
+  if(history==='new')hints.push('Unplayed missions first seen on GitHub by this site in the last 30 days.');
   if(history==='first')hints.push('Installed GC missions with all listed add-ons and no sign of play on either site.');
   if(history==='none')hints.push('No play, session or matching server chart entry was found. Older records may be incomplete.');
   if(history==='review')hints.push('A session was recorded or the title appeared on the old server chart. Neither confirmed a play.');
@@ -43,7 +43,7 @@ function historyHelp(history,server){
   if(server==='missing-mods')hints.push('The server lacks at least one required mod. Select a mod to find missions missing that specific dependency.');
   if(server==='unknown')hints.push('The full dependency list could not be verified.');
   if(server==='present')hints.push('The mission is in the server pack. Some required mods may still be missing.');
-  if(server==='absent')hints.push('The mission is absent from the server pack.');
+  if(server==='absent')hints.push('The installed pack does not contain this mission yet. A pack release or server update may be pending.');
   if(server==='new')hints.push('First installed in the last 30 days. Existing missions and returns are excluded.');
   if(server==='returned')hints.push('Previously installed missions that reappeared in the last 30 days.');
   if(server==='missing')hints.push('Header or listed add-on missing, or a scenario ID changed. Check before scheduling.');
@@ -73,7 +73,7 @@ async function refreshInstallations(){
   const note=$('packStatusNote'),p=installation.get(missionId);
   note.hidden=!p;
   if(!p)return;
-  const info=[p.installed?'Installed in GC Missions Dev '+packInfo.version:'Missing from GC Missions Dev '+packInfo.version];
+  const info=[p.installed?'Installed in GC Missions Dev '+packInfo.version:'Not in installed pack (GC Missions Dev '+packInfo.version+'). A release or server update may be pending.'];
   if(p.addedAt)info.push('First observed '+new Date(p.addedAt).toLocaleDateString());
   if(p.returnedAt)info.push('Returned '+new Date(p.returnedAt).toLocaleDateString());
   if(p.identityChanged)info.push('Check changed scenario ID');
@@ -121,13 +121,16 @@ function catalogRow(m) {
   if(m.availability)labels.push(m.availability);
   if(labels.length)name.append(node('small',labels.join(' · ')));
   const availability=installation.get(m.id);
-  const signals=[inventoryLabel(availability),activityLabel(m)];
-  if(signals.some(Boolean)){
-    const flag=node('small',signals.filter(Boolean).join(' · '));
+  const status=inventoryLabel(availability);
+  if(status){
+    const flag=node('small',status);
     flag.className='history-label';
-    if(needsReview(m) || availability?.identityChanged || availability?.installed===false || availability?.missingAddons?.length)
+    if(availability.identityChanged || !availability.installed || availability.missingAddons?.length)
       flag.classList.add('history-warning');
-    if(availability?.missingAddons?.length)flag.title=availability.missingAddons.join(', ');
+    const details=[];
+    if(!availability.installed)details.push('Not found in GC Missions Dev '+packInfo.version+'. A pack release or server update may be pending.');
+    if(availability.missingAddons?.length)details.push(availability.missingAddons.join(', '));
+    if(details.length)flag.title=details.join(' ');
     name.append(flag);
   }
   const size=node('td');
@@ -590,8 +593,6 @@ async function showSummary() {
       ['Recorded players',s.recordedPlayers],['Avg. duration',duration(s.averageSeconds)]];
     const info=$('historySource'),notes=[];
     if(s.legacyPlayCount)notes.push(s.legacyPlayCount+' old website · '+(s.plays-s.legacyPlayCount)+' new website. Player and duration statistics use new captures only.');
-    if(s.nativeRecords>s.plays-s.legacyPlayCount)notes.push('Unconfirmed sessions are shown without play credit.');
-    if(s.chartSamples)notes.push('The old server chart logged activity under this title. No play was added from the chart.');
     info.textContent=notes.join(' ');
     if(s.legacyId)info.append(' ',link('View original history','/missions/archive?mission='+encodeURIComponent(s.legacyId)));
     info.hidden=!info.textContent;

@@ -84,10 +84,11 @@ test('first picks, old plays and review filters in the catalog',async()=>{
     const choose=(which,v)=>{const field=$('filter-'+which);field.value=v;field.dispatchEvent(new w.Event('change',{bubbles:true}));};
     assert.equal($('missions').querySelector('a').textContent,'Zero');
     choose('history','review');
-    assert.match($('missions').textContent,/Only seen on the old server chart/);
+    assert.equal($('missions').querySelector('a').textContent,'Review');
+    assert.equal($('missions').querySelector('.history-label'),null);
     choose('history','legacy');choose('server','missing');
     assert.equal(w.location.search,'?history=legacy&server=missing');
-    assert.match($('missions').textContent,/Missing from server pack/);
+    assert.match($('missions').textContent,/Not in installed pack/);
     assert.equal($('missions').rows[0].cells[6].textContent,historyDay('2025-07-01'));
     assert.equal($('missions').rows[0].cells[7].textContent,'5');
     $('filters').reset();await wait(5);
@@ -127,7 +128,8 @@ test('New missions ignores baseline imports and preserves download and session w
     assert.match($('catalogDate').textContent,/Added/);
     assert.equal(first().querySelector('a').textContent,'Newer');
     assert.equal(first().cells[6].textContent,historyDay(newer.catalogSince.slice(0,10)));
-    assert.match(first().textContent,/2 sessions, no confirmed play/);
+    assert.doesNotMatch(first().textContent,/session|no confirmed play/i);
+    assert.equal(first().querySelector('.history-label'),null);
     assert.match($('missions').textContent,/2 add-ons missing/);
     $('catalogDate').querySelector('button').click();
     assert.equal(first().querySelector('a').textContent,'New one');
@@ -178,7 +180,8 @@ test('Mods combines searchable dependencies and server status independently of p
       $('filter-server').value=value;
       $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
     };
-    status('absent');assert.match($('missions').textContent,/Not installed/);
+    status('absent');assert.match($('missions').textContent,/Not in installed pack/);
+    assert.match($('missions').querySelector('.history-label').title,/release or server update/);
     status('unknown');assert.match($('missions').textContent,/Unchecked/);
     status('missing-mods');assert.equal($('missions').rows.length,2);
     $('filter-mod').click();
@@ -214,7 +217,7 @@ test('count-only history is one dated row, with no synthetic replay link',async(
   assert.match($('sessions').textContent,/5 earlier plays/);
   assert.equal($('sessions').querySelectorAll('a').length,0);
   assert.equal($('historySource').querySelector('a').getAttribute('href'),'/missions/archive?mission=old-source');
-  assert.match($('packStatusNote').textContent,/Missing from GC/);
+  assert.match($('packStatusNote').textContent,/Not in installed pack/);
   w.close();
 });
 

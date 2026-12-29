@@ -7,12 +7,6 @@ const recent=(date,now)=>!!date && Date.parse(date)>=now-30*86400000 && Date.par
 export const newMission=(m,now=Date.now())=>m.regularMission && m.afterInitialSync && !m.hasLegacyEntry &&
   !m.availability && m.playCount===0 && recent(m.catalogSince,now);
 
-export function activityLabel(m){
-  if(!needsReview(m))return '';
-  if(m.nativeRecords)return m.nativeRecords+(m.nativeRecords===1?' session':' sessions')+', no confirmed play';
-  return 'Only seen on the old server chart';
-}
-
 export function historyMatches(m,p,history,server,now=Date.now()){
   if(history==='new' && !newMission(m,now))return false;
   if(history==='first' && !(m.regularMission && noRecordedPlays(m) && addonsPresent(p)))return false;
@@ -46,9 +40,11 @@ export function lastPlayedDate({lastPlayedDay,lastPlayedAt}){
 
 export function inventoryLabel(p,now=Date.now()){
   if(!p)return '';
-  if(!p.installed)return 'Missing from server pack';
-  if(p.identityChanged)return 'Scenario ID changed';
-  if(p.missingAddons?.length)return p.missingAddons.length===1?'1 add-on missing':p.missingAddons.length+' add-ons missing';
+  const warnings=[];
+  if(!p.installed)warnings.push('Not in installed pack');
+  if(p.identityChanged)warnings.push('Scenario ID changed');
+  if(p.missingAddons?.length)warnings.push(p.missingAddons.length===1?'1 add-on missing':p.missingAddons.length+' add-ons missing');
+  if(warnings.length)return warnings.join(' \u00b7 ');
   if(recent(p.returnedAt,now))return 'Returned '+new Date(p.returnedAt).toLocaleDateString();
   if(!p.returnedAt && recent(p.addedAt,now))return 'New on server '+new Date(p.addedAt).toLocaleDateString();
   return '';
