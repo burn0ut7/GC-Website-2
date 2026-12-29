@@ -155,6 +155,46 @@ test('New missions ignores baseline imports and preserves download and session w
   }finally{globalThis.setInterval=original;w.close();}
 });
 
+test('Mods combines searchable dependencies and server status independently of play history',async()=>{
+  const missions=['Needs map','Needs radio','Complete','Not installed','Unchecked'].map((displayName,i)=>({
+    ...fresh,id:String(i),displayName,mods:[0],tags:i===0?['Seeder']:i===1?['Game mode']:[]
+  }));
+  const {w,$}=setup('/missions',u=>{
+    if(u.pathname==='/api/catalog/browse')return {modNames:['Direct'],missions};
+    if(u.pathname==='/api/catalog/installations')return {...pack,modNames:['Terrain','Radio'],missions:
+      missions.map((m,i)=>({...ready,id:m.id,installed:i!==3,mods:i<3?[0,1]:null,
+        missingAddons:[['Terrain'],['Radio'],[],[],null][i]}))};
+    if(u.pathname==='/api/catalog/status')return {sources:[]};
+  });
+  const original=globalThis.setInterval;
+  try{
+    globalThis.setInterval=()=>0;
+    await import('../../dist/missions.js?test=mods');
+    await until(()=>$('missions').textContent.includes('add-on missing'));
+    assert.equal($('filters').elements.namedItem('kind'),null);
+    assert.equal($('missions').rows.length,5);
+    assert.equal($('filter-server').closest('.mod-filter-field'),$('filter-mod').closest('.mod-filter-field'));
+    const status=value=>{
+      $('filter-server').value=value;
+      $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
+    };
+    status('absent');assert.match($('missions').textContent,/Not installed/);
+    status('unknown');assert.match($('missions').textContent,/Unchecked/);
+    status('missing-mods');assert.equal($('missions').rows.length,2);
+    $('filter-mod').click();
+    Array.from($('filter-mod-options').children).find(li=>li.textContent==='Terrain').click();
+    assert.equal($('missions').rows.length,1);
+    assert.match($('missions').textContent,/Needs map/);
+    status('addons');assert.equal($('missions').rows.length,1);
+    assert.match($('missions').textContent,/Complete/);
+    status('present');assert.equal($('missions').rows.length,3);
+    $('clearFilters').click();await wait(10);
+    assert.equal($('filter-server').value,'');
+    assert.equal($('missions').rows.length,5);
+    assert.equal(w.location.search,'');
+  }finally{globalThis.setInterval=original;w.close();}
+});
+
 test('count-only history is one dated row, with no synthetic replay link',async()=>{
   const {w,$}=setup('/missions?id=old',u=>{
     switch(u.pathname){

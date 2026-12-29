@@ -21,29 +21,32 @@ function comparePlayerCount(a,b,players,mode) {
   return Math.abs(left-players)-Math.abs(right-players) || right-left;
 }
 
-export function createMissionBrowser({missions,modNames}) {
-  const modIds=new Map(modNames.map((name,id)=>[normalize(name),id]));
+export function createMissionBrowser({missions,modNames},installation=new Map(),serverNames=[]) {
   const rows=missions.map(mission=>({
     mission,name:normalize(mission.displayName),map:normalize(mission.map),author:normalize(mission.author),
-    tags:new Set(mission.tags.map(normalize))
+    tags:new Set(mission.tags.map(normalize)),
+    mods:new Set([...mission.mods.map(i=>modNames[i]),
+      ...(installation.get(mission.id)?.mods ?? []).map(i=>serverNames[i]),
+      ...(installation.get(mission.id)?.missingAddons ?? [])].map(normalize)),
+    missing:new Set((installation.get(mission.id)?.missingAddons ?? []).map(normalize))
   }));
 
   function find(fields,order) {
     const name=normalize(fields.name),players=Number(fields.players),mode=fields.playerMode;
     const types=new Set(fields.type),maps=new Set(fields.map.map(normalize)),authors=new Set(fields.author.map(normalize));
-    const tags=fields.label.map(normalize),mods=fields.mod.map(value=>modIds.get(normalize(value)));
+    const tags=fields.label.map(normalize),mods=fields.mod.map(normalize);
     const excluded=fields.excluded ?? {};
     const excludedTypes=new Set(excluded.type),excludedMaps=new Set(excluded.map?.map(normalize)),
       excludedAuthors=new Set(excluded.author?.map(normalize));
     const excludedTags=excluded.label?.map(normalize) ?? [];
-    const excludedMods=excluded.mod?.map(value=>modIds.get(normalize(value))) ?? [];
+    const excludedMods=excluded.mod?.map(normalize) ?? [];
     const matches=rows.filter(row=>{
-      const m=row.mission;
+      const m=row.mission,matchingMods=fields.server==='missing-mods'?row.missing:row.mods;
       return (!name || row.name.includes(name)) &&
         (!types.size || types.has(m.type)) && (!maps.size || maps.has(row.map)) && (!authors.size || authors.has(row.author)) &&
-        (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>m.mods.includes(mod))) &&
+        (!tags.length || tags.some(tag=>row.tags.has(tag))) && (!mods.length || mods.some(mod=>matchingMods.has(mod))) &&
         !excludedTypes.has(m.type) && !excludedMaps.has(row.map) && !excludedAuthors.has(row.author) &&
-        !excludedTags.some(tag=>row.tags.has(tag)) && !excludedMods.some(mod=>m.mods.includes(mod)) &&
+        !excludedTags.some(tag=>row.tags.has(tag)) && !excludedMods.some(mod=>matchingMods.has(mod)) &&
         matchesPlayerCount(m,players,mode);
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
@@ -64,7 +67,7 @@ export function createMissionBrowser({missions,modNames}) {
     map:missions.map(mission=>mission.map),
     author:missions.map(mission=>mission.author),
     label:missions.flatMap(mission=>mission.tags),
-    mod:modNames
+    mod:[...modNames,...serverNames,...Array.from(installation.values()).flatMap(p=>p.missingAddons ?? [])]
   }};
 }
 

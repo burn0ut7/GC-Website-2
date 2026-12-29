@@ -14,13 +14,24 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
     {
         var snapshot=current;
         if (snapshot is null) return new { available=false };
+        // Share one name table across missions, including transitive Workshop dependencies.
+        var names=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        int Index(MissionMods.Mod mod)
+        {
+            if (!names.TryGetValue(mod.Name,out var index)) names.Add(mod.Name,index=names.Count);
+            return index;
+        }
+        var missions=snapshot.Missions.Select(m=>{
+            var dependencies=mods.VerifiedDependencies(m.CatalogId);
+            return new {
+                id=m.CatalogId, m.Installed, m.AddedAt, m.ReturnedAt, m.IdentityChanged,
+                mods=dependencies?.Select(Index).ToArray(),
+                missingAddons=dependencies?.Where(mod=>!snapshot.Addons.Contains(mod.Id)).Select(mod=>mod.Name).ToArray()
+            };
+        }).ToArray();
         return new {
             available=true, stale=failed || snapshot.CheckedAt<DateTime.UtcNow.AddMinutes(-3),
-            snapshot.CheckedAt,snapshot.Version,
-            missions=snapshot.Missions.Select(m=>new {
-                id=m.CatalogId, m.Installed, m.AddedAt, m.ReturnedAt, m.IdentityChanged,
-                missingAddons=mods.MissingFromHost(m.CatalogId,snapshot.Addons)
-            }).ToArray()
+            snapshot.CheckedAt,snapshot.Version, missions, modNames=names.OrderBy(pair=>pair.Value).Select(pair=>pair.Key).ToArray()
         };
     }
 

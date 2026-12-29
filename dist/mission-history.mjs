@@ -22,6 +22,9 @@ export function historyMatches(m,p,history,server,now=Date.now()){
   if(history==='legacy' && !m.legacyPlayCount)return false;
   if(history==='absent' && (m.hasLegacyEntry || m.availability))return false;
   if(server==='present')return !!p?.installed;
+  if(server==='absent')return p?.installed===false;
+  if(server==='missing-mods')return !!p?.missingAddons?.length;
+  if(server==='unknown')return !!p && p.missingAddons==null;
   if(server==='addons')return !!addonsPresent(p);
   if(server==='new')return !!p?.installed && !p.returnedAt && recent(p.addedAt,now);
   if(server==='returned')return !!p?.installed && recent(p.returnedAt,now);

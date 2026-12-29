@@ -328,7 +328,13 @@
 #manualForm .server-mods input{width:auto;flex:none}
 #requiredPicker summary,#packPicker summary{cursor:pointer;color:var(--accent);margin-bottom:10px}
 
-#catalog #filters .mission-search{grid-template-columns:auto minmax(160px,1fr) minmax(160px,auto) minmax(165px,auto) auto}
+#catalog #filters .mission-search{grid-template-columns:minmax(0,1fr) minmax(180px,auto) auto}
+#catalog .mission-filter-grid{grid-template-columns:1fr 1fr minmax(154px,1.15fr) 1fr minmax(282px,2fr) 1fr}
+.mod-filter-field{display:grid;grid-template-columns:minmax(0,1fr) 8.75rem;min-width:0}
+#filters .mod-filter-field .mission-combo-toggle{border-radius:0}
+#filters .mod-filter-field #filter-server{border-radius:0 4px 4px 0;border-left:0;padding-inline:8px 4px}
+#filters .mod-filter-field .mission-combo-popup{right:-8.75rem}
+#filters .mod-filter-field #filter-server:has(option:checked:not([value=""])){color:var(--accent)}
 #catalog #filters .mission-search select{max-width:100%}
 #catalog .archive-link{font-size:15px;font-weight:600;padding:8px 4px}
 #catalog #newMissions{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:7px 12px;border:1px solid var(--line);background:var(--panel);color:var(--accent);font-size:15px;font-weight:600}
@@ -343,16 +349,15 @@
 .history-notes p{margin:.4em 0}
 #playsTable small{display:block;color:var(--muted);font-size:12px;line-height:1.45}
 #missionStats{display:flex;flex-wrap:wrap;gap:14px 32px}
-@media(max-width:1020px){
-  #catalog #filters .mission-search{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
-  #catalog #filters .mission-search label:nth-child(2){grid-column:span 2}
+@media(max-width:1160px){
+  #catalog .mission-filter-grid{grid-template-columns:1fr minmax(282px,1.25fr) 1fr}
+}
+@media(max-width:810px){
+  #catalog .mission-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #catalog .mod-filter,#catalog .mission-filter:last-child{grid-column:1/-1}
 }
 @media(max-width:650px){
-  #catalog #filters .mission-search{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #catalog #filters .mission-search label:first-child{grid-column:auto}
-  #catalog #filters .mission-search label:nth-child(2){grid-column:1/-1;grid-row:1}
-  #catalog #filters .mission-search label:nth-child(4){grid-row:2;grid-column:2}
-  #catalog #filters .mission-search label{min-width:0}
+  #catalog #filters .mission-search{grid-template-columns:minmax(0,1fr) auto}
   #detail #missionStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #detail #missionStats dd{font-size:18px;overflow-wrap:anywhere}
 }

@@ -1,8 +1,8 @@
-import {activityLabel,historyDay,historyMatches,inventoryLabel,lastPlayedDate,needsReview,newMission} from './mission-history.mjs?v=2';
+import {activityLabel,historyDay,historyMatches,inventoryLabel,lastPlayedDate,needsReview,newMission} from './mission-history.mjs?v=3';
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=8';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=9';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -38,8 +38,13 @@ function historyHelp(history,server){
   if(history==='first')hints.push('Installed GC missions with all listed add-ons and no sign of play on either site.');
   if(history==='none')hints.push('No play, session or matching server chart entry was found. Older records may be incomplete.');
   if(history==='review')hints.push('A session was recorded or the title appeared on the old server chart. Neither confirmed a play.');
-  if(history==='absent')hints.push('No match in the old catalog. Use the GC server pack filter to check installation dates.');
-  if(server==='new')hints.push('First observed after the initial pack scan. Existing missions and returns are excluded.');
+  if(history==='absent')hints.push('No match in the old catalog. Use New on server under Mods to check recent installations.');
+  if(server==='addons')hints.push('The mission and all verified dependencies are installed on the GC server.');
+  if(server==='missing-mods')hints.push('The server lacks at least one required mod. Select a mod to find missions missing that specific dependency.');
+  if(server==='unknown')hints.push('The full dependency list could not be verified.');
+  if(server==='present')hints.push('The mission is in the server pack. Some required mods may still be missing.');
+  if(server==='absent')hints.push('The mission is absent from the server pack.');
+  if(server==='new')hints.push('First installed in the last 30 days. Existing missions and returns are excluded.');
   if(server==='returned')hints.push('Previously installed missions that reappeared in the last 30 days.');
   if(server==='missing')hints.push('Header or listed add-on missing, or a scenario ID changed. Check before scheduling.');
   if(server || history==='first'){
@@ -61,7 +66,10 @@ async function refreshInstallations(){
   catch{packInfo={available:false};}
   finally{checkingPack=false;}
   installation=new Map(packInfo.available && !packInfo.stale?packInfo.missions.map(x=>[x.id,x]):[]);
-  if(!missionId){updateCatalog(false);return;}
+  if(!missionId){
+    if(catalogData)applyCatalog(catalogData,catalogTag);
+    return;
+  }
   const note=$('packStatusNote'),p=installation.get(missionId);
   note.hidden=!p;
   if(!p)return;
@@ -180,8 +188,8 @@ function updateCatalog(resetPage=true) {
   }
   const order=showingNew && (!catalogOrder.sort || catalogOrder.sort==='last')
     ?{sort:'added',direction:catalogOrder.sort?catalogOrder.direction:'desc'}:catalogOrder;
+  fields.server=server;
   matches=missionBrowser.find(fields,order);
-  if(data.get('kind'))matches=matches.filter(m=>m.tags.includes(data.get('kind')));
   if(server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),'',server,now));
   const recent=matches.filter(m=>newMission(m,now));
   $('newMissionCount').textContent=String(recent.length);
@@ -225,11 +233,12 @@ for(const button of pager.querySelectorAll('[data-page-step]')) {
 $('retryCatalog').onclick=loadCatalog;
 $('moreSessions').onclick=()=>plays(true);
 
-let catalogTag=null,checkingCatalog=false,lastCatalogCheck=0;
+let catalogData=null,catalogTag=null,checkingCatalog=false,lastCatalogCheck=0;
 
 function applyCatalog(data,tag) {
   const first=!missionBrowser;
-  const nextBrowser=createMissionBrowser(data);
+  catalogData=data;
+  const nextBrowser=createMissionBrowser(data,installation,installation.size?packInfo.modNames:[]);
   const types=filters.elements.type;
   const known=new Set(Array.from(types.options,option=>option.value));
   for(const {type} of data.missions)if(type && !known.has(type)) {

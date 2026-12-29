@@ -1,8 +1,8 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-history-2">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=mission-history-3">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
   <link rel="stylesheet" href="/media.css">
-<link rel="modulepreload" href="/missions.js?v=mission-history-2">
+<link rel="modulepreload" href="/missions.js?v=mission-history-3">
 <script src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -71,18 +71,12 @@
   <div class="mission-catalog-panel">
     <form id="filters" role="search" aria-label="Mission catalog">
       <div class="mission-search">
-        <label>Show<select name="kind"><option value="">All missions</option><option value="Game mode">Game modes</option><option value="Seeder">Seeders</option></select></label>
         <label>Mission name<input name="name" type="search" placeholder="Search by mission name" maxlength="200"></label>
         <label>Play history<select id="filter-history" name="history">
           <option value="">All history</option><option value="new">New missions</option><option value="first">First picks</option>
           <option value="none">No recorded plays</option><option value="played">Played</option>
           <option value="review">Unconfirmed plays</option><option value="legacy">Played on old site</option>
           <option value="absent">Absent from old catalog</option>
-        </select></label>
-        <label>GC server pack<select id="filter-server" name="server">
-          <option value="">Any installation</option><option value="present">Installed</option>
-          <option value="addons">All add-ons listed</option><option value="new">New in last 30 days</option>
-          <option value="returned">Returned in last 30 days</option><option value="missing">Check installation</option>
         </select></label>
         <button id="clearFilters" type="reset" aria-label="Clear search and filters" disabled>Clear</button>
       </div>
@@ -100,7 +94,27 @@
           <span id="player-mode-help" hidden>Fits shows the closest maximums first, including smaller missions. Below starts at this count and works down. Above starts over this count and works up.</span>
         </div>
         <div class="mission-filter"><label for="filter-label">Tags</label><select id="filter-label" name="label" disabled><option value="">All tags</option></select></div>
-        <div class="mission-filter"><label for="filter-mod">Mods</label><select id="filter-mod" name="mod" disabled><option value="">All mods</option></select></div>
+        <div class="mission-filter mod-filter">
+          <label for="filter-mod">Mods</label>
+          <div class="mod-filter-field">
+            <select id="filter-mod" name="mod" disabled><option value="">All mods</option></select>
+            <select id="filter-server" name="server" aria-label="Mod and mission status on the GC server" aria-describedby="historyHint">
+              <option value="">Any status</option>
+              <optgroup label="Server mods">
+                <option value="addons">All installed</option>
+                <option value="missing-mods">Missing mods</option>
+                <option value="unknown">Unverified</option>
+              </optgroup>
+              <optgroup label="Mission on server">
+                <option value="present">In pack</option>
+                <option value="absent">Not in pack</option>
+                <option value="new">New on server</option>
+                <option value="returned">Returned</option>
+                <option value="missing">Needs check</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
         <div class="mission-filter"><label for="filter-author">Author</label><select id="filter-author" name="author" disabled><option value="">All authors</option></select></div>
       </div>
     </form>
@@ -152,4 +166,4 @@
   </section>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Post to Discord</h2><p id="loadMessage"></p><section id="launchMods" aria-label="Launch mods" hidden></section><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch progress" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="reviewMods" hidden>Review mods</button><button type="button" id="silentLoad" aria-label="Launch without posting to Discord">Launch quietly</button><button type="button" id="confirmLoad" aria-label="Launch and post to Discord">Launch &amp; post to Discord</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-history-2"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=mission-history-3"></script></body></html>
