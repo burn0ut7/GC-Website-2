@@ -63,14 +63,14 @@ export async function mount(){
       row.append(disconnect);
     }else{
       const profileOnly=provider==='twitch'&&!account.twitch;
-      if(profileOnly)heading.append(el('small',null,'Profile link only · alerts unavailable'));
+      if(profileOnly)heading.append(el('small',null,'Profile link only'));
       row.append(heading,connectForm(provider,label,feedback,profileOnly?'Link profile via Discord':'Connect via Discord'));
     }
     channels.append(row);
   }
   controls.append(feedback,channels);
   if(account.publish){
-    const upload=link('Post on Discord',account.uploadUrl,'media-link',true);
+    const upload=link('Post in #media',account.uploadUrl,'media-link',true);
     const mark=el('img');mark.alt='';mark.src='/discord.svg';mark.width=20;mark.height=20;
     upload.prepend(mark);controls.append(upload);
   }
@@ -88,13 +88,15 @@ function activate(account,choice){
     const item=el('option',null,duplicate?label+' · '+key:label);item.value=String(index);select.append(item);
   });
   const selected=link('','#','media-all',true);
+  const taken=new Set();
   select.onchange=()=>{
     const channel=channels[Number(select.value)];
     selected.textContent=channel.name+' ↗';
     selected.href=youtube?'https://www.youtube.com/channel/'+encodeURIComponent(channel.key):
       'https://www.twitch.tv/'+encodeURIComponent(channel.name);
+    publish.disabled=taken.has(select.value);
+    feedback.textContent=publish.disabled?'Channel already linked':'';
   };
-  select.onchange();
   box.append(el('h2',null,name));if(channels.length>1)box.append(select);box.append(selected);
   const scope=el('ul','media-scope');
   if(profileOnly)scope.append(el('li',null,'Public profile link · no alerts'));
@@ -105,13 +107,16 @@ function activate(account,choice){
   const tools=el('div','media-tools'),cancel=el('button','media-link','Cancel');
   const publish=el('button','media-link media-primary',profileOnly?'Add to profile':'Publish to Media & Discord');
   const feedback=el('div','media-feedback');feedback.setAttribute('role','alert');
+  select.onchange();
   cancel.onclick=()=>box.close();
   publish.onclick=async()=>{
-    cancel.disabled=publish.disabled=true;
+    select.disabled=cancel.disabled=publish.disabled=true;
     try{await change('activate/'+choice+'/'+select.value+(profileOnly?'?profileOnly=true':''),'POST');box.close();await mount();}
     catch(error){
+      if(error.status===409)taken.add(select.value);
       feedback.textContent=error.status===404?'Selection expired · reconnect':error.status===409?'Channel already linked':
         error.status===403?'Media role required':'Couldn’t connect channel';
+      select.disabled=[403,404].includes(error.status);
       cancel.disabled=false;publish.disabled=[403,404,409].includes(error.status);
     }
   };

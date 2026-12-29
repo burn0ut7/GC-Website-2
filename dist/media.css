@@ -30,6 +30,7 @@
   color:var(--ink);padding:10px 12px 10px 40px;min-height:42px
 }
 .media-search input::placeholder,.media-picker input::placeholder{color:var(--muted);opacity:1}
+.media-confirm .media-caption{width:100%;padding:10px 12px;min-height:44px;border:1px solid #626a51;background:#10150f;color:var(--ink);border-radius:4px;font:inherit}
 .media-context{margin-bottom:22px}
 .media-profile,.media-socials,.media-profile-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .media-profile{padding:16px 0;border-bottom:1px solid var(--line);gap:20px;overflow-wrap:anywhere}

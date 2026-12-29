@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark"><link rel="icon" href="/favicon.ico">
-  <title>Media — Global Conflicts</title>
-  <meta name="description" content="Arma Reforger photos, videos and live streams from Global Conflicts.">
+  <meta property="og:site_name" content="Global Conflicts">
+  <!--media-share-->
   <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/media.css">
 </head>
@@ -16,7 +16,7 @@
     <div class="media-tools" id="mediaTools" hidden>
       <a class="media-link" href="/account.html#media">My channels</a>
       <a class="media-link media-primary" id="mediaUpload" target="_blank" rel="noopener">
-        <img alt="" src="/discord.svg" width="20" height="20">Post on Discord
+        <img alt="" src="/discord.svg" width="20" height="20">Post in #media
       </a>
     </div>
   </div>
@@ -25,7 +25,7 @@
       <button type="button" data-kind="" aria-pressed="true">All</button>
       <button type="button" data-kind="photo" aria-pressed="false">Photos</button>
       <button type="button" data-kind="video" aria-pressed="false">Videos</button>
-      <button type="button" data-kind="live" aria-pressed="false">Live</button>
+      <button type="button" data-kind="live" aria-pressed="false" hidden>Live</button>
       <button type="button" data-kind="creators" aria-pressed="false">Creators</button>
     </div>
     <label class="media-search"><input type="search" maxlength="120" id="mediaSearch" placeholder="Search media, missions, creators" aria-label="Search media, missions, creators"></label>

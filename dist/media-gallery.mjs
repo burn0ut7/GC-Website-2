@@ -9,6 +9,7 @@ const paths={
   creators:'M14 21a6 6 0 0 0-12 0 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7.5 M18 15a6 6 0 0 1 4 6',
   share:'M9 15l6-6 M11 6l2-2a5 5 0 0 1 7 7l-2 2 M13 18l-2 2a5 5 0 0 1-7-7l2-2',
   tag:'M3 3h9l9 9-9 9-9-9z M7 7h.1',
+  edit:'M15 5l4 4M4 16 17 3l4 4L8 20l-5 1z',
   remove:'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7m4-7v7',
   revoke:'M14 21a6 6 0 0 0-12 0 M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 12h6',
   open:'M14 3h7v7 M21 3 10 14 M10 5H4v15h15v-6',
@@ -45,9 +46,11 @@ export async function get(url,options={}){
     response.status===404?'Media unavailable':'Couldn’t load media');
   return response.json();
 }
-export async function change(path,method='DELETE'){
+export async function change(path,method='DELETE',body){
   const {token}=await get('/api/auth/csrf');
-  const r=await fetch('/api/media/'+path,{method,headers:{'X-CSRF-TOKEN':token}});
+  const options={method,headers:{'X-CSRF-TOKEN':token}};
+  if(body!==undefined){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
+  const r=await fetch('/api/media/'+path,options);
   if(!r.ok)throw Object.assign(Error(r.status===403?'Permission denied':r.status===404?'Post or mission unavailable':
     r.status===409?'Discord denied the change':'Couldn’t save changes'),{status:r.status});
 }
@@ -154,6 +157,26 @@ export function confirmAction(title,label,submit){
   document.body.append(dialog);dialog.showModal();
 }
 
+function editCaption(item,done){
+  const dialog=el('dialog','media-confirm'),form=el('form'),input=el('input');
+  dialog.setAttribute('aria-label','Website caption');
+  input.type='text';input.value=item.title;input.maxLength=240;input.autofocus=true;
+  input.setAttribute('aria-label','Website caption');input.className='media-caption';
+  const buttons=el('div','media-tools'),cancel=el('button','media-link','Cancel');
+  cancel.type='button';cancel.onclick=()=>dialog.close();
+  const save=el('button','media-link media-primary','Save');save.type='submit';
+  const status=el('div','media-feedback');status.setAttribute('role','alert');
+  form.onsubmit=async event=>{
+    event.preventDefault();save.disabled=cancel.disabled=true;
+    const caption=input.value.trim();
+    try{await change(item.id+'/caption','PUT',{caption});dialog.close();done(caption);}
+    catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}
+  };
+  buttons.append(cancel,save);
+  form.append(el('h2',null,'Website caption'),input,status,buttons);dialog.append(form);
+  dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+}
+
 function missionPicker(item,done){
   const box=el('dialog','media-picker');box.setAttribute('aria-label','Tag mission');
   const label=item.files>1?'Tag mission · all '+item.files+' files':'Tag mission';
@@ -232,6 +255,9 @@ function viewer(items,start,access,refresh){
     details.append(credits(item));actions.replaceChildren();
     const own=!!access.creatorId && access.creatorId===item.creatorId;
     if(item.creatorId && (access.moderate||own&&access.publish)){
+      if(item.provider==='discord')actions.append(action('edit','Edit caption',()=>editCaption(item,caption=>{
+        item.title=caption;dirty=true;show(at);
+      }),true));
       actions.append(action('tag',item.missionId?'Change mission':'Tag mission',()=>missionPicker(item,mission=>{
         for(const file of items){
           if(file===item||item.groupId&&item.groupId===file.groupId){file.mission=mission?.name;file.missionId=mission?.id;}

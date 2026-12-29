@@ -13,6 +13,7 @@ input.parentElement.prepend(icon('search'));
 const access={};
 const rights=get('/api/media/me').then(value=>{
   Object.assign(access,value);
+  document.querySelector('[data-kind="live"]').hidden=!(access.twitch||access.youTubeLive||filters.kind==='live');
   if(access.publish){
     $('mediaUpload').href=access.uploadUrl;
     $('mediaTools').hidden=false;

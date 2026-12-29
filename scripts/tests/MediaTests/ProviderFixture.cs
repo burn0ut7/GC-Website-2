@@ -18,6 +18,8 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
     internal string Channel="33";
     internal string Member="11";
     internal bool Unverified;
+    internal bool Retired;
+    internal string OriginalName="gc-media";
     internal string Signature="test-one";
     public HttpClient CreateClient(string name)=>new(this,false){BaseAddress=new Uri("https://discord.com/api/v10/")};
     internal JsonElement Upload()
@@ -71,18 +73,31 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
                 if (FailDelete)return Json(new {error="unavailable"},HttpStatusCode.Forbidden);
                 Deletes.Add(path);
                 if (path=="/api/v10/guilds/1/members/11/roles/22")CanPublish=false;
+                if (path=="/api/v10/channels/33")Retired=true;
                 return new(HttpStatusCode.NoContent);
             }
             if (path.StartsWith("/api/v10/guilds/1/members/"))
             {
                 if(Failed)return Json(new {},HttpStatusCode.ServiceUnavailable);
                 var subject=path.Split('/').Last();
-                var roles=subject switch {"11" when CanPublish=>new[]{"22"},"99"=>["97"],"14"=>["22"],_=>[]};
+                var roles=subject switch {"11" when CanPublish=>new[]{"22"},"99"=>["97"],"77"=>["96"],"14"=>["22"],_=>[]};
                 return Json(new {user=new {id=subject,username="Test"+subject},roles});
             }
             if (path=="/api/v10/guilds/1/roles")return Json(new[]{
-                new {id="22",name="Media",color=0,position=1},new {id="97",name="PR",color=0,position=3}
+                new {id="22",name="Media",color=0,position=1},new {id="97",name="PR",color=0,position=3},
+                new {id="96",name="Staff",color=0,position=2}
             });
+            if (path=="/api/v10/channels/33")
+            {
+                if (Retired) return Json(new {code=10003},HttpStatusCode.NotFound);
+                return Json(new {
+                    id="33",guild_id=GameChat.Guild.ToString(),name=OriginalName,type=0,topic=MediaRooms.OriginalTopic,
+                    permission_overwrites=new[]{
+                        new {id="1",type=0,allow="66560",deny=MediaRooms.NoPosting.ToString()},
+                        new {id="22",type=0,allow=MediaRooms.Publish.ToString(),deny="0"}
+                    }
+                });
+            }
             if (path=="/api/v10/channels/33/messages")return Json(Deleted?Array.Empty<JsonElement>():[Upload()]);
             if (path=="/api/v10/channels/33/messages/"+Message)
             {

@@ -83,6 +83,8 @@ internal sealed class MediaDiscord(MediaStore store, NpgsqlDataSource db, IConfi
                 (SELECT mission_id FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NULL LIMIT 1)
             FROM unnest($4::text[],$5::text[],$6::text[]) f(id,kind,title)
             WHERE NOT EXISTS(SELECT FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NOT NULL)
+              AND EXISTS(SELECT FROM gc.media_spaces WHERE guild_id=$7 AND channel_id=$8
+                         AND after_message::numeric<$2::numeric)
             ON CONFLICT(provider,remote_id) DO NOTHING
             """);
         q.Parameters.AddWithValue(creator);
@@ -91,6 +93,8 @@ internal sealed class MediaDiscord(MediaStore store, NpgsqlDataSource db, IConfi
         q.Parameters.AddWithValue(upload.Files.Select(f=>f.Id).ToArray());
         q.Parameters.AddWithValue(upload.Files.Select(f=>f.Kind).ToArray());
         q.Parameters.AddWithValue(upload.Files.Select(f=>f.Title).ToArray());
+        q.Parameters.AddWithValue(space.Guild);
+        q.Parameters.AddWithValue(space.Uploads);
         await q.ExecuteNonQueryAsync(ct);
         Remember(upload);
     }
@@ -109,6 +113,7 @@ internal sealed class MediaDiscord(MediaStore store, NpgsqlDataSource db, IConfi
         await using var q=db.CreateCommand("""
             UPDATE gc.media_posts p SET verified_at=now(),
                 removed_at=CASE WHEN remote_id=ANY($3) THEN NULL ELSE now() END,
+                caption=CASE WHEN remote_id=ANY($3) THEN caption END,
                 title=coalesce((SELECT f.title FROM unnest($3::text[],$4::text[]) f(id,title) WHERE f.id=p.remote_id),'')
             FROM gc.media_creators c WHERE p.creator_id=c.id AND c.guild_id=$1
                 AND p.message_id=$2 AND p.removed_at IS NULL
@@ -204,6 +209,13 @@ internal sealed class MediaDiscord(MediaStore store, NpgsqlDataSource db, IConfi
         try { await Update(space,message,deleted,true,ct); }
         catch(Exception ex) when (!ct.IsCancellationRequested)
         { logger.LogWarning("Discord media change deferred ({Cause})",ex.GetType().Name); }
+    }
+
+    // A message command can arrive before the attachment gateway event.
+    internal async Task CatchPost(MediaSpace space,string message,CancellationToken ct)
+    {
+        if (ulong.Parse(message)>ulong.Parse(space.After))
+            await Update(space,message,false,true,ct);
     }
 
     // Gateway updates, history, and expiring CDN reads must agree on the

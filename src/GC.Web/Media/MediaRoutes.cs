@@ -8,6 +8,7 @@ namespace GC.Web;
 
 internal static class MediaRoutes
 {
+    internal sealed record CaptionEdit(string? Caption);
     internal static void Configure(IServiceCollection services)
     {
         services.AddSingleton<MediaStore>();
@@ -38,7 +39,7 @@ internal static class MediaRoutes
 
     internal static void Map(WebApplication app)
     {
-        app.MapGet("/media",()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","media.html"),"text/html"));
+        app.MapGet("/media",MediaShare.Page);
         if (app.Services.GetService<MediaStore>() is null)
         {
             app.MapGet("/api/media/{**path}",()=>Results.StatusCode(503));
@@ -139,6 +140,14 @@ internal static class MediaRoutes
             =>Tag(id,mission,Caller(http),store,ct));
         writes.MapDelete("/{id:guid}/mission",(Guid id,HttpContext http,MediaStore store,CancellationToken ct)
             =>Tag(id,null,Caller(http),store,ct));
+        writes.MapPut("/{id:guid}/caption",async Task<IResult> (Guid id,CaptionEdit edit,HttpContext http,
+            MediaStore store,CancellationToken ct)=>
+        {
+            var actor=Caller(http);
+            if (!actor.Publish && !actor.Moderate) return Results.Forbid();
+            if (edit.Caption is null or {Length:>240}) return Results.BadRequest();
+            return await store.Caption(id,edit.Caption,actor,ct)?Results.NoContent():Results.NotFound();
+        });
         writes.MapDelete("/{id:guid}",async Task<IResult> (Guid id,HttpContext http,MediaStore store,CancellationToken ct)=>
         {
             if (!await store.Remove(id,Caller(http),ct)) return Results.NotFound();

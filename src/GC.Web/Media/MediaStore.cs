@@ -35,14 +35,15 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
         int offset, int limit, CancellationToken ct)
     {
         await using var q = db.CreateCommand("""
-            SELECT id,creator_id,creator,provider,remote_id,kind,title,published_at,
+            SELECT id,creator_id,creator,provider,remote_id,kind,coalesce(original.caption,p.title),published_at,
                 CASE WHEN mission IS NOT NULL THEN mission_id END,mission,channel,
                 CASE WHEN p.message_id IS NULL THEN 1 ELSE
                     (SELECT count(*)::int FROM gc.media_posts a WHERE a.message_id=p.message_id AND a.removed_at IS NULL) END,
                 (SELECT a.id FROM gc.media_posts a WHERE a.message_id=p.message_id AND a.removed_at IS NULL ORDER BY a.id LIMIT 1)
             FROM gc.media_gallery p
+            CROSS JOIN LATERAL (SELECT a.caption FROM gc.media_posts a WHERE a.id=p.id) original
             WHERE (guild_id=$1 OR provider='site') AND ($2='' OR kind=$2)
-                AND ($3='' OR strpos(lower(concat_ws(' ',title,creator,mission,channel)),lower($3))>0)
+                AND ($3='' OR strpos(lower(concat_ws(' ',coalesce(original.caption,p.title),creator,mission,channel)),lower($3))>0)
                 AND ($4::uuid IS NULL OR creator_id=$4)
                 AND ($5::uuid IS NULL OR (mission_id=$5 AND mission IS NOT NULL))
                 AND ($6::uuid IS NULL OR id=$6)
@@ -163,10 +164,21 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
             var results = missions.AsEnumerable();
             if (!string.IsNullOrEmpty(term))
                 results = results.Where(x=>x.Name.Contains(term,StringComparison.OrdinalIgnoreCase) ||
-                    x.Map?.Contains(term,StringComparison.OrdinalIgnoreCase)==true);
+                    x.Map?.Contains(term,StringComparison.OrdinalIgnoreCase)==true)
+                    .OrderByDescending(x=>x.Name.Equals(term,StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(x=>x.Name.StartsWith(term,StringComparison.OrdinalIgnoreCase));
             return results.Take(25).ToArray();
         }
         finally { refresh.Release(); }
+    }
+
+    internal async Task<Guid?> ResolveMission(string value,CancellationToken ct)
+    {
+        if (Guid.TryParse(value,out var id)) return id;
+        var term=value.Trim();
+        if (term.Length is 0 or >100) return null;
+        var matches=(await Choices(term,ct)).Where(m=>m.Name.Equals(term,StringComparison.OrdinalIgnoreCase)).ToArray();
+        return matches is [var exact]?exact.Id:null;
     }
 
     // Message commands affect every attachment in that post. Signed-in edits and
@@ -211,6 +223,25 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
         return await q.ExecuteScalarAsync(ct) as string;
     }
 
+    internal async Task<bool> Caption(Guid id,string caption,MediaActor actor,CancellationToken ct)
+    {
+        await using var q=db.CreateCommand("""
+            WITH changed AS (
+                UPDATE gc.media_posts p SET caption=$1 FROM gc.media_gallery g
+                WHERE p.id=$2 AND g.id=p.id AND g.guild_id=$3 AND p.provider='discord'
+                    AND p.removed_at IS NULL AND (g.discord_id=$4 OR $5) RETURNING p.id
+            )
+            INSERT INTO gc.media_actions(actor,target,action) SELECT $6,id,'caption' FROM changed
+            """);
+        q.Parameters.AddWithValue(MediaDiscord.Short(caption,240));
+        q.Parameters.AddWithValue(id);
+        q.Parameters.AddWithValue(Guild);
+        q.Parameters.AddWithValue(actor.Discord);
+        q.Parameters.AddWithValue(actor.Moderate);
+        q.Parameters.AddWithValue(actor.User);
+        return await q.ExecuteNonQueryAsync(ct)==1;
+    }
+
     internal async Task<bool> Remove(Guid post, MediaActor actor, CancellationToken ct)
     {
         await using var q = db.CreateCommand("""
@@ -218,7 +249,7 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
                 SELECT id,message_id FROM gc.media_gallery
                 WHERE id=$1 AND (guild_id=$2 OR provider='site') AND ($3 OR discord_id=$4)
             ), hidden AS (
-                UPDATE gc.media_posts p SET removed_at=now(),announce_at=NULL,title=''
+                UPDATE gc.media_posts p SET removed_at=now(),announce_at=NULL,title='',caption=NULL
                 FROM chosen WHERE (p.id=chosen.id OR p.message_id=chosen.message_id) AND p.removed_at IS NULL
                 RETURNING p.message_id,p.alert_id
             ), cleanup AS (

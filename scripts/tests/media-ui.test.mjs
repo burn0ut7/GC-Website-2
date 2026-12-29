@@ -57,6 +57,7 @@ test('visitors can filter, play native video, and follow creator links without m
   assert.equal($('.media-credits').textContent.includes('Test <img>'),true);
   assert.equal($('.media-title script'),null);
   assert.equal($('.media-manage'),null);
+  assert.equal($('[data-kind=live]').hidden,true);
   assert.ok($('#mediaTools').hidden);
   await click($('[data-kind=video]'));
   assert.equal(all('.media-thumb').length,1);
@@ -66,6 +67,8 @@ test('visitors can filter, play native video, and follow creator links without m
   assert.equal(command('Remove post'),null);
   assert.equal($('.media-author').getAttribute('href'),'/media?creator='+author);
   await click(command('Close'));
+  setup('/media',{...normal,twitch:true});
+  await load();assert.equal($('[data-kind=live]').hidden,false);
   await click($('[data-kind=live]'));
   assert.equal($('.media-feedback').textContent,'No live streams');
 });
@@ -107,6 +110,12 @@ test('moderation is available even when authorization is slower than the feed',a
   const mounted=load();await delay(10);
   deliver({...normal,moderate:true});await mounted;
   await click($('.media-manage'));
+  await click(command('Edit caption'));
+  $('.media-caption').value='Crossing the <bridge>';
+  await click($('.media-confirm .media-primary'));
+  assert.equal(calls.at(-1).url.pathname,'/api/media/'+id+'/caption');
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body),{caption:'Crossing the <bridge>'});
+  assert.equal($('.media-description strong').textContent,'Crossing the <bridge>');
   await click(command('Revoke Media role'));
   assert.match($('.media-confirm').textContent,/Test <img>/);
   await click($('.media-confirm .media-danger'));
@@ -142,7 +151,7 @@ test('account requires explicit channel selection, with unavailable services cle
   await mount();
   assert.equal($('#accountMediaLink').hidden,false);
   assert.equal($('.media-channel button').textContent,'Connect via Discord');
-  assert.match($('.media-channel:last-child').textContent,/Profile link only · alerts unavailable/);
+  assert.match($('.media-channel:last-child').textContent,/Profile link only/);
   assert.equal($('.media-channel:last-child button').textContent,'Link profile via Discord');
   assert.ok($('.media-confirm').textContent.includes('Reforger'));
   assert.equal(calls.filter(c=>c.options.method).length,0);
@@ -174,6 +183,22 @@ test('Twitch profile link requires consent and sends the explicit profile-only f
   assert.equal($('.media-confirm .media-primary').textContent,'Add to profile');
   await click($('.media-confirm .media-primary'));
   assert.equal(calls.find(c=>c.options.method==='POST').url.searchParams.get('profileOnly'),'true');
+});
+
+test('a taken channel does not lock a different verified choice',async()=>{
+  setup('/account.html?mediaChoice='+id+'#media',{...creator,
+    selection:{provider:'youtube',channels:[{name:'Taken',key:'UC1'},{name:'New',key:'UC2'}]}});
+  await mount();
+  const request=globalThis.fetch;
+  globalThis.fetch=(url,options)=>url.endsWith('/0')?new Response(null,{status:409}):request(url,options);
+  const submit=$('.media-confirm .media-primary'),select=$('.media-confirm select');
+  await click(submit);
+  assert.equal(submit.disabled,true);
+  select.value='1';select.onchange();
+  assert.equal(submit.disabled,false);
+  assert.equal($('.media-confirm .media-feedback').textContent,'');
+  await click(submit);
+  assert.equal($('.media-confirm'),null);
 });
 
 test('provider players are opt-in and scoped to the page host',()=>{

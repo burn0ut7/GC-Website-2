@@ -78,6 +78,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 MediaRoutes.Map(app);
 Identity.Map(app);
+PlayerProfileRoutes.Map(app,app.MapGroup("/api/admin/game").RequireAuthorization(SiteNavigation.AdminPolicy));
 await app.StartAsync();
 HttpClient Client()=>new(new HttpClientHandler{AllowAutoRedirect=false,
     ServerCertificateCustomValidationCallback=(_,current,_,_)=>current?.Equals(cert)==true}){BaseAddress=new Uri(app.Urls.Single())};
@@ -125,6 +126,9 @@ async Task<string> Csrf(HttpClient client)
     return token;
 }
 Check((await Page()).Items.Count==3 && !(await Me(visitor)).GetProperty("publish").GetBoolean(),"Public originals");
+var home=await visitor.GetStringAsync("/media");
+Check(home.Contains("<title>Media — Global Conflicts</title>") && home.Contains("og:image") &&
+    !home.Contains("<!--media-share-->"),"Public preview");
 await Expect(visitor.GetAsync("/api/media?kind=sound"),HttpStatusCode.BadRequest);
 await Expect(visitor.GetAsync("/api/media?limit=1000"),HttpStatusCode.BadRequest);
 await Expect(visitor.GetAsync("/api/media/missions"),HttpStatusCode.Unauthorized);
@@ -132,18 +136,29 @@ var listed=await store.Choices("",default);
 Check(listed.Length==2 && listed[0].Id==mission && listed[0].LastPlayed.HasValue,"Mission ordering");
 Check((await store.Choices("everon",default)).Single().Id==mission &&
     (await store.Choices("hidden",default)).Length==0,"Map search and listed filter");
+Check(await store.ResolveMission(" operation BIRCH ",default)==mission &&
+    await store.ResolveMission("Birch",default)==null && await store.ResolveMission("hidden",default)==null,
+    "Only a full and unambiguous mission name can skip the list");
 Check(MediaCommands.Label(listed[0],DateTime.UtcNow).StartsWith("Today") &&
     MediaCommands.Commands().Length==2,"Command choices");
 Check(MediaCommands.MessageId("https://discord.com/channels/1/33/101",space)=="101" &&
     MediaCommands.MessageId("https://discord.com/channels/1/44/101",space)==null,"Cross-channel link");
-Check(MediaSetup.Available("media",["media"])=="gc-media" && MediaSetup.Available("Media",["Media","GC Media"]) is null,
-    "Existing resources must not be repurposed");
+Check(MediaSetup.Available("Media",["Media","GC Media"]) is null,"Existing roles must not be repurposed");
+var prior=(Allow:123UL,Deny:1UL<<17);
+var granted=MediaRooms.Grant(prior,MediaRooms.Moderate);
+Check(granted.Allow==(prior.Allow|MediaRooms.Moderate) && granted.Deny==prior.Deny &&
+    MediaRooms.Grant(granted,MediaRooms.Moderate)==granted && (MediaRooms.Moderate & (1UL<<15))==0,
+    "Unrelated channel permissions changed");
+Check(MediaRooms.Topic(MediaRooms.Topic("Existing topic"))=="Existing topic\n"+MediaRooms.Notice,
+    "Existing topic lost or repeated");
 Console.WriteLine("PASS migrations, runtime grants, gallery, recent/listed missions, commands and channel scoping");
 
 var parsed=MediaDiscord.Parse(fixture.Upload(),"33")!;
 Check(parsed.Files.Length==2 && MediaDiscord.Parse(fixture.Upload(),"44")==null,"Unsafe attachment accepted");
 await bot.Receive(parsed with {Author="12"},space,default);
 Check((await Page()).Items.Count==3,"Non-creator published");
+await bot.CatchPost(space,fixture.Message,default);
+Check((await Page()).Items.Count==5,"Tag command arrived before upload event");
 await bot.CatchUp(space,default);
 await bot.Receive(parsed,space,default);
 var first=await Page("?limit=2");
@@ -165,27 +180,59 @@ Check(await store.Tag(null,fixture.Message,mission,"12",false,default)==0 &&
     await store.Tag(null,fixture.Message,hidden,"11",false,default)==0,"Unauthorized or hidden mission");
 Check(await store.Tag(null,fixture.Message,mission,"11",false,default)==2 &&
     (await Page("?mission="+mission)).Items.Count==2 && (await Page("?search=birch")).Items.Count==2,"Discord group tag");
+var photoPreview=await visitor.GetStringAsync("/media?post="+photo.Id);
+Check(photoPreview.Contains("A &amp; B &lt;b&gt;photo&lt;/b&gt;") && !photoPreview.Contains("<b>photo") &&
+    photoPreview.Contains("Operation Birch") && photoPreview.Contains("Field reporter") &&
+    photoPreview.Contains("https://new.globalconflicts.net"+file) && !photoPreview.Contains("cdn.discordapp.com"),
+    "Unsafe or incomplete photo share preview");
+var videoPreview=await visitor.GetStringAsync("/media?post="+video.Id);
+Check(videoPreview.Contains("og:video") && videoPreview.Contains("/api/media/"+video.Id+"/file"),
+    "Clip share preview");
 Console.WriteLine("PASS Discord intake, unsafe-file rejection, URL renewal, attribution, deduplication and group tagging");
 
 using var owner=await SignIn("11");
 using var member=await SignIn("12");
 using var moderator=await SignIn("99");
+using var staff=await SignIn("77");
 using var other=await SignIn("14");
 var me=await Me(owner);
 Check(me.GetProperty("creatorId").GetGuid()==creator && me.GetProperty("publish").GetBoolean() &&
     !(await Me(member)).GetProperty("publish").GetBoolean() && (await Me(moderator)).GetProperty("moderate").GetBoolean(),"Role separation");
 Check((await Page("?creator="+creator)).Items.All(i=>i.Creator=="Test11"),"Discord first-login attribution");
+var staffMe=await Me(staff);
+Check(staffMe.GetProperty("moderate").GetBoolean() && !staffMe.GetProperty("publish").GetBoolean(),
+    "Staff role alone must be able to moderate without becoming a publisher");
+await Sql("""
+    INSERT INTO gc.external_identities(provider,subject,user_id,display_name)
+        SELECT 'steam','76561198000000011',user_id,'Test11' FROM gc.external_identities
+        WHERE provider='discord' AND subject='11';
+    INSERT INTO gc.game_identity_observations(identity,steam_id,server_id,mission_id)
+        VALUES ('66666666-6666-6666-6666-666666666666','76561198000000011',gen_random_uuid(),gen_random_uuid());
+    """);
+const string profilePath="/api/account/game/player/media?identity=66666666-6666-6666-6666-666666666666";
+Check((await owner.GetFromJsonAsync<JsonElement>(profilePath)).GetProperty("creatorId").GetGuid()==creator,
+    "Game profile is missing the creator");
+await Expect(member.GetAsync(profilePath),HttpStatusCode.Forbidden);
+await Expect(visitor.GetAsync(profilePath),HttpStatusCode.Unauthorized);
+await Expect(staff.GetAsync(profilePath),HttpStatusCode.Forbidden);
+await Expect(staff.GetAsync("/api/media/missions?search=Birch"),HttpStatusCode.OK);
+await Expect(member.GetAsync("/api/media/missions"),HttpStatusCode.Forbidden);
 var path="/api/media/"+photo.Id;
 await Expect(visitor.DeleteAsync(path),HttpStatusCode.Unauthorized);
 await Expect(owner.DeleteAsync(path),HttpStatusCode.BadRequest);
 var token=await Csrf(owner);
-await Csrf(member);await Csrf(moderator);await Csrf(other);
+await Csrf(member);await Csrf(moderator);await Csrf(staff);await Csrf(other);
+await Expect(other.PutAsJsonAsync(path+"/caption",new {caption="No"}),HttpStatusCode.NotFound);
+await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);
+await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption="Field report"}),HttpStatusCode.NoContent);
+await bot.Reconcile(fixture.Message,parsed,default);
+Check((await Page("?search=Field%20report")).Items is [{Title:"Field report"}],"Staff's caption lost to a refresh");
 await Expect(member.PostAsync("/api/media/connect/youtube",null),HttpStatusCode.Forbidden);
 await Expect(member.DeleteAsync(path),HttpStatusCode.NotFound);
 await Expect(other.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NotFound);
 await Expect(owner.DeleteAsync(path+"/mission"),HttpStatusCode.NoContent);
 Check((await Page("?mission="+mission)).Items.Count==0,"Tag not cleared");
-await Expect(moderator.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NoContent);
+await Expect(staff.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NoContent);
 Check((await Page("?mission="+mission)).Items.Count==2,"Moderator tag failed");
 fixture.Failed=true;
 await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
@@ -277,12 +324,13 @@ Console.WriteLine("PASS channel consent and selection, provider filters, live-to
 
 var role="/api/media/creators/"+creator+"/role";
 await Expect(other.DeleteAsync(role),HttpStatusCode.Forbidden);
-await Expect(moderator.DeleteAsync(role),HttpStatusCode.NoContent);
+await Expect(staff.DeleteAsync(role),HttpStatusCode.NoContent);
 Check(!(await Me(owner)).GetProperty("publish").GetBoolean(),"Revoke did not take effect");
 await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
-await Expect(moderator.DeleteAsync(path),HttpStatusCode.NoContent);
+await Expect(staff.DeleteAsync(path),HttpStatusCode.NoContent);
 Check((await Page("?creator="+creator)).Items.Count==0,"Message not hidden");
 await Expect(visitor.GetAsync(file),HttpStatusCode.NotFound);
+Check(await visitor.GetStringAsync("/media?post="+photo.Id)==home,"Removed photo preview leaked");
 fixture.CanPublish=true;
 await bot.Receive(parsed,space,default);
 Check((await Page("?creator="+creator)).Items.Count==0,"Moderated Discord post resurrected");
@@ -303,4 +351,22 @@ cache.Remove("media:"+fixture.Message);
 await Expect(visitor.GetAsync("/api/media/"+removed.Id+"/file"),HttpStatusCode.NotFound);
 Check((await Page()).Items.Count==3,"Missed Discord delete not recovered");
 Console.WriteLine("PASS revoke, moderated message removal, deletion retries, missed Discord deletion and cached-file denial");
+Check(await MediaRooms.Switch(db,space,"88",DateTimeOffset.UtcNow,default),"Switch to original #media");
+var active=(await store.Space(default))!;
+Check(active.Uploads=="88" && active.Role==space.Role && active.Alerts==space.Alerts &&
+    ulong.Parse(active.After)>ulong.Parse(fixture.Message),"Pinned IDs or cutoff changed");
+fixture.Deleted=false;
+using var rest=bot.Bot();
+Check(!await MediaRooms.Retire(rest,db,active,default) && !fixture.Retired,"Deleted a channel with messages");
+fixture.Deleted=true;
+fixture.OriginalName="unrelated";
+Check(!await MediaRooms.Retire(rest,db,active,default) && !fixture.Retired,"Deleted a repurposed channel");
+fixture.OriginalName="gc-media";
+Check(await MediaRooms.Retire(rest,db,active,default) && await MediaRooms.Retire(rest,db,active,default)
+    && fixture.Retired && fixture.Deletes.Count(p=>p=="/api/v10/channels/33")==1,"Retire only the empty setup channel once");
+var historic=fresh with {Files=[fresh.Files[0] with {Id="981"}],Message="810"};
+await bot.Receive(historic,active,default);
+await bot.Receive(historic with {Message="812"},space,default);
+Check((await Page()).Items.Count==3,"An old or unpinned upload was imported");
+Console.WriteLine("PASS staff editing, game-profile permissions, preserved Discord access, channel handover, no backfill");
 await app.StopAsync();

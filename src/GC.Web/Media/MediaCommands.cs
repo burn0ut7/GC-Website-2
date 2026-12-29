@@ -159,8 +159,9 @@ internal sealed class MediaCommands(MediaStore store,MediaDiscord discord,Discor
                 await Respond(link,new ComponentBuilder().WithSelectMenu(menu).Build());
                 return;
             }
-            if (!Guid.TryParse(mission,out var id))
+            if (await store.ResolveMission(mission,ct) is not Guid id)
             { await Respond("Choose a mission from the list."); return; }
+            if (requested is not null) await discord.CatchPost(space,message,ct);
             if (await store.Tag(null,message,id,subject,moderator,ct)==0)
             { await Respond("No editable media found for this post."); return; }
             var name=await store.MissionName(id,ct)??"Mission tagged";
