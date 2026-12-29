@@ -68,6 +68,17 @@ Schema 2 can include `character-status` events with `data.entity` (the
 recorded character ID) and `data.status` (`conscious`, `unconscious`, or
 `dead`). They carry the initial observation and subsequent changes, including
 recovery. Combat `death` events still carry attribution and also establish the
-dead status for older recordings. Update both the website and the telemetry
-projection worker to Lobby2.Contracts 1.1.4 before the producer emits these
-events in production.
+dead status for older recordings.
+
+Schema 2 vehicle spawns may carry a boolean `engineOn`. Subsequent `engine-state`
+events identify the vehicle with `data.entity` and set `data.engineOn` to true
+or false. Lobby2.Contracts 1.1.6 supports these transitions. Upgrade the worker
+and website together before introducing new event types. An unknown event
+prevents delivery of its entire batch, including movement for other actors.
+
+Migration 060 makes previously rejected files with either observed decoder
+signature eligible for retry. Only retained files with ready markers can be
+delivered. Use the operator check-session diagnostic to compare serverTelemetry
+and serverContinuity after delivery and projection finish. Check for missing
+revisions and sequence breaks separately from recordings that never closed.
+The check-playback diagnostic reports these counts for one recording.

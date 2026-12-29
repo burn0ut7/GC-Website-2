@@ -333,6 +333,34 @@ internal static class SiteOperations
             serverTelemetry.Add(new { stage=reader.GetString(0), status=reader.GetString(1), error=reader.GetString(2), batches=reader.GetInt64(3) });
         var recordingFailures = new List<object>();
         await reader.CloseAsync();
+        // Only the operator diagnostic scans the server's projected metadata.
+        // A cleared delivery queue alone doesn't prove playback has all its records.
+        await using var continuity=db.CreateCommand("""
+            WITH ordered AS (
+                SELECT recording_id, revision, first_sequence, closed,
+                    lag(first_sequence::bigint + record_count,1,1) OVER
+                        (PARTITION BY recording_id ORDER BY revision) AS expected,
+                    type_counts ? 'engine-state' AS engine, type_counts ? 'gap' AS explicit_gap
+                FROM gc.telemetry_batches WHERE server_id=$1
+            ), replays AS (
+                SELECT recording_id, bool_or(closed) AS closed, bool_or(explicit_gap) AS explicit_gap,
+                    max(revision)::bigint+1-count(*) AS missing,
+                    count(*) FILTER (WHERE first_sequence <> expected) AS breaks,
+                    count(*) FILTER (WHERE engine) AS engine_batches
+                FROM ordered GROUP BY recording_id
+            )
+            SELECT count(*), count(*) FILTER (WHERE NOT closed), count(*) FILTER (WHERE missing>0),
+                count(*) FILTER (WHERE breaks>0), count(*) FILTER (WHERE explicit_gap),
+                count(*) FILTER (WHERE engine_batches>0), coalesce(sum(engine_batches),0)::bigint
+            FROM replays
+            """);
+        continuity.Parameters.AddWithValue(server);
+        await using var totals=await continuity.ExecuteReaderAsync(ct);
+        await totals.ReadAsync(ct);
+        var serverContinuity=new { recordings=totals.GetInt64(0), openRecordings=totals.GetInt64(1),
+            withMissingRevisions=totals.GetInt64(2), withSequenceBreaks=totals.GetInt64(3),
+            withExplicitGaps=totals.GetInt64(4), withEngineEvents=totals.GetInt64(5), engineBatches=totals.GetInt64(6) };
+        await totals.CloseAsync();
         await using var failures=db.CreateCommand("""
             SELECT t.recording_id, f.error_code, count(*), min(f.filename)
             FROM (SELECT DISTINCT recording_id FROM gc.telemetry_batches WHERE server_id=$1 AND mission_id=$2) t
@@ -404,7 +432,7 @@ internal static class SiteOperations
             latestHeader.TryGetProperty(name,out var field) && field.ValueKind==JsonValueKind.String ? field.GetString():null;
         return Results.Ok(new { server, mission, phases,replayWorker=replayWorker.State,historyStatus=HeaderText("status"),
             historyScenario=HeaderText("scenarioResource"),historyPath=HeaderText("scenarioPath"),world=HeaderText("world"), recordings=session.GetProperty("recordingIds"),
-            sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry });
+            sessionReceipts=session.GetProperty("receipts"), recordingFailures, replayPosts, nearbyLaunches, serverTelemetry, serverContinuity });
     }
 
     private static async Task<IResult> CheckPlayback(Guid server, Guid recording, bool? viewer, bool? catalog, NpgsqlDataSource db,
@@ -454,6 +482,8 @@ internal static class SiteOperations
         }
         return Results.Ok(new { status = info.GetProperty("status"), closed = info.GetProperty("closed"),
             recordCount = info.GetProperty("recordCount"), durationMs = info.GetProperty("durationMs"), sampledRecords,
+            validatedBatches = info.GetProperty("validatedBatches"), missingBatches = info.GetProperty("missingBatches"),
+            sequenceBreaks = info.GetProperty("sequenceBreaks"), droppedRecords = info.GetProperty("droppedRecords"),
             memberRole = await roles.CheckMemberRole(ct) });
     }
 
