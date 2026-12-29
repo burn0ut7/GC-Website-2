@@ -12,7 +12,7 @@ Enable `Missions.Enabled` with the private `Ingest.ArchivePath` to project recei
 
 ## Metadata and updates
 
-The importer pins a complete GitHub tree to a commit, reads `Missions/**/*.conf` and the paired `.conf.meta`, and stores native scenario/world GUIDs. The actual path wins over stale `Name` paths inside meta files. A changed snapshot is published atomically. Deleted definitions become archived, preserving history. HTTP failures retain the last successful snapshot and expose an error in `/api/catalog/status`.
+The importer pins a complete GitHub tree to a commit, reads `Missions/**/*.conf` and the paired `.conf.meta`, and stores native scenario/world GUIDs. The actual path wins over stale `Name` paths inside meta files. Each validated snapshot replaces that repository's active listing in a single transaction. Headers removed from GitHub disappear from the mission list, search, filters and ballots. Their records remain available by direct link with launching disabled. A returning scenario with the same GUID recovers the same catalogue ID. The worker also reconciles previously listed archives on an unchanged source commit. Failed fetches, empty or truncated snapshots and duplicate IDs leave the last successful list intact and expose an error in `/api/catalog/status`.
 
 An invalid individual header/sidecar produces a visible source issue. Its previous valid definition is retained, if present; a new malformed header is omitted. A valid mission header missing its .conf.meta is listed by name with launch disabled until its native identity arrives. Duplicate native scenario IDs or a truncated tree reject the snapshot. Importer version changes reparse cached definitions.
 
@@ -35,9 +35,15 @@ The 29 December 2026 snapshot uses the old website's public mission lists, Refor
 
 Migrations 056–058 are additive and run under the existing migration lock and checksum ledger. The seed verifies the totals in the migration transaction. It creates no server sessions, recordings or launch requests. Keep the published snapshot immutable. Apply any later correction in a new migration using the game, source ID and source event ID. Compare archive totals with the sum of `legacyPlayCount` on `/api/catalog/browse` for the currently linked subset. The legacy snapshot is independent of the worker's repository sync.
 
-The catalogue and game ballot count a current session once when it is completed or a populated interval in its latest statistics overlaps the GAME phase. The detail list also shows idle or incomplete captures with no play credit. Average durations, participants and recent media activity still use current records only.
+The catalogue and game ballot count a current session once when it is completed or a populated interval in its latest statistics overlaps the GAME phase. Last played shows a short month, day and year in the catalogue and mission summary. Timed plays keep their full timestamp for sorting and show the local calendar date. Historical day-only values stay on their recorded day across time zones. The individual play list keeps known times and also shows idle or incomplete captures with no play credit. Average durations, participants and recent media activity still use current records only.
 
 ## Finding missions to play
+
+The type filter excludes Training, Testing and Broken by default. Untyped headers from the training repository are treated as Training. Choose All types to include all three. Clear restores the defaults.
+
+**New missions** opens `/missions?history=new`. It shows regular GC missions first seen by this website in the past 30 days with no confirmed play. The first import of each repository and entries found in the old catalogue are excluded. The Added column shows the original catalogue day and sorts newest first. Repository edits and restores with the same GUID preserve that date. A mission may appear before its pack reaches the server. Missing headers and add-ons keep their warnings.
+
+A session without a confirmed play stays visible with the number of sessions. A title seen only on the old server chart has a separate label. These signals do not establish a play. The New missions view keeps them visible so GMs can investigate. First picks applies the stricter checks below.
 
 - `/missions?history=first` shows regular GC missions with no recorded plays or unresolved activity, the correct installed header and all declared add-ons present. `history=none` broadens the search. `history=review` isolates zeroes with session or chart evidence. Missing records cannot prove a mission was never played.
 - `/missions?server=new` shows first installations seen in the last 30 days. `server=returned` shows reappearances separately. The initial successful scan establishes a baseline without assigning installation dates. A reused path with a changed GUID is flagged for review.

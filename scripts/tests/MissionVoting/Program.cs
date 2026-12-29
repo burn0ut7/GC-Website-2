@@ -327,6 +327,7 @@ Console.WriteLine("Launch mod selection and retry checks passed.");
 Console.WriteLine("Manual entry validation, catalog reads, training and third-party launch plans passed.");
 
 await MissionHistoryChecks.Run(db);
+await CatalogSyncChecks.Run(db);
 
 sealed class TestClock : TimeProvider
 {

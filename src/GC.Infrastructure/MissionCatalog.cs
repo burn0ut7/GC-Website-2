@@ -201,7 +201,9 @@ public static class MissionCatalog
             {MissionHistory.Totals}
             SELECT m.id,title.display_name,
                 CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'â€¦' ELSE m.description END,
-                m.author,meta.data->>'missionType',terrain.name,
+                m.author,coalesce(nullif(meta.data->>'missionType',''),
+                    CASE WHEN lower(m.repository)='global-conflicts-arma/gc-reforger-training' THEN 'TRNG'
+                         WHEN meta.data->>'kind'='test' THEN 'TEST' END),terrain.name,
                 player_range.min_players,m.max_players,labels.names,mods.names,
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
                     WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
@@ -211,8 +213,13 @@ public static class MissionCatalog
                 coalesce(plays.chart_samples,0),plays.legacy_id,m.first_seen_at,
                 coalesce(({MissionVoting.Eligible}) AND lower(m.repository)='global-conflicts-arma/gc-reforger-missions'
                     AND lower(m.scenario_path)<>'missions/templateheader.conf' AND coalesce(meta.data->>'missionType','') NOT IN ('TRNG','SEED','TEST')
-                    AND NOT coalesce(plays.legacy_special,false),false)
+                    AND NOT coalesce(plays.legacy_special,false),false),
+                m.first_seen_at>baseline.initial_import
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
+            -- A source's initial transaction timestamps its entire back catalogue
+            -- together. Include retired rows so removals cannot move the baseline.
+            JOIN (SELECT repository,min(first_seen_at) initial_import FROM gc.catalog_missions GROUP BY repository)
+                baseline ON baseline.repository=m.repository
             {BrowseFields}
             {PlayerRangeFields}
             CROSS JOIN LATERAL (SELECT {DisplayName} AS display_name) title
@@ -256,7 +263,7 @@ public static class MissionCatalog
                 startTime = row.IsDBNull(17) ? null : row.GetString(17),
                 lastPlayedDay=row.IsDBNull(19)?null:row.GetString(19),legacyPlayCount=row.GetInt64(20),
                 nativeRecords=row.GetInt64(21),chartSamples=row.GetInt64(22),hasLegacyEntry=!row.IsDBNull(23),
-                catalogSince=row.GetDateTime(24),regularMission=row.GetBoolean(25)
+                catalogSince=row.GetDateTime(24),regularMission=row.GetBoolean(25),afterInitialSync=row.GetBoolean(26)
             });
         }
         return new { missions, modNames };

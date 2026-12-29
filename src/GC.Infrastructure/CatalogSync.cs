@@ -77,7 +77,17 @@ public sealed class CatalogSync(HttpClient http)
         using var commit=JsonDocument.Parse(reference);
         var sha=commit.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
         if(!Regex.IsMatch(sha,"^[0-9a-f]{40}$"))throw new InvalidDataException("Invalid commit");
-        await using(var prior=new NpgsqlCommand("SELECT commit_sha FROM gc.catalog_sources s WHERE repository=$1 AND branch=$2 AND NOT EXISTS(SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '4' OR (m.metadata->'data'->>'parserVersion') IS DISTINCT FROM $3))",connection)) {
+        // Older syncs kept deleted, identified scenarios listed but unavailable.
+        // Reconcile those rows once, even if GitHub still points at the same commit.
+        // A header waiting for its .meta has no GUID and remains in the catalogue.
+        await using(var prior=new NpgsqlCommand("""
+            SELECT commit_sha FROM gc.catalog_sources s
+            WHERE repository=$1 AND branch=$2 AND NOT EXISTS (
+                SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND (
+                    (m.listed AND NOT m.available AND m.scenario_guid IS NOT NULL) OR
+                    (m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '4'
+                        OR m.metadata->'data'->>'parserVersion' IS DISTINCT FROM $3))))
+            """,connection)) {
             prior.Parameters.AddWithValue(source.Repository);prior.Parameters.AddWithValue(source.Branch);
             prior.Parameters.AddWithValue(ParserVersion.ToString());
             if(await prior.ExecuteScalarAsync(ct) is string previous && previous==sha) {
@@ -126,8 +136,14 @@ public sealed class CatalogSync(HttpClient http)
         var identified=missions.Where(m=>m.ScenarioGuid.Length>0).ToArray();
         if(identified.Select(m=>m.ScenarioGuid).Distinct().Count()!=identified.Length)throw new InvalidDataException("Duplicate scenario identity");
         await using var transaction=await connection.BeginTransactionAsync(ct);
-        await using(var retire=new NpgsqlCommand("UPDATE gc.catalog_missions SET available=false,listed=(listed AND scenario_guid IS NOT NULL AND EXISTS (SELECT 1 FROM gc.catalog_sources WHERE repository=$1 AND branch=$2)) WHERE repository=$1",connection,transaction)) {
-            retire.Parameters.AddWithValue(source.Repository);retire.Parameters.AddWithValue(source.Branch);await retire.ExecuteNonQueryAsync(ct);
+        // Publish membership from the validated snapshot in one transaction. Only
+        // headers present below are relisted. Keep absent rows and their stable IDs
+        // for past sessions, direct links and a later return of the same scenario.
+        await using(var retire=new NpgsqlCommand("""
+            UPDATE gc.catalog_missions SET available=false,listed=false
+            WHERE repository=$1 AND (listed OR available)
+            """,connection,transaction)) {
+            retire.Parameters.AddWithValue(source.Repository);await retire.ExecuteNonQueryAsync(ct);
         }
         foreach(var m in missions) {
             // Promote a pending header in place when its .meta arrives. Preserve stable links.
@@ -154,16 +170,6 @@ public sealed class CatalogSync(HttpClient http)
             save.Parameters.AddWithValue(m.WorldGuid);save.Parameters.AddWithValue(m.ScenarioPath);save.Parameters.AddWithValue(m.Name);save.Parameters.AddWithValue(m.Author);
             save.Parameters.AddWithValue(m.Description);save.Parameters.AddWithValue(m.Tags);save.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)m.MaxPlayers??DBNull.Value);
             save.Parameters.AddWithValue(NpgsqlDbType.Jsonb,metadata);save.Parameters.AddWithValue(m.SourceHash);save.Parameters.AddWithValue(m.ScenarioGuid.Length>0);await save.ExecuteNonQueryAsync(ct);
-        }
-        await using(var superseded=new NpgsqlCommand("""
-            UPDATE gc.catalog_missions old SET listed=false
-            WHERE old.repository=$1 AND old.listed AND NOT old.available AND old.scenario_guid IS NOT NULL
-            AND EXISTS (SELECT 1 FROM gc.catalog_missions pending WHERE pending.repository=old.repository
-                        AND pending.scenario_path=old.scenario_path AND pending.scenario_guid IS NULL AND pending.listed)
-            """,connection,transaction))
-        {
-            superseded.Parameters.AddWithValue(source.Repository);
-            await superseded.ExecuteNonQueryAsync(ct);
         }
         await using(var status=new NpgsqlCommand("UPDATE gc.catalog_sources SET branch=$2,commit_sha=$3,checked_at=now(),succeeded_at=now(),error=NULL,issues=$4::jsonb WHERE repository=$1",connection,transaction)) {
             status.Parameters.AddWithValue(source.Repository);status.Parameters.AddWithValue(source.Branch);status.Parameters.AddWithValue(sha);status.Parameters.AddWithValue(JsonSerializer.Serialize(issues));await status.ExecuteNonQueryAsync(ct);

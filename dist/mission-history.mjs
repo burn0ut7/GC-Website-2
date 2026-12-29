@@ -4,7 +4,17 @@ export const noRecordedPlays=m=>m.playCount===0 && !needsReview(m);
 export const addonsPresent=p=>p?.installed && !p.identityChanged && p.missingAddons?.length===0;
 const recent=(date,now)=>!!date && Date.parse(date)>=now-30*86400000 && Date.parse(date)<=now;
 
+export const newMission=(m,now=Date.now())=>m.regularMission && m.afterInitialSync && !m.hasLegacyEntry &&
+  !m.availability && m.playCount===0 && recent(m.catalogSince,now);
+
+export function activityLabel(m){
+  if(!needsReview(m))return '';
+  if(m.nativeRecords)return m.nativeRecords+(m.nativeRecords===1?' session':' sessions')+', no confirmed play';
+  return 'Only seen on the old server chart';
+}
+
 export function historyMatches(m,p,history,server,now=Date.now()){
+  if(history==='new' && !newMission(m,now))return false;
   if(history==='first' && !(m.regularMission && noRecordedPlays(m) && addonsPresent(p)))return false;
   if(history==='none' && !noRecordedPlays(m))return false;
   if(history==='played' && !m.playCount)return false;
@@ -19,8 +29,17 @@ export function historyMatches(m,p,history,server,now=Date.now()){
   return true;
 }
 
-const dayFormat=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+const shortDate={month:'short',day:'numeric',year:'numeric'};
+const dayFormat=new Intl.DateTimeFormat('en-US',{...shortDate,timeZone:'UTC'});
+const localDay=new Intl.DateTimeFormat('en-US',shortDate);
 export const historyDay=day=>dayFormat.format(new Date(day+'T00:00:00Z'));
+
+// A historical calendar day never shifts with time zone. A timed session
+// keeps its local calendar date and full timestamp for sorting and playback.
+export function lastPlayedDate({lastPlayedDay,lastPlayedAt}){
+  if(lastPlayedDay)return historyDay(lastPlayedDay);
+  return lastPlayedAt==null?'—':localDay.format(lastPlayedAt*1000);
+}
 
 export function inventoryLabel(p,now=Date.now()){
   if(!p)return '';

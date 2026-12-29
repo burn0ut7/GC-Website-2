@@ -1,9 +1,9 @@
-import {historyDay,historyMatches,inventoryLabel,needsReview} from './mission-history.mjs?v=1';
+import {activityLabel,historyDay,historyMatches,inventoryLabel,lastPlayedDate,needsReview,newMission} from './mission-history.mjs?v=2';
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=7';
-import {searchableFilter} from './mission-filter.mjs?v=5';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=8';
+import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
@@ -11,8 +11,6 @@ const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
 
 const link=(text,url)=>{const a=node('a',text);a.href=url;return a;};
-
-const date=value=>value?new Date(value*1000).toLocaleString(): '—';
 
 async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view play history.':r.status===403?'Play history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
 
@@ -36,9 +34,10 @@ function syncHistoryFilters(){
 let installation=new Map(),packInfo=null,checkingPack=false;
 function historyHelp(history,server){
   const hints=[];
-  if(history==='first')hints.push('Regular GC missions with no recorded play or unresolved activity, an installed header and all listed add-ons.');
-  if(history==='none')hints.push('No play in either catalog or unresolved session activity. Earlier history may be incomplete.');
-  if(history==='review')hints.push('No confirmed play, but session records or old chart activity need review.');
+  if(history==='new')hints.push('Added to the catalog from GitHub in the last 30 days with no confirmed plays. Dates show when the website first saw each mission.');
+  if(history==='first')hints.push('Installed GC missions with all listed add-ons and no sign of play on either site.');
+  if(history==='none')hints.push('No play, session or matching server chart entry was found. Older records may be incomplete.');
+  if(history==='review')hints.push('A session was recorded or the title appeared on the old server chart. Neither confirmed a play.');
   if(history==='absent')hints.push('No match in the old catalog. Use the GC server pack filter to check installation dates.');
   if(server==='new')hints.push('First observed after the initial pack scan. Existing missions and returns are excluded.');
   if(server==='returned')hints.push('Previously installed missions that reappeared in the last 30 days.');
@@ -85,12 +84,26 @@ for(const [value,label] of Object.entries(missionTypes)) {
   option.value=value;
   filters.elements.type.append(option);
 }
-const catalogFilters=new Map([['type',searchableFilter(filters.elements.type,['BROKEN'])]]);
+const catalogFilters=new Map([['type',searchableFilter(filters.elements.type,['TRNG','TEST','BROKEN'])]]);
+
+const newButton=$('newMissions'),playHistory=$('filter-history');
+const dateHeading=$('catalogDate').querySelector('.column-sort');
+let showingNew=false;
+newButton.addEventListener('click',()=>{
+  playHistory.value=playHistory.value==='new'?'':'new';
+  playHistory.dispatchEvent(new Event('change',{bubbles:true}));
+});
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
   name.className='catalog-mission';
   name.append(link(m.displayName,'/missions?id='+m.id));
+  if(!showingNew && newMission(m)){
+    const badge=node('span','New');
+    badge.className='catalog-new';
+    badge.title='Added to the catalog '+historyDay(m.catalogSince.slice(0,10));
+    name.append(badge);
+  }
   if(m.description.trim()) {
     const preview=node('p',m.description);
     preview.className='catalog-description';
@@ -100,8 +113,7 @@ function catalogRow(m) {
   if(m.availability)labels.push(m.availability);
   if(labels.length)name.append(node('small',labels.join(' · ')));
   const availability=installation.get(m.id);
-  const signals=[inventoryLabel(availability)];
-  if(needsReview(m))signals.push('Activity to review');
+  const signals=[inventoryLabel(availability),activityLabel(m)];
   if(signals.some(Boolean)){
     const flag=node('small',signals.filter(Boolean).join(' · '));
     flag.className='history-label';
@@ -113,7 +125,7 @@ function catalogRow(m) {
   const size=node('td');
   displayPackSize(size,m.modpackSize);
   row.append(name,...[missionTypes[m.type]||m.type||'—',m.map||'—',m.author||'—',
-    playerRange(m),duration(m.averageSeconds),m.lastPlayedDay?historyDay(m.lastPlayedDay):date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
+    playerRange(m),duration(m.averageSeconds),showingNew?historyDay(m.catalogSince.slice(0,10)):lastPlayedDate(m),m.playCount].map(v=>node('td',v)),size);
   row.cells[7].title=(m.legacyPlayCount??0)+' old website · '+(m.playCount-(m.legacyPlayCount??0))+' new website';
   return row;
 }
@@ -155,16 +167,27 @@ function updateCatalog(resetPage=true) {
     fields[name]=data.getAll(name).filter(Boolean);
     fields.excluded[name]=catalogFilters.get(name)?.excludedValues() ?? [];
   }
-  const hasExclusions=Object.values(fields.excluded).some(values=>values.length);
-  $('clearFilters').disabled=!hasExclusions && !Array.from(data.values()).some(value=>value.trim()) &&
+  const changedExclusions=Array.from(catalogFilters.values()).some(filter=>filter.exclusionsChanged());
+  $('clearFilters').disabled=!changedExclusions && !Array.from(data.values()).some(value=>value.trim()) &&
     !filters.elements.players.validity.badInput;
   if(!missionBrowser || !filters.checkValidity())return;
-  matches=missionBrowser.find(fields,catalogOrder);
+  const history=data.get('history'),server=data.get('server'),now=Date.now();
+  if(showingNew!==(history==='new')){
+    showingNew=history==='new';
+    newButton.setAttribute('aria-pressed',String(showingNew));
+    dateHeading.firstChild.nodeValue=showingNew?'Added':'Last played';
+    catalogOrder.resetSort();
+  }
+  const order=showingNew && (!catalogOrder.sort || catalogOrder.sort==='last')
+    ?{sort:'added',direction:catalogOrder.sort?catalogOrder.direction:'desc'}:catalogOrder;
+  matches=missionBrowser.find(fields,order);
   if(data.get('kind'))matches=matches.filter(m=>m.tags.includes(data.get('kind')));
-  const history=data.get('history'),server=data.get('server');
+  if(server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),'',server,now));
+  const recent=matches.filter(m=>newMission(m,now));
+  $('newMissionCount').textContent=String(recent.length);
+  if(showingNew)matches=recent;
+  else if(history)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,'',now));
   historyHelp(history,server);
-  const now=Date.now();
-  if(history || server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,server,now));
   if(resetPage)currentPage=1;
   renderCatalogPage();
 }
@@ -554,7 +577,7 @@ async function showSummary() {
   const stats=$('missionStats');
   try {
     const s=await get('/api/catalog/'+encodeURIComponent(missionId)+'/play-summary');
-    const metrics=[['Plays',s.plays],['Last played',s.lastPlayedDay?historyDay(s.lastPlayedDay):date(s.lastPlayedAt)],
+    const metrics=[['Plays',s.plays],['Last played',lastPlayedDate(s)],
       ['Recorded players',s.recordedPlayers],['Avg. duration',duration(s.averageSeconds)]];
     const info=$('historySource'),notes=[];
     if(s.legacyPlayCount)notes.push(s.legacyPlayCount+' old website · '+(s.plays-s.legacyPlayCount)+' new website. Player and duration statistics use new captures only.');

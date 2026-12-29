@@ -1,7 +1,7 @@
 const normalize=value=>(value ?? '').trim().toLowerCase();
 const collator=new Intl.Collator(undefined,{sensitivity:'base'});
 const sortFields={name:'displayName',type:'type',map:'map',author:'author',players:'maxPlayers',plays:'playCount',
-  duration:'averageSeconds',last:'lastPlayedAt',modpack:'modpackSize'};
+  duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',modpack:'modpackSize'};
 const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
 
@@ -47,7 +47,8 @@ export function createMissionBrowser({missions,modNames}) {
         matchesPlayerCount(m,players,mode);
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
-    const value=order.sort==='players'?maxPlayers:order.sort==='modpack'?m=>m.modpackSize?.bytes:m=>m[sortField];
+    const value=order.sort==='players'?maxPlayers:order.sort==='modpack'?m=>m.modpackSize?.bytes:
+      order.sort==='added'?m=>m.catalogSince?Date.parse(m.catalogSince):null:m=>m[sortField];
     if(sortField)matches.sort((a,b)=>{
       const x=value(a),y=value(b);
       if(x==null)return y==null?0:1;

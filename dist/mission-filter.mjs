@@ -172,8 +172,10 @@ export function searchableFilter(select, initialExclusions=[]) {
   return {
     close,
     excludedValues:()=>Array.from(excluded),
+    exclusionsChanged:()=>excluded.size!==initialExclusions.length || initialExclusions.some(v=>!excluded.has(v)),
     reset() {
       excluded.clear();
+      for(const value of initialExclusions)excluded.add(value);
       close();
     }
   };

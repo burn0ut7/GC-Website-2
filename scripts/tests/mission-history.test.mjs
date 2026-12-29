@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {setTimeout as wait} from 'node:timers/promises';
-import {historyMatches,historyDay,needsReview,noRecordedPlays} from '../../dist/mission-history.mjs';
+import {historyMatches,historyDay,lastPlayedDate,needsReview,noRecordedPlays} from '../../dist/mission-history.mjs';
+import {createMissionBrowser} from '../../dist/mission-browser.mjs';
 const {JSDOM}=createRequire(import.meta.url)('jsdom');
 const now=Date.parse('2026-12-29T12:00:00Z');
 const fresh={id:'zero',displayName:'Zero',author:'',type:'COOP',description:'',tags:[],mods:[],maxPlayers:10,
@@ -13,6 +14,20 @@ const ready={id:fresh.id,installed:true,missingAddons:[]};
 const old={...fresh,id:'old',displayName:'Old',legacyPlayCount:5,playCount:5,hasLegacyEntry:true,lastPlayedDay:'2025-07-01'};
 const review={...fresh,id:'check',displayName:'Review',chartSamples:3};
 const pack={available:true,checkedAt:'2026-12-29T12:00:00Z',version:'1.0.19',missions:[ready,{...ready,id:'old',installed:false}]};
+
+const timed={...fresh,id:'timed',displayName:'Timed',playCount:1,nativeRecords:1,
+  lastPlayedAt:new Date(2025,7,2,17,37,11).getTime()/1000};
+test('Last played shows a short calendar date while sorting keeps the seconds',()=>{
+  assert.equal(lastPlayedDate(fresh),'—');
+  assert.equal(lastPlayedDate(old),'Jul 1, 2025');
+  assert.equal(lastPlayedDate({...old,lastPlayedAt:Date.parse('2025-07-01T00:00:00Z')/1000}),'Jul 1, 2025');
+  const later={...timed,id:'later',lastPlayedAt:timed.lastPlayedAt+1};
+  assert.equal(lastPlayedDate(timed),'Aug 2, 2025');
+  assert.equal(lastPlayedDate(later),'Aug 2, 2025');
+  const browser=createMissionBrowser({modNames:[],missions:[timed,later]});
+  const fields={type:[],map:[],author:[],label:[],mod:[]};
+  assert.deepEqual(browser.find(fields,{sort:'last',direction:'desc'}).map(m=>m.id),['later','timed']);
+});
 
 test('installation, chart and actual play history are independent',()=>{
   assert.ok(noRecordedPlays(fresh));
@@ -58,7 +73,7 @@ async function until(predicate){
 test('first picks, old plays and review filters in the catalog',async()=>{
   const {w,$}=setup('/missions?history=first',u=>{
     if(u.pathname==='/api/catalog/installations')return pack;
-    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions:[fresh,old,review]};
+    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions:[fresh,old,review,timed]};
     if(u.pathname==='/api/catalog/status')return {sources:[]};
   });
   const original=globalThis.setInterval;
@@ -69,15 +84,74 @@ test('first picks, old plays and review filters in the catalog',async()=>{
     const choose=(which,v)=>{const field=$('filter-'+which);field.value=v;field.dispatchEvent(new w.Event('change',{bubbles:true}));};
     assert.equal($('missions').querySelector('a').textContent,'Zero');
     choose('history','review');
-    assert.match($('missions').textContent,/Activity to review/);
+    assert.match($('missions').textContent,/Only seen on the old server chart/);
     choose('history','legacy');choose('server','missing');
     assert.equal(w.location.search,'?history=legacy&server=missing');
     assert.match($('missions').textContent,/Missing from server pack/);
     assert.equal($('missions').rows[0].cells[6].textContent,historyDay('2025-07-01'));
     assert.equal($('missions').rows[0].cells[7].textContent,'5');
     $('filters').reset();await wait(5);
-    assert.equal($('missions').rows.length,3);
+    assert.equal($('missions').rows.length,4);
+    const row=Array.from($('missions').rows).find(r=>r.querySelector('a').textContent==='Timed');
+    assert.equal(row.cells[6].textContent,'Aug 2, 2025');
     assert.equal(w.location.search,'');
+  }finally{globalThis.setInterval=original;w.close();}
+});
+
+test('New missions ignores baseline imports and preserves download and session warnings',async()=>{
+  const since=days=>new Date(Date.now()-days*86400000).toISOString();
+  const added={...fresh,id:'added',displayName:'New one',afterInitialSync:true,catalogSince:since(5)};
+  const newer={...added,id:'latest',displayName:'Newer',catalogSince:since(1),nativeRecords:2};
+  const baseline={...added,id:'baseline',displayName:'Baseline',afterInitialSync:false};
+  const initial={...added,id:'initial',hasLegacyEntry:true,displayName:'Old website entry'};
+  const older={...added,id:'stale',displayName:'Out of window',catalogSince:since(31)};
+  const played={...added,id:'played',displayName:'Played',playCount:1};
+  const excluded=['TRNG','TEST','BROKEN'].map(type=>({...fresh,id:type,type,displayName:type,regularMission:false}));
+  const missions=[added,newer,baseline,initial,older,played,...excluded];
+  const {w,$}=setup('/missions?history=new',u=>{
+    if(u.pathname==='/api/catalog/installations')return {...pack,missions:[
+      {...ready,id:added.id,missingAddons:['Terrain','Helicopter']},{...ready,id:newer.id}]};
+    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions};
+    if(u.pathname==='/api/catalog/status')return {sources:[]};
+  });
+  const original=globalThis.setInterval;
+  try{
+    globalThis.setInterval=()=>0;
+    await import('../../dist/missions.js?test=new');
+    await until(()=>$('missions').rows.length===2 && $('missions').textContent.includes('add-ons missing'));
+    const first=()=>$('missions').rows[0];
+    assert.equal($('filter-type').placeholder,'3 excluded');
+    assert.match($('filter-type').title,/Training, Testing, Broken/);
+    assert.equal($('newMissionCount').textContent,'2');
+    assert.equal($('newMissions').getAttribute('aria-pressed'),'true');
+    assert.match($('catalogDate').textContent,/Added/);
+    assert.equal(first().querySelector('a').textContent,'Newer');
+    assert.equal(first().cells[6].textContent,historyDay(newer.catalogSince.slice(0,10)));
+    assert.match(first().textContent,/2 sessions, no confirmed play/);
+    assert.match($('missions').textContent,/2 add-ons missing/);
+    $('catalogDate').querySelector('button').click();
+    assert.equal(first().querySelector('a').textContent,'New one');
+    $('newMissions').click();
+    assert.match($('catalogDate').textContent,/Last played/);
+    assert.equal(w.location.search,'');
+    assert.equal($('missions').rows.length,6);
+    assert.equal($('missions').querySelectorAll('.catalog-new').length,2);
+    assert.ok($('clearFilters').disabled);
+    $('filter-type').click();
+    $('filter-type-options').querySelector('li').click();
+    assert.equal($('missions').rows.length,9);
+    assert.ok(!$('clearFilters').disabled);
+    $('clearFilters').click();await wait(10);
+    assert.equal($('missions').rows.length,6);
+    assert.equal($('filter-type').placeholder,'3 excluded');
+    $('newMissions').click();
+    assert.equal(w.location.search,'?history=new');
+    assert.equal($('missions').rows.length,2);
+    assert.equal(first().querySelector('a').textContent,'Newer');
+    $('filter-server').value='addons';
+    $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.equal($('missions').rows.length,1);
+    assert.equal($('newMissionCount').textContent,'1');
   }finally{globalThis.setInterval=original;w.close();}
 });
 
@@ -104,17 +178,41 @@ test('count-only history is one dated row, with no synthetic replay link',async(
   w.close();
 });
 
+test('a mission summary hides the time while its play record retains it',async()=>{
+  const {w,$}=setup('/missions?id=timed',u=>{
+    switch(u.pathname){
+      case '/api/catalog/installations':return pack;
+      case '/api/catalog/maps':return [];
+      case '/api/catalog/timed':return {...timed,metadata:{},available:true};
+      case '/api/catalog/timed/mods':return {verified:true,mods:[],complete:true};
+      case '/api/mission-launch/access':return {allowed:false};
+      case '/api/catalog/timed/play-summary':return {...timed,plays:1,recordedPlayers:1};
+      case '/api/catalog/timed/plays':return {nextOffset:null,plays:[{status:'completed',credit:1,startedAt:timed.lastPlayedAt}]};
+      case '/api/media':return {items:[]};
+      case '/api/events':return {events:[]};
+    }
+  });
+  await import('../../dist/missions.js?test=timed');
+  await until(()=>$('sessions').rows.length===1 && $('missionStats').querySelectorAll('dd').length===4);
+  assert.equal($('missionStats').querySelectorAll('dd')[1].textContent,'Aug 2, 2025');
+  assert.match($('sessions').rows[0].cells[0].querySelector('small').textContent,/37/);
+  w.close();
+});
+
 test('old catalog links, retired scenarios and separate Arma 3 history',async()=>{
   const record={name:'Old <img>',metadata:{tags:['Night']},sourceId:'old-source',state:'linked',catalogId:'old',
     priorPlays:5,priorLastDay:'2025-07-01',plays:5,history:[]};
   const {w,$}=setup('/missions/archive?mission=old-source',u=>({missions:u.searchParams.get('game')==='arma3'
-    ?[{...record,name:'PBO',state:'archive',catalogId:null}]:[record,{...record,name:'Retired',sourceId:'removed',state:'removed',catalogId:null}]}));
+    ?[{...record,name:'PBO',state:'archive',catalogId:null}]:[record,
+      {...record,name:'Retired',sourceId:'removed',state:'removed',catalogId:null},
+      {...record,name:'Deleted after import',sourceId:'recently-removed',catalogId:null}]}));
   await import('../../dist/mission-archive.mjs?test=archive');
   await until(()=>$('List').querySelector('details[open]'));
   assert.match($('List').textContent,/5 earlier plays/);
   assert.equal($('List').querySelectorAll('img').length,0);
   $('Clear').click();$('State').value='retired';$('State').dispatchEvent(new w.Event('change'));
   assert.match($('List').textContent,/Retired/);
+  assert.match($('List').textContent,/Deleted after import/);
   assert.equal($('List').querySelectorAll('a').length,0);
   $('Game').value='arma3';$('Game').dispatchEvent(new w.Event('change'));
   await until(()=>$('List').textContent.includes('PBO'));

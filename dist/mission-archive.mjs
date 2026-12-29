@@ -1,4 +1,4 @@
-import {historyDay} from './mission-history.mjs?v=1';
+import {historyDay} from './mission-history.mjs?v=2';
 
 const $=id=>document.getElementById('archive'+id);
 const params=new URLSearchParams(location.search);
@@ -61,7 +61,7 @@ function item(m,expand){
 function show(reset=true){
   const term=$('Search').value.trim().toLowerCase(),filter=$('State').value,sort=$('Order').value;
   const found=missions.filter(m=>{
-    if(filter==='retired' && !['disabled','removed'].includes(m.state))return false;
+    if(filter==='retired' && !['disabled','removed'].includes(m.state) && !(m.state==='linked' && !m.catalogId))return false;
     if(filter==='linked' && !m.catalogId)return false;
     if(filter==='merged' && m.state!=='merged')return false;
     const a=m.metadata;
