@@ -4,9 +4,9 @@ namespace GC.Worker;
 
 internal static class LobbyLauncherInstall
 {
-    internal const string Revision = "b932234012889845bfd5cdbe5fc563a651f4ee99";
-    private const string Digest = "E1FE723E307C04D0F438877A084413A175506FF669BE04D9ABFA42B210E44BF0";
-    private const string CheckoutDigest = "A65F065641AC8AAE89A4823B78BC939BA50B45E049DFF53E6BBE5E7B8170C3A9";
+    internal const string Revision = "a8e5fe44f2c464dbcc9d73e854b7b7671174b609";
+    private const string Digest = "1F2ED77E708FA0AF352FE4E2D06506644257B87B0E893D75040D4A03A3E013DC";
+    private const string CheckoutDigest = "2D72E28B943ADD3254FA7DA1EF7D9A3CA7C6241A9D8C3A90926DF5CCFCE99A22";
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
 
     internal static bool IsGameHost => Directory.Exists(Path.GetDirectoryName(LocalLobbyLauncher.Batch)) ||
