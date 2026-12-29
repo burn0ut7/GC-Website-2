@@ -11,6 +11,7 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
     private const ulong Channel=1337519305650339951;
     private SocketGuild? Guild => gateway.PollGuild is { Id:GameChat.Guild } guild ? guild : null;
     private string? PublishedActivity => gateway.PublishedPresence?.Text;
+    private Guid? ActiveSession => chat.ActiveSession(DateTime.UtcNow);
 
     private static async Task<ulong?> MessageId(NpgsqlDataSource db,CancellationToken ct)
     {
@@ -21,7 +22,7 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
 
     private async Task<ServerStatus> Read(NpgsqlDataSource db,CancellationToken ct)
     {
-        var sample=await GamePresence.Snapshot(db,ct,chat.ActiveSession(DateTime.UtcNow));
+        var sample=await GamePresence.Snapshot(db,ct,ActiveSession);
         if (sample is { Names:null, Presence:{ Session:Guid session, Players:>0 } })
         {
             var names=await DiscordPlayers.Names(db,session,ct);
@@ -50,9 +51,12 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
         }
     }
 
-    internal static async Task<IResult> Operation(HttpContext http,ServerViewer viewer,NpgsqlDataSource db,CancellationToken ct)
+    internal static async Task<IResult> Operation(HttpContext http,ServerViewer viewer,NpgsqlDataSource db,IConfiguration config,CancellationToken ct)
     {
         var sample=await viewer.Read(db,ct);
+        // During startup the bot reports launch progress while the card tracks the host.
+        var expected=(await GamePresence.ForDiscord(db,WebMissionLaunch.Server(config),ct,
+            viewer.ActiveSession)).Text;
         var activity=viewer.PublishedActivity;
         await using var diagnostic=db.CreateCommand("""
             SELECT json_build_object('source',live->'source','config',live->'config','a2s',live->'a2s')::text
@@ -97,8 +101,8 @@ internal sealed class ServerViewer(DiscordRoleGateway gateway,GameChat chat,ISer
             embed.Timestamp>DateTimeOffset.UtcNow.AddMinutes(-2) && existing.Length<=1 &&
             embed.Fields.Take(4).Select(f=>f.Value).SequenceEqual(
                 ViewerEmbed.Build(sample,guild.IconUrl).Fields.Take(4).Select(f=>f.Value)) &&
-            embed.Fields.Any(f=>f.Name=="Player list") && activity==sample.Presence.Text;
-        return Results.Ok(new {verified,activity,host,expected=sample.Presence.Text,room.Name,permissions.SendMessages,
+            embed.Fields.Any(f=>f.Name=="Player list") && activity==expected;
+        return Results.Ok(new {verified,activity,host,expected,room.Name,permissions.SendMessages,
             permissions.EmbedLinks,messageId=id?.ToString(),edited=post?.EditedTimestamp,updated=embed?.Timestamp,
             status=embed?.Fields.Take(4).Select(f=>f.Value),sample.Presence.Players,roster=sample.Names?.Length,owned=existing.Length,
             recent=recent.Take(4).Select(m=>new {m.Author.IsBot,ours=m.Author.Id==guild.CurrentUser.Id,
