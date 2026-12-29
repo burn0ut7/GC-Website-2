@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Discord;
 using Discord.WebSocket;
@@ -15,6 +16,82 @@ internal sealed record GamePresence(UserStatus Status, string Text, bool Playing
     internal static readonly GamePresence Unknown = new(UserStatus.Idle,"Server status unavailable");
     internal static readonly GamePresence Offline = new(UserStatus.DoNotDisturb,"Server offline");
     internal static readonly GamePresence Waiting = new(UserStatus.Online,"Server online · Waiting for mission data");
+
+    // The launcher can be busy before a game process exists. Keep this override
+    // local to Discord so chat cleanup still sees the actual host state.
+    internal static async Task<GamePresence> ForDiscord(NpgsqlDataSource db,Guid server,CancellationToken token,Guid? activeSession=null)
+    {
+        if (server==Guid.Empty) return await Read(db,token,activeSession);
+        await using var command=db.CreateCommand("""
+            SELECT status,coalesce(outcome->'progress','{}'::jsonb)
+            FROM gc.mission_launch_requests
+            WHERE server_id=$1 AND (
+                (status IN ('queued','running') AND coalesce(claimed_at,requested_at)>now()-interval '15 minutes')
+                OR finished_at>now()-interval '30 seconds')
+            ORDER BY (status='running') DESC,requested_at DESC LIMIT 1
+            """);
+        command.Parameters.AddWithValue(server);
+        bool completed=false;
+        await using (var row=await command.ExecuteReaderAsync(token))
+        {
+            if (await row.ReadAsync(token))
+            {
+                switch (row.GetString(0))
+                {
+                    case "queued": return new(UserStatus.Online,"Mission launch queued");
+                    case "running": return new(UserStatus.Online,LaunchStage(row.GetFieldValue<JsonElement>(1)));
+                    case "failed": return new(UserStatus.Idle,"Mission launch failed");
+                    case "cancelled": return new(UserStatus.Idle,"Mission launch cancelled");
+                    case "completed": completed=true; break;
+                }
+            }
+        }
+        var live=await Read(db,token,activeSession);
+        return completed && (live==Waiting || live.Text=="Server starting") ? new(UserStatus.Online,"Server online · Mission loaded") : live;
+    }
+
+    internal static string LaunchStage(JsonElement progress)
+    {
+        static JsonElement Get(JsonElement obj,string key) =>
+            obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(key,out var value) ? value : default;
+        static string Percent(JsonElement obj) =>
+            Get(obj,"percent") is {ValueKind:JsonValueKind.Number} p && p.TryGetInt32(out var n) && n is >=0 and <=100 ? $" · {n}%" : "";
+        var startup=Get(progress,"startup");
+        var update=Get(progress,"serverUpdate");
+        var mods=Get(startup,"mods");
+        var phase=Get(startup,"phase").ToString();
+        switch (phase)
+        {
+            case "Acknowledged": return "Server online · Verifying mission startup";
+            case "Online": return "Server online · Waiting for mission confirmation";
+            case "WorldLoaded": return "World loaded · Connecting server";
+            case "LoadingWorld": return "Loading mission world";
+            case "ModsReady": return "Workshop mods ready · Loading world";
+        }
+        if (mods.ValueKind==JsonValueKind.Array && mods.GetArrayLength()>0)
+        {
+            var active=Get(startup,"activeMod").ToString();
+            var mod=mods.EnumerateArray().FirstOrDefault(m=>Get(m,"name").ToString()==active);
+            if (mod.ValueKind==JsonValueKind.Undefined) mod=mods[mods.GetArrayLength()-1];
+            var name=Get(mod,"name").ToString();
+            if (!Regex.IsMatch(name,@"\A[\p{L}\p{N} ._'&()+:#/-]{1,96}\z")) name="Workshop mod";
+            var percent=Percent(mod);
+            return percent==" · 100%" ? $"Verifying {name}" : $"Downloading {name}{percent}";
+        }
+        if (phase=="Downloading") return "Downloading Workshop mods";
+        if (phase=="CheckingMods") return "Checking Workshop mods";
+        if (phase=="Starting") return "Starting server";
+        return Get(update,"state").ToString() switch
+        {
+            "failed"=>"Server update failed",
+            "updating"=>"Updating Arma Reforger Server"+Percent(update),
+            "verifying"=>"Verifying server update"+Percent(update),
+            "current" or "updated"=>"Starting server",
+            "checking"=>"Checking for server updates",
+            _ when Get(progress,"startupRequested").ValueKind==JsonValueKind.String=>"Checking for server updates",
+            _=>"Preparing mission"
+        };
+    }
 
     internal static async Task<GamePresence> Read(NpgsqlDataSource db,CancellationToken token,Guid? activeSession=null)
         => (await Snapshot(db,token,activeSession)).Presence;

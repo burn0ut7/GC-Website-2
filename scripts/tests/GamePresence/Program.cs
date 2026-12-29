@@ -68,6 +68,41 @@ await Database.Migrate(db);
 await Check(GamePresence.Unknown);
 await Sql("INSERT INTO gc.game_host_status(checked_at) VALUES(now())");
 await Check(new(UserStatus.DoNotDisturb,"Server offline"));
+var launchServer=Guid.NewGuid();
+await Sql($$"""
+    INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
+    VALUES(gen_random_uuid(),'local/manual','0123456789ABCDEF','0123456789ABCDEF','Test.conf','Test','Test','',ARRAY[]::text[],'{}','fixture');
+    INSERT INTO gc.mission_launch_requests(request_id,server_id,catalog_id,requester_identity,manifest)
+    SELECT gen_random_uuid(),'{{launchServer}}',id,'website:'||gen_random_uuid(),'{}' FROM gc.catalog_missions LIMIT 1;
+    """);
+async Task Bot(string expected)
+{
+    var actual=await GamePresence.ForDiscord(db,launchServer,default);
+    if(actual.Text!=expected) throw new Exception($"Expected {expected}, got {actual}");
+}
+await Bot("Mission launch queued");
+await Sql("UPDATE gc.mission_launch_requests SET status='running',claimed_at=now()");
+await Bot("Preparing mission");
+await Sql("""UPDATE gc.mission_launch_requests SET outcome='{"progress":{"serverUpdate":{"state":"updating","percent":42}}}'""");
+await Bot("Updating Arma Reforger Server · 42%");
+await Sql("""UPDATE gc.mission_launch_requests SET outcome='{"progress":{"startup":{"phase":"Downloading","activeMod":"Kit","mods":[{"name":"Kit","percent":37},{"name":"Other"}]}}}'""");
+await Bot("Downloading Kit · 37%");
+await Check(GamePresence.Offline);
+if(await GamePresence.ForDiscord(db,Guid.NewGuid(),default)!=GamePresence.Offline) throw new Exception("Wrong launch server");
+foreach(var (phase,label) in new[] {
+    ("Starting","Starting server"),("CheckingMods","Checking Workshop mods"),
+    ("ModsReady","Workshop mods ready · Loading world"),("LoadingWorld","Loading mission world"),
+    ("WorldLoaded","World loaded · Connecting server"),("Online","Server online · Waiting for mission confirmation"),
+    ("Acknowledged","Server online · Verifying mission startup") })
+{
+    await Sql($$"""UPDATE gc.mission_launch_requests SET outcome='{"progress":{"startup":{"phase":"{{phase}}" } } }'""");
+    await Bot(label);
+}
+await Sql("UPDATE gc.mission_launch_requests SET claimed_at=now()-interval '20 minutes'");
+await Bot("Server offline");
+await Sql("UPDATE gc.mission_launch_requests SET status='failed',finished_at=now()");
+await Bot("Mission launch failed");
+await Sql("UPDATE gc.mission_launch_requests SET status='completed'");
 await Sql("""
     UPDATE gc.game_host_status SET server_id=gen_random_uuid(),process_started_at=now()-interval '1 minute';
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
@@ -75,6 +110,7 @@ await Sql("""
         extract(epoch from now())::bigint-500,false,false,0 FROM gc.game_host_status;
     """);
 await Check(new(UserStatus.Online,"Server starting"));
+await Bot("Server online · Mission loaded");
 await Sql("""
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
     SELECT server_id,'fa2bb39c-8c1b-4d6c-a056-6150d060a690','history',0,'{"missionName":"  Hill   72 ","connectedPlayers":1}','',
@@ -84,6 +120,7 @@ await Sql("""
     """);
 var session=Guid.Parse("fa2bb39c-8c1b-4d6c-a056-6150d060a690");
 await Check(new(UserStatus.Online,"Hill 72 · 1 player",true,null,1,session));
+await Bot("Hill 72 · 1 player");
 await Check(GamePresence.Waiting,Guid.NewGuid());
 await Sql($$"""
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)

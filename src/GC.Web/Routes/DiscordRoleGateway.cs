@@ -36,6 +36,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         var token = config["Discord:BotToken"];
         if (db is null || string.IsNullOrWhiteSpace(token) || !ulong.TryParse(config["Discord:GuildId"], out var guildId)) return;
         var chat=services.GetRequiredService<GameChat>();
+        var server=WebMissionLaunch.Server(config);
         var intents=GatewayIntents.Guilds | GatewayIntents.GuildMembers;
         try
         {
@@ -161,7 +162,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                         }
                         var session = Interlocked.Read(ref liveSince);
                         GamePresence next;
-                        try { next = await GamePresence.Read(db,stoppingToken,chat.ActiveSession(DateTime.UtcNow)); }
+                        try { next = await GamePresence.ForDiscord(db,server,stoppingToken,chat.ActiveSession(DateTime.UtcNow)); }
                         catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                         {
                             logger.LogWarning("Game status read failed ({Cause})",e.GetType().Name);
@@ -181,7 +182,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                             }
                         }
                     }
-                    await Task.Delay(TimeSpan.FromSeconds(10),stoppingToken);
+                    await Task.Delay(TimeSpan.FromSeconds(5),stoppingToken);
                 }
                 while (client.ConnectionState != ConnectionState.Disconnected);
             }
