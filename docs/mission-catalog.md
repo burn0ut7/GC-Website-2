@@ -22,7 +22,26 @@ Metadata comes from the native Lobby2 `m_GC_Catalog` block, existing GC `m_GC_Me
 {"tags":["Infantry","Night","Combined arms"]}
 ```
 
-The old website's manually maintained MongoDB tags are not in these repositories. They need a separate export/migration; this importer does not invent them. Native header player counts remain unknown when absent. Mission descriptions preserve Enfusion string continuations.
+The mission archive preserves the old website's manually maintained tags alongside its other historical metadata. Current tags and player limits still come from the live catalogue sources. Native header player counts remain unknown when absent. Mission descriptions preserve Enfusion string continuations.
+
+## Old website history
+
+The 29 December 2026 snapshot uses the old website's public mission lists, Reforger mission details and server chart. It contains no accounts, participant lists, votes or notes. Open `/missions/archive` or read `/api/catalog/archive?game=reforger`. Use `game=arma3` for the separate PBO archive.
+
+- Reforger has 285 entries. The 268 reviewed links contribute 967 plays to current missions. The 16 retired missions keep 50 plays in the archive. A merged Stashed Cache alias points to its surviving entry without contributing a second copy.
+- Each link requires the repository, the target scenario GUID and the old world GUID. The original path agreed at import. Loose Ends had no old scenario GUID, so its unique world and matching path identified the pinned scenario. A future rename preserves the link. Changing either GUID requires review.
+- Of 1,017 plays, 384 have individual records. The earlier 633 survive as 197 totals with a last known day. The detail page shows each earlier total once and omits it from time-window queries. `lastPlayedDay` takes precedence over the ordering timestamp. A title match in the old server chart flags possible activity without adding plays.
+- The Arma 3 archive has 831 missions and 1,874 dated plays. No Arma 3 entry affects Reforger totals.
+
+Migrations 056–058 are additive and run under the existing migration lock and checksum ledger. The seed verifies the totals in the migration transaction. It creates no server sessions, recordings or launch requests. Keep the published snapshot immutable. Apply any later correction in a new migration using the game, source ID and source event ID. Compare archive totals with the sum of `legacyPlayCount` on `/api/catalog/browse` for the currently linked subset. The legacy snapshot is independent of the worker's repository sync.
+
+The catalogue and game ballot count a current session once when it is completed or a populated interval in its latest statistics overlaps the GAME phase. The detail list also shows idle or incomplete captures with no play credit. Average durations, participants and recent media activity still use current records only.
+
+## Finding missions to play
+
+- `/missions?history=first` shows regular GC missions with no recorded plays or unresolved activity, the correct installed header and all declared add-ons present. `history=none` broadens the search. `history=review` isolates zeroes with session or chart evidence. Missing records cannot prove a mission was never played.
+- `/missions?server=new` shows first installations seen in the last 30 days. `server=returned` shows reappearances separately. The initial successful scan establishes a baseline without assigning installation dates. A reused path with a changed GUID is flagged for review.
+- `/api/catalog/installations` reads the last scan of the configured server's GC Missions Dev resource index. The website checks it every minute and matches the scenario GUID and path. A failed or incomplete scan keeps the previous observations. The page suspends installation filters when the scan is stale or unavailable. Unknown add-on coverage cannot qualify for First picks. This check does not launch a mission.
 
 ## Session links and access
 

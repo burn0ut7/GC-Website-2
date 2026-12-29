@@ -25,7 +25,7 @@ internal static class MissionSessionLinks
                 SELECT header FROM gc.telemetry_batches t WHERE t.server_id=s.server_id AND t.mission_id=s.mission_id
                 AND nullif(b.world,'') IS NULL ORDER BY recording_id,revision LIMIT 1
             ) t ON true
-        ), keys AS (
+        ), keys AS MATERIALIZED (
             SELECT h.*,{{Path("scenario")}} scenario_path,{{Path("world_resource")}} world_path,upper(substring(scenario,'^\{([0-9a-fA-F]{16})\}')) scenario_guid,
                 upper(substring(world_resource,'^\{([0-9a-fA-F]{16})\}')) world_guid
             FROM headers h
@@ -52,9 +52,14 @@ internal static class MissionSessionLinks
                 SELECT max(received_at) last_received FROM gc.ingest_receipts
                 WHERE server_id=h.server_id AND stream IN ('history','stats','session') AND recording_id=h.mission_id
                 UNION ALL
-                SELECT max(r.received_at) FROM gc.ingest_receipts r
-                WHERE r.server_id=h.server_id AND r.stream='telemetry' AND r.recording_id IN
-                    (SELECT t.recording_id FROM gc.telemetry_batches t WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id)
+                -- Look up receipts by this mission's distinct recording IDs.
+                SELECT max(recent.received_at) FROM (
+                    SELECT DISTINCT t.recording_id FROM gc.telemetry_batches t
+                    WHERE t.server_id=h.server_id AND t.mission_id=h.mission_id
+                ) keys CROSS JOIN LATERAL (
+                    SELECT max(r.received_at) AS received_at FROM gc.ingest_receipts r
+                    WHERE r.server_id=h.server_id AND r.stream='telemetry' AND r.recording_id=keys.recording_id
+                ) recent
             ) receipts
         ) activity ON true LEFT JOIN LATERAL (
             SELECT id,reason,count(*) OVER (PARTITION BY priority,listed) matches FROM (

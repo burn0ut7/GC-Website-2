@@ -1,0 +1,59 @@
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Web;
+
+internal sealed class MissionInventory(IServiceProvider services, IConfiguration configuration, ServerModCatalog catalog,
+    MissionMods mods, ILogger<MissionInventory> logger) : BackgroundService
+{
+    private sealed record Snapshot(DateTime CheckedAt,string Version,
+        List<ScenarioInventory.Observation> Missions, HashSet<string> Addons);
+    private volatile Snapshot? current;
+    private volatile bool failed;
+    public object Report()
+    {
+        var snapshot=current;
+        if (snapshot is null) return new { available=false };
+        return new {
+            available=true, stale=failed || snapshot.CheckedAt<DateTime.UtcNow.AddMinutes(-3),
+            snapshot.CheckedAt,snapshot.Version,
+            missions=snapshot.Missions.Select(m=>new {
+                id=m.CatalogId, m.Installed, m.AddedAt, m.ReturnedAt, m.IdentityChanged,
+                missingAddons=mods.MissingFromHost(m.CatalogId,snapshot.Addons)
+            }).ToArray()
+        };
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken token)
+    {
+        if (services.GetService<NpgsqlDataSource>() is not {} db) return;
+        var server=Integrations.GameServer(configuration);
+        if (server==Guid.Empty) return;
+        using var timer=new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                var all=catalog.List();
+                if (all?.SingleOrDefault(m=>m.Id==ScenarioInventory.Addon) is not {} pack)
+                {
+                    failed=true;
+                    continue;
+                }
+                var file=pack.Files.Single(f=>f.Name.Equals("resourceDatabase.rdb", StringComparison.OrdinalIgnoreCase));
+                if (file.Size is <48 or >5_000_000) throw new InvalidDataException("Invalid mission index size");
+                var bytes=await File.ReadAllBytesAsync(file.Source.FullName,token);
+                var resources=ScenarioInventory.ReadIndex(bytes);
+                if (catalog.Find(pack.Key) is null) throw new InvalidDataException("Mission pack changed during scan");
+                var observations=await ScenarioInventory.Observe(db,server,resources,token);
+                current=new(DateTime.UtcNow,pack.Version,observations,all.Select(m=>m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                failed=false;
+            }
+            catch (Exception e) when (!token.IsCancellationRequested)
+            {
+                if (!failed) logger.LogWarning("Retaining prior mission inventory after a failed scan ({Cause})",e.GetType().Name);
+                failed=true;
+            }
+        } while (await timer.WaitForNextTickAsync(token));
+    }
+}

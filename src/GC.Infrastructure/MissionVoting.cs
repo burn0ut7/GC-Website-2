@@ -40,7 +40,8 @@ public static class MissionVoting
             tags,
             thumbnail = Short(reader.GetString(6), 512),
             plays = reader.GetInt64(7).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            lastPlayed = reader.IsDBNull(8) ? "Never played" :
+            lastPlayed = !reader.IsDBNull(21) ? reader.GetString(21) :
+                reader.IsDBNull(8) ? (reader.GetBoolean(22) ? "Activity unconfirmed" : "No recorded plays") :
                 DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(8)).UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'",
                     System.Globalization.CultureInfo.InvariantCulture)
             }, Json);

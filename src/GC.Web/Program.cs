@@ -37,6 +37,10 @@ builder.Services.AddSingleton<CatalogBrowseCache>();
 builder.Services.AddHostedService(services => services.GetRequiredService<CatalogBrowseCache>());
 builder.Services.AddSingleton<MissionMods>();
 builder.Services.AddHostedService(services => services.GetRequiredService<MissionMods>());
+builder.Services.AddSingleton(services => ServerModDownloads.CreateCatalog(services.GetRequiredService<IConfiguration>(),
+    services.GetRequiredService<ILogger<ServerModCatalog>>()));
+builder.Services.AddSingleton<MissionInventory>();
+builder.Services.AddHostedService(services => services.GetRequiredService<MissionInventory>());
 builder.Services.AddHttpClient("reforger-workshop", client =>
 {
     client.BaseAddress = new Uri("https://reforger.armaplatform.com/workshop/");

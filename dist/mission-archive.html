@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mission archive — Global Conflicts</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/styles.css?v=site-frame-2">
+  <link rel="stylesheet" href="/missions.css?v=mission-history-1">
+  <link rel="stylesheet" href="/site.css?v=site-frame-2">
+  <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+  <link rel="stylesheet" href="/mission-archive.css?v=1">
+</head>
+<body class="field">
+<header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
+<main class="site-page mission-library archive">
+  <a class="back" href="/missions">← Mission catalog</a>
+  <h1>Mission archive</h1>
+  <p>Play history from the old Global Conflicts website. Open a mission to see its original records. Current Reforger totals also include newer sessions.</p>
+  <form id="archiveFilters" role="search" aria-label="Search mission archive">
+    <label>Game<select id="archiveGame">
+      <option value="reforger">Arma Reforger</option><option value="arma3">Arma 3</option>
+    </select></label>
+    <label>Search<input type="search" id="archiveSearch" placeholder="Name, terrain, tag or ID" maxlength="200"></label>
+    <label id="archiveStateField">Catalog status<select id="archiveState">
+      <option value="">All missions</option><option value="linked">Linked to catalog</option>
+      <option value="retired">Disabled or removed</option><option value="merged">Merged names</option>
+    </select></label>
+    <label>Order<select id="archiveOrder"><option value="name">Mission name</option>
+      <option value="date">Last played</option><option value="plays">Most played</option>
+    </select></label>
+    <button id="archiveClear" type="button">Clear</button>
+  </form>
+  <div class="archive-results">
+    <p id="archiveCount" role="status">Loading history…</p>
+    <button id="archiveRetry" hidden>Retry</button>
+    <span class="muted">Dates in UTC</span>
+  </div>
+  <div id="archiveList"></div>
+  <nav class="archive-pages" aria-label="Archive pages" hidden>
+    <button id="archivePrev">Previous</button><span id="archivePage"></span><button id="archiveNext">Next</button>
+  </nav>
+</main>
+<script type="module" src="/mission-archive.mjs?v=1"></script>
+</body></html>

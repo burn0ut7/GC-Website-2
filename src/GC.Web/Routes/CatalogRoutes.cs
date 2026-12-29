@@ -8,6 +8,7 @@ public static class CatalogRoutes
     public static void Map(WebApplication app)
     {
         app.MapGet("/aar", () => Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","aar.html"),"text/html"));
+        app.MapGet("/missions/archive", () => Results.File(Path.Combine(app.Environment.WebRootPath,"mission-archive.html"),"text/html"));
         var missionPage = Path.Combine(app.Environment.WebRootPath, "missions.html");
         var catalogTemplate = new Lazy<Task<(byte[] Before, byte[] After)?>>(async () =>
         {
@@ -33,6 +34,11 @@ public static class CatalogRoutes
                 await stream.WriteAsync(template.After, ct);
             }, "text/html; charset=utf-8");
         });
+        app.MapGet("/api/catalog/installations", (HttpContext context, MissionInventory inventory) =>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            return Results.Ok(inventory.Report());
+        });
         WebMissionLaunch.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
         var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);
@@ -57,6 +63,8 @@ public static class CatalogRoutes
             if (snapshot.IsStale) context.Response.Headers["X-Catalog-Stale"] = "true";
             return Results.File(snapshot.Json, "application/json; charset=utf-8", entityTag: snapshot.Tag);
         });
+        group.MapGet("/archive",async (HttpContext context,string? game,CancellationToken ct) =>
+            Results.Ok(await MissionHistory.Archive(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),game,ct)));
         group.MapGet("/filters", async (HttpContext context, IConfiguration config, IWebHostEnvironment environment, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.FilterOptions(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), CatalogMaps(config, environment), ct)));
         group.MapPost("/modpack-sizes", (HttpContext context, MissionMods mods, Guid[] missions, CancellationToken ct) =>

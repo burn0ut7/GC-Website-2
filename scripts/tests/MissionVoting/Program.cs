@@ -326,6 +326,8 @@ foreach(var bad in new[]{selection with {Include=["not-a-guid"]},selection with 
 Console.WriteLine("Launch mod selection and retry checks passed.");
 Console.WriteLine("Manual entry validation, catalog reads, training and third-party launch plans passed.");
 
+await MissionHistoryChecks.Run(db);
+
 sealed class TestClock : TimeProvider
 {
     public DateTimeOffset Now = DateTimeOffset.UtcNow;

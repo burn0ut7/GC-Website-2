@@ -64,7 +64,13 @@ public static class Database
         await transaction.CommitAsync(token);
     }
 
-    private static List<(string Name, string Sql, string Hash)> ReadMigrations()
+    // Migrations are immutable assembly resources. In particular, readiness probes
+    // should not repeatedly read and hash the entire historical mission archive.
+    private static readonly Lazy<List<(string Name, string Sql, string Hash)>> Embedded = new(LoadMigrations);
+
+    private static List<(string Name, string Sql, string Hash)> ReadMigrations() => Embedded.Value;
+
+    private static List<(string Name, string Sql, string Hash)> LoadMigrations()
     {
         var assembly = typeof(Database).Assembly;
         return assembly.GetManifestResourceNames().Where(n => n.Contains(".Migrations.") && n.EndsWith(".sql"))

@@ -137,12 +137,13 @@ public static class MissionCatalog
         };
         var direction=descending?"DESC":"ASC";
         await using var q = db.CreateCommand($"""
-            {CatalogPlays}
+            {MissionHistory.Totals}
             SELECT m.id,m.name,m.author,m.tags,m.max_players,m.available,(m.metadata->'data') ||
                 jsonb_build_object('repositoryFacts',meta.facts,'requiredAddonIds',launch_addons.ids,'mods',mods.names),m.updated_at,
                 coalesce(plays.play_count,0) AS play_count, plays.last_play,
                 coalesce(m.scenario_guid,''),m.scenario_path,m.world_guid,m.description,plays.average_seconds,
-                title.display_name,terrain.name,labels.names
+                title.display_name,terrain.name,labels.names,plays.last_day,coalesce(plays.legacy_plays,0),
+                coalesce(plays.native_records,0),coalesce(plays.chart_samples,0)
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             {BrowseFields}
             CROSS JOIN LATERAL (SELECT {DisplayName} AS display_name) title
@@ -176,19 +177,12 @@ public static class MissionCatalog
                 updatedAt=r.GetDateTime(7),playCount=r.GetInt64(8),lastPlayedAt=r.IsDBNull(9)?(long?)null:r.GetInt64(9),
                 scenarioId=r.GetString(10)==""?null:"{"+r.GetString(10)+"}"+r.GetString(11),worldGuid=r.GetString(12),
                 description=r.GetString(13),averageSeconds=r.IsDBNull(14)?(double?)null:r.GetDouble(14),displayName=r.GetString(15),
-                map=r.IsDBNull(16)?null:r.GetString(16),browseTags=r.GetFieldValue<string[]>(17) });
+                map=r.IsDBNull(16)?null:r.GetString(16),browseTags=r.GetFieldValue<string[]>(17),
+                lastPlayedDay=r.IsDBNull(18)?null:r.GetString(18),legacyPlayCount=r.GetInt64(19),
+                nativeRecords=r.GetInt64(20),chartSamples=r.GetInt64(21) });
         }
         return new { missions=rows,nextOffset=(int?)null };
     }
-
-    private static readonly string CatalogPlays = $"""
-        WITH plays AS MATERIALIZED (
-            SELECT catalog_id,count(*) AS play_count,max(started_at) AS last_play,{AverageCompletedSeconds} AS average_seconds,
-                max(started_at) FILTER (WHERE play_status<>'idle') AS last_active
-            FROM ({MissionSessionLinks.Query}) s WHERE catalog_id IS NOT NULL AND play_status IS NOT NULL
-            GROUP BY catalog_id
-        )
-        """;
 
     // Walk only the small row keys between rebuilds. Imports change them at commit.
     public static async Task<string> BrowseRevision(NpgsqlDataSource db, CancellationToken ct)
@@ -204,7 +198,7 @@ public static class MissionCatalog
         IReadOnlyDictionary<Guid, MissionModpackSize>? packSizes = null, List<MediaMission>? media = null)
     {
         await using var query = db.CreateCommand($"""
-            {CatalogPlays}
+            {MissionHistory.Totals}
             SELECT m.id,title.display_name,
                 CASE WHEN char_length(m.description)>360 THEN left(m.description,359)||'â€¦' ELSE m.description END,
                 m.author,meta.data->>'missionType',terrain.name,
@@ -212,7 +206,12 @@ public static class MissionCatalog
                 CASE WHEN m.available OR meta.data->>'kind'='test' THEN NULL
                     WHEN meta.data->>'missingScenarioIdentity'='true' THEN 'Missing scenario ID' ELSE 'Archived' END,
                 coalesce(plays.play_count,0),plays.last_play,plays.average_seconds,player_range.max_players,
-                meta.data->>'era',labels.factions,meta.data->>'startTime',plays.last_active
+                meta.data->>'era',labels.factions,meta.data->>'startTime',plays.last_active,
+                plays.last_day,coalesce(plays.legacy_plays,0),coalesce(plays.native_records,0),
+                coalesce(plays.chart_samples,0),plays.legacy_id,m.first_seen_at,
+                coalesce(({MissionVoting.Eligible}) AND lower(m.repository)='global-conflicts-arma/gc-reforger-missions'
+                    AND lower(m.scenario_path)<>'missions/templateheader.conf' AND coalesce(meta.data->>'missionType','') NOT IN ('TRNG','SEED','TEST')
+                    AND NOT coalesce(plays.legacy_special,false),false)
             FROM gc.catalog_missions m LEFT JOIN plays ON plays.catalog_id=m.id
             {BrowseFields}
             {PlayerRangeFields}
@@ -254,7 +253,10 @@ public static class MissionCatalog
                 averageSeconds = row.IsDBNull(13) ? (double?)null : row.GetDouble(13),
                 rangeMaxPlayers = row.IsDBNull(14) ? (int?)null : row.GetInt32(14),
                 era = row.IsDBNull(15) ? null : row.GetString(15), factions = row.GetFieldValue<string[]>(16),
-                startTime = row.IsDBNull(17) ? null : row.GetString(17)
+                startTime = row.IsDBNull(17) ? null : row.GetString(17),
+                lastPlayedDay=row.IsDBNull(19)?null:row.GetString(19),legacyPlayCount=row.GetInt64(20),
+                nativeRecords=row.GetInt64(21),chartSamples=row.GetInt64(22),hasLegacyEntry=!row.IsDBNull(23),
+                catalogSince=row.GetDateTime(24),regularMission=row.GetBoolean(25)
             });
         }
         return new { missions, modNames };
@@ -352,27 +354,30 @@ public static class MissionCatalog
         return reader.ReadToEnd();
     }
 
-    private const string AverageCompletedSeconds = "avg((metadata->>'observedSeconds')::double precision) FILTER (WHERE metadata->>'status'='completed')";
-
     public static async Task<object> PlaySummary(NpgsqlDataSource db, Guid id, CancellationToken ct)
     {
         await using var query = db.CreateCommand($"""
-            WITH plays AS (SELECT * FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND play_status IS NOT NULL)
-            SELECT count(*), {AverageCompletedSeconds},
-                (SELECT count(DISTINCT p.identity) FROM plays JOIN gc.mission_players p USING(server_id,mission_id))
-            FROM plays
+            {MissionHistory.Totals}
+            SELECT coalesce(play_count,0),average_seconds,
+                (SELECT count(DISTINCT p.identity) FROM native_records r JOIN gc.mission_players p USING(server_id,mission_id)
+                 WHERE r.catalog_id=$1),
+                coalesce(legacy_plays,0),coalesce(native_records,0),last_play,last_day,coalesce(chart_samples,0),
+                legacy_id
+            FROM (SELECT $1::uuid AS catalog_id) a LEFT JOIN plays USING(catalog_id)
             """);
         query.Parameters.AddWithValue(id);
         await using var reader = await query.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
         return new { plays = reader.GetInt64(0), averageSeconds = reader.IsDBNull(1) ? (double?)null : reader.GetDouble(1),
-            recordedPlayers = reader.GetInt64(2) };
+            recordedPlayers=reader.GetInt64(2),legacyPlayCount=reader.GetInt64(3),nativeRecords=reader.GetInt64(4),
+            lastPlayedAt=reader.IsDBNull(5)?(long?)null:reader.GetInt64(5),lastPlayedDay=reader.IsDBNull(6)?null:reader.GetString(6),
+            chartSamples=reader.GetInt64(7),legacyId=reader.IsDBNull(8)?null:reader.GetString(8) };
     }
 
     public static async Task<object> PublicPlays(NpgsqlDataSource db, Guid id, int offset, CancellationToken ct,
         string? status = null, long? since = null, bool includeLinks = false, string? search=null, string? sort=null, bool descending=true)
     {
-        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "idle" or "recorded"))
+        if (offset is < 0 or > 100000 || since < 0 || status is not (null or "" or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "idle" or "recorded" or "legacy"))
             throw new ArgumentException("Invalid play filter");
         if (search?.Length>200) throw new ArgumentException("Invalid search");
         var order = sort switch { null or "" or "date" => "started_at", "duration" => "seconds::double precision",
@@ -380,7 +385,8 @@ public static class MissionCatalog
             _ => throw new ArgumentException("Invalid column") };
         var direction=descending?"DESC":"ASC";
         await using var query = db.CreateCommand($"""
-            WITH plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,s.metadata->>'outcome' outcome,
+            WITH legacy AS (SELECT * FROM gc.catalog_legacy WHERE catalog_id=$1 AND $3 IN ('','legacy')),
+            plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,s.metadata->>'outcome' outcome,
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
@@ -390,14 +396,28 @@ public static class MissionCatalog
                      WHERE value->>'key'=w.key LIMIT 1) f ON true
                  LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'commanders')
                      WHERE value->>'faction'=w.key AND (value->>'untilSeconds' IS NULL OR (value->>'untilSeconds')::double precision >= (s.metadata->>'observedSeconds')::double precision)
-                     ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners
-            FROM ({MissionSessionLinks.Query}) s WHERE catalog_id=$1 AND play_status IS NOT NULL
+                     ORDER BY (value->>'fromSeconds')::double precision DESC NULLS LAST LIMIT 1) c ON true) winners,
+                NULL::text AS day_only,CASE WHEN counted THEN 1 ELSE 0 END AS credit,NULL::text AS event_id,false AS timing_review
+            FROM ({MissionHistory.Records}) s WHERE catalog_id=$1 AND $3<>'legacy'
                 AND ($3='' OR play_status=$3) AND ($4::bigint IS NULL OR started_at >= $4)
-             )
+            UNION ALL
+            SELECT floor(extract(epoch FROM p.played_at))::bigint,
+                CASE WHEN NOT p.timing_review AND p.session_end>p.session_start
+                     THEN extract(epoch FROM p.session_end-p.session_start)::text END,
+                'legacy',p.outcome,NULL,NULL,NULL,NULL,NULL,1,p.event_id,p.timing_review
+            FROM legacy l JOIN gc.legacy_mission_plays p USING(game,source_id)
+            WHERE $4 IS NULL OR extract(epoch FROM p.played_at)>=$4
+            UNION ALL
+            -- A prior total has only a last-known day. Never assign the entire
+            -- group's credit to a rolling date window.
+            SELECT extract(epoch FROM prior_last_day::timestamp AT TIME ZONE 'UTC')::bigint,
+                NULL,'legacy',NULL,NULL,NULL,NULL,NULL,to_char(prior_last_day,'YYYY-MM-DD'),prior_plays,NULL,false
+            FROM legacy WHERE prior_plays>0 AND $4 IS NULL
+            )
             SELECT * FROM plays WHERE $5='' OR strpos(lower(concat_ws(' ',to_char(to_timestamp(started_at) AT TIME ZONE 'UTC','YYYY-MM-DD Mon DD YYYY HH24:MI'),
                 CASE state WHEN 'running' THEN 'In progress' ELSE state END,outcome,players,
                 round(seconds::numeric/60)||' min',winners::text)),lower($5))>0
-            ORDER BY {order} {direction} NULLS LAST,server_id,mission_id LIMIT 11 OFFSET $2
+            ORDER BY {order} {direction} NULLS LAST,server_id,mission_id,event_id LIMIT 11 OFFSET $2
             """);
         query.Parameters.AddWithValue(id);
         query.Parameters.AddWithValue(offset);
@@ -415,7 +435,8 @@ public static class MissionCatalog
                 seconds = reader.IsDBNull(1) ? null : reader.GetString(1), running = state == "running", status = state,
                 outcome = reader.IsDBNull(3) ? null : reader.GetString(3), recordedPlayers = reader.IsDBNull(6) ? (long?)null : reader.GetInt64(6),
                 winners = reader.IsDBNull(7) ? JsonSerializer.SerializeToElement(Array.Empty<object>()) : JsonSerializer.Deserialize<JsonElement>(reader.GetString(7)),
-                recordUrl = includeLinks ? $"/sessions/{reader.GetGuid(4)}/{reader.GetGuid(5)}" : null });
+                day=reader.IsDBNull(8)?null:reader.GetString(8),credit=reader.GetInt32(9),timingReview=reader.GetBoolean(11),
+                recordUrl = includeLinks && !reader.IsDBNull(4) ? $"/sessions/{reader.GetGuid(4)}/{reader.GetGuid(5)}" : null });
         }
         return new { plays, nextOffset = (int?)null };
     }

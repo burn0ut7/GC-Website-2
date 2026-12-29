@@ -15,6 +15,12 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     private volatile Snapshot snapshot = new([], []);
     internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
 
+    internal string[]? MissingFromHost(Guid mission, IReadOnlySet<string> installed)
+    {
+        if (!snapshot.Packs.TryGetValue(mission, out var pack) || !pack.Verified || !pack.Complete) return null;
+        return pack.Mods.Where(mod => !installed.Contains(mod.Id)).Select(mod => mod.Name).ToArray();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (services.GetService<NpgsqlDataSource>() is not {} db) return;

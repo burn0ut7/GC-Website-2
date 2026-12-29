@@ -9,10 +9,12 @@ internal static class ServerModDownloads
     private const string Route = "/server-mods";
     private const int CopyBufferSize = 256 * 1024;
 
+    internal static ServerModCatalog CreateCatalog(IConfiguration configuration, ILogger logger) =>
+        new(configuration["ServerMods:ProfileDirectory"] ?? @"C:\Users\Administrator\Documents\My Games\ArmaReforger", logger);
+
     internal static void Map(WebApplication app)
     {
-        var profile = app.Configuration["ServerMods:ProfileDirectory"] ?? @"C:\Users\Administrator\Documents\My Games\ArmaReforger";
-        var catalog = new ServerModCatalog(profile, app.Logger);
+        var catalog = app.Services.GetService<ServerModCatalog>() ?? CreateCatalog(app.Configuration, app.Logger);
         var bandwidth = app.Services.GetRequiredService<ServerModBandwidth>();
         var group = app.MapGroup(Route).AddEndpointFilter(async (context, next) =>
         {

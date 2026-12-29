@@ -45,16 +45,14 @@ public sealed class GameMissionCatalog(bool localLauncher, TimeProvider clock)
     {
         // Aggregate history once for the whole catalogue, in the same database snapshot.
         await using var query = db.CreateCommand($"""
-            WITH plays AS MATERIALIZED (
-                SELECT catalog_id, count(*) AS total, max(started_at) AS latest FROM gc.catalog_sessions
-                WHERE metadata->>'status' IN ('running','completed') GROUP BY catalog_id
-            )
+            {MissionHistory.Totals}
             SELECT m.id, m.scenario_guid, m.scenario_path, m.name, m.description, m.tags,
-                coalesce(m.metadata->'data'->>'previewResource',''), coalesce(p.total,0), p.latest,
+                coalesce(m.metadata->'data'->>'previewResource',''), coalesce(p.play_count,0), p.last_play,
                 m.max_players, m.metadata->'data'->>'minPlayers', m.available, m.listed,
                 coalesce(({MissionVoting.Eligible}) AND (NOT $3 OR lower(m.repository)=lower($4)),false),
                 to_jsonb(launch_addons.ids), m.author, meta.data->>'missionType',
-                labels.names, mods.names, player_range.min_players, player_range.max_players
+                labels.names, mods.names, player_range.min_players, player_range.max_players,
+                p.last_day,coalesce(p.native_records>0 OR p.chart_samples>0,false)
             FROM gc.catalog_missions m LEFT JOIN plays p ON p.catalog_id=m.id
             {MissionCatalog.BrowseFields}
             {MissionCatalog.PlayerRangeFields}

@@ -1,3 +1,4 @@
+import {historyDay,historyMatches,inventoryLabel,needsReview} from './mission-history.mjs?v=1';
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
@@ -18,6 +19,63 @@ async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.
 let sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
 const filters=$('filters');
+const initialFilters=new URLSearchParams(location.search);
+for(const key of ['history','server']){
+  const field=filters.elements.namedItem(key), value=initialFilters.get(key);
+  if(value && Array.from(field.options).some(o=>o.value===value))field.value=value;
+}
+function syncHistoryFilters(){
+  const url=new URL(location.href);
+  for(const key of ['history','server']){
+    const value=filters.elements.namedItem(key).value;
+    if(value)url.searchParams.set(key,value);
+    else url.searchParams.delete(key);
+  }
+  window.history.replaceState(window.history.state,'',url.href);
+}
+let installation=new Map(),packInfo=null,checkingPack=false;
+function historyHelp(history,server){
+  const hints=[];
+  if(history==='first')hints.push('Regular GC missions with no recorded play or unresolved activity, an installed header and all listed add-ons.');
+  if(history==='none')hints.push('No play in either catalog or unresolved session activity. Earlier history may be incomplete.');
+  if(history==='review')hints.push('No confirmed play, but session records or old chart activity need review.');
+  if(history==='absent')hints.push('No match in the old catalog. Use the GC server pack filter to check installation dates.');
+  if(server==='new')hints.push('First observed after the initial pack scan. Existing missions and returns are excluded.');
+  if(server==='returned')hints.push('Previously installed missions that reappeared in the last 30 days.');
+  if(server==='missing')hints.push('Header or listed add-on missing, or a scenario ID changed. Check before scheduling.');
+  if(server || history==='first'){
+    if(!packInfo)hints.push('Checking the installed pack…');
+    else if(!packInfo.available || packInfo.stale)hints.push('Current server inventory unavailable. Installation filters will resume after a complete scan.');
+    else {
+      hints.push('GC Missions Dev '+packInfo.version+' · checked '+new Date(packInfo.checkedAt).toLocaleString()+'.');
+      if((server==='addons' || history==='first') && Array.from(installation.values()).some(p=>p.installed && p.missingAddons==null))
+        hints.push('Missions with unverified dependencies are excluded.');
+    }
+  }
+  $('historyHint').textContent=hints.join(' ');
+  $('historyHint').hidden=hints.length===0;
+}
+async function refreshInstallations(){
+  if(checkingPack)return;
+  checkingPack=true;
+  try{packInfo=await get('/api/catalog/installations');}
+  catch{packInfo={available:false};}
+  finally{checkingPack=false;}
+  installation=new Map(packInfo.available && !packInfo.stale?packInfo.missions.map(x=>[x.id,x]):[]);
+  if(!missionId){updateCatalog(false);return;}
+  const note=$('packStatusNote'),p=installation.get(missionId);
+  note.hidden=!p;
+  if(!p)return;
+  const info=[p.installed?'Installed in GC Missions Dev '+packInfo.version:'Missing from GC Missions Dev '+packInfo.version];
+  if(p.addedAt)info.push('First observed '+new Date(p.addedAt).toLocaleDateString());
+  if(p.returnedAt)info.push('Returned '+new Date(p.returnedAt).toLocaleDateString());
+  if(p.identityChanged)info.push('Check changed scenario ID');
+  if(p.missingAddons?.length)info.push('Missing add-ons — '+p.missingAddons.join(', '));
+  else if(p.missingAddons)info.push('All listed add-ons present');
+  else info.push('Add-on coverage unverified');
+  note.classList.toggle('warning',!p.installed || p.identityChanged || !!p.missingAddons?.length);
+  note.textContent=info.join(' · ');
+}
 const catalogOrder=GCTables.controls($('catalogTable'),{
   keys:['name','type','map','author','players','duration','last','plays','modpack'],
   searchable:false,change:()=>updateCatalog()
@@ -41,10 +99,22 @@ function catalogRow(m) {
   const labels=orderedMissionTags(m.type,m.era,m.factions || [],m.startTime,m.tags);
   if(m.availability)labels.push(m.availability);
   if(labels.length)name.append(node('small',labels.join(' · ')));
+  const availability=installation.get(m.id);
+  const signals=[inventoryLabel(availability)];
+  if(needsReview(m))signals.push('Activity to review');
+  if(signals.some(Boolean)){
+    const flag=node('small',signals.filter(Boolean).join(' · '));
+    flag.className='history-label';
+    if(needsReview(m) || availability?.identityChanged || availability?.installed===false || availability?.missingAddons?.length)
+      flag.classList.add('history-warning');
+    if(availability?.missingAddons?.length)flag.title=availability.missingAddons.join(', ');
+    name.append(flag);
+  }
   const size=node('td');
   displayPackSize(size,m.modpackSize);
   row.append(name,...[missionTypes[m.type]||m.type||'—',m.map||'—',m.author||'—',
-    playerRange(m),duration(m.averageSeconds),date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
+    playerRange(m),duration(m.averageSeconds),m.lastPlayedDay?historyDay(m.lastPlayedDay):date(m.lastPlayedAt),m.playCount].map(v=>node('td',v)),size);
+  row.cells[7].title=(m.legacyPlayCount??0)+' old website · '+(m.playCount-(m.legacyPlayCount??0))+' new website';
   return row;
 }
 
@@ -91,6 +161,10 @@ function updateCatalog(resetPage=true) {
   if(!missionBrowser || !filters.checkValidity())return;
   matches=missionBrowser.find(fields,catalogOrder);
   if(data.get('kind'))matches=matches.filter(m=>m.tags.includes(data.get('kind')));
+  const history=data.get('history'),server=data.get('server');
+  historyHelp(history,server);
+  const now=Date.now();
+  if(history || server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,server,now));
   if(resetPage)currentPage=1;
   renderCatalogPage();
 }
@@ -103,11 +177,13 @@ filters.addEventListener('input',event=>{
 filters.addEventListener('change',event=>{
   if(event.target.tagName!=='SELECT')return;
   if(event.target.name==='playerMode')catalogOrder.resetSort();
+  if(['server','history'].includes(event.target.name))syncHistoryFilters();
   updateCatalog();
 });
 filters.addEventListener('submit',event=>{event.preventDefault();updateCatalog();});
 filters.addEventListener('reset',()=>setTimeout(()=>{
   for(const filter of catalogFilters.values())filter.reset();
+  syncHistoryFilters();
   updateCatalog();
 },0));
 
@@ -193,7 +269,7 @@ async function loadCatalog() {
 }
 
 function checkForCatalogUpdates() {
-  if(!document.hidden && Date.now()-lastCatalogCheck>=30000)void loadCatalog();
+  if(!document.hidden && Date.now()-lastCatalogCheck>=30000){void loadCatalog();void refreshInstallations();}
 }
 
 async function showCatalogIssues() {
@@ -315,6 +391,7 @@ async function enableManualMissions() {
 
 async function start() {
   void enableManualMissions();
+  void refreshInstallations();
   if(!missionId) {
     const bootstrap=$('catalogBootstrap');
     if(bootstrap) {
@@ -460,7 +537,7 @@ async function showMission(m) {
   await Promise.all([plays(),summary]);
 }
 
-const playStates={running:'In progress',completed:'Completed',idle:'Last seen empty',incomplete:'Incomplete',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
+const playStates={legacy:'Old website',running:'In progress',completed:'Completed',idle:'Last seen empty',incomplete:'Incomplete',interrupted:'Interrupted',crashed:'Crashed',recorded:'Recorded'};
 const outcomes={draw:'Draw',failed:'Mission failed',defeat:'Defeat',complete:'Mission complete',victory:'Victory'};
 const dayFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
 const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
@@ -477,7 +554,15 @@ async function showSummary() {
   const stats=$('missionStats');
   try {
     const s=await get('/api/catalog/'+encodeURIComponent(missionId)+'/play-summary');
-    const metrics=[['Plays',s.plays],['Recorded players',s.recordedPlayers],['Avg. duration',duration(s.averageSeconds)]];
+    const metrics=[['Plays',s.plays],['Last played',s.lastPlayedDay?historyDay(s.lastPlayedDay):date(s.lastPlayedAt)],
+      ['Recorded players',s.recordedPlayers],['Avg. duration',duration(s.averageSeconds)]];
+    const info=$('historySource'),notes=[];
+    if(s.legacyPlayCount)notes.push(s.legacyPlayCount+' old website · '+(s.plays-s.legacyPlayCount)+' new website. Player and duration statistics use new captures only.');
+    if(s.nativeRecords>s.plays-s.legacyPlayCount)notes.push('Unconfirmed sessions are shown without play credit.');
+    if(s.chartSamples)notes.push('The old server chart logged activity under this title. No play was added from the chart.');
+    info.textContent=notes.join(' ');
+    if(s.legacyId)info.append(' ',link('View original history','/missions/archive?mission='+encodeURIComponent(s.legacyId)));
+    info.hidden=!info.textContent;
     for(const [label,value] of metrics) {
       const metric=node('div');
       if(label==='Avg. duration')metric.title='Average duration of completed plays';
@@ -491,19 +576,25 @@ function playRow(play) {
   const row=node('tr'), dateCell=node('th');
   dateCell.scope='row';
   const started=play.startedAt==null?null:new Date(play.startedAt*1000);
-  const day=started?dayFormat.format(started):'Date unavailable';
+  const day=play.day?historyDay(play.day):started?dayFormat.format(started):'Date unavailable';
   dateCell.append(play.recordUrl?link(day,play.recordUrl):node('span',day));
-  if(started)dateCell.append(node('small',timeFormat.format(started)));
+  if(play.day)dateCell.append(node('small','Last known day'));
+  else if(started)dateCell.append(node('small',timeFormat.format(started)));
+  if(play.timingReview)dateCell.append(node('small','Check original timing'));
   row.append(dateCell);
   for(const [label,value] of [['Duration',duration(play.seconds)],['Players',play.recordedPlayers??'—'],['Status',playStates[play.status] || 'Unknown']]) {
-    const cell=node('td',value);cell.dataset.label=label;row.append(cell);
+    const cell=node('td',value);cell.dataset.label=label;
+    if(label==='Status' && play.day)cell.append(node('small',play.credit+' earlier '+(play.credit===1?'play':'plays')+' in total'));
+    if(label==='Status' && play.credit===0)cell.append(node('small','No play credit'));
+    row.append(cell);
   }
   const result=node('td');result.dataset.label='Outcome';
   for(const winner of play.winners || []) {
     result.append(node('strong',winner.team+' won'));
     if(winner.commander)result.append(node('small','Commander · '+winner.commander));
   }
-  if(!result.children.length)result.textContent=outcomes[play.outcome] || (play.status==='running'?'Pending':'Unrecorded');
+  if(!result.children.length)result.textContent=play.day?'Count only':play.status==='legacy'?(play.outcome || 'Unrecorded'):
+    outcomes[play.outcome] || (play.status==='running'?'Pending':'Unrecorded');
   row.append(result);return row;
 }
 

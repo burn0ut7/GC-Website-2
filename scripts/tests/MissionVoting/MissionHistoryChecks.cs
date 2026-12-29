@@ -1,0 +1,136 @@
+using GC.Infrastructure;
+using System.Text.Json;
+using Npgsql;
+
+internal static class MissionHistoryChecks
+{
+    public static async Task Run(NpgsqlDataSource db)
+    {
+        // This suite already requires a private, disposable gc_vote_test database.
+        await Database.Migrate(db);
+        var archive=JsonSerializer.SerializeToElement(await MissionHistory.Archive(db,"reforger",default));
+        var pbo=JsonSerializer.SerializeToElement(await MissionHistory.Archive(db,"arma3",default));
+        if (archive.GetProperty("total").GetInt32()!=1017 || archive.GetProperty("missions").GetArrayLength()!=285 ||
+            pbo.GetProperty("total").GetInt32()!=1874 || pbo.GetProperty("linked").GetInt32()!=0)
+            throw new Exception("Source totals changed after replay");
+        await using (var seed=db.CreateCommand("""
+            INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
+            SELECT gen_random_uuid(),repository,target_scenario,source_id,'Missions/Renamed/'||target_scenario||'.conf',
+                   name,'','',ARRAY[]::text[],'{"data":{"addonCoverage":"runtime"}}','fixture'
+            FROM gc.legacy_missions WHERE state='linked' AND repository='Global-Conflicts-ArmA/gc-reforger-missions'
+              AND source_id IN ('0050966DBF47C97D','41815814960EFA30','99E9B3A3BC344847','AA6C8912B575921D');
+            """))
+            if (await seed.ExecuteNonQueryAsync()!=4) throw new Exception("History fixture missing");
+        var media=new List<MissionCatalog.MediaMission>();
+        var data=JsonSerializer.SerializeToElement(await MissionCatalog.Browse(db,[],default,media:media));
+        var result=data.GetProperty("missions").EnumerateArray().Where(m=>m.GetProperty("hasLegacyEntry").GetBoolean())
+            .ToDictionary(m=>m.GetProperty("displayName").GetString());
+        // The existing training fixture is also a real archived definition with
+        // title-only activity. It must have a warning and no play credit.
+        if (result.Count!=5 || result["Proving Grounds"].GetProperty("chartSamples").GetInt32()!=127 ||
+            result["Proving Grounds"].GetProperty("playCount").GetInt32()!=0 ||
+            result["Stashed Cache"].GetProperty("playCount").GetInt32()!=7 ||
+            result["Loose Ends"].GetProperty("playCount").GetInt32()!=3 ||
+            result["Kill Zone"].GetProperty("lastPlayedDay").GetString()!="2026-02-22")
+            throw new Exception("Archive reconciliation, alias handling or day precision changed");
+        var id=result["Spearhead Air Support"].GetProperty("id").GetGuid();
+        if (media.Single(m=>m.Id==id).LastPlayed!=null) throw new Exception("Prior credit became recent media activity");
+        var old=JsonSerializer.SerializeToElement(await MissionCatalog.PublicPlays(db,id,0,default,"legacy",includeLinks:true));
+        var logged=old.GetProperty("plays").EnumerateArray().ToArray();
+        if (logged.Length!=3 || logged.Sum(m=>m.GetProperty("credit").GetInt32())!=6 ||
+            logged.Any(m=>m.GetProperty("recordUrl").ValueKind!=JsonValueKind.Null))
+            throw new Exception("Old totals became individual session records");
+        var window=JsonSerializer.SerializeToElement(await MissionCatalog.PublicPlays(db,id,0,default,"legacy",1));
+        if (window.GetProperty("plays").GetArrayLength()!=2) throw new Exception("A rolling window claimed an entire prior total");
+        var server=Guid.NewGuid();
+        var session=Guid.NewGuid();
+        async Task Batch(string stream,int revision,object header)
+        {
+            await using var q=db.CreateCommand("""
+                INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+                VALUES($1,$2,$3,$4,$5,'{AA6C8912B575921D}Worlds/Test.ent',1800000000,false,false,0)
+                """);
+            q.Parameters.AddWithValue(server);
+            q.Parameters.AddWithValue(session);
+            q.Parameters.AddWithValue(stream);
+            q.Parameters.AddWithValue(revision);
+            q.Parameters.AddWithValue(JsonSerializer.Serialize(header));
+            await q.ExecuteNonQueryAsync();
+        }
+        async Task Check(int count)
+        {
+            var summary=JsonSerializer.SerializeToElement(await MissionCatalog.PlaySummary(db,id,default));
+            if (summary.GetProperty("plays").GetInt32()!=count || summary.GetProperty("legacyPlayCount").GetInt32()!=6 ||
+                summary.GetProperty("nativeRecords").GetInt32()!=1)
+                throw new Exception("Native session eligibility or deduplication changed");
+        }
+        await Batch("history",1,new {status="running",connectedPlayers=0,observedSeconds=180,
+            scenarioResource="{239EBC4BE53743C4}Missions/Renamed/Test.conf",
+            phases=new[]{new {phase="BRIEFING",sessionSeconds=0},new {phase="GAME",sessionSeconds=60},new {phase="POSTGAME",sessionSeconds=120}}});
+        await Check(6);
+        await Batch("stats",1,new {durationSeconds=180,population=new[]{new {players=10,fromSeconds=0},new {players=0,fromSeconds=60}}});
+        await Check(6);
+        await Batch("stats",2,new {durationSeconds=180,population=new[]{new {players=5,fromSeconds=60},new {players=0,fromSeconds=120}}});
+        await Check(7);
+        var snapshot=await new GameMissionCatalog(true,TimeProvider.System).Get(db,null,default);
+        var cards=snapshot.Ballots.Select(x=>JsonSerializer.Deserialize<JsonElement>(x)).ToArray();
+        if (cards.Single(c=>c.GetProperty("id").GetGuid()==id).GetProperty("plays").GetString()!="7" ||
+            cards.Single(c=>c.GetProperty("id").GetGuid()==result["Kill Zone"].GetProperty("id").GetGuid())
+                .GetProperty("lastPlayed").GetString()!="2026-02-22")
+            throw new Exception("Ballot history differs from website history");
+        await Batch("stats",3,new {durationSeconds=180,population=new[]{new {players=0,fromSeconds=0}}});
+        await Check(6);
+        await Inventory(db,server);
+        Console.WriteLine("Archive replay, media isolation, prior dates, activity, amendments, ballot parity and inventory changes passed.");
+    }
+
+    private static async Task Inventory(NpgsqlDataSource db,Guid server)
+    {
+        const string repo="Global-Conflicts-ArmA/gc-reforger-missions";
+        await using (var setup=db.CreateCommand("""
+            INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,metadata,source_hash)
+            SELECT gen_random_uuid(),$1,'BEEF'||lpad(i::text,12,'0'),'CAFE'||lpad(i::text,12,'0'),
+                'Missions/Fixture'||i||'.conf','Fixture '||i,'','',ARRAY[]::text[],'{}','test'
+            FROM generate_series(1,10) AS i
+            """))
+        {
+            setup.Parameters.AddWithValue(repo);
+            await setup.ExecuteNonQueryAsync();
+        }
+        var index=new Dictionary<string,string>();
+        await using (var query=db.CreateCommand("""
+            SELECT scenario_guid,scenario_path FROM gc.catalog_missions
+            WHERE listed AND available AND repository=$1 AND scenario_guid ~ '^[0-9A-F]{16}$'
+            """))
+        {
+            query.Parameters.AddWithValue(repo);
+            await using var reader=await query.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) index.Add(reader.GetString(0),reader.GetString(1));
+        }
+        const string key="BEEF000000000001";
+        var path=index[key];
+        index.Remove(key);
+        Task<List<ScenarioInventory.Observation>> Scan() => ScenarioInventory.Observe(db,server,index,default);
+        var initial=await Scan();
+        if (initial.Any(x=>x.AddedAt!=null || x.ReturnedAt!=null) || initial.Count(x=>!x.Installed)!=1)
+            throw new Exception("First scan treated existing headers as new");
+        var id=initial.Single(x=>!x.Installed).CatalogId;
+        index[key]=path;
+        var arrived=(await Scan()).Single(x=>x.CatalogId==id);
+        if (!arrived.Installed || arrived.AddedAt==null || arrived.ReturnedAt!=null ||
+            (await Scan()).Single(x=>x.CatalogId==id)!=arrived)
+            throw new Exception("First observation is unstable");
+        try
+        {
+            await ScenarioInventory.Observe(db,server,new Dictionary<string,string>{{key,path}},default);
+            throw new Exception("Truncated inventory was accepted");
+        }
+        catch (InvalidDataException) { }
+        index.Remove(key);
+        if ((await Scan()).Any(x=>x.ReturnedAt!=null)) throw new Exception("Bad scan removed existing scenarios");
+        index[key]=path;
+        var returned=(await Scan()).Single(x=>x.CatalogId==id);
+        if (!returned.Installed || returned.ReturnedAt==null || returned.AddedAt!=arrived.AddedAt)
+            throw new Exception("Reinstallation lost original observation");
+    }
+}
