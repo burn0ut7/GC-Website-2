@@ -2,7 +2,7 @@ import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission,updat
 import {launchEditor} from './launch-mods.mjs?v=5';
 import {modeEditor} from './game-modes.mjs?v=3';
 import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=11';
+import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=12';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -131,7 +131,7 @@ function catalogRow(m) {
     if(details.length)flag.title=details.join(' ');
     name.append(flag);
   }
-  const extra=node('td',extraLabel(availability?.beyondCore));
+  const extra=node('td',extraLabel(m.modpackSize?.beyondCore ?? availability?.beyondCore));
   extra.title='Estimated download beyond the GC Workshop pack. Players may already have some of these mods.';
   const size=node('td');
   displayPackSize(size,m.modpackSize);
@@ -520,14 +520,18 @@ function showLaunchProgress() {
   $('dismissLoad').focus();
 }
 
-async function showMods(m) {
+async function showMods(m,refresh=false) {
   const list = $('requiredMods'), status = $('modsStatus');
-  list.replaceChildren();
-  displayPackSize($('modpackSize'), null);
-  status.textContent = 'Checking Workshop dependencies…';
+  if(!refresh){
+    list.replaceChildren();
+    displayPackSize($('modpackSize'), null);
+    status.textContent = 'Checking Workshop dependencies…';
+  }
   try {
     const pack = await get('/api/catalog/'+encodeURIComponent(m.id)+'/mods');
     if (pack.verified === false) {
+      list.replaceChildren();
+      displayPackSize($('modpackSize'),null);
       status.textContent = 'This mission is waiting for a verified runtime add-on list.';
       return;
     }
@@ -545,7 +549,7 @@ async function showMods(m) {
     status.textContent = !pack.complete ? 'Some Workshop dependencies could not be verified. Additional mods may be required.'
       : items.length ? '' : 'No mission-specific mods listed.';
   } catch {
-    status.textContent = 'Mission mod list unavailable.';
+    status.textContent = refresh?'Could not refresh Workshop sizes. Retrying shortly.':'Mission mod list unavailable.';
   }
 }
 
@@ -577,7 +581,15 @@ async function showMission(m) {
   facts('Factions',factions.map(key=>missionFactionName(key,meta)));
   facts('Placed assets',Object.entries(meta.generated?.assets || {}).filter(([,count])=>count>0)
     .map(([name,count])=>count+' × '+name.replaceAll('_',' ').toLowerCase()));
-  void showMods(m);
+  let checkingMods=false;
+  async function refreshMods(refresh=true){
+    if(checkingMods || (refresh && document.hidden))return;
+    checkingMods=true;
+    try{await showMods(m,refresh);}finally{checkingMods=false;}
+  }
+  void refreshMods(false);
+  window.setInterval(refreshMods,60000);
+  document.addEventListener('visibilitychange',()=>refreshMods());
   access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
   $('loadMission').hidden = !access.allowed;

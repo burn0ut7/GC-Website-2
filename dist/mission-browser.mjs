@@ -60,7 +60,7 @@ export function createMissionBrowser({missions,modNames},installation=new Map(),
     }).map(row=>row.mission);
     const sortField=sortFields[order.sort];
     const value=order.sort==='players'?maxPlayers:order.sort==='modpack'?m=>m.modpackSize?.bytes:
-      order.sort==='extra'?m=>installation.get(m.id)?.beyondCore?.bytes:
+      order.sort==='extra'?m=>(m.modpackSize?.beyondCore ?? installation.get(m.id)?.beyondCore)?.bytes:
       ['added','updated'].includes(order.sort)?m=>m[sortField]?Date.parse(m[sortField]):null:m=>m[sortField];
     if(sortField)matches.sort((a,b)=>{
       const x=value(a),y=value(b);

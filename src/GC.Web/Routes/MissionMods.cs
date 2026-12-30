@@ -15,19 +15,18 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     private volatile Snapshot snapshot = new([], []);
     internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
 
-    private const string CorePackId = "6B8E05204D634FA9";
+    internal const string CorePackId = "6B8E05204D634FA9";
     private volatile HashSet<string> configured = [];
     private sealed record WorkshopCore(HashSet<string> Ids, bool Complete);
     private volatile WorkshopCore workshopCore = new([], false);
-    internal sealed record Download(int Count, long? Bytes);
-    internal static Download? Estimate(Mod[]? mods) => mods == null ? null :
+    internal static MissionDownload? Estimate(Mod[]? mods) => mods == null ? null :
         new(mods.Length, mods.All(m=>m.Bytes.HasValue) ? mods.Sum(m=>m.Bytes) : null);
 
     internal sealed record Baseline(HashSet<string> Core, bool Complete, HashSet<string> Configured)
     {
         internal bool Specific(Mod m) => !Configured.Contains(m.Id) && !Core.Contains(m.Id);
         // Configured mods can still require a download for players with only the Workshop pack.
-        internal Download? BeyondCore(Mod[]? mods) => !Complete ? null :
+        internal MissionDownload? BeyondCore(Mod[]? mods) => !Complete ? null :
             Estimate(mods?.Where(m=>!Core.Contains(m.Id)).ToArray());
     }
     internal Baseline Shared
@@ -41,7 +40,8 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (services.GetService<NpgsqlDataSource>() is not {} db) return;
-        string? revision = null;
+        var catalog=services.GetService<ServerModCatalog>();
+        string? revision = null, serverRevision = null;
         var refreshAt = DateTimeOffset.MinValue;
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
@@ -52,10 +52,12 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                     if (await query.ExecuteScalarAsync(stoppingToken) is string json)
                         configured = JsonSerializer.Deserialize<Dictionary<string,string>>(json)?.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
                 var nextRevision = await MissionCatalog.BrowseRevision(db, stoppingToken);
-                if (nextRevision == revision && DateTimeOffset.UtcNow < refreshAt) continue;
-                var packs = await Packs(db, null, stoppingToken);
-                var retry = !workshopCore.Complete || packs.Values.Any(pack => pack.Verified && !pack.Complete);
-                snapshot = new(packs, packs.ToDictionary(pair => pair.Key, pair => pair.Value.Size));
+                var installed=catalog?.List();
+                var nextServerRevision=installed==null ? null : string.Join(',',installed.Select(m=>m.Key));
+                var changed=serverRevision!=nextServerRevision;
+                if (!changed && nextRevision == revision && DateTimeOffset.UtcNow < refreshAt) continue;
+                var retry=await Refresh(db,installed,changed,stoppingToken);
+                serverRevision=nextServerRevision;
                 revision = nextRevision;
                 refreshAt = DateTimeOffset.UtcNow.AddMinutes(retry ? 5 : 10);
             }
@@ -66,14 +68,80 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    private Dictionary<string,string> installedKeys=[];
+    internal async Task<bool> Refresh(NpgsqlDataSource db,ServerModCatalog.Mod[]? installed,bool changed,CancellationToken ct)
+    {
+        if(changed && installed!=null)
+        {
+            // Invalidate only releases affected by this server update, including removals.
+            var keys=installed.ToDictionary(m=>m.Id,m=>m.Key);
+            foreach(var id in keys.Keys.Union(installedKeys.Keys))
+                if(keys.GetValueOrDefault(id)!=installedKeys.GetValueOrDefault(id))cache.Remove(("mission-mod",id));
+            installedKeys=keys;
+            installedReleases=ReadInstalled(installed,logger);
+            // A deployment starts with an empty HTTP cache. Serve the validated server
+            // release immediately while the latest Workshop versions are checked.
+            var warm=await Packs(db,null,ct,localOnly:true);
+            if(warm.Core?.Complete==true)Publish(warm);
+        }
+        var packs=await Packs(db,null,ct);
+        Publish(packs);
+        return packs.Core?.Complete!=true || packs.Packs.Values.Any(pack=>pack.Verified && !pack.Complete);
+    }
+
     private sealed record Release(Mod[] Mods, bool Complete);
+    private volatile Dictionary<string,Release> installedReleases=[];
+    private sealed record Resolved(Dictionary<Guid,Pack> Packs, Pack? Core);
+
+    private void Publish(Resolved result)
+    {
+        if(result.Core is {Complete:true} core)
+            workshopCore=new(core.Mods.Select(m=>m.Id).ToHashSet(),true);
+        else
+            logger.LogWarning("Incomplete Workshop core dependency graph. Retaining the previous verified baseline if available.");
+        var shared=Shared;
+        var sizes=result.Packs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Size with {
+            BeyondCore=shared.BeyondCore(pair.Value.Complete ? pair.Value.Mods : null)
+        });
+        snapshot=new(result.Packs,sizes);
+    }
+
+    // Only read projects from the catalog's validated, selected release. Its package
+    // payload excludes installer manifests, meta and ServerData.json.
+    private static Dictionary<string,Release> ReadInstalled(ServerModCatalog.Mod[] installed, ILogger logger)
+    {
+        var result=new Dictionary<string,Release>();
+        foreach(var mod in installed)
+        {
+            try
+            {
+                var project=mod.Files.Single(f=>f.Name.EndsWith(".gproj",StringComparison.OrdinalIgnoreCase));
+                if(project.Size>2*1024*1024)continue;
+                var text=File.ReadAllText(project.Source.FullName);
+                var block=Regex.Match(text,@"(?m)^\s*Dependencies\s*\{([^{}]*)\}");
+                if(!block.Success || !Regex.IsMatch(text,$@"(?im)^\s*GUID\s+""{mod.Id}"""))continue;
+                const string entry=@"""([0-9a-fA-F]{16})?""";
+                var list=block.Groups[1].Value;
+                if(!string.IsNullOrWhiteSpace(Regex.Replace(list,entry,"")))continue;
+                var bytes=mod.Files.Where(f=>f.Name!="meta" && !f.Name.EndsWith(".json",StringComparison.OrdinalIgnoreCase)).Sum(f=>f.Size);
+                var children=Regex.Matches(list,entry).Where(m=>m.Groups[1].Success)
+                    .Select(m=>m.Groups[1].Value.ToUpperInvariant()).Distinct().Select(id=>new Mod(id,id));
+                result[mod.Id]=new([new(mod.Id,mod.Name,bytes),..children],true);
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                logger.LogDebug(e,"Could not read installed release {Addon}",mod.Id);
+            }
+        }
+        return result;
+    }
     private readonly SemaphoreSlim downloads = new(4);
     private static readonly HashSet<string> Vanilla = ["5614BBCCBB55ED1C","58D0FB3206B6F859","6566A2D70498DA6B"];
 
     public async Task<IResult> List(NpgsqlDataSource db, Guid mission, CancellationToken ct)
     {
         var packs = await Packs(db, [mission], ct);
-        if (!packs.TryGetValue(mission, out var pack)) return Results.NotFound();
+        if (!packs.Packs.TryGetValue(mission, out var pack)) return Results.NotFound();
         var shared = Shared;
         return Results.Ok(new { pack.Mods, pack.Complete, pack.Size, pack.Verified,
             missionSpecificIds=pack.Mods.Where(shared.Specific).Select(m=>m.Id).ToArray(),
@@ -138,11 +206,11 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var result = ids.Where(cached.ContainsKey).ToDictionary(id => id, id => cached[id]);
         var missing = ids.Except(result.Keys).ToArray();
         if (missing.Length > 0)
-            foreach (var (id, pack) in await Packs(db, missing, ct)) result[id] = pack.Size;
+            foreach (var (id, pack) in (await Packs(db, missing, ct)).Packs) result[id] = pack.Size;
         return Results.Ok(result);
     }
 
-    private async Task<Dictionary<Guid, Pack>> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct)
+    private async Task<Resolved> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct, bool localOnly=false)
     {
         var inputs = new Dictionary<Guid, (string[] Roots, Dictionary<string,string> Labels)>();
         var packs = new Dictionary<Guid,Pack>();
@@ -175,6 +243,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                 inputs.Add(row.GetGuid(0), (roots, labels));
             }
         }
+        var local=installedReleases;
         var releases = new Dictionary<string, Release>();
         var pending = inputs.Values.SelectMany(input => input.Roots).Where(ValidId)
             .Select(id => id.ToUpperInvariant()).ToHashSet();
@@ -183,12 +252,15 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         while (pending.Count > 0)
         {
             var ids = pending.ToArray();
-            var found = await Task.WhenAll(ids.Select(id => Resolve(id, ct)));
+            var found = localOnly ? null : await Task.WhenAll(ids.Select(id => Resolve(id, ct)));
             pending.Clear();
             for (var i = 0; i < ids.Length; i++)
             {
-                releases.Add(ids[i], found[i]);
-                foreach (var mod in found[i].Mods.Skip(1)) pending.Add(mod.Id);
+                var release=found?[i];
+                if (release?.Complete!=true && local.TryGetValue(ids[i],out var fallback))release=fallback;
+                if (release==null)continue;
+                releases.Add(ids[i], release);
+                foreach (var mod in release.Mods.Skip(1)) pending.Add(mod.Id);
             }
             pending.ExceptWith(releases.Keys);
             pending.ExceptWith(Vanilla);
@@ -206,7 +278,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                 if (!releases.TryGetValue(id, out var release)) { complete = false; continue; }
                 complete &= release.Complete;
                 var mod = release.Mods[0];
-                if (mod.Name != id || !mods.ContainsKey(id))
+                if (mod.Name != id || mod.Bytes.HasValue || !mods.ContainsKey(id))
                     mods[id] = mod.Name == id && input.Labels.TryGetValue(id, out var name) ? mod with { Name = name } : mod;
                 foreach (var dep in release.Mods.Skip(1))
                 {
@@ -220,12 +292,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             return new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete));
         }
         foreach (var (mission, input) in inputs) packs.Add(mission, BuildPack(input));
-        if (missions == null)
-        {
-            var core = BuildPack(([CorePackId], new()));
-            workshopCore = new(core.Mods.Select(m=>m.Id).ToHashSet(), core.Complete);
-        }
-        return packs;
+        return new(packs,missions==null ? BuildPack(([CorePackId],new())) : null);
     }
 
     private async Task<Release> Resolve(string id, CancellationToken ct)
@@ -240,6 +307,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             try { result = new(await Fetch(id, ct), true); }
             catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or TaskCanceledException)
             {
+                logger.LogDebug(e,"Workshop lookup failed for {Addon}",id);
                 result = new([new(id,id)], false);
             }
             return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 10 : 5));

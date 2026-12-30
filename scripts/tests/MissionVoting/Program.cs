@@ -177,6 +177,7 @@ var manual = new ManualMissions.Input("Prop Hunt", "{1234567890ABCDEF}Missions/P
     ["1234567890abcdef","1234567890ABCDEF"], "Prop Hunt");
 var creator = await Accounts.SignInDiscord(db,"111111111111111111","Staff fixture",default);
 var manualId = await ManualMissions.Create(db, manual, creator, default);
+await CoreSizeChecks.Run(db,manualId);
 foreach (var bad in new[] { manual, manual with { ScenarioId = "{1111111111111111}../Other.conf" },
     manual with { ScenarioId = "{1111111111111111}Other.conf", ModIds = ["invalid"] } })
 {

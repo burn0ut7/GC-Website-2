@@ -290,3 +290,25 @@ test('old catalog links, retired scenarios and separate Arma 3 history',async()=
   assert.ok($('StateField').hidden);assert.equal($('List').querySelectorAll('a').length,0);
   w.close();
 });
+
+test('Beyond core renders and sorts from catalog sizes without fresh server inventory',async()=>{
+  const missions=[{...fresh,modpackSize:{beyondCore:{count:2,bytes:2300000000}}},
+    {...old,modpackSize:{beyondCore:{count:0,bytes:0}}},review];
+  const {w,$}=setup('/missions',u=>{
+    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions};
+    if(u.pathname==='/api/catalog/installations')return {...pack,stale:true};
+    if(u.pathname==='/api/catalog/status')return {sources:[]};
+  });
+  const original=globalThis.setInterval;
+  try{
+    globalThis.setInterval=()=>0;
+    await import('../../dist/missions.js?test=core-sizes');
+    await until(()=>$('missions').rows.length===3);
+    const column=()=>Array.from($('missions').rows,row=>row.cells[9].textContent);
+    const sort=$('catalogTable').querySelector('th:last-child button');
+    sort.click();
+    assert.deepEqual(column(),['Core only','2.3 GB · 2 mods','—']);
+    sort.click();
+    assert.deepEqual(column(),['2.3 GB · 2 mods','Core only','—']);
+  }finally{globalThis.setInterval=original;w.close();}
+});
