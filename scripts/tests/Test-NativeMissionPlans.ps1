@@ -6,6 +6,17 @@ $dir = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("mission-plans-" + 
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path $WorkerDll).Path)
 $method = $asm.GetType('GC.Worker.LobbyLauncherInstall').GetMethod('PrepareConsoleBatch',[Reflection.BindingFlags]'Static,NonPublic')
 $excluded = 'cccccccccccccccc'
+# Offline Workshop metadata for the pinned launcher's dependency walk.
+function Invoke-WebRequest($Uri, [switch]$UseBasicParsing, $TimeoutSec) {
+    $id = [regex]::Match($Uri, '/workshop/([0-9A-F]{16})').Groups[1].Value
+    if (!$id) { throw "Unexpected request $Uri" }
+    $deps = @()
+    if ($id -eq '68C322898FDCBBEA') { $deps += @{asset=@{id='6730D59067916E3D';name='Zagoria 89 BMP2'}} }
+    $asset = @{id=$id;name=$id;currentVersionNumber='1.0.0';dependencies=$deps
+        versions=@(@{version='1.0.0';published=$true;dependenciesCount=$deps.Count})}
+    $body = @{props=@{pageProps=@{asset=$asset}}} | ConvertTo-Json -Depth 9 -Compress
+    [pscustomobject]@{Content='<script id="__NEXT_DATA__">'+$body+'</script>'}
+}
 '{"game":{"mods":[{"modId":"62D55563549DA97C"},{"modId":"CCCCCCCCCCCCCCCC"},{"modId":"69d0c0e789ff456c"}]}}' | Set-Content "$dir/config.json"
 foreach ($native in @($false, $true)) {
     $null = $method.Invoke($null,@((Resolve-Path $Batch).Path,$dir,[Threading.CancellationToken]::None,$native)).GetAwaiter().GetResult()
@@ -43,6 +54,12 @@ foreach ($native in @($false, $true)) {
         if (($plan.baseline -join ',') -ne '62D55563549DA97C' -or ($plan.mods.modId -join ',') -ne '62D55563549DA97C,6579047172DCEBB4') {
             throw 'Unexpected GC baseline or required mods'
         }
+        $header = Get-Content "$dir/header.json" -Raw | ConvertFrom-Json
+        $header.requiredAddonIds += '6730D59067916E3D'
+        $header | ConvertTo-Json | Set-Content "$dir/header.json"
+        $plan = & "$dir/plan.ps1" -Mission "$dir/header.json" -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
+        $fix = @($plan.mods | Where-Object modId -eq '68C322898FDCBBEA')
+        if ($fix.Count -ne 1 -or !$fix[0].required) { throw 'Missing required Zagoria BMP-2 fix' }
     }
 }
 foreach ($job in @(
