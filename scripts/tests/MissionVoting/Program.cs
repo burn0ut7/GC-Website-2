@@ -175,7 +175,7 @@ Console.WriteLine("HTTP authentication, continuation, expiry and legacy voting p
 
 var manual = new ManualMissions.Input("Prop Hunt", "{1234567890ABCDEF}Missions/Prop Hunt.conf",
     ["1234567890abcdef","1234567890ABCDEF"], "Prop Hunt");
-var creator = Guid.NewGuid();
+var creator = await Accounts.SignInDiscord(db,"111111111111111111","Staff fixture",default);
 var manualId = await ManualMissions.Create(db, manual, creator, default);
 foreach (var bad in new[] { manual, manual with { ScenarioId = "{1111111111111111}../Other.conf" },
     manual with { ScenarioId = "{1111111111111111}Other.conf", ModIds = ["invalid"] } })
@@ -211,6 +211,13 @@ testBuilder.Configuration["MissionLaunch:ServerId"]=MissionLaunchQueue.LocalLobb
 testBuilder.Configuration["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N");
 testBuilder.Services.AddSingleton(db);
 testBuilder.Services.AddMemoryCache();
+testBuilder.Configuration["Discord:GuildId"]="123456789012345678";
+testBuilder.Configuration["Discord:BotToken"]="fixture";
+var discordFixture=new Roles();
+testBuilder.Services.AddHttpClient("discord-roles").ConfigurePrimaryHttpMessageHandler(()=>discordFixture);
+testBuilder.Services.AddSingleton<DiscordRoleGateway>();
+testBuilder.Services.AddSingleton<AccountRoles>();
+testBuilder.Services.AddSingleton<DiscordDeveloperAccess>();
 testBuilder.Services.AddHttpClient("reforger-workshop",client=>client.BaseAddress=new Uri("https://example.invalid/"))
     .ConfigurePrimaryHttpMessageHandler(()=>new WorkshopFixture());
 testBuilder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
@@ -229,6 +236,7 @@ await using(var web=testBuilder.Build()){
     web.UseAuthorization();
     web.MapGet("/fixture/csrf",(HttpContext http,Microsoft.AspNetCore.Antiforgery.IAntiforgery csrf)=>new {token=csrf.GetAndStoreTokens(http).RequestToken});
     WebMissionLaunch.Map(web);
+    MissionEditor.Map(web);
     await web.StartAsync();
     using var testHttp=new HttpClient{BaseAddress=new Uri(web.Urls.Single())};
     var endpoint="/api/mission-launch/"+manualId+"/mods";
@@ -254,6 +262,16 @@ await using(var web=testBuilder.Build()){
     if(rejected.StatusCode!=HttpStatusCode.BadRequest)throw new Exception("Accepted a request without CSRF protection");
     var token=await testHttp.GetFromJsonAsync<JsonElement>("/fixture/csrf");
     testHttp.DefaultRequestHeaders.Add("X-CSRF-TOKEN",token.GetProperty("token").GetString());
+    var editorUrl="/api/mission-editor/"+manualId;
+    var editState=await testHttp.GetFromJsonAsync<MissionEdits.State>(editorUrl);
+    var staffEdit=new MissionEdits.Input(editState.Version,JsonSerializer.SerializeToElement(new {era="Modern"}),[],[],[]);
+    if((await testHttp.PostAsJsonAsync(editorUrl,staffEdit)).StatusCode!=HttpStatusCode.NoContent ||
+        (await testHttp.GetFromJsonAsync<MissionEdits.State>(editorUrl)).Fields.GetProperty("era").GetString()!="Modern")
+        throw new Exception("Staff edit failed");
+    discordFixture.MemberRole="444444444444444444";
+    if((await testHttp.PostAsJsonAsync(editorUrl,staffEdit)).StatusCode!=HttpStatusCode.Forbidden)
+        throw new Exception("Revoked staff role allowed a save");
+    Console.WriteLine("Staff-only mission edits and role revocation passed.");
     var queued=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(!queued.IsSuccessStatusCode)throw new Exception(await queued.Content.ReadAsStringAsync());
     var claim=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);

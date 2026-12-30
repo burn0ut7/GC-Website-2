@@ -8,7 +8,7 @@ public static class MissionHistory
     // One row per (server, mission), including non-playing activity for the history
     // table. Incomplete or idle captures can still contain a real populated GAME.
     // Use the latest stats revision. No identities or role-credit threshold needed.
-    internal static readonly string Records = $"""
+    internal static readonly string AllRecords = $"""
         WITH linked AS MATERIALIZED ({MissionSessionLinks.Query})
         SELECT s.*,
             CASE WHEN play_status='completed' THEN true
@@ -37,6 +37,11 @@ public static class MissionHistory
         FROM linked s WHERE s.catalog_id IS NOT NULL AND s.play_status IS NOT NULL
         """;
 
+    internal static readonly string Records = $"""
+        SELECT s.* FROM ({AllRecords}) s JOIN gc.catalog_missions m ON m.id=s.catalog_id
+        WHERE (s.server_id::text||'/'||s.mission_id::text)<>ALL(m.hidden_plays)
+        """;
+
     // The website and game ballot use exactly the same history. Historical days
     // sort at midnight UTC but are rendered as dates without a fabricated time.
     internal static readonly string Totals = $"""
@@ -56,7 +61,7 @@ public static class MissionHistory
                 coalesce(l.chart_samples,0) AS chart_samples,l.source_id AS legacy_id,
                 coalesce((l.metadata->>'isUnlisted')::boolean OR l.metadata->>'status'='Unavailable'
                     OR l.metadata->>'type'='SEED',false) AS legacy_special
-            FROM native_totals n FULL JOIN gc.catalog_legacy l USING(catalog_id)
+            FROM native_totals n FULL JOIN gc.visible_legacy l USING(catalog_id)
         )
         """;
 

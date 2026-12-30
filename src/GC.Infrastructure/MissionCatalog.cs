@@ -393,7 +393,7 @@ public static class MissionCatalog
             _ => throw new ArgumentException("Invalid column") };
         var direction=descending?"DESC":"ASC";
         await using var query = db.CreateCommand($"""
-            WITH legacy AS (SELECT * FROM gc.catalog_legacy WHERE catalog_id=$1 AND $3 IN ('','legacy')),
+            WITH legacy AS (SELECT * FROM gc.visible_legacy WHERE catalog_id=$1 AND $3 IN ('','legacy')),
             plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,s.metadata->>'outcome' outcome,
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
@@ -414,7 +414,8 @@ public static class MissionCatalog
                      THEN extract(epoch FROM p.session_end-p.session_start)::text END,
                 'legacy',p.outcome,NULL,NULL,NULL,NULL,NULL,1,p.event_id,p.timing_review
             FROM legacy l JOIN gc.legacy_mission_plays p USING(game,source_id)
-            WHERE $4 IS NULL OR extract(epoch FROM p.played_at)>=$4
+            WHERE ($4 IS NULL OR extract(epoch FROM p.played_at)>=$4)
+                AND ('legacy/'||p.source_id||'/'||p.event_id)<>ALL(l.hidden_plays)
             UNION ALL
             -- A prior total has only a last-known day. Never assign the entire
             -- group's credit to a rolling date window.

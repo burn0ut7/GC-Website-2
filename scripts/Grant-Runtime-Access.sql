@@ -68,3 +68,5 @@ GRANT SELECT,INSERT,UPDATE ON gc.media_spaces,gc.media_creators,gc.media_channel
 GRANT INSERT ON gc.media_actions TO gc_web;
 GRANT SELECT ON gc.media_gallery TO gc_web;
 GRANT SELECT,INSERT,UPDATE,DELETE ON gc.media_deletions TO gc_web;
+GRANT SELECT ON gc.visible_legacy TO gc_web;
+GRANT UPDATE(staff_patch,hidden_plays,edited_by,updated_at) ON gc.catalog_missions TO gc_web;

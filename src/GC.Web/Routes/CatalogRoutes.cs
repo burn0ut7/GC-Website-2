@@ -40,6 +40,7 @@ public static class CatalogRoutes
             return Results.Ok(inventory.Report());
         });
         WebMissionLaunch.Map(app);
+        MissionEditor.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
         var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);
         MapSessions(admin, _=>null);

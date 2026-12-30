@@ -1,4 +1,5 @@
 using GC.Infrastructure;
+using GC.Web;
 using System.Text.Json;
 using Npgsql;
 
@@ -78,6 +79,50 @@ internal static class MissionHistoryChecks
             cards.Single(c=>c.GetProperty("id").GetGuid()==result["Kill Zone"].GetProperty("id").GetGuid())
                 .GetProperty("lastPlayed").GetString()!="2026-02-22")
             throw new Exception("Ballot history differs from website history");
+        var config=new ConfigurationBuilder().AddInMemoryCollection().Build();
+        config["Discord:GuildId"]="123456789012345678";
+        config["Discord:BotToken"]="fixture";
+        using var services=new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(config)
+            .AddSingleton<DiscordRoleGateway>().BuildServiceProvider();
+        using var fake=new Roles();
+        var roles=new AccountRoles(config,fake,services.GetRequiredService<DiscordRoleGateway>());
+        var access=new DiscordDeveloperAccess(config,fake);
+        async Task<bool> Allowed()=>await access.HasAnyRole("111111111111111111",await roles.MissionEditorIds(true,default),default,true);
+        if(!await Allowed())throw new Exception("Staff access denied");
+        config["Discord:StaffRoleId"]="333333333333333333";
+        if(await Allowed())throw new Exception("Staff role pin ignored");
+        config["Discord:StaffRoleId"]=null;
+        fake.MemberRole="444444444444444444";
+        if(await Allowed())throw new Exception("Admin without Staff can edit");
+        var editor=Guid.NewGuid();
+        var state=await MissionEdits.Read(db,id,default);
+        var edit=new MissionEdits.Input(state.Version,JsonSerializer.SerializeToElement(new {
+            description="Staff description",tags=new[]{"Night"},missionType="BROKEN",objectives=new[]{"Defend"}
+        }),[],state.Plays.Select(p=>p.Key).ToArray(),[]);
+        if(!await MissionEdits.Save(db,id,editor,edit,default) || await MissionEdits.Save(db,id,editor,edit,default))
+            throw new Exception("Save or version check failed");
+        await using(var sync=db.CreateCommand("""
+            UPDATE gc.catalog_missions SET source_hash='next',description='New source',author='New author',
+            tags=ARRAY['COOP','Old'],metadata='{"data":{"tags":["Old"],"missionType":"COOP","addonCoverage":"runtime"}}'
+            WHERE id=$1
+            """))
+        {
+            sync.Parameters.AddWithValue(id);
+            await sync.ExecuteNonQueryAsync();
+        }
+        var detail=JsonSerializer.SerializeToElement(await MissionCatalog.Detail(db,id,default));
+        var tags=detail.GetProperty("tags").Deserialize<string[]>();
+        if(detail.GetProperty("description").GetString()!="Staff description" || detail.GetProperty("author").GetString()!="New author"
+            || !tags.ToHashSet().SetEquals(["Night","Defend","BROKEN"]) ||
+            JsonSerializer.SerializeToElement(await MissionCatalog.PlaySummary(db,id,default)).GetProperty("plays").GetInt32()!=0 ||
+            JsonSerializer.SerializeToElement(await MissionCatalog.PublicPlays(db,id,0,default)).GetProperty("plays").GetArrayLength()!=0 ||
+            (await new GameMissionCatalog(true,TimeProvider.System).Get(db,null,default)).Ballots.Any(b=>b.Contains(id.ToString())))
+            throw new Exception("Overrides, broken status or play removals lost");
+        var saved=await MissionEdits.Read(db,id,default);
+        if(!await MissionEdits.Save(db,id,editor,new(saved.Version,JsonSerializer.SerializeToElement(new {}),saved.Overrides,[],edit.Remove),default)
+            || (await MissionEdits.Read(db,id,default)).Fields.GetProperty("description").GetString()!="New source")
+            throw new Exception("Restore failed");
+        await Check(7);
         await Batch("stats",3,new {durationSeconds=180,population=new[]{new {players=0,fromSeconds=0}}});
         await Check(6);
         await Inventory(db,server);
@@ -139,5 +184,18 @@ internal static class MissionHistoryChecks
         var returned=(await Scan()).Single(x=>x.CatalogId==id);
         if (!returned.Installed || returned.ReturnedAt==null || returned.AddedAt!=arrived.AddedAt)
             throw new Exception("Reinstallation lost original observation");
+    }
+}
+
+sealed class Roles : HttpMessageHandler, IHttpClientFactory
+{
+    public string MemberRole="222222222222222222";
+    public HttpClient CreateClient(string name)=>new(this,false);
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        var json=request.RequestUri.AbsolutePath.EndsWith("/roles")
+            ? """[{"id":"222222222222222222","name":"Staff","position":1,"color":0},{"id":"444444444444444444","name":"Admin","position":2,"color":0}]"""
+            : JsonSerializer.Serialize(new {user=new {id="111111111111111111"},roles=new[]{MemberRole}});
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(json)});
     }
 }

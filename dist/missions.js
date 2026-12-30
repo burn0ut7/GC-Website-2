@@ -477,6 +477,7 @@ async function start() {
     void import('./media-gallery.mjs').then(({preview})=>preview($('missionMedia'),{mission:missionId}));
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;
+    void import('./mission-editor.mjs?v=1').then(module=>module.enableEditor(missionId));
     await showMission(mission);
   } catch(e) {
     $('status').textContent=e.message;

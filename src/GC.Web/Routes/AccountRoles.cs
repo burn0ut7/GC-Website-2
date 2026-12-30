@@ -210,6 +210,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         if (includePR) AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
     }
 
+    public Task<string[]> MissionEditorIds(bool fresh, CancellationToken token) =>
+        configuration["Discord:StaffRoleId"] is { Length: > 0 } pin
+            ? Task.FromResult(new[] { pin })
+            : ResolveRoleIds([], ["Staff"], fresh, token);
+
     internal Task<string[]> MissionLaunchIds(bool fresh, CancellationToken token)
     {
         var ids = new List<string?> { configuration["MissionLaunch:RoleId"] };

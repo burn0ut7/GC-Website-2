@@ -361,3 +361,27 @@
   #detail #missionStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #detail #missionStats dd{font-size:18px;overflow-wrap:anywhere}
 }
+
+#missionEditor{width:min(44rem,95vw);padding:0;max-height:94dvh}
+#missionEditor form{display:flex;flex-direction:column;gap:12px;padding:20px;max-height:92dvh;box-sizing:border-box}
+#missionEditor p{font-size:.92rem;margin:0;color:var(--muted)}
+#missionEditor [role=status]{color:var(--ink)}
+#missionEditor [role=status]:empty{display:none}
+#missionEditor .edit-body{overflow:auto;overscroll-behavior:contain;padding:4px 10px 4px 4px}
+.edit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.edit-wide{grid-column:1/-1}
+#missionEditor label{display:block;font-weight:600}
+#missionEditor :is(input:not([type=checkbox]),select,textarea){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:9px;border:1px solid var(--line);border-radius:4px;background:#161e16;color:var(--ink);font:inherit;font-weight:400}
+#missionEditor textarea{resize:vertical}
+#missionEditor :disabled{opacity:.55}
+#missionEditor small,#missionEditor label:has([type=checkbox]){display:block;margin-top:6px;color:var(--muted);font-size:.88rem;font-weight:400}
+#missionEditor [type=checkbox]{width:auto;margin-right:8px}
+#missionEditor details{margin-top:20px;border-top:1px solid var(--line);padding:14px 0}
+#missionEditor summary{cursor:pointer;font-weight:700;margin-bottom:10px}
+#missionEditor details label:has([type=checkbox]){padding:8px 0;cursor:pointer;color:var(--ink)}
+#missionEditor label:has(:checked){color:#ffd18c}
+@media(max-width:530px){.edit-fields{grid-template-columns:minmax(0,1fr)}#missionEditor form{padding:14px}}
+#missionEditor{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px}
+#missionEditor::backdrop{background:rgb(0 0 0 / .68)}
+#missionEditor h2{margin:0}
+#missionEditor button[type=submit]{background:var(--accent);color:#202319;font-weight:600}
