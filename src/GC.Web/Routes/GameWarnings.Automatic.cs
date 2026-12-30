@@ -11,7 +11,7 @@ internal sealed partial class GameWarnings
     // These are receipts for server actions, independent of the manual Arma GM warning command.
     internal sealed record Automatic(Guid Id,bool Ban,Guid Identity,string Player,string Actor,string Context,DateTime At)
     {
-        static string Plain(string value,int limit)=>Discord.Format.Sanitize(GameChat.Clean(value,limit)).Replace("@","@\u200b");
+        public string? Recipient { get; init; }
         public string Title=>"Ban — "+GameChat.Clean(Player,48).Replace("@","＠")+" — "+Id.ToString("N");
 
         public object Message()
@@ -21,12 +21,11 @@ internal sealed partial class GameWarnings
             var reason=start>=0 && end>start+8 ? Context[(start+8)..end] : "Unavailable";
             var time=new DateTimeOffset(At).ToUnixTimeSeconds();
             var heading=Ban ? "Player ban" : "Player warning — kicked";
-            var text=$"**{heading}**\n**Player**  {Plain(Player,80)}\n**Arma UID**  {Identity}\n**Admin**  {Plain(Actor,80)}\n**Reason**  {Plain(reason,256)}\n**When**  <t:{time}:F>";
+            var text=$"**Arma UID**  {Identity}\n**Admin**  {Plain(Actor,80)}\n**Reason**  {Plain(reason,256)}\n**When**  <t:{time}:F>";
             if (Ban && Regex.Match(Context,@" duration=(\d+) page=") is { Success:true } match &&
                 int.TryParse(match.Groups[1].Value,out var duration))
                 text+="\n**Expiry**  "+(duration==0 ? "Permanent" : $"<t:{time+duration}:F>");
-            return new {content=text,allowed_mentions=new {parse=Array.Empty<string>()},
-                flags=(int)MessageFlags.SuppressEmbeds,nonce="m"+Convert.ToBase64String(Id.ToByteArray()),enforce_nonce=true};
+            return Card(Id,"m",Ban,heading,"Player",Player,Recipient,text);
         }
     }
 
@@ -56,9 +55,38 @@ internal sealed partial class GameWarnings
         var counts=new List<object>();
         while (await reader.ReadAsync(ct))
             counts.Add(new {action=reader.GetString(0),pending=reader.GetInt64(1),posted=reader.GetInt64(2)});
-        return new {channel=bans?.Name,type=bans?.GetChannelType().ToString(),canThread=bans!=null && CanThread(bans),counts,
+        await reader.CloseAsync();
+        var latest=await LatestRecipients(db,ct);
+        return new {channel=bans?.Name,type=bans?.GetChannelType().ToString(),canThread=bans!=null && CanThread(bans),counts,latest,
             candidates=Guild?.Channels.Where(c=>c.Name.Contains("ban",StringComparison.OrdinalIgnoreCase) &&
                 c is SocketForumChannel or SocketTextChannel && c is not SocketThreadChannel).Select(c=>c.Name).ToArray()};
+    }
+
+    // Exercise the production lookup without replaying a ping or exposing account IDs in diagnostics.
+    internal static async Task<List<object>> LatestRecipients(NpgsqlDataSource db,CancellationToken ct)
+    {
+        await using var connection=await db.OpenConnectionAsync(ct);
+        await using var tx=await connection.BeginTransactionAsync(ct);
+        await using var query=new NpgsqlCommand("""
+            SELECT p.action,p.warning_queued_at,e.server_id,e.target FROM (
+                SELECT DISTINCT ON (action) action,warning_queued_at,source_key
+                FROM gc.admin_action_posts WHERE origin='Game' AND warning_queued_at IS NOT NULL
+                    AND action IN ('player-kick','player-ban')
+                ORDER BY action,warning_queued_at DESC
+            ) p JOIN gc.session_events e ON e.server_id=split_part(p.source_key,'/',2)::uuid
+                AND e.mission_id=split_part(p.source_key,'/',3)::uuid AND e.sequence=split_part(p.source_key,'/',4)::int
+                AND e.event_type='admin'
+            """,connection,tx);
+        await using var rows=await query.ExecuteReaderAsync(ct);
+        var targets=new List<(string action,DateTime queued,Guid server,Guid target)>();
+        while(await rows.ReadAsync(ct))
+            if(Guid.TryParse(rows.GetString(3),out var target))
+                targets.Add((rows.GetString(0),rows.GetDateTime(1),rows.GetGuid(2),target));
+        await rows.CloseAsync();
+        var results=new List<object>();
+        foreach(var item in targets)
+            results.Add(new {item.action,item.queued,linked=await Subject(connection,tx,item.target,item.server,item.queued,ct)!=null});
+        return results;
     }
 
     async Task<string?> PostAutomatic(Automatic entry,CancellationToken ct)
@@ -99,7 +127,7 @@ internal sealed partial class GameWarnings
         await using var query=new NpgsqlCommand("""
             SELECT p.id,p.action,e.target,gc.named_admin_event(e.server_id,e.mission_id,e.detail::jsonb)->>'targetName',
                 coalesce(nullif(request.detail::jsonb->>'actorName',''),p.actor),
-                coalesce(request.detail::jsonb->>'detail',e.detail::jsonb->>'detail'),p.occurred_at,p.warning_queued_at
+                coalesce(request.detail::jsonb->>'detail',e.detail::jsonb->>'detail'),p.occurred_at,p.warning_queued_at,e.server_id
             FROM gc.admin_action_posts p
             JOIN gc.session_events e ON e.server_id=split_part(p.source_key,'/',2)::uuid
                 AND e.mission_id=split_part(p.source_key,'/',3)::uuid AND e.sequence=split_part(p.source_key,'/',4)::int
@@ -124,12 +152,15 @@ internal sealed partial class GameWarnings
         var valid=Guid.TryParse(row.GetString(2),out var uid) && uid!=Guid.Empty;
         var player=row.IsDBNull(3) || string.IsNullOrWhiteSpace(row.GetString(3)) ? uid.ToString() : row.GetString(3);
         var entry=new Automatic(id,row.GetString(1)=="player-ban",uid,player,row.GetString(4),row.GetString(5),row.GetDateTime(6));
-        var age=DateTime.UtcNow-row.GetDateTime(7);
+        var queued=row.GetDateTime(7);
+        var server=row.GetGuid(8);
+        var age=DateTime.UtcNow-queued;
         await row.CloseAsync();
         string? receipt=null;
         if (valid && (!entry.Ban || entry.Context.Contains(" reason=") || age>TimeSpan.FromSeconds(30)))
         {
-            try { receipt=await post(entry,ct); }
+            var recipient=await Subject(connection,tx,uid,server,queued,ct);
+            try { receipt=await post(entry with {Recipient=recipient},ct); }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log?.LogWarning("Automatic moderation delivery {Id} failed ({Cause})",id,ex.GetType().Name);

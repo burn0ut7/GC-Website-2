@@ -205,7 +205,9 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         var accent=code switch
         {
             "admin-login" or "auto-admin" or "linked-auto-admin" or "gm-enter" => 0x579BE6,
-            "player-ban" or "player-kick" or "player-warn" or "player-unban" => 0xE6A347,
+            "player-ban" => GameWarnings.BanColor,
+            "player-kick" or "player-warn" => GameWarnings.WarningColor,
+            "player-unban" => 0xE6A347,
             _ when code.StartsWith("gm-",StringComparison.Ordinal) => 0x4FAD94,
             _ => 0x8692A6
         };

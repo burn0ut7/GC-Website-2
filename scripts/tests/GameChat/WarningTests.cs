@@ -5,6 +5,17 @@ using Npgsql;
 
 internal static class WarningTests
 {
+    static string CardText(JsonElement payload,bool ban=false)
+    {
+        var card=payload.GetProperty("components")[0];
+        var text=card.GetProperty("components")[0];
+        if(payload.GetProperty("flags").GetInt32()!=1<<15 || payload.TryGetProperty("content",out _) ||
+           card.GetProperty("type").GetInt32()!=17 || text.GetProperty("type").GetInt32()!=10 ||
+           card.GetProperty("accent_color").GetInt32()!=(ban ? 0xED4245 : 0xF58B32))
+            throw new Exception("Expected a red ban or orange warning container.");
+        return text.GetProperty("content").GetString()!;
+    }
+
     public static void CheckMentions()
     {
         var warning=new GameWarnings.Notice(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
@@ -12,7 +23,7 @@ internal static class WarningTests
         foreach(var recipient in new string?[]{"222",null,"","0","222> <@333"})
         {
             var payload=JsonSerializer.SerializeToElement(GameWarnings.Payload(warning,"111",recipient));
-            var content=payload.GetProperty("content").GetString()!;
+            var content=CardText(payload);
             var allowed=payload.GetProperty("allowed_mentions");
             var users=allowed.GetProperty("users").EnumerateArray().Select(x=>x.GetString()).ToArray();
             if(allowed.GetProperty("parse").GetArrayLength()!=0 || !content.Contains("<@111>") ||
@@ -79,7 +90,7 @@ internal static class WarningTests
             Check(sender=="111" && recipient=="222" && warning.Sender==gm && warning.Recipient==voted,"identity");
             Check(warning.Reason=="Stop | @everyone","reason with separator");
             var payload=JsonSerializer.SerializeToElement(GameWarnings.Payload(warning,sender,recipient));
-            var text=payload.GetProperty("content").GetString()!;
+            var text=CardText(payload);
             Check(text.Contains("Player (<@222>)") && !text.Contains("@everyone") &&
                 payload.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0 &&
                 payload.GetProperty("allowed_mentions").GetProperty("users").GetArrayLength()==1 &&
@@ -123,11 +134,23 @@ internal static class WarningTests
         foreach(var item in delivered)
         {
             var body=JsonSerializer.SerializeToElement(item.Message());
-            string text=body.GetProperty("content").GetString()!;
+            string text=CardText(body,item.Ban);
+            var users=body.GetProperty("allowed_mentions").GetProperty("users");
+            Check(text.Contains("Player (<@111>)") && users.GetArrayLength()==1 && users[0].GetString()=="111","only target may ping");
             Check(text.Contains(gm.ToString()) && text.Contains("Grief") && !text.Contains("@everyone") &&
                 body.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength()==0,"identity and safe reason");
             Check(item.Ban==text.Contains("Permanent") && item.Ban!=text.Contains("Player warning"),"route content");
         }
+        var unknown=Guid.NewGuid();
+        await Project(gm,unknown,actions:[kick.Replace(gm.ToString(),unknown.ToString())]);
+        Check(await Next(),"unlinked kick still posted");
+        var fallback=JsonSerializer.SerializeToElement(delivered.Last().Message());
+        Check(!CardText(fallback).Contains("<@") && fallback.GetProperty("allowed_mentions").GetProperty("users").GetArrayLength()==0,
+            "same display name must not ping another account");
+        await Project(gm,gm,actions:[kick]);
+        Check(await Next() && delivered.Last().Recipient=="111","self-kick still mentions target");
+        var latest=JsonSerializer.SerializeToElement(await GameWarnings.LatestRecipients(db,default));
+        Check(latest.GetArrayLength()==2 && latest.EnumerateArray().All(x=>x.GetProperty("linked").GetBoolean()),"live lookup diagnostics");
         Console.WriteLine("Automatic kick warnings and confirmed ban threads passed.");
     }
 }

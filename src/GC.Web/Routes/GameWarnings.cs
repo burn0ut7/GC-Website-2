@@ -88,18 +88,42 @@ internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGatew
         }
     }
 
-    internal static object Payload(Notice n,string sender,string? recipient)
+    static string Plain(string value,int limit)=>Discord.Format.Sanitize(GameChat.Clean(value,limit)).Replace("@","@\u200b");
+
+    static object Card(Guid key,string prefix,bool ban,string heading,string label,string player,string? recipient,string details)
     {
-        static string Plain(string value,int limit)=>Discord.Format.Sanitize(GameChat.Clean(value,limit)).Replace("@","@\u200b");
-        var player=Plain(n.RecipientName,80);
-        // Show the GM for attribution, but notify only the verified recipient.
+        // Only a verified recipient may ping, even if a name or reason contains mentions.
         if (!ulong.TryParse(recipient,out var id) || id==0 || id.ToString()!=recipient) recipient=null;
-        if (recipient!=null) player+=$" (<@{recipient}>)";
+        var mention=recipient==null ? "" : $" (<@{recipient}>)";
+        var content=$"**{heading}**\n**{label}**  {Plain(player,80)}{mention}\n{details}";
         return new {
-            content=$"**Player warning**\n**Recipient**  {player}\n**Arma GM**  {Plain(n.SenderName,80)} (<@{sender}>)\n**Reason**  {Plain(n.Reason,256)}",
-            allowed_mentions=new {parse=Array.Empty<string>(),users=recipient==null ? Array.Empty<string>() : [recipient]},flags=(int)MessageFlags.SuppressEmbeds,
-            nonce="w"+Convert.ToBase64String(n.Id.ToByteArray()),enforce_nonce=true
+            components=new[]{new {type=17,accent_color=ban ? BanColor : WarningColor,components=new[]{new {type=10,content}}}},
+            flags=1<<15, // IS_COMPONENTS_V2
+            allowed_mentions=new {parse=Array.Empty<string>(),users=recipient==null ? Array.Empty<string>() : [recipient]},
+            nonce=prefix+Convert.ToBase64String(key.ToByteArray()),enforce_nonce=true
         };
+    }
+
+    internal const int BanColor=0xED4245, WarningColor=0xF58B32;
+
+    internal static object Payload(Notice n,string sender,string? recipient) =>
+        Card(n.Id,"w",false,"Player warning","Recipient",n.RecipientName,recipient,
+            $"**Arma GM**  {Plain(n.SenderName,80)} (<@{sender}>)\n**Reason**  {Plain(n.Reason,256)}");
+
+    static async Task<string?> Subject(NpgsqlConnection connection,NpgsqlTransaction tx,Guid identity,Guid server,DateTime queued,CancellationToken ct)
+    {
+        await using var link=new NpgsqlCommand("""
+            SELECT d.subject FROM gc.verified_game_identities v
+            JOIN gc.game_identity_observations o USING(identity,steam_id)
+            JOIN gc.external_identities s ON s.provider='steam' AND s.subject=v.steam_id
+            JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=s.user_id
+            WHERE v.identity=$1 AND o.server_id=$2 AND o.from_game_server
+              AND s.linked_at<=$3 AND d.linked_at<=$3
+            """,connection,tx);
+        link.Parameters.AddWithValue(identity);
+        link.Parameters.AddWithValue(server);
+        link.Parameters.AddWithValue(queued);
+        return await link.ExecuteScalarAsync(ct) as string;
     }
 
     internal static async Task<bool> Deliver(NpgsqlDataSource db,string gm,
@@ -137,21 +161,7 @@ internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGatew
 
         // Stats can arrive after the warning. Never grant permission from a name,
         // an admin login, an imported player record or the recipient's roles.
-        async Task<string?> Subject(Guid identity)
-        {
-            await using var link=new NpgsqlCommand("""
-                SELECT d.subject FROM gc.verified_game_identities v
-                JOIN gc.game_identity_observations o USING(identity,steam_id)
-                JOIN gc.external_identities s ON s.provider='steam' AND s.subject=v.steam_id
-                JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=s.user_id
-                WHERE v.identity=$1 AND o.server_id=$2 AND o.from_game_server
-                  AND s.linked_at<=$3 AND d.linked_at<=$3
-                """,connection,tx);
-            link.Parameters.AddWithValue(identity);
-            link.Parameters.AddWithValue(notice!.Server);
-            link.Parameters.AddWithValue(queued);
-            return await link.ExecuteScalarAsync(ct) as string;
-        }
+        Task<string?> Linked(Guid identity)=>Subject(connection,tx,identity,notice!.Server,queued,ct);
 
         string? message=null;
         bool retry=false;
@@ -159,12 +169,12 @@ internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGatew
             !string.IsNullOrWhiteSpace(notice.Reason) && !string.IsNullOrWhiteSpace(notice.SenderName) &&
             !string.IsNullOrWhiteSpace(notice.RecipientName) && !Guid.TryParse(notice.RecipientName,out _))
         {
-            var subject=await Subject(notice.Sender);
+            var subject=await Linked(notice.Sender);
             var roles=subject==null ? null : await readRoles(subject,ct);
             if (roles==null) retry=true;
-            else if (roles.Contains(gm) && await Subject(notice.Sender)==subject)
+            else if (roles.Contains(gm) && await Linked(notice.Sender)==subject)
             {
-                message=await post(notice,subject!,await Subject(notice.Recipient),ct);
+                message=await post(notice,subject!,await Linked(notice.Recipient),ct);
                 retry=message==null;
             }
         }
