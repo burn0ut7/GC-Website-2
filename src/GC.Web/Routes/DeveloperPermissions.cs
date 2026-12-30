@@ -117,13 +117,16 @@ internal static class DeveloperPermissions
                 .Select(r=>new {r.Name,id=r.Id.ToString()}),
             verified=developerAccess && preserved && registered && error==null});
     }
-    static async Task<IResult> Mentions(HttpClient client, string path, JsonElement[] roles,
-        JsonElement role, bool apply, CancellationToken ct)
+    static async Task<IResult> AllChannels(HttpClient client, string path, JsonElement[] roles,
+        JsonElement role, bool messages, bool apply, CancellationToken ct)
     {
+        var required=messages
+            ? (ulong)(ChannelPermission.ViewChannel | ChannelPermission.ReadMessageHistory | ChannelPermission.ManageMessages)
+            : MentionAllRoles;
         var id=Id(role);
         var original=Bits(role,"permissions");
         var everyone=Bits(roles.Single(r=>Id(r)==Guild),"permissions");
-        bool Enabled(ulong bits) => (bits & (MentionAllRoles|Administrator))!=0;
+        bool Enabled(ulong bits) => (bits & Administrator)!=0 || (bits & required)==required;
         async Task<JsonElement[]> Channels() =>
             await client.GetFromJsonAsync<JsonElement[]>(path+"/channels",ct) ?? [];
         var before=await Channels();
@@ -136,25 +139,26 @@ internal static class DeveloperPermissions
             if (!Enabled(original))
             {
                 using var edit=await client.PatchAsJsonAsync($"{path}/roles/{id}",
-                    new {permissions=(original|MentionAllRoles).ToString()},ct);
+                    new {permissions=(original|required).ToString()},ct);
                 if (!edit.IsSuccessStatusCode)
                     return Results.Conflict(new {error="Discord denied Developer role update.",edit.StatusCode});
             }
             var live=await client.GetFromJsonAsync<JsonElement[]>(path+"/roles",ct) ?? [];
             current=Bits(live.Single(r=>Id(r)==id),"permissions");
-            if (!Enabled(current)) return Results.Conflict(new {error="Developer mention permission missing."});
+            if (!Enabled(current)) return Results.Conflict(new {error="Developer server permissions missing."});
             // Edit categories first so synchronized children inherit the fix.
             foreach (var category in new[]{true,false})
             {
                 var previous=writes;
                 foreach (var channel in channels)
                 {
-                    if ((channel.GetProperty("type").GetInt32()==4)!=category ||
-                        Enabled(ChannelPermissions(current|everyone,channel,id))) continue;
+                    if ((channel.GetProperty("type").GetInt32()==4)!=category) continue;
+                    var missing=required & ~ChannelPermissions(current|everyone,channel,id);
+                    if (missing==0) continue;
                     var rule=Override(channel,id);
                     using var edit=await client.PutAsJsonAsync($"channels/{Id(channel)}/permissions/{id}",new {
-                        type=0,allow=(Bits(rule,"allow")|MentionAllRoles).ToString(),
-                        deny=(Bits(rule,"deny")&~MentionAllRoles).ToString()},ct);
+                        type=0,allow=(Bits(rule,"allow")|missing).ToString(),
+                        deny=(Bits(rule,"deny")&~missing).ToString()},ct);
                     if (!edit.IsSuccessStatusCode)
                         return Results.Conflict(new {error="Discord denied channel update.",channel=Id(channel),edit.StatusCode});
                     writes++;
@@ -163,11 +167,12 @@ internal static class DeveloperPermissions
             }
         }
         var final=channels.ToDictionary(Id);
-        var preserved=(current & ~MentionAllRoles)==(original & ~MentionAllRoles) && before.All(c=>
+        var preserved=(current & ~required)==(original & ~required) && before.All(c=>
             final.TryGetValue(Id(c),out var after) && new[]{"allow","deny"}.All(key=>
-                ((Bits(Override(c,id),key)^Bits(Override(after,id),key)) & ~MentionAllRoles)==0));
+                ((Bits(Override(c,id),key)^Bits(Override(after,id),key)) & ~required)==0));
         var blocked=channels.Count(c=>!Enabled(ChannelPermissions(current|everyone,c,id)));
-        return Results.Ok(new {roleId=id,serverMentions=Enabled(current),channelsChecked=channels.Length,
+        return Results.Ok(new {roleId=id,serverMentions=(current & (MentionAllRoles|Administrator))!=0,
+            serverManageMessages=(current & ((ulong)ChannelPermission.ManageMessages|Administrator))!=0,channelsChecked=channels.Length,
             blocked,writes,otherPermissionsPreserved=preserved,verified=Enabled(current)&&blocked==0&&preserved});
     }
 
@@ -177,8 +182,12 @@ internal static class DeveloperPermissions
             return Results.Conflict(new { error="Unexpected guild or missing bot." });
         using var client=clients.CreateClient("discord-aar");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bot",config["Discord:BotToken"]);
-        var mentions=http.Request.Query["scope"]=="mentions";
-        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString(mentions
+        var scope=http.Request.Query["scope"].ToString();
+        if (scope is not ("" or "mentions" or "messages")) return Results.BadRequest();
+        var messages=scope=="messages";
+        var mentions=scope=="mentions";
+        client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString(messages
+            ? "GC Developer message moderation in all channels" : mentions
             ? "GC Developer role mentions in all channels" : "GC Developer role management, announcements and role mentions"));
         var apply=HttpMethods.IsPost(http.Request.Method);
         var path=$"guilds/{Guild}";
@@ -188,7 +197,7 @@ internal static class DeveloperPermissions
             && (string.IsNullOrWhiteSpace(pin)||Id(r)==pin) && !r.GetProperty("managed").GetBoolean()).ToArray();
         if (matches.Length!=1) return Results.Conflict(new {error="Developer role could not be uniquely resolved."});
         var role=matches[0];
-        if (mentions) return await Mentions(client,path,roles,role,apply,ct);
+        if (mentions || messages) return await AllChannels(client,path,roles,role,messages,apply,ct);
         var id=Id(role);
         var bot=await client.GetFromJsonAsync<JsonElement>("users/@me",ct);
         var self=await client.GetFromJsonAsync<JsonElement>($"{path}/members/{Id(bot)}",ct);

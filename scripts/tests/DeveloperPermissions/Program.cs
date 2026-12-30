@@ -32,12 +32,29 @@ foreach (var method in new[]{"GET","POST","POST","GET"})
 if (!server.Patched || !server.Category || server.Writes!=1) throw new Exception("Missing mention edits");
 Console.WriteLine("Server mentions, inherited permissions, category sync, independent denies and repeat checks passed.");
 
-sealed class Fake : HttpMessageHandler, IHttpClientFactory
+using var moderation=new Fake(true);
+foreach (var method in new[]{"GET","POST","POST","GET"})
+{
+    var context=new DefaultHttpContext();
+    context.Request.Method=method;
+    context.Request.QueryString=new QueryString("?scope=messages");
+    var result=(IValueHttpResult)await DeveloperPermissions.Run(context,config,moderation,default);
+    var state=JsonSerializer.SerializeToElement(result.Value);
+    if (state.GetProperty("verified").GetBoolean()!=moderation.Patched ||
+        state.GetProperty("blocked").GetInt32()!=(moderation.Patched?0:4) ||
+        !state.GetProperty("otherPermissionsPreserved").GetBoolean()) throw new Exception(state.ToString());
+}
+if (!moderation.Patched || !moderation.Category || moderation.Writes!=1) throw new Exception("Missing moderation edits");
+Console.WriteLine("Message moderation, category sync, explicit denies and repeat checks passed.");
+
+sealed class Fake(bool messages=false) : HttpMessageHandler, IHttpClientFactory
 {
     public const string Guild = "635885194288562206";
     public int Writes;
     public bool Patched,Category;
-    const int Mention = 1 << 17;
+    int Permission => messages ? 8192 : 1 << 17;
+    int Other => messages ? 1 << 17 : 8192;
+    int Grant => messages ? 8192 | 1024 | 65536 : Permission;
     public HttpClient CreateClient(string name) => new(this,false) { BaseAddress=new Uri("https://example.invalid/") };
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -45,7 +62,7 @@ sealed class Fake : HttpMessageHandler, IHttpClientFactory
         if (request.Method==HttpMethod.Patch && path=="/guilds/"+Guild+"/roles/2")
         {
             var body=await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            if (Patched || body.GetProperty("permissions").GetString()!=(268435456|Mention).ToString())
+            if (Patched || body.GetProperty("permissions").GetString()!=(268435456|Grant).ToString())
                 throw new Exception("Unexpected role change");
             Patched=true;
             return new(System.Net.HttpStatusCode.OK);
@@ -53,7 +70,7 @@ sealed class Fake : HttpMessageHandler, IHttpClientFactory
         if (request.Method==HttpMethod.Put && path=="/channels/5/permissions/2")
         {
             var body=await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            if (!Patched || Category || body.GetProperty("allow").GetString()!=Mention.ToString() ||
+            if (!Patched || Category || body.GetProperty("allow").GetString()!=Permission.ToString() ||
                 body.GetProperty("deny").GetString()!="0") throw new Exception("Unexpected category change");
             Category=true;
             return new(System.Net.HttpStatusCode.NoContent);
@@ -61,23 +78,23 @@ sealed class Fake : HttpMessageHandler, IHttpClientFactory
         if (request.Method == HttpMethod.Put && path == "/channels/3/permissions/2")
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            if (body.GetProperty("allow").GetString() != (Mention | 4096).ToString() ||
-                body.GetProperty("deny").GetString() != "8192" || body.GetProperty("type").GetInt32()!=0)
+            if (body.GetProperty("allow").GetString() != (Permission | 4096).ToString() ||
+                body.GetProperty("deny").GetString() != Other.ToString() || body.GetProperty("type").GetInt32()!=0)
                 throw new Exception("Changed unrelated permissions");
             Writes++;
             return new(System.Net.HttpStatusCode.NoContent);
         }
         if (request.Method != HttpMethod.Get) throw new Exception("Unexpected write");
         var room = new { id="3", name="announcements", type=5, permission_overwrites=new[] {
-            new { id="2", type=0, allow=(4096 | (Writes==0 ? 0 : Mention)).ToString(),
-                deny=(8192 | (Writes==0 ? Mention : 0)).ToString() } } };
+            new { id="2", type=0, allow=(4096 | (Writes==0 ? 0 : Permission)).ToString(),
+                deny=(Other | (Writes==0 ? Permission : 0)).ToString() } } };
         object Synced(string id,int type)=>new {id,type,name="test",permission_overwrites=new[]{
-            new {id=Guild,type=0,allow="0",deny=Mention.ToString()},
-            new {id="2",type=0,allow=Category?Mention.ToString():"0",deny="0"}}};
+            new {id=Guild,type=0,allow="0",deny=Permission.ToString()},
+            new {id="2",type=0,allow=Category?Permission.ToString():"0",deny="0"}}};
         object data = path switch {
             "/guilds/"+Guild+"/roles" => new[] {
                 new { id=Guild, name="@everyone", position=0, permissions="3072", managed=false },
-                new { id="2", name="Developer", position=1, permissions=(268435456|(Patched?Mention:0)).ToString(), managed=false } },
+                new { id="2", name="Developer", position=1, permissions=(268435456|(Patched?Grant:0)).ToString(), managed=false } },
             "/users/@me" => new { id="4" },
             "/guilds/"+Guild+"/members/4" => new { roles=Array.Empty<string>() },
             "/guilds/"+Guild+"/channels" => new object[] {room,Synced("6",0),Synced("5",4),
