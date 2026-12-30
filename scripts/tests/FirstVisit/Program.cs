@@ -49,7 +49,26 @@ var newId = Guid.NewGuid();
 var firstId = Guid.NewGuid();
 using var denied = await http.PostAsJsonAsync(Path(newId),new {visitId=firstId});
 Check(denied.StatusCode == HttpStatusCode.Unauthorized,"bearer authentication");
+const string steamRoute="/api/v1/players/moderation/steam";
+Check((await http.PostAsJsonAsync(steamRoute,new[]{veteran})).StatusCode==HttpStatusCode.Unauthorized,"private moderation data");
 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",secret);
+await Exec("""
+    INSERT INTO gc.game_identity_observations(identity,steam_id,server_id,mission_id,from_game_server)
+    VALUES($1,'76561198000000001',$2,$3,true),($4,'76561198000000002',$2,$3,false),
+          ($5,'76561198000000003',gen_random_uuid(),$3,true)
+    """,veteran,server,historical,newId,current);
+async Task<string[]> ReadSteam()
+{
+    using var response=await http.PostAsJsonAsync(steamRoute,new[]{newId,veteran,current});
+    response.EnsureSuccessStatusCode();
+    Check(response.Headers.CacheControl?.NoStore==true,"private response");
+    return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("steamIds").Deserialize<string[]>()!;
+}
+Check(await ReadSteam() is ["","76561198000000001",""],"server-only verified Steam history");
+await Exec("INSERT INTO gc.game_identity_observations(identity,steam_id,server_id,mission_id,from_game_server) VALUES($1,'76561198000000004',$2,$3,true)",veteran,server,historical);
+Check(await ReadSteam() is ["","",""],"conflicting identities");
+Check((await http.PostAsJsonAsync(steamRoute,Enumerable.Repeat(veteran,11))).StatusCode==HttpStatusCode.BadRequest,"page limit");
+Console.WriteLine("Private moderation history, server scope, conflicts and page limit passed.");
 using var invalid = await http.PostAsJsonAsync(Path(newId),new { visitId=Guid.Empty });
 Check(invalid.StatusCode == HttpStatusCode.BadRequest,"invalid visit");
 var unknown = Guid.NewGuid();

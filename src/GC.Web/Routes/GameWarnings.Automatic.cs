@@ -12,7 +12,14 @@ internal sealed partial class GameWarnings
     internal sealed record Automatic(Guid Id,bool Ban,Guid Identity,string Player,string Actor,string Context,DateTime At)
     {
         public string? Recipient { get; init; }
-        public string Title=>"Ban — "+GameChat.Clean(Player,48).Replace("@","＠")+" — "+Id.ToString("N");
+        public string Title
+        {
+            get
+            {
+                var name=GameChat.Clean(Player,92).Replace("@","＠");
+                return "Ban — "+(name.Length==0 || Guid.TryParse(name,out _) ? "Unknown player" : name);
+            }
+        }
 
         public object Message()
         {
@@ -58,6 +65,7 @@ internal sealed partial class GameWarnings
         await reader.CloseAsync();
         var latest=await LatestRecipients(db,ct);
         return new {channel=bans?.Name,type=bans?.GetChannelType().ToString(),canThread=bans!=null && CanThread(bans),counts,latest,
+            legacyTitles=bans==null ? 0 : LegacyThreads(bans).Count(),renamedTitles,
             candidates=Guild?.Channels.Where(c=>c.Name.Contains("ban",StringComparison.OrdinalIgnoreCase) &&
                 c is SocketForumChannel or SocketTextChannel && c is not SocketThreadChannel).Select(c=>c.Name).ToArray()};
     }
@@ -85,8 +93,47 @@ internal sealed partial class GameWarnings
         await rows.CloseAsync();
         var results=new List<object>();
         foreach(var item in targets)
-            results.Add(new {item.action,item.queued,linked=await Subject(connection,tx,item.target,item.server,item.queued,ct)!=null});
+            results.Add(new {item.action,item.queued,linked=await Subject(connection,tx,item.target,item.server,item.queued,ct)!=null,
+                steamRecorded=(await GameAdminAccess.ModerationSteamIds(db,item.server,[item.target],ct))[0].Length>0});
         return results;
+    }
+
+    internal static bool LegacyTitle(string title,out Guid key)
+    {
+        key=default;
+        return title.StartsWith("Ban — ",StringComparison.Ordinal) && title.Length>41 &&
+            title[^35..^32]==" — " && Guid.TryParseExact(title[^32..],"N",out key);
+    }
+
+    static IEnumerable<SocketThreadChannel> LegacyThreads(SocketGuildChannel room) =>
+        room.Guild.ThreadChannels.Where(t=>t.ParentChannel?.Id==room.Id && t.Owner?.Id==room.Guild.CurrentUser.Id &&
+            LegacyTitle(t.Name,out _));
+
+    int renamedTitles;
+    DateTime nextTitleCheck;
+    async Task CleanBanTitles(CancellationToken ct)
+    {
+        if(DateTime.UtcNow<nextTitleCheck || BanRoom() is not {} room) return;
+        nextTitleCheck=DateTime.UtcNow.AddMinutes(10);
+        foreach(var thread in LegacyThreads(room))
+        {
+            var title=thread.Name;
+            if(!LegacyTitle(title,out var key)) continue;
+            // Never edit a manual thread, a pending delivery or a moderator's custom title.
+            await using var query=db.CreateCommand("""
+                SELECT 1 FROM gc.admin_action_posts WHERE id=$1 AND action='player-ban'
+                    AND origin='Game' AND warning_message_id=$2
+                """);
+            query.Parameters.AddWithValue(key);
+            query.Parameters.AddWithValue(thread.Id.ToString());
+            if(await query.ExecuteScalarAsync(ct)==null || thread.Name!=title) continue;
+            using var client=AdminActionFeed.Client(clients,config);
+            var name=title[..^35];
+            if(Guid.TryParse(name[6..],out _)) name="Ban — Unknown player";
+            using var response=await client.PatchAsJsonAsync($"channels/{thread.Id}",new {name},ct);
+            if(!response.IsSuccessStatusCode) break;
+            renamedTitles++;
+        }
     }
 
     async Task<string?> PostAutomatic(Automatic entry,CancellationToken ct)
@@ -108,10 +155,19 @@ internal sealed partial class GameWarnings
                 ? await Send($"channels/{warnings.Id}/messages",entry.Message()) : null;
 
         if (BanRoom() is not {} room || !CanThread(room)) return null;
-        // Recover a successful create if the HTTP response or database commit was lost.
-        var prior=room.Guild.ThreadChannels.FirstOrDefault(t=>t.ParentChannel?.Id==room.Id &&
-            t.Owner?.Id==room.Guild.CurrentUser.Id && t.Name.EndsWith(entry.Id.ToString("N"),StringComparison.Ordinal));
-        if (prior!=null) return prior.Id.ToString();
+        // Recover a lost create response without conflating two bans of the same player.
+        foreach(var thread in room.Guild.ThreadChannels.Where(t=>t.ParentChannel?.Id==room.Id &&
+            t.Owner?.Id==room.Guild.CurrentUser.Id))
+        {
+            if(LegacyTitle(thread.Name,out var key) && key==entry.Id) return thread.Id.ToString();
+            if(thread.Name!=entry.Title || thread.CreatedAt<entry.At.AddSeconds(-5)) continue;
+            var channel=room is SocketForumChannel ? thread.Id : room.Id;
+            using var response=await client.GetAsync($"channels/{channel}/messages/{thread.Id}",ct);
+            if(response.StatusCode==System.Net.HttpStatusCode.NotFound) continue;
+            response.EnsureSuccessStatusCode();
+            var starterMessage=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if(MatchesCard(starterMessage,entry.Id)) return thread.Id.ToString();
+        }
         if (room is SocketForumChannel)
             return await Send($"channels/{room.Id}/threads",new {name=entry.Title,message=entry.Message()});
         var starter=await Send($"channels/{room.Id}/messages",entry.Message());

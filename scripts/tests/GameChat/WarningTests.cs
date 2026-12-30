@@ -18,6 +18,15 @@ internal static class WarningTests
 
     public static void CheckMentions()
     {
+        var ban=new GameWarnings.Automatic(Guid.NewGuid(),true,Guid.NewGuid(),"FoxxyFrost","Moderator",
+            "player=1 duration=1800 page=0 reason=test name=FoxxyFrost",DateTime.UtcNow);
+        var starter=JsonSerializer.SerializeToElement(ban.Message());
+        if(ban.Title!="Ban — FoxxyFrost" || !CardText(starter,true).Contains(ban.Identity.ToString()) ||
+           !GameWarnings.MatchesCard(starter,ban.Id) || GameWarnings.MatchesCard(starter,Guid.NewGuid()) ||
+           !GameWarnings.LegacyTitle(ban.Title+" — "+ban.Id.ToString("N"),out var key) || key!=ban.Id ||
+           GameWarnings.LegacyTitle(ban.Title,out _) || (ban with {Player=ban.Identity.ToString()}).Title!="Ban — Unknown player")
+            throw new Exception("Ban title, UID, legacy receipt or retry identity mismatch.");
+        Console.WriteLine("Ban title, UID in body, legacy title and repeat-ban recovery passed.");
         var warning=new GameWarnings.Notice(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
             "GM @everyone","Player <@333>","Stop @here <@&444>",DateTime.UtcNow);
         foreach(var recipient in new string?[]{"222",null,"","0","222> <@333"})

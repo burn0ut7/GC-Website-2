@@ -9,6 +9,26 @@ internal static class GameAdminAccess
     {
         var gateway = app.Services.GetRequiredService<DiscordRoleGateway>();
         var changes = gateway.Changes;
+        // One native ban-list page. Only return verified observations from this server,
+        // including players who never linked a website or Discord account.
+        app.MapPost("/api/v1/players/moderation/steam", async (HttpContext context,CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            if (authorizeServer(context) is {} denial) return denial;
+            if (!context.Request.HasJsonContentType()) return Results.BadRequest();
+            var body=new byte[1025];
+            var count=await context.Request.Body.ReadAtLeastAsync(body,body.Length,false,ct);
+            if (count==body.Length) return Results.BadRequest();
+            Guid[]? ids;
+            try { ids=System.Text.Json.JsonSerializer.Deserialize<Guid[]>(body.AsSpan(0,count)); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
+            if (ids is not {Length: >0 and <=10} || ids.Contains(Guid.Empty)) return Results.BadRequest();
+            if (context.RequestServices.GetService<NpgsqlDataSource>() is not {} db ||
+                await PlayerFirstVisits.ResolveServer(db,app.Configuration["Ingest:ServerId"],ct) is not Guid server)
+                return Results.StatusCode(503);
+            return Results.Ok(new {steamIds=await ModerationSteamIds(db,server,ids,ct)});
+        }).RequireRateLimiting("game-admin");
+
         app.MapPost("/api/v1/players/game-admin/changes", async (HttpContext context, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -68,6 +88,22 @@ internal static class GameAdminAccess
                 return Results.StatusCode(503);
             }
         }).RequireRateLimiting("game-admin");
+    }
+
+    internal static async Task<string[]> ModerationSteamIds(NpgsqlDataSource db,Guid server,Guid[] ids,CancellationToken ct)
+    {
+        await using var query=db.CreateCommand("""
+            SELECT v.identity,v.steam_id FROM gc.verified_game_identities v
+            JOIN gc.game_identity_observations o USING(identity,steam_id)
+            WHERE o.server_id=$1 AND o.from_game_server AND v.identity=ANY($2)
+            """);
+        query.Parameters.AddWithValue(server);
+        query.Parameters.AddWithValue(ids);
+        await using var rows=await query.ExecuteReaderAsync(ct);
+        var found=new Dictionary<Guid,string>();
+        while(await rows.ReadAsync(ct))
+            if(SteamAccounts.ValidId(rows.GetString(1))) found[rows.GetGuid(0)]=rows.GetString(1);
+        return ids.Select(id=>found.GetValueOrDefault(id,"")).ToArray();
     }
 
     private sealed record WatchRequest(Guid[]? Watches);

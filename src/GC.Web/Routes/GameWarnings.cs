@@ -79,6 +79,7 @@ internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGatew
                         return (await response.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("id").GetString();
                     },ct)) continue;
                 if (automatic) continue;
+                if (Guild!=null) await CleanBanTitles(ct);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -90,14 +91,31 @@ internal sealed partial class GameWarnings(NpgsqlDataSource db, DiscordRoleGatew
 
     static string Plain(string value,int limit)=>Discord.Format.Sanitize(GameChat.Clean(value,limit)).Replace("@","@\u200b");
 
+    // Discord persists component IDs on the starter message. Use distinct nonzero IDs for retry matching.
+    static (int box,int text) CardIds(Guid key)
+    {
+        var bytes=key.ToByteArray();
+        return ((BitConverter.ToInt32(bytes,0)&0x3fffffff)|1,(BitConverter.ToInt32(bytes,8)&0x3fffffff)|0x40000000);
+    }
+
+    internal static bool MatchesCard(JsonElement message,Guid key)
+    {
+        var (box,text)=CardIds(key);
+        return message.TryGetProperty("components",out var cards) && cards.GetArrayLength()==1 &&
+            cards[0].TryGetProperty("id",out var outer) && outer.GetInt32()==box &&
+            cards[0].TryGetProperty("components",out var parts) && parts.GetArrayLength()==1 &&
+            parts[0].TryGetProperty("id",out var inner) && inner.GetInt32()==text;
+    }
+
     static object Card(Guid key,string prefix,bool ban,string heading,string label,string player,string? recipient,string details)
     {
         // Only a verified recipient may ping, even if a name or reason contains mentions.
         if (!ulong.TryParse(recipient,out var id) || id==0 || id.ToString()!=recipient) recipient=null;
         var mention=recipient==null ? "" : $" (<@{recipient}>)";
         var content=$"**{heading}**\n**{label}**  {Plain(player,80)}{mention}\n{details}";
+        var (box,text)=CardIds(key);
         return new {
-            components=new[]{new {type=17,accent_color=ban ? BanColor : WarningColor,components=new[]{new {type=10,content}}}},
+            components=new[]{new {type=17,id=box,accent_color=ban ? BanColor : WarningColor,components=new[]{new {type=10,id=text,content}}}},
             flags=1<<15, // IS_COMPONENTS_V2
             allowed_mentions=new {parse=Array.Empty<string>(),users=recipient==null ? Array.Empty<string>() : [recipient]},
             nonce=prefix+Convert.ToBase64String(key.ToByteArray()),enforce_nonce=true
