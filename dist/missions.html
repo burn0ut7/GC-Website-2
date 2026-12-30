@@ -1,8 +1,8 @@
-<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=staff-edit-1">
+<!doctype html><html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missions — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/missions.css?v=inline-edit-2">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
   <link rel="stylesheet" href="/media.css">
-<link rel="modulepreload" href="/missions.js?v=staff-edit-1">
+<link rel="modulepreload" href="/missions.js?v=inline-edit-2">
 <script src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
@@ -135,27 +135,30 @@
   <div id="catalogIssues"></div>
 </section>
 <section id="detail" hidden>
-  <header class="mission-heading"><div><h1><span id="missionName"></span> <span id="missionAuthor"></span></h1><p id="missionMeta" class="muted"></p></div>
-    <div class="mission-actions"><button type="button" id="editMission" hidden>Edit mission</button><button type="button" id="addFromDetail" hidden>Add mission</button>
-    <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> <span id="loadAction">Load mission</span></button></div></header>
-
-
-    <dialog id="missionEditor" aria-labelledby="editTitle">
-      <form>
-        <h2 id="editTitle">Edit mission</h2>
-        <p>Only changed fields override future imports. Select “Use source value” to clear an override when you save.</p>
-        <div class="edit-body"></div>
-        <p role="status"></p>
-        <div class="mission-actions"><button type="button">Cancel</button><button type="submit">Save changes</button></div>
-      </form>
-    </dialog>
-  <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
+  <form id="missionEditor">
+    <header class="mission-heading">
+      <div class="mission-identity">
+        <h1><span id="missionName"></span> <span id="missionAuthor"></span></h1>
+        <p id="missionMeta" class="muted"><span id="missionType"></span><span id="missionMap"></span><span id="missionCapacity"></span><span id="missionAvailability"></span></p>
+      </div>
+      <div class="mission-actions">
+        <button type="button" id="editMission" hidden>Edit mission</button>
+        <button type="button" id="addFromDetail" hidden>Add mission</button>
+        <button type="button" id="loadMission" hidden><span aria-hidden="true">▷</span> <span id="loadAction">Load mission</span></button>
+        <button type="button" class="cancel-edit" hidden>Cancel</button>
+        <button type="submit" hidden>Save changes</button>
+      </div>
+    </header>
+    <p id="editMessage" role="status"></p>
+    <p id="description" hidden></p><div id="tags" class="mission-tags" aria-label="Mission tags"></div>
+  </form>
   <dl id="missionStats" class="play-summary" aria-label="Play statistics"></dl>
   <div class="history-notes"><p id="historySource" hidden></p><p id="packStatusNote" hidden></p></div>
   <section id="missionMedia" class="media-preview" aria-label="Mission media" hidden></section>
   <section id="mission-events" hidden><h2>Event reservations</h2><div id="mission-event-list"></div><p id="mission-event-status" role="status"></p></section>
   <div id="missionFacts"></div>
   <section id="missionAddons"><h2>Mission mods <span id="modpackSize" class="muted"></span></h2><ul id="requiredMods"></ul><p id="modsStatus" role="status">Loading mods…</p></section>
+  <section id="editPlays" hidden aria-label="Edit playthroughs"></section>
   <section class="plays" aria-labelledby="playsHeading">
     <header class="plays-heading"><h2 id="playsHeading">Plays</h2>
       <div class="play-filters"><input type="search" maxlength="200" id="playSearch" aria-label="Search plays" placeholder="Search plays">
@@ -168,4 +171,4 @@
   </section>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Post to Discord</h2><p id="loadMessage"></p><section id="launchMods" aria-label="Launch mods" hidden></section><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch progress" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="reviewMods" hidden>Review mods</button><button type="button" id="silentLoad" aria-label="Launch without posting to Discord">Launch quietly</button><button type="button" id="confirmLoad" aria-label="Launch and post to Discord">Launch &amp; post to Discord</button></form></dialog>
 </section>
-<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=staff-edit-1"></script></body></html>
+<p id="status" role="status"></p></main><!--catalog-bootstrap--><script type="module" src="/missions.js?v=inline-edit-2"></script></body></html>

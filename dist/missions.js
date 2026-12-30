@@ -477,7 +477,7 @@ async function start() {
     void import('./media-gallery.mjs').then(({preview})=>preview($('missionMedia'),{mission:missionId}));
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;
-    void import('./mission-editor.mjs?v=1').then(module=>module.enableEditor(missionId));
+    void import('./mission-editor.mjs?v=2').then(module=>module.enableEditor(missionId));
     await showMission(mission);
   } catch(e) {
     $('status').textContent=e.message;
@@ -556,8 +556,10 @@ async function showMission(m) {
   document.title = title + ' — Global Conflicts';
   $('missionName').textContent = title;
   $('missionAuthor').textContent = m.author ? 'by '+m.author : '';
-  $('missionMeta').textContent = [missionTypes[meta.missionType] || meta.missionType, mapName(meta,mapNames),
-    capacity !== '—' && capacity+' players', !m.available && (m.metadata?.missingScenarioIdentity?'Missing scenario ID':'Archived')].filter(Boolean).join(' · ');
+  $('missionType').textContent=missionTypes[meta.missionType] || meta.missionType || '';
+  $('missionMap').textContent=mapName(meta,mapNames)||'';
+  $('missionCapacity').textContent=capacity==='—'?'':capacity+' players';
+  $('missionAvailability').textContent=m.available?'':meta.missingScenarioIdentity?'Missing scenario ID':'Archived';
   $('description').textContent = m.description;
   $('description').hidden = !m.description;
   const factions=missionFactions(meta);

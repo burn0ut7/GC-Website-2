@@ -362,26 +362,33 @@
   #detail #missionStats dd{font-size:18px;overflow-wrap:anywhere}
 }
 
-#missionEditor{width:min(44rem,95vw);padding:0;max-height:94dvh}
-#missionEditor form{display:flex;flex-direction:column;gap:12px;padding:20px;max-height:92dvh;box-sizing:border-box}
-#missionEditor p{font-size:.92rem;margin:0;color:var(--muted)}
-#missionEditor [role=status]{color:var(--ink)}
-#missionEditor [role=status]:empty{display:none}
-#missionEditor .edit-body{overflow:auto;overscroll-behavior:contain;padding:4px 10px 4px 4px}
-.edit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.edit-wide{grid-column:1/-1}
-#missionEditor label{display:block;font-weight:600}
-#missionEditor :is(input:not([type=checkbox]),select,textarea){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:9px;border:1px solid var(--line);border-radius:4px;background:#161e16;color:var(--ink);font:inherit;font-weight:400}
-#missionEditor textarea{resize:vertical}
-#missionEditor :disabled{opacity:.55}
-#missionEditor small,#missionEditor label:has([type=checkbox]){display:block;margin-top:6px;color:var(--muted);font-size:.88rem;font-weight:400}
-#missionEditor [type=checkbox]{width:auto;margin-right:8px}
-#missionEditor details{margin-top:20px;border-top:1px solid var(--line);padding:14px 0}
-#missionEditor summary{cursor:pointer;font-weight:700;margin-bottom:10px}
-#missionEditor details label:has([type=checkbox]){padding:8px 0;cursor:pointer;color:var(--ink)}
-#missionEditor label:has(:checked){color:#ffd18c}
-@media(max-width:530px){.edit-fields{grid-template-columns:minmax(0,1fr)}#missionEditor form{padding:14px}}
-#missionEditor{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px}
-#missionEditor::backdrop{background:rgb(0 0 0 / .68)}
-#missionEditor h2{margin:0}
-#missionEditor button[type=submit]{background:var(--accent);color:#202319;font-weight:600}
+#missionMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+#missionMeta>span:empty,#editMessage:empty{display:none}
+#missionMeta:not(:has(.inline-field))>span:not(:empty)~span:not(:empty)::before{content:'·';margin-right:14px}
+.editable-value:hover{cursor:text;text-decoration:underline dotted var(--accent);text-underline-offset:5px}
+.quick-type{font:inherit;field-sizing:content;cursor:pointer;color:var(--accent);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+#missionEditor.editing :is(#missionName,#missionAuthor,#missionType,#missionMap,#missionCapacity,#description,#tags,.mission-actions>button:not(.cancel-edit,[type=submit])){display:none}
+#missionEditor.editing .mission-heading{align-items:flex-start;flex-wrap:wrap}
+#missionEditor.editing .mission-identity{flex:1 1 36rem;min-width:0}
+#missionEditor.editing h1,.inline-extras{display:flex;flex-wrap:wrap;gap:14px;align-items:start}
+.inline-field{display:block;min-width:0;font:400 14px/1.4 'DM Sans',sans-serif;letter-spacing:normal;text-transform:none;color:var(--muted)}
+.inline-field :is(input:not([type=checkbox]),select,textarea){display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:16px}
+.inline-field :is(input,select,textarea):focus,.quick-type:focus{outline:2px solid var(--accent);outline-offset:1px}
+.inline-field :disabled{opacity:.55}
+.inline-field textarea{resize:vertical;field-sizing:content;min-height:5em}
+.edit-name{flex:2 1 18rem}
+.edit-author{flex:1 1 11rem}
+.inline-field.edit-name input:not([type=checkbox]){font-size:22px;font-weight:600}
+.edit-missionType,.edit-map{flex:1 1 10rem}
+.edit-minPlayers,.edit-maxPlayers{flex:1 1 8rem}
+#missionEditor.editing #missionMeta{align-items:start}
+.edit-description,.inline-extras{margin:18px 0}
+.inline-extras .inline-field{flex:1 1 15rem}
+.inline-field small,.inline-field label:has([type=checkbox]){display:block;font-size:13px;margin-top:5px}
+#missionEditor .cancel-edit{background:transparent;color:var(--ink);border-color:var(--line)}
+#editMessage{color:var(--accent)}
+#editPlays:not([hidden])+.plays{display:none}
+#editPlays label{display:block;border-bottom:1px solid var(--line);padding:10px 0;cursor:pointer}
+#editPlays label:has(:checked){color:#ffd18c}
+#editPlays .mission-actions{margin-top:16px}
+#editPlays button[type=submit]{background:var(--accent);color:#202319}
