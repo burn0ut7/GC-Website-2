@@ -120,9 +120,8 @@ internal static class DeveloperPermissions
     static async Task<IResult> AllChannels(HttpClient client, string path, JsonElement[] roles,
         JsonElement role, bool messages, bool apply, CancellationToken ct)
     {
-        var required=messages
-            ? (ulong)(ChannelPermission.ViewChannel | ChannelPermission.ReadMessageHistory | ChannelPermission.ManageMessages)
-            : MentionAllRoles;
+        const ulong view=(ulong)ChannelPermission.ViewChannel;
+        var required=messages ? (ulong)ChannelPermission.ManageMessages : MentionAllRoles;
         var id=Id(role);
         var original=Bits(role,"permissions");
         var everyone=Bits(roles.Single(r=>Id(r)==Guild),"permissions");
@@ -131,7 +130,27 @@ internal static class DeveloperPermissions
             await client.GetFromJsonAsync<JsonElement[]>(path+"/channels",ct) ?? [];
         var before=await Channels();
         if (before.Length==0) return Results.Conflict(new {error="No guild channels returned."});
+        static string Key(JsonElement c)=>Regex.Replace(Name(c).ToLowerInvariant(),@"[^a-z0-9]","");
+        var adminCategories=before.Where(c=>c.GetProperty("type").GetInt32()==4 && Key(c).Contains("admin"))
+            .Select(Id).ToHashSet();
+        bool AdminChat(JsonElement c)
+        {
+            if (!messages || c.GetProperty("type").GetInt32()==4) return false;
+            var key=Key(c);
+            return key is "admintalk" or "adminchat" or "generaladmin" or "admingeneral" or "adminlounge"
+                or "adminstalk" or "adminschat" or "generaladmins" or "adminsgeneral"
+                || (key is "general" or "talk" or "chat" && c.TryGetProperty("parent_id",out var parent)
+                    && parent.GetString() is string category && adminCategories.Contains(category));
+        }
         var current=original;
+        // A role-level deny keeps admin discussions private without affecting actual Admin role allows.
+        ulong Changes(JsonElement c)
+        {
+            var effective=ChannelPermissions(current|everyone,c,id);
+            if (AdminChat(c)) return effective & view;
+            if (messages && (effective & view)==0) return 0;
+            return required & ~effective;
+        }
         var channels=before;
         int writes=0;
         if (apply)
@@ -153,12 +172,15 @@ internal static class DeveloperPermissions
                 foreach (var channel in channels)
                 {
                     if ((channel.GetProperty("type").GetInt32()==4)!=category) continue;
-                    var missing=required & ~ChannelPermissions(current|everyone,channel,id);
+                    var missing=Changes(channel);
                     if (missing==0) continue;
                     var rule=Override(channel,id);
+                    var allow=Bits(rule,"allow");
+                    var deny=Bits(rule,"deny");
+                    var hide=AdminChat(channel);
                     using var edit=await client.PutAsJsonAsync($"channels/{Id(channel)}/permissions/{id}",new {
-                        type=0,allow=(Bits(rule,"allow")|missing).ToString(),
-                        deny=(Bits(rule,"deny")&~missing).ToString()},ct);
+                        type=0,allow=(hide ? allow & ~missing : allow | missing).ToString(),
+                        deny=(hide ? deny | missing : deny & ~missing).ToString()},ct);
                     if (!edit.IsSuccessStatusCode)
                         return Results.Conflict(new {error="Discord denied channel update.",channel=Id(channel),edit.StatusCode});
                     writes++;
@@ -169,11 +191,16 @@ internal static class DeveloperPermissions
         var final=channels.ToDictionary(Id);
         var preserved=(current & ~required)==(original & ~required) && before.All(c=>
             final.TryGetValue(Id(c),out var after) && new[]{"allow","deny"}.All(key=>
-                ((Bits(Override(c,id),key)^Bits(Override(after,id),key)) & ~required)==0));
-        var blocked=channels.Count(c=>!Enabled(ChannelPermissions(current|everyone,c,id)));
+                ((Bits(Override(c,id),key)^Bits(Override(after,id),key)) & ~(AdminChat(c) ? view : required))==0));
+        var blocked=channels.Count(c=>Changes(c)!=0);
+        var adminChats=channels.Where(AdminChat).Select(c=>new {channel=Key(c),
+            visible=(ChannelPermissions(current|everyone,c,id)&view)!=0}).ToArray();
+        var otherAdminRooms=channels.Where(c=>messages && !AdminChat(c) && Key(c).Contains("admin")
+            && Regex.IsMatch(Key(c),"talk|general|chat")).Select(c=>new {channel=Key(c),type=c.GetProperty("type").GetInt32()});
         return Results.Ok(new {roleId=id,serverMentions=(current & (MentionAllRoles|Administrator))!=0,
             serverManageMessages=(current & ((ulong)ChannelPermission.ManageMessages|Administrator))!=0,channelsChecked=channels.Length,
-            blocked,writes,otherPermissionsPreserved=preserved,verified=Enabled(current)&&blocked==0&&preserved});
+            adminChats,otherAdminRooms,blocked,writes,otherPermissionsPreserved=preserved,
+            verified=Enabled(current)&&blocked==0&&preserved&&(!messages||adminChats.Length>0)});
     }
 
     internal static async Task<IResult> Run(HttpContext http, IConfiguration config, IHttpClientFactory clients, CancellationToken ct)
@@ -187,7 +214,7 @@ internal static class DeveloperPermissions
         var messages=scope=="messages";
         var mentions=scope=="mentions";
         client.DefaultRequestHeaders.Add("X-Audit-Log-Reason",Uri.EscapeDataString(messages
-            ? "GC Developer message moderation in all channels" : mentions
+            ? "GC Developer moderation in visible channels and admin chat privacy" : mentions
             ? "GC Developer role mentions in all channels" : "GC Developer role management, announcements and role mentions"));
         var apply=HttpMethods.IsPost(http.Request.Method);
         var path=$"guilds/{Guild}";

@@ -244,10 +244,9 @@ create polls, attach files, embed links, mention @Voter and use application comm
 Run `update-developer-mentions` to enable Developer mentions server-wide and
 repair channel overrides. Use `check-developer-mentions` for a read-only check.
 
-Run `update-developer-messages` to grant Developer View Channel, Read Message
-History and Manage Messages across the server, including private channels.
-It fixes category overrides before individual channels. Run
-`check-developer-messages` to verify role access without editing Discord.
+Run `update-developer-messages` to grant Manage Messages in visible channels
+and hide admin discussion channels from Developer. This operation never grants
+View Channel or Read Message History. Run `check-developer-messages` to verify.
 Member-specific overrides and private thread membership are unchanged.
 Discord groups all role mentions with @everyone and @here. Developers still
 need access to post in a channel. Voter eligibility is unchanged.

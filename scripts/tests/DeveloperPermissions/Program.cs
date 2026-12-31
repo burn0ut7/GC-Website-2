@@ -41,20 +41,20 @@ foreach (var method in new[]{"GET","POST","POST","GET"})
     var result=(IValueHttpResult)await DeveloperPermissions.Run(context,config,moderation,default);
     var state=JsonSerializer.SerializeToElement(result.Value);
     if (state.GetProperty("verified").GetBoolean()!=moderation.Patched ||
-        state.GetProperty("blocked").GetInt32()!=(moderation.Patched?0:4) ||
+        state.GetProperty("blocked").GetInt32()!=(moderation.Patched?0:5) ||
         !state.GetProperty("otherPermissionsPreserved").GetBoolean()) throw new Exception(state.ToString());
 }
-if (!moderation.Patched || !moderation.Category || moderation.Writes!=1) throw new Exception("Missing moderation edits");
+if (!moderation.Patched || !moderation.Category || !moderation.Hidden || moderation.Writes!=1) throw new Exception("Missing moderation edits");
 Console.WriteLine("Message moderation, category sync, explicit denies and repeat checks passed.");
 
 sealed class Fake(bool messages=false) : HttpMessageHandler, IHttpClientFactory
 {
     public const string Guild = "635885194288562206";
     public int Writes;
-    public bool Patched,Category;
+    public bool Patched,Category,Hidden;
     int Permission => messages ? 8192 : 1 << 17;
     int Other => messages ? 1 << 17 : 8192;
-    int Grant => messages ? 8192 | 1024 | 65536 : Permission;
+    int Grant => Permission;
     public HttpClient CreateClient(string name) => new(this,false) { BaseAddress=new Uri("https://example.invalid/") };
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -84,6 +84,14 @@ sealed class Fake(bool messages=false) : HttpMessageHandler, IHttpClientFactory
             Writes++;
             return new(System.Net.HttpStatusCode.NoContent);
         }
+        if (messages && request.Method==HttpMethod.Put && path=="/channels/8/permissions/2")
+        {
+            var body=await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (Hidden || body.GetProperty("allow").GetString()!="65536" ||
+                body.GetProperty("deny").GetString()!="3072") throw new Exception("Admin privacy edit");
+            Hidden=true;
+            return new(System.Net.HttpStatusCode.NoContent);
+        }
         if (request.Method != HttpMethod.Get) throw new Exception("Unexpected write");
         var room = new { id="3", name="announcements", type=5, permission_overwrites=new[] {
             new { id="2", type=0, allow=(4096 | (Writes==0 ? 0 : Permission)).ToString(),
@@ -98,7 +106,15 @@ sealed class Fake(bool messages=false) : HttpMessageHandler, IHttpClientFactory
             "/users/@me" => new { id="4" },
             "/guilds/"+Guild+"/members/4" => new { roles=Array.Empty<string>() },
             "/guilds/"+Guild+"/channels" => new object[] {room,Synced("6",0),Synced("5",4),
-                new {id="7",name="inherited",type=2,permission_overwrites=Array.Empty<object>()}},
+                new {id="7",name="inherited",type=2,permission_overwrites=Array.Empty<object>()}}
+                .Concat(messages ? new object[]{
+                    new {id="8",name="Admin-Talk",type=0,permission_overwrites=new[]{
+                        new {id="2",type=0,allow=Hidden?"65536":"66560",deny=Hidden?"3072":"2048"}}},
+                    new {id="9",name="general-admin",type=0,permission_overwrites=new[]{
+                        new {id=Guild,type=0,allow="0",deny="1024"}}},
+                    new {id="10",name="private",type=0,permission_overwrites=new[]{
+                        new {id=Guild,type=0,allow="0",deny="9216"}}}
+                } : []).ToArray(),
             "/channels/3" => room,
             _ => throw new Exception(path)
         };
