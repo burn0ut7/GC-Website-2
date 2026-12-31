@@ -12,6 +12,9 @@ public class AdministratorRequirement(string? roleSetting = null, string? altern
     public string? RoleSetting { get; } = roleSetting;
 }
 
+public sealed class ReportReadRequirement : AdministratorRequirement { public const string Policy = "read-reports"; }
+public sealed class ReportWriteRequirement : AdministratorRequirement { public const string Policy = "write-reports"; }
+
 public sealed class SessionReadRequirement : AdministratorRequirement
 {
     public const string Policy = "session-read";
@@ -48,6 +51,17 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         var identity = await Accounts.DiscordIdentity(database, user, cancellation);
         var fresh = requirement.RoleSetting is not null && context.Resource is HttpContext http && HttpMethods.IsPost(http.Request.Method);
         if (identity is not { } discord) return;
+        if (requirement is ReportReadRequirement or ReportWriteRequirement or SessionDeletionRequirement
+            or MissionLaunchRequirement or ManualMissionRequirement)
+        {
+            var roles=services.GetRequiredService<AccountRoles>();
+            var refresh=requirement is not ReportReadRequirement && context.Resource is HttpContext request &&
+                !HttpMethods.IsGet(request.Request.Method) && !HttpMethods.IsHead(request.Request.Method);
+            var ids=requirement is ReportReadRequirement ? await roles.ReportReaderIds(cancellation)
+                : await roles.ReportWriterIds(refresh,cancellation);
+            if(await access.HasAnyRole(discord.Subject,ids,cancellation,refresh))context.Succeed(requirement);
+            return;
+        }
         if (requirement is SessionReadRequirement or MapReadRequirement)
         {
             var ids=await services.GetRequiredService<AccountRoles>().SessionReadIds(cancellation);
@@ -56,28 +70,11 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
             if (await access.HasAnyRole(discord.Subject,ids,cancellation,false)) context.Succeed(requirement);
             return;
         }
-        if (requirement is SessionDeletionRequirement)
-        {
-            var refresh = context.Resource is HttpContext request && (HttpMethods.IsDelete(request.Request.Method) || HttpMethods.IsPut(request.Request.Method));
-            var ids = await services.GetRequiredService<AccountRoles>().SessionDeletionIds(refresh, cancellation);
-            if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
-            return;
-        }
         if (requirement is EventManagementRequirement)
         {
             var refresh = context.Resource is HttpContext request && !HttpMethods.IsGet(request.Request.Method);
             var ids = await services.GetRequiredService<AccountRoles>().EventManagerIds(refresh, cancellation);
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
-            return;
-        }
-        if (requirement is MissionLaunchRequirement or ManualMissionRequirement)
-        {
-            var refresh=context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
-            var roles = services.GetRequiredService<AccountRoles>();
-            var ids = requirement is ManualMissionRequirement
-                ? await roles.ManualMissionIds(refresh, cancellation)
-                : await roles.MissionLaunchIds(refresh, cancellation);
-            if(await access.HasAnyRole(discord.Subject,ids,cancellation,refresh))context.Succeed(requirement);
             return;
         }
         if (requirement.RoleSetting is null)

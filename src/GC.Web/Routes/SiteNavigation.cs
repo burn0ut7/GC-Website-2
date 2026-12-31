@@ -42,7 +42,7 @@ public static class SiteNavigation
         new("Events", "/events"), new("Missions", "/missions"), new("Media", "/media"),
         new("After Action Report", "/aar"), new("Donations", "/donations.html"),
         new("Wiki", "https://github.com/Global-Conflicts-ArmA/gc-reforger-missions/wiki"),
-        new("Administration", "/admin", AdminPolicy), new("Diagnostics", "/diagnostics", Diagnostics.View)
+        new("Administration", "/admin", ReportReadRequirement.Policy), new("Diagnostics", "/diagnostics", Diagnostics.View)
     ];
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
     {

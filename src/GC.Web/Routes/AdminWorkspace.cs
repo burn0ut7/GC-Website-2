@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using GC.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
 
@@ -13,11 +14,16 @@ internal static class AdminWorkspace
 
     internal static void Map(WebApplication app)
     {
-        app.MapGet("/admin", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "admin.html"), "text/html"))
-            .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
+        app.MapGet("/admin", async (HttpContext http,IAuthorizationService auth) => {
+            http.Response.Headers.CacheControl="private, no-store";
+            var mode=(await auth.AuthorizeAsync(http.User,http,SiteNavigation.AdminPolicy)).Succeeded?"admin":
+                (await auth.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded?"write":"read";
+            var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),http.RequestAborted);
+            return Results.Content(page.Replace("data-access=\"read\"",$"data-access=\"{mode}\""),"text/html");
+        }).WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(ReportReadRequirement.Policy);
         if(app.Services.GetService<NpgsqlDataSource>() is null)return;
         var routes=app.MapGroup("/api/admin/workspace")
-            .RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("admin-workspace");
+            .RequireAuthorization(ReportReadRequirement.Policy).RequireRateLimiting("admin-workspace");
         routes.AddEndpointFilter(async (context,next)=>{
             var http=context.HttpContext;
             http.Response.Headers.CacheControl="private, no-store";
@@ -76,7 +82,7 @@ internal static class AdminWorkspace
             var page=await AdminModeration.List(db,app.Configuration["Discord:GuildId"]??"",section,search,filter,id,offset??0,ct);
             return Results.Ok(new {page.Rows,page.Next,self=http.User.FindFirstValue(ClaimTypes.NameIdentifier)});
         });
-        routes.MapPost("/media/{id:guid}",AdminModeration.Moderate);
+        routes.MapPost("/media/{id:guid}",AdminModeration.Moderate).RequireAuthorization(ReportWriteRequirement.Policy);
     }
 
     internal static async Task<AdminModeration.Page> Issues(NpgsqlDataSource db,int days,int offset,CancellationToken ct)

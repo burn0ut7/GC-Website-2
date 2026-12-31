@@ -1,8 +1,10 @@
-import {$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
+import {administrator,canWrite,$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
   metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
 
 import {playerTrends,playerBuckets,bucketPlayers,platformBreakdown,platformNames} from './admin-player-trends.mjs';
 const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
+if(!administrator())$('adminNav').querySelector('[data-view="tools"]')?.remove();
+if(!canWrite())$('missionTools').content.querySelector('a[href*="add="]')?.remove();
 const tabs=[...$('adminNav').querySelectorAll('a')];
 let active,lastSummary,lastPlayers;
 for(const a of tabs){
@@ -13,6 +15,7 @@ $('adminView').onchange=()=>navigate(admin($('adminView').value));
 refresh.append(icon('refresh'));
 
 function pageName(view){
+  if(view==='issues'&&!administrator())return 'overview';
   return ({session:'sessions',server:'overview',issues:'tools'})[view]||view;
 }
 function sessionName(s){
@@ -281,10 +284,10 @@ function players(rows,p,context){
       cell:r=>distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
     ...(!category.value?['first_seen','last_seen'].map(key=>({key,label:key==='first_seen'?'First seen':'Last seen',
       cell:r=>seen(r[key]),export:r=>r[key]?new Date(r[key]*1000).toISOString():''})):[]),
-    {label:'',cls:'end',cell:r=>button('Add record',async()=>{
+    ...canWrite()?[{label:'',cls:'end',cell:r=>button('Add record',async()=>{
         const {manage}=await import('./admin-accounts.js');
         manage('players',r,action=>{notice.textContent=action==='note'?'Private note added.':'Warning recorded.';});
-      },'small')}
+      },'small')}]:[]
   ];
   let platforms=platformBreakdown(rows,p.get('platform'));
   const trend=playerTrends(detail?rows:platforms.rows,Number(days.value),until,bounds);
@@ -339,7 +342,8 @@ async function load(force=false){
   active?.abort();
   const controller=new AbortController(),signal=controller.signal;active=controller;
   const params=new URLSearchParams(location.search);
-  const view=params.get('view')||'overview';
+  const requested=params.get('view')||'overview';
+  const view=requested==='tools'&&!administrator()?'issues':requested;
   $('adminView').value=pageName(view);
   days.value=['1','7','30','90'].includes(params.get('days'))?params.get('days'):'7';
   $('period').hidden=!['overview','missions','sessions','players','issues'].includes(view);
@@ -363,7 +367,7 @@ async function load(force=false){
       if(!signal.aborted)(view==='overview'?overview:sessions)(data,params);
     }else if(view==='missions'){
       const [stats,catalog,canEdit,{packSize}]=await Promise.all([overviewData(),get('/api/catalog/browse',signal),
-        fetch('/api/mission-editor/access',{cache:'no-store',signal}).then(r=>r.ok).catch(()=>false),
+        canWrite()&&fetch('/api/mission-editor/access',{cache:'no-store',signal}).then(r=>r.ok).catch(()=>false),
         import('./mission-browser.mjs?v=13')]);
       if(!signal.aborted)missions(stats,catalog,params,canEdit,packSize);
     }else if(view==='players'){

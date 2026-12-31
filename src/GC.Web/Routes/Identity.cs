@@ -174,6 +174,8 @@ public static class Identity
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy("administrator", policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement()));
+            options.AddPolicy(ReportReadRequirement.Policy,p=>p.RequireAuthenticatedUser().AddRequirements(new ReportReadRequirement()));
+            options.AddPolicy(ReportWriteRequirement.Policy,p=>p.RequireAuthenticatedUser().AddRequirements(new ReportWriteRequirement()));
             options.AddPolicy(Diagnostics.View, policy => policy.RequireAuthenticatedUser()
                 .AddRequirements(new AdministratorRequirement("Discord:DiagnosticsRoleId", "Discord:OperatorRoleId", exact: true)));
             options.AddPolicy(Diagnostics.Operate, policy => policy.RequireAuthenticatedUser()

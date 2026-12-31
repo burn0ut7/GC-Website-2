@@ -44,7 +44,7 @@ public static class GameRecordRoutes
             return await next(context);
         });
         MapSessions(app,routes);
-        PlayerProfileRoutes.Map(app, routes);
+        PlayerProfileRoutes.Map(app);
     }
 
     private static void MapSessions(WebApplication app,RouteGroupBuilder routes)

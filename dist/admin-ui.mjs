@@ -1,3 +1,5 @@
+export const administrator=()=>document.querySelector('main.admin')?.dataset.access==='admin';
+export const canWrite=()=>['write','admin'].includes(document.querySelector('main.admin')?.dataset.access);
 export const root='/api/admin/workspace/';
 export const $=id=>document.getElementById(id);
 export const dash='—';

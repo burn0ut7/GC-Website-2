@@ -30,11 +30,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     {
         if (!membership.Member) return new("not_member",[],membership.ChangedAt,DisplayName:membership.DisplayName,Cached:cached);
         var assigned=membership.RoleIds.ToHashSet();
-        var administrators=await AdministratorIds(false,token,roles);
+        var readers=await ReportReaderIds(token,roles);
         var eventManagers=await EventManagerIds(false,token,roles);
-        var access=SiteNavigation.Pages.Where(p=>p.Policy==SiteNavigation.AdminPolicy).Select(p=>p.Label).ToArray();
+        var access=SiteNavigation.Pages.Where(p=>p.Policy==ReportReadRequirement.Policy).Select(p=>p.Label).ToArray();
         var assignedRoles=roles.Where(r=>assigned.Contains(r.Id))
-            .Select(r=>r with { Access=[.. (administrators.Contains(r.Id) ? access : Array.Empty<string>()),
+            .Select(r=>r with { Access=[.. (readers.Contains(r.Id) ? access : Array.Empty<string>()),
                 .. (eventManagers.Contains(r.Id) ? new[] { "Manage events" } : Array.Empty<string>())] }).ToArray();
         return new("ok",assignedRoles,membership.ChangedAt,DisplayName:membership.DisplayName,Cached:cached);
     }
@@ -135,6 +135,8 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         var names = new List<string>();
         if (string.IsNullOrWhiteSpace(memberId)) names.Add("Member");
         AddSessionStaffRoles(ids,names);
+        if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staff) ids.Add(staff);
+        else names.Add("Staff");
         return ResolveRoleIds(ids,names.ToArray(),false,token);
     }
 
@@ -187,17 +189,18 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
             colors is [> 0 and <= 0xFFFFFF] ? colors[0] : null, roles.Length > 0, roles.FirstOrDefault(r=>r.Id==gmId));
     }
 
-    internal Task<string[]> SessionDeletionIds(bool fresh, CancellationToken token)
+    public Task<string[]> ReportWriterIds(bool fresh, CancellationToken token,Role[]? knownRoles=null)
     {
         var ids = new List<string?>();
         var names = new List<string>();
         AddSessionStaffRoles(ids,names);
-        return ResolveRoleIds(ids,names.ToArray(),fresh,token);
+        return ResolveRoleIds(ids,names.ToArray(),fresh,token,knownRoles);
     }
 
     private void AddSessionStaffRoles(List<string?> ids, List<string> names)
     {
-        names.Add("Arma GM");
+        if (configuration["Discord:GameMasterRoleId"] is { Length: > 0 } gm) ids.Add(gm);
+        else names.Add("Arma GM");
         var admin = configuration["Discord:AdminRoleId"];
         var developer = configuration["Discord:DeveloperRoleId"];
         if (string.IsNullOrWhiteSpace(admin)) names.Add("Admin");
@@ -224,15 +227,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids, names.ToArray(), fresh, token);
     }
 
-    internal Task<string[]> ManualMissionIds(bool fresh, CancellationToken token)
-    {
-        var ids = new List<string?>();
-        var names = new List<string>();
-        AddEventStaffRoles(ids, names, includePR: false);
-        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
-    }
-
-    private void AddEventStaffRoles(List<string?> ids, List<string> names, bool includePR = true)
+    private void AddEventStaffRoles(List<string?> ids, List<string> names)
     {
         void AddRole(string setting, params string[] aliases)
         {
@@ -242,24 +237,17 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         AddRole("Discord:DeveloperRoleId", "Developer");
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
-        if (includePR) AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
+        AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
     }
 
-    public Task<string[]> MissionEditorIds(bool fresh, CancellationToken token) =>
-        configuration["Discord:StaffRoleId"] is { Length: > 0 } pin
-            ? Task.FromResult(new[] { pin })
-            : ResolveRoleIds([], ["Staff"], fresh, token);
-
-    internal Task<string[]> MissionLaunchIds(bool fresh, CancellationToken token)
+    internal Task<string[]> ReportReaderIds(CancellationToken token,Role[]? knownRoles=null)
     {
-        var ids = new List<string?> { configuration["MissionLaunch:RoleId"] };
-        ids.AddRange(configuration.GetSection("MissionLaunch:RoleIds").Get<string[]>() ?? []);
-        // Existing launch grants by name also apply when staff roles are pinned by ID.
-        var names = new List<string> { "Developer", "Admin", "Game Master", "Game Masters", "Arma GM" };
-        AddEventStaffRoles(ids, names);
-        if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staffId) ids.Add(staffId);
+        var ids = new List<string?>();
+        var names = new List<string>();
+        AddSessionStaffRoles(ids,names);
+        if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staff) ids.Add(staff);
         else names.Add("Staff");
-        return ResolveRoleIds(ids, names.ToArray(), fresh, token);
+        return ResolveRoleIds(ids,names.ToArray(),false,token,knownRoles);
     }
 
     private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token,Role[]? knownRoles=null)

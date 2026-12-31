@@ -29,7 +29,7 @@ configuration.
 Protected requests resolve the website account's verified Discord link. Read policies
 use the configured guild's current member and role catalog from the Discord
 Gateway. Configured role IDs survive renames. Without a pin, the whole role
-name (Admin or Developer) must match uniquely. Sensitive administrative writes
+name must match uniquely. Staff may read Administration. Arma GM, Developer and Admin may also write. Infrastructure access stays with Developer and Admin. Sensitive administrative writes
 require a fresh membership check with the bot credential.
 
 If the socket is unavailable or incomplete, concurrent policy checks share a

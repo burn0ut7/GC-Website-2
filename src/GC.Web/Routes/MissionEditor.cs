@@ -22,7 +22,7 @@ public static class MissionEditor
             var discord=await Accounts.DiscordIdentity(db,user,http.RequestAborted);
             if(discord==null)return Results.StatusCode(403);
             var roles=http.RequestServices.GetRequiredService<AccountRoles>();
-            var ids=await roles.MissionEditorIds(write,http.RequestAborted);
+            var ids=await roles.ReportWriterIds(write,http.RequestAborted);
             var access=http.RequestServices.GetRequiredService<DiscordDeveloperAccess>();
             if(!await access.HasAnyRole(discord.Value.Subject,ids,http.RequestAborted,write))return Results.StatusCode(403);
             return await next(context);

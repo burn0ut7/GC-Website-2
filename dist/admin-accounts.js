@@ -1,4 +1,4 @@
-import {$,el,link,button,query,actions,title,surface,muted,note,stack,num,time,facts,table,search,select,field,compact,
+import {canWrite,$,el,link,button,query,actions,title,surface,muted,note,stack,num,time,facts,table,search,select,field,compact,
   root,admin,runUrl,missionUrl,playerUrl,accountUrl,get,write,dash} from './admin-ui.mjs';
 
 const views={
@@ -24,7 +24,7 @@ function options(view,r){
     if(r.status!=='removed')choices.push(['remove','Remove account','Reset the display name, hide the account and block website sign-in. Records are retained.',true]);
   }
   if((view==='accounts'&&r.player)||view==='players'){
-    choices.push(['note','Private player note','Only administrators can read the note.'],['warning','Record warning','The player can read this entry on their profile.']);
+    choices.push(['note','Private player note','Only staff can read the note.'],['warning','Record warning','The player can read this entry on their profile.']);
   }
   if(view==='media'){
     const files=r.files>1?' All '+r.files+' attachments are affected.':'';
@@ -159,7 +159,8 @@ export async function review(view,params,work,signal,reload){
       'sign-out':'Website sessions ended.',tag:'Mission linked.',unlink:'Mission unlinked.',caption:'Caption updated.',
       'reset-name':'Display name reset.',warning:'Warning recorded.',note:'Note added.'})[action]||'Saved.';
   };
-  const manageButton=(r,label)=>button(label,()=>manage(view,r,respond),'small');
+  const manageButton=(r,label)=>canWrite()?button(label,()=>manage(view,r,respond),'small')
+    :link('Activity',admin('activity',{id:r.id}));
   const cols=view==='accounts'?[
     {label:'Member',cell:r=>stack(link(r.name,accountUrl(r.id),'strong'),r.username&&r.username!==r.name?r.username:null)},
     {label:'Status',cell:r=>status(r.status)},

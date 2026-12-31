@@ -85,10 +85,13 @@ Identity.Map(app);
 CommunityEvents.Map(app);
 MissionReviewRoutes.Map(app);
 Integrations.Map(app);
-PlayerProfileRoutes.Map(app,app.MapGroup("/api/admin/game").RequireAuthorization(SiteNavigation.AdminPolicy));
+PlayerProfileRoutes.Map(app);
+MissionEditor.Map(app);
+app.MapPost("/fixture/launch",()=>Results.NoContent()).RequireAuthorization("mission-launch");
+app.MapGet("/fixture/backup",()=>Results.NoContent()).RequireAuthorization(SiteNavigation.AdminPolicy);
 AdminWorkspace.Map(app);
 DataExplorer.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
-AccountModeration.Map(app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
+AccountModeration.Map(app.MapGroup("/api/admin").RequireAuthorization(ReportWriteRequirement.Policy));
 await app.StartAsync();
 HttpClient Client()=>new(new HttpClientHandler{AllowAutoRedirect=false,
     ServerCertificateCustomValidationCallback=(_,current,_,_)=>current?.Equals(cert)==true}){BaseAddress=new Uri(app.Urls.Single())};
@@ -216,16 +219,18 @@ using var owner=await SignIn("11");
 using var member=await SignIn("12");
 using var moderator=await SignIn("99");
 using var staff=await SignIn("77");
+using var gm=await SignIn("78");
+using var developer=await SignIn("79");
 using var other=await SignIn("14");
 await DonationChecks.Run(visitor,config,db,Sql);
 await Expect(owner.PutAsJsonAsync("/api/account/donations/paypal-reminder",new { enabled=true,days=30 }),HttpStatusCode.BadRequest);
 var me=await Me(owner);
 Check(me.GetProperty("creatorId").GetGuid()==creator && me.GetProperty("publish").GetBoolean() &&
-    !(await Me(member)).GetProperty("publish").GetBoolean() && (await Me(moderator)).GetProperty("moderate").GetBoolean(),"Role separation");
+    !(await Me(member)).GetProperty("publish").GetBoolean() && (await Me(gm)).GetProperty("moderate").GetBoolean(),"Role separation");
 Check((await Page("?creator="+creator)).Items.All(i=>i.Creator=="Test11"),"Discord first-login attribution");
 var staffMe=await Me(staff);
-Check(staffMe.GetProperty("moderate").GetBoolean() && !staffMe.GetProperty("publish").GetBoolean(),
-    "Staff role alone must be able to moderate without becoming a publisher");
+Check(!staffMe.GetProperty("moderate").GetBoolean() && !staffMe.GetProperty("publish").GetBoolean(),
+    "Staff role alone must be read-only");
 await Sql("""
     INSERT INTO gc.external_identities(provider,subject,user_id,display_name)
         SELECT 'steam','76561198000000011',user_id,'Test11' FROM gc.external_identities
@@ -246,23 +251,23 @@ await Expect(visitor.DeleteAsync(path),HttpStatusCode.Unauthorized);
 await Expect(owner.DeleteAsync(path),HttpStatusCode.BadRequest);
 await Expect(owner.PostAsJsonAsync($"/api/catalog/{mission}/reviews",new { vote="up" }),HttpStatusCode.BadRequest);
 var token=await Csrf(owner);
-await Csrf(member);await Csrf(moderator);await Csrf(staff);await Csrf(other);
+await Csrf(member);await Csrf(moderator);await Csrf(staff);await Csrf(gm);await Csrf(developer);await Csrf(other);
 await DonationChecks.Reminders(visitor,owner,member,app.Services,db,fixture,Sql);
 config["Discord:MemberRoleId"]="22";
 await EventChecks.Run(visitor,owner,other,moderator,db,Sql,config);
 config["Discord:MemberRoleId"]=null;
 await ReviewChecks.Run(visitor,owner,member,mission,hidden,db,Sql,config["GameControl:ApiKey"]!);
 await Expect(other.PutAsJsonAsync(path+"/caption",new {caption="No"}),HttpStatusCode.NotFound);
-await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);
-await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption="Field report"}),HttpStatusCode.NoContent);
+await Expect(gm.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);
+await Expect(gm.PutAsJsonAsync(path+"/caption",new {caption="Field report"}),HttpStatusCode.NoContent);
 await bot.Reconcile(fixture.Message,parsed,default);
-Check((await Page("?search=Field%20report")).Items is [{Title:"Field report"}],"Staff's caption lost to a refresh");
+Check((await Page("?search=Field%20report")).Items is [{Title:"Field report"}],"GM caption lost to a refresh");
 await Expect(member.PostAsync("/api/media/connect/youtube",null),HttpStatusCode.Forbidden);
 await Expect(member.DeleteAsync(path),HttpStatusCode.NotFound);
 await Expect(other.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NotFound);
 await Expect(owner.DeleteAsync(path+"/mission"),HttpStatusCode.NoContent);
 Check((await Page("?mission="+mission)).Items.Count==0,"Tag not cleared");
-await Expect(staff.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NoContent);
+await Expect(gm.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.NoContent);
 Check((await Page("?mission="+mission)).Items.Count==2,"Moderator tag failed");
 fixture.Failed=true;
 await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
@@ -338,7 +343,7 @@ await sync.Poll(space,youtube,default);
 await bot.Clean(space,default);
 Check(fixture.Deletes.Count==3 && (await Page("?search=Old%20link")).Items.Count==0,"Deleted provider video or alert remains");
 var yt=(await Page("?creator="+creator)).Items.Single(p=>p.Provider=="youtube");
-await Expect(moderator.DeleteAsync("/api/media/"+yt.Id),HttpStatusCode.NoContent);
+await Expect(gm.DeleteAsync("/api/media/"+yt.Id),HttpStatusCode.NoContent);
 await sync.Poll(space,youtube,default);
 await sync.Alerts(space,default);
 Check((await Page("?post="+yt.Id)).Items.Count==0 && fixture.Posts==5,"Moderated video resurrected");
@@ -354,10 +359,11 @@ Console.WriteLine("PASS channel consent and selection, provider filters, live-to
 
 var role="/api/media/creators/"+creator+"/role";
 await Expect(other.DeleteAsync(role),HttpStatusCode.Forbidden);
-await Expect(staff.DeleteAsync(role),HttpStatusCode.NoContent);
+await Expect(staff.DeleteAsync(role),HttpStatusCode.Forbidden);
+await Expect(gm.DeleteAsync(role),HttpStatusCode.NoContent);
 Check(!(await Me(owner)).GetProperty("publish").GetBoolean(),"Revoke did not take effect");
 await Expect(owner.PutAsync(path+"/mission/"+mission,null),HttpStatusCode.Forbidden);
-await Expect(staff.DeleteAsync(path),HttpStatusCode.NoContent);
+await Expect(gm.DeleteAsync(path),HttpStatusCode.NoContent);
 Check((await Page("?creator="+creator)).Items.Count==0,"Message not hidden");
 await Expect(visitor.GetAsync(file),HttpStatusCode.NotFound);
 Check(await visitor.GetStringAsync("/media?post="+photo.Id)==home,"Removed photo preview leaked");
@@ -398,7 +404,7 @@ var historic=fresh with {Files=[fresh.Files[0] with {Id="981"}],Message="810"};
 await bot.Receive(historic,active,default);
 await bot.Receive(historic with {Message="812"},space,default);
 Check((await Page()).Items.Count==3,"An old or unpinned upload was imported");
-Console.WriteLine("PASS staff editing, game-profile permissions, preserved Discord access, channel handover, no backfill");
+Console.WriteLine("PASS GM editing, game-profile permissions, preserved Discord access, channel handover, no backfill");
 // Simulate a rolling restart. The previous process saved Discord events, but
 // neither the new socket nor Discord's membership REST endpoint is available.
 await Accounts.SignInDiscord(db,"88","Test88",default);
@@ -435,8 +441,35 @@ try
 finally { await Sql("GRANT SELECT ON gc.users TO gc_web"); }
 await Expect(siteAdmin.GetAsync(profile),HttpStatusCode.OK);
 Console.WriteLine("PASS cold OAuth, persisted role labels without REST, database recovery, stale role denial");
+foreach(var (client,mode) in new[]{(staff,"read"),(gm,"write"),(developer,"admin"),(siteAdmin,"admin")})
+{
+    Check((await client.GetStringAsync("/admin")).Contains($"data-access=\"{mode}\""),"Workspace mode "+mode);
+    Check((await client.GetStringAsync("/players")).Contains("data-write=\"true\"")==(mode!="read"),"Player directory mode");
+    await Expect(client.GetAsync("/fixture/backup"),mode=="admin"?HttpStatusCode.NoContent:HttpStatusCode.Forbidden);
+    await Expect(client.PostAsync("/fixture/launch",null),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
+    Check((await client.GetStringAsync("/api/navigation")).Contains("/admin"),"Missing staff navigation");
+    var day=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-86400;
+    foreach(var route in new[]{"players?days=7",$"players/timeline?from={day}&until={day+3600}",
+        "review/accounts","review/media","review/activity","issues?days=7"})
+        await Expect(client.GetAsync("/api/admin/workspace/"+route),HttpStatusCode.OK);
+    await Expect(client.GetAsync("/api/admin/game/player/records?identity=test"),HttpStatusCode.OK);
+    await Expect(client.GetAsync("/api/mission-editor/access"),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
+    await Expect(client.GetAsync("/api/admin/explorer?stream=session"),mode=="admin"?HttpStatusCode.OK:HttpStatusCode.Forbidden);
+    await Expect(client.PostAsJsonAsync("/api/admin/game/player/records?identity=test",new {kind="invalid",message="test"}),
+        mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.BadRequest);
+}
+await Expect(staff.PostAsJsonAsync("/api/admin/accounts/"+Guid.NewGuid()+"/moderation",new {action="remove",expectedStatus="active"}),HttpStatusCode.Forbidden);
+await Expect(staff.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action="remove"}),HttpStatusCode.Forbidden);
+await Expect(moderator.GetAsync("/api/admin/workspace/players?days=7"),HttpStatusCode.Forbidden);
+Console.WriteLine("PASS staff reads, GM writes, admin and developer tools, protected moderation");
 await AdministrationChecks.Run(visitor,member,siteAdmin,admin,db,fixture,access);
-var smoke=await AdministrationDiagnostics.Check(db,config,default);
+const string notePath="/api/admin/game/player/records?identity=midnight-one";
+var privateEntry=new {kind="note",message="Staff review fixture",adminOnly=true};
+await Expect(staff.PostAsJsonAsync(notePath,privateEntry),HttpStatusCode.Forbidden);
+await Expect(gm.PostAsJsonAsync(notePath,privateEntry),HttpStatusCode.NoContent);
+Check((await staff.GetStringAsync(notePath)).Contains("Staff review fixture"),"Staff cannot view a GM note");
+await Expect(other.GetAsync(notePath),HttpStatusCode.Forbidden);
+var smoke=await AdministrationDiagnostics.Check(db,config,default,roles:app.Services.GetRequiredService<AccountRoles>());
 Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
     !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic");
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");

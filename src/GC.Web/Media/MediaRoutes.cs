@@ -33,7 +33,7 @@ internal static class MediaRoutes
         var roles=await services.GetRequiredService<DiscordDeveloperAccess>().ReadRoles(identity.Subject,ct);
         var publish=space is not null && roles?.Contains(space.Role)==true;
         var moderator=roles is not null && roles.Overlaps(await services.GetRequiredService<AccountRoles>()
-            .MediaModeratorIds(!HttpMethods.IsGet(http.Request.Method),ct));
+            .ReportWriterIds(!HttpMethods.IsGet(http.Request.Method),ct));
         return new(user,identity.Subject,await store.Creator(identity.Subject,null,ct),identity.Name,publish,moderator);
     }
 

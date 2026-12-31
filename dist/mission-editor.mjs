@@ -198,7 +198,7 @@ export async function enableEditor(id){
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify(data)});
       if(response.status===204){location.reload();return;}
       if(response.status===409)error.textContent='This mission changed. Refresh the page before editing again.';
-      else error.textContent=(await response.json().catch(()=>null))?.error||'Could not save. Check your Discord Staff access and try again.';
+      else error.textContent=(await response.json().catch(()=>null))?.error||'Could not save. Check your editing permissions and try again.';
     }catch{error.textContent='Could not confirm the save. Check your connection and refresh the page.';}
     saving=save.disabled=cancel.disabled=form.inert=history.inert=false;
     error.scrollIntoView?.({block:'nearest'});

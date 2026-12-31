@@ -214,7 +214,7 @@ testBuilder.Services.AddSingleton(db);
 testBuilder.Services.AddMemoryCache();
 testBuilder.Configuration["Discord:GuildId"]="123456789012345678";
 testBuilder.Configuration["Discord:BotToken"]="fixture";
-var discordFixture=new Roles();
+var discordFixture=new Roles {MemberRole="444444444444444444"};
 testBuilder.Services.AddHttpClient("discord-roles").ConfigurePrimaryHttpMessageHandler(()=>discordFixture);
 testBuilder.Services.AddSingleton<DiscordRoleGateway>();
 testBuilder.Services.AddSingleton<AccountRoles>();
@@ -268,11 +268,11 @@ await using(var web=testBuilder.Build()){
     var staffEdit=new MissionEdits.Input(editState.Version,JsonSerializer.SerializeToElement(new {era="Modern"}),[],[],[]);
     if((await testHttp.PostAsJsonAsync(editorUrl,staffEdit)).StatusCode!=HttpStatusCode.NoContent ||
         (await testHttp.GetFromJsonAsync<MissionEdits.State>(editorUrl)).Fields.GetProperty("era").GetString()!="Modern")
-        throw new Exception("Staff edit failed");
-    discordFixture.MemberRole="444444444444444444";
+        throw new Exception("Admin edit failed");
+    discordFixture.MemberRole="222222222222222222";
     if((await testHttp.PostAsJsonAsync(editorUrl,staffEdit)).StatusCode!=HttpStatusCode.Forbidden)
-        throw new Exception("Revoked staff role allowed a save");
-    Console.WriteLine("Staff-only mission edits and role revocation passed.");
+        throw new Exception("Revoked Admin role allowed a save");
+    Console.WriteLine("Role-restricted mission edits and role revocation passed.");
     var queued=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(!queued.IsSuccessStatusCode)throw new Exception(await queued.Content.ReadAsStringAsync());
     var claim=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);

@@ -1,4 +1,4 @@
-import {el,button,link,select,actions,title,surface,stack,num,muted,note,time,seconds,empty,facts,metrics,query,table,admin,root,
+import {administrator,el,button,link,select,actions,title,surface,stack,num,muted,note,time,seconds,empty,facts,metrics,query,table,admin,root,
   missionUrl,playerUrl,recordUrl,playbackUrl,runUrl,updateAddress,get,dash} from './admin-ui.mjs';
 import {elapsed,eventSummary} from './session-events.mjs';
 import {timeline,bestPoint,flagged} from './admin-timeline.mjs';
@@ -147,7 +147,8 @@ export async function investigate(view,params,work,signal,navigate){
   }else{
     if(s.mission)related.append(link('Mission',missionUrl(s.mission)));
     const stream=s.source||'session';
-    related.append(link('Play record',recordUrl(s)),link('Source data','/admin/data?'+query({stream,id,server})));
+    related.append(link('Play record',recordUrl(s)));
+    if(administrator())related.append(link('Source data','/admin/data?'+query({stream,id,server})));
     if(s.recording)related.append(link('Replay',playbackUrl(s),'text-link','play'));
   }
   const context=el('div','breadcrumb',related,standalone?null:muted([s.map,time(s.start),seconds(duration)].filter(Boolean).join(' · ')));

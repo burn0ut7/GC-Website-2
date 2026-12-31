@@ -10,7 +10,7 @@ namespace GC.Web;
 internal static class AdministrationDiagnostics
 {
     internal static async Task<JsonElement> Check(NpgsqlDataSource db,IConfiguration config,CancellationToken ct,
-        DiscordRoleGateway? gateway=null)
+        DiscordRoleGateway? gateway=null,AccountRoles? roles=null)
     {
         var timer=Stopwatch.StartNew();
         var elapsed=new Dictionary<string,long>();
@@ -64,6 +64,20 @@ internal static class AdministrationDiagnostics
         };
         Mark("playerTimeline");
         var display=await RoleReconciliation.Catalog(db,guild,ct);
+        // Compare the tiers against one catalog without disclosing role or account IDs.
+        object? reportAccess=null;
+        if(roles!=null && display is {Length:>0})
+        {
+            var readers=await roles.ReportReaderIds(ct,display);
+            var writers=await roles.ReportWriterIds(false,ct,display);
+            var admins=await roles.AdministratorIds(false,ct,display);
+            reportAccess=new {
+                readOnly=display.Count(r=>readers.Contains(r.Id)&&!writers.Contains(r.Id)),
+                editors=display.Count(r=>writers.Contains(r.Id)&&!admins.Contains(r.Id)),
+                infrastructure=display.Count(r=>admins.Contains(r.Id)),
+                nested=admins.All(writers.Contains)&&writers.All(readers.Contains)
+            };
+        }
         await using var saved=db.CreateCommand("""
             SELECT count(*) FROM gc.discord_member_roles WHERE guild_id=$1 AND observed_at>now()-interval '1 day'
             """);
@@ -139,7 +153,7 @@ internal static class AdministrationDiagnostics
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerTimeline,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

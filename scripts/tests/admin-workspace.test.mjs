@@ -27,9 +27,10 @@ async function until(test){
   assert.fail('Workspace did not settle. '+document.getElementById('workspace')?.textContent.slice(0,300));
 }
 let version=0;
-async function boot(t,query='',intercept=()=>null){
+async function boot(t,query='',intercept=()=>null,mode='admin'){
   const {window:w}=new JSDOM(html,{url:'https://example.org/admin'+query});
   const d=w.document,calls=[];
+  d.querySelector('main.admin').dataset.access=mode;
   const $=selector=>d.querySelector(selector),all=selector=>[...d.querySelectorAll(selector)];
   w.scrollTo=()=>{};
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -445,4 +446,18 @@ test('a late chart response cannot replace the current section',async t=>{
   assert.equal(calls.find(c=>c.url.pathname===base+'players/timeline').options.signal.aborted,true);
   assert.equal($('.day-plot'),null);
   assert.ok($('#storageStatus'));
+});
+
+test('staff can inspect reports, account activity and media without edit or infrastructure controls',async t=>{
+  const {$,all,go,w}=await boot(t,'?view=players',()=>null,'read');
+  assert.ok($('table[aria-label=Players]'));
+  assert.equal($('#adminNav [data-view=tools]'),null);
+  assert.ok(!all('button').some(b=>b.textContent==='Add record'));
+  for(const view of ['accounts','media','activity','missions']){
+    await go(view);
+    assert.ok($('table'));
+    assert.equal($('#workspace a[href*="edit=1"],#workspace a[href*="add="]'),null);
+    assert.ok(!all('#workspace tbody button').some(b=>['Manage','Review'].includes(b.textContent)),view);
+  }
+  assert.equal(w.document.querySelector('#notice').textContent,'');
 });

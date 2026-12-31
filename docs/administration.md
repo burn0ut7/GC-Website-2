@@ -1,6 +1,10 @@
 # Administration
 
-Open [Administration](https://new.globalconflicts.net/admin) from Explore. Access requires the community Discord Admin or Developer role. Mission editing, map management, launch controls and diagnostics retain their own permission checks.
+Open [Administration](https://new.globalconflicts.net/admin) from Explore. Staff can read reports, session logs, player records including private notes, account status, media and activity. Arma GM, Developer and Admin can also edit missions and sessions, request mission changes, add player records and moderate accounts and media. Infrastructure tools, raw data and backup downloads retain the Admin or Developer requirement. Diagnostics and deployment retain their separate checks.
+
+## Inspect a day
+
+In **Players**, select a daily bar. The chart focuses on the group of sessions around the peak. It groups activity at or above one fifth of the peak with breaks of up to 45 minutes. Scroll over the chart to zoom, drag the strip below to move through the day, or select **Peak** to return. The expand icon restores the full day. Select a time to see the recorded count and mission. The curve icon switches to exact steps.
 
 ## Investigate a hitch
 
@@ -32,7 +36,7 @@ The filters use each player's latest reported platform during that period. Conso
 
 ## Moderate
 
-**Accounts** supports hiding public listings, resetting a name, ending current website sessions, blocking sign-in, removing an account from public use and restoring access. Removal retains the underlying records. Website access changes do not impose a game ban. Private notes are visible to administrators. Warnings are also visible to the affected player.
+**Accounts** supports hiding public listings, resetting a name, ending current website sessions, blocking sign-in, removing an account from public use and restoring access. Removal retains the underlying records. Website access changes do not impose a game ban. Private notes are visible to staff. Warnings are also visible to the affected player.
 
 **Media** can hide or restore posts, edit supported captions and change mission links. Hiding a Discord post affects the entire message on the website. Permanent removal also queues deletion of the original Discord message. Removing a linked external video leaves the source video on its channel. Review the number of attachments before confirming. Refresh if another moderator changes the record.
 

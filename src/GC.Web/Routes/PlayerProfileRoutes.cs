@@ -10,15 +10,20 @@ public static class PlayerProfileRoutes
 {
     public sealed record Entry(string Kind, string Message, bool AdminOnly);
 
-    public static void Map(WebApplication app, RouteGroupBuilder admin)
+    public static void Map(WebApplication app)
     {
         static IResult Page() => Results.File(Path.Combine(AppContext.BaseDirectory,
             "Pages","game-record.html"),"text/html");
         app.MapGet("/players", async (HttpContext http, IAuthorizationService access, NpgsqlDataSource db) =>
         {
             http.Response.Headers.CacheControl="no-store";
-            if ((await access.AuthorizeAsync(http.User,null,SiteNavigation.AdminPolicy)).Succeeded)
-                return Page();
+            if ((await access.AuthorizeAsync(http.User,null,ReportReadRequirement.Policy)).Succeeded)
+            {
+                var write=(await access.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded;
+                http.Response.Headers.CacheControl="private, no-store";
+                var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","game-record.html"),http.RequestAborted);
+                return Results.Content(write?page.Replace("<body ","<body data-write=\"true\" "):page,"text/html");
+            }
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user))
                 return Results.Unauthorized();
             var match=await SteamAccounts.Read(db,user,http.RequestAborted);
@@ -39,9 +44,15 @@ public static class PlayerProfileRoutes
                 return Results.Forbid();
             return await next(context);
         });
-        MapReads(admin, true);
+        var reports=app.MapGroup("/api/admin/game").RequireAuthorization(ReportReadRequirement.Policy).RequireRateLimiting("intake");
+        reports.AddEndpointFilter(async (context,next)=>{
+            context.HttpContext.Response.Headers.CacheControl="private, no-store";
+            if(context.HttpContext.RequestServices.GetService<NpgsqlDataSource>() is null)return Results.StatusCode(503);
+            return await next(context);
+        });
+        MapReads(reports, true);
         MapReads(own, false);
-        admin.MapPost("/player/records", Add);
+        reports.MapPost("/player/records", Add).RequireAuthorization(ReportWriteRequirement.Policy);
     }
 
     private static void MapReads(RouteGroupBuilder routes, bool admin)

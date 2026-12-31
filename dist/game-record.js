@@ -552,11 +552,11 @@ async function playerRecords(panel,identity){
     await loadProfileRows(list,['Date','Type','Record','Added by'],'records',async cursor=>get(endpoint+(cursor?'&before='+cursor:'')),(body,item)=>{
       const stamp=new Date(item.createdAt);
       const labels={warning:'Warning',ban:'Ban record',note:'Note'};
-      const tr=row(body,[stamp.toLocaleString(),item.adminOnly?'Admin-only note':labels[item.kind],item.message,item.author]);
+      const tr=row(body,[stamp.toLocaleString(),item.adminOnly?'Staff-only note':labels[item.kind],item.message,item.author]);
       tr.cells[0].dataset.sort=stamp.getTime();
     },'No records.');
   }
-  if(!ownProfile){
+  if(!ownProfile&&document.body.dataset.write==='true'){
     const editor=el('details');editor.className='record-editor';
     editor.append(el('summary','Add record'));panel.prepend(editor);
     const form=el('form');
@@ -566,10 +566,10 @@ async function playerRecords(panel,identity){
     const message=el('textarea');message.required=true;message.maxLength=2000;message.rows=3;
     const messageLabel=el('label','Details');messageLabel.append(message);
     const privacy=el('label'),check=el('input');check.type='checkbox';
-    privacy.append(check,' Admin-only note');privacy.hidden=true;
+    privacy.append(check,' Staff-only note');privacy.hidden=true;
     const visibility=el('small','Visible to the player.');
     function update(){privacy.hidden=kind.value!=='note';if(privacy.hidden)check.checked=false;
-      visibility.textContent=check.checked?'Visible to developers only.':kind.value==='ban'?'Visible to the player. Records a ban without changing access.':'Visible to the player.';}
+      visibility.textContent=check.checked?'Visible to staff only.':kind.value==='ban'?'Visible to the player. Records a ban without changing access.':'Visible to the player.';}
     kind.onchange=check.onchange=update;
     const submit=el('button','Add record'),error=el('p');error.setAttribute('role','alert');
     form.append(kindLabel,kind,messageLabel,privacy,visibility,submit,error);editor.append(form);

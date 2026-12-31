@@ -87,13 +87,13 @@ internal static class MissionHistoryChecks
         using var fake=new Roles();
         var roles=new AccountRoles(config,fake,services.GetRequiredService<DiscordRoleGateway>());
         var access=new DiscordDeveloperAccess(config,fake);
-        async Task<bool> Allowed()=>await access.HasAnyRole("111111111111111111",await roles.MissionEditorIds(true,default),default,true);
-        if(!await Allowed())throw new Exception("Staff access denied");
+        async Task<bool> Allowed()=>await access.HasAnyRole("111111111111111111",await roles.ReportWriterIds(true,default),default,true);
+        if(await Allowed())throw new Exception("Staff received write access");
         config["Discord:StaffRoleId"]="333333333333333333";
         if(await Allowed())throw new Exception("Staff role pin ignored");
         config["Discord:StaffRoleId"]=null;
         fake.MemberRole="444444444444444444";
-        if(await Allowed())throw new Exception("Admin without Staff can edit");
+        if(!await Allowed())throw new Exception("Admin edit access denied");
         var editor=Guid.NewGuid();
         var state=await MissionEdits.Read(db,id,default);
         var edit=new MissionEdits.Input(state.Version,JsonSerializer.SerializeToElement(new {
