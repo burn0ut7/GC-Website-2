@@ -9,6 +9,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
     ILogger<DiscordRoleGateway> logger) : BackgroundService
 {
     internal SocketGuild? PollGuild { get; private set; }
+    internal bool ReviewsRegistered { get; private set; }
     private DiscordSocketClient? liveClient;
     internal async Task<string?> ProfileAvatar(ulong id,CancellationToken ct)
     {
@@ -96,6 +97,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             }
         }
         var polls = new DiscordPolls(db, client, guildId, logger, stoppingToken);
+        new DiscordReviews(db, services.GetRequiredService<MediaStore>(), guildId, logger, stoppingToken).Listen(client);
         services.GetRequiredService<MediaCommands>().Listen(client,stoppingToken);
         var adminChat=services.GetRequiredService<AdminGameChat>();
         client.MessageReceived += message => adminChat.Receive(message,db,stoppingToken);
@@ -147,12 +149,13 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                             try
                             {
                                 await DiscordPlayers.Register(gc);
+                                ReviewsRegistered=true;
                                 nextRegistration=DateTime.MaxValue;
                             }
                             catch (Exception e)
                             {
                                 nextRegistration=DateTime.UtcNow.AddMinutes(2);
-                                logger.LogWarning("Discord players registration failed ({Cause})",e.GetType().Name);
+                                logger.LogWarning("Discord command registration failed ({Cause})",e.GetType().Name);
                             }
                         }
                         if (chat.ContentEnabled && PollGuild is {Id:GameChat.Guild,HasAllMembers:false} guild &&

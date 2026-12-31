@@ -63,17 +63,6 @@
 .provider-mark:has(img)::after{content:"";width:28px;height:28px;background:var(--provider-color);mask:var(--provider-logo) center/contain no-repeat}
 .provider-mark img{position:absolute;opacity:0}
 
-#donationPrivacyFields legend{font-size:15px;font-weight:600;margin-bottom:10px}
-.privacy-options{display:inline-flex;max-width:100%;border:1px solid var(--line);border-radius:5px}
-.privacy-options label{position:relative;display:flex;margin:0;cursor:pointer}
-.privacy-options label+label{border-left:1px solid var(--line)}
-.privacy-options input[type=radio]{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
-.privacy-options span{display:grid;place-items:center;min-height:42px;padding:6px clamp(7px,2vw,16px);text-align:center}
-.privacy-options input:checked+span{background:var(--accent);color:var(--button);font-weight:600}
-.privacy-options input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px;z-index:1}
-.privacy-options label:first-child span{border-radius:4px 0 0 4px}
-.privacy-options label:last-child span{border-radius:0 4px 4px 0}
-@media(forced-colors:active){.privacy-options input:checked+span{outline:2px solid Highlight;outline-offset:-4px}}
 
 
 #storageLocations {display:grid;grid-template-columns:minmax(8rem,auto) minmax(0,1fr);gap:.5rem 1rem}

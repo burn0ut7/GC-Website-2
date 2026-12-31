@@ -76,7 +76,7 @@ public static class DonationSync
             if (cursor is not null && (!cursors.Add(cursor) || cursors.Count > 100)) throw new InvalidDataException("Invalid pagination.");
         } while (cursor is not null);
         var summary = await totals.Read(campaign, token);
-        await Save(db, campaign, members.Values, token, summary.EarningsCents);
+        await Save(db, campaign, members.Values, token, summary.EarningsCents, summary.CheckedAt);
     }
 
     public static long? PublicEarnings(JsonElement root, string campaign)
@@ -92,7 +92,8 @@ public static class DonationSync
         return cents;
     }
 
-    public static async Task Save(NpgsqlDataSource db, string campaign, IEnumerable<Member> members, CancellationToken token, long? publicEarningsCents = null)
+    public static async Task Save(NpgsqlDataSource db, string campaign, IEnumerable<Member> members, CancellationToken token,
+        long? publicEarningsCents = null, DateTimeOffset? publicEstimateAt = null)
     {
         await using var connection = await db.OpenConnectionAsync(token);
         await using var tx = await connection.BeginTransactionAsync(token);
@@ -108,8 +109,15 @@ public static class DonationSync
             insert.Parameters.AddWithValue(NpgsqlDbType.TimestampTz, (object?)member.SupportingSince ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(token);
         }
-        await using var sync = new NpgsqlCommand("INSERT INTO gc.patreon_campaign_sync(campaign_id,checked_at,currency,public_earnings_cents) VALUES($1,now(),'USD',$2) ON CONFLICT(campaign_id) DO UPDATE SET checked_at=excluded.checked_at,currency=excluded.currency,public_earnings_cents=excluded.public_earnings_cents", connection, tx);
-        sync.Parameters.AddWithValue(campaign); sync.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)publicEarningsCents ?? DBNull.Value); await sync.ExecuteNonQueryAsync(token);
+        await using var sync = new NpgsqlCommand("""
+            INSERT INTO gc.patreon_campaign_sync(campaign_id,checked_at,currency,public_earnings_cents,public_estimate_at)
+            VALUES($1,now(),'USD',$2,$3) ON CONFLICT(campaign_id) DO UPDATE SET checked_at=excluded.checked_at,
+                currency=excluded.currency,public_earnings_cents=excluded.public_earnings_cents,public_estimate_at=excluded.public_estimate_at
+            """, connection, tx);
+        sync.Parameters.AddWithValue(campaign);
+        sync.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)publicEarningsCents ?? DBNull.Value);
+        sync.Parameters.AddWithValue(NpgsqlDbType.TimestampTz, (object?)publicEstimateAt?.ToUniversalTime() ?? DBNull.Value);
+        await sync.ExecuteNonQueryAsync(token);
         await tx.CommitAsync(token);
     }
 }
@@ -122,6 +130,8 @@ public sealed class DonationRefresh(IServiceProvider services, IConfiguration co
         {
             try
             {
+                // Keep the public goal available independently of private membership sync.
+                await totals.Read(config["Patreon:CampaignId"], stoppingToken);
                 if (DonationSync.Enabled(config))
                 {
                     using var scope = services.CreateScope();

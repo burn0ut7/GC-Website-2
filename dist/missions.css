@@ -382,6 +382,30 @@
 }
 
 #missionMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.mission-overview, #missionReviews, .review-choices {display:flex;align-items:center}
+.mission-overview {gap:8px 18px;flex-wrap:wrap;min-height:38px}
+.mission-overview #missionMeta {margin:0}
+#missionEditor.editing #missionReviews {display:none}
+#missionReviews {gap:6px 10px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+#missionReviews .review-choices {border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#missionReviews button {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  color:var(--ink);font:inherit;font-weight:550;line-height:1;
+  background:none;border:0;border-radius:5px;padding:0 10px;min-height:36px;
+}
+#missionReviews [data-vote] {min-width:60px;font-variant-numeric:tabular-nums}
+#missionReviews [data-vote] + [data-vote] {border-left:1px solid var(--line);border-radius:0 5px 5px 0}
+#missionReviews svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+#missionReviews button:disabled {opacity:1;cursor:default;color:var(--muted)}
+#missionReviews button:enabled:hover {background:var(--line)}
+#missionReviews [aria-pressed=true] {color:var(--accent)}
+#missionReviews [aria-pressed=true] svg {fill:currentColor}
+#missionReviews .review-confirm {background:var(--accent);color:var(--bg)}
+#missionReviews .review-confirm:enabled:hover {background:var(--ink)}
+#missionReviews .review-status:empty {display:none}
+#missionReviews .review-link, #missionReviews .review-retry {color:var(--accent)}
+#missionReviews .review-link:hover {text-decoration:underline}
+@media(pointer:coarse) {#missionReviews button {min-height:44px}}
 #missionMeta>span:empty,#editMessage:empty{display:none}
 #missionMeta:not(:has(.inline-field))>span:not(:empty)~span:not(:empty)::before{content:'·';margin-right:14px}
 .editable-value:hover{cursor:text;text-decoration:underline dotted var(--accent);text-underline-offset:5px}

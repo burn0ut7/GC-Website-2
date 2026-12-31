@@ -87,6 +87,7 @@ public sealed class MissionAarPosts(NpgsqlDataSource db, IHttpClientFactory clie
             }
             message = Field(await Send(client, $"channels/{thread}/messages", new {
                 embeds=new[] { new { description, color=0xf59e0b } },
+                components=DiscordReviews.Buttons(mission),
                 allowed_mentions=new { parse=Array.Empty<string>() },
                 nonce=Convert.ToBase64String(request.ToByteArray()), enforce_nonce=true
             }, ct), "id") ?? throw new InvalidDataException("Discord did not return a message ID.");

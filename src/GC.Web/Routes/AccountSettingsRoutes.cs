@@ -34,8 +34,7 @@ public static class AccountSettingsRoutes
                     : null;
             var db=context.RequestServices.GetRequiredService<NpgsqlDataSource>();
             var settings=await AccountPreferences.Read(db,id,context.RequestAborted);
-            var donationPrivacy=await DonationRoutes.ReadPrivacy(db,id,context.RequestAborted);
-            return Results.Ok(new {id,discordId,name,avatarUrl,settings,donationPrivacy});
+            return Results.Ok(new {id,discordId,name,avatarUrl,settings});
         });
         routes.MapGet("", async Task<IResult> (HttpContext context) => Results.Ok(
             await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), context.RequestAborted)));

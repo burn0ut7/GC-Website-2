@@ -481,6 +481,7 @@ async function start() {
         $('missionMap').textContent=mapName(mission.metadata,names)||'';
       }).catch(()=>{});
     $('detail').hidden=false;
+    void import('./mission-reviews.mjs').then(({mountReviews})=>mountReviews($('missionReviews'),missionId));
     void import('./media-gallery.mjs').then(({preview})=>preview($('missionMedia'),{mission:missionId}));
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;

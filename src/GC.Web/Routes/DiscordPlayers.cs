@@ -16,6 +16,8 @@ internal static class DiscordPlayers
         var commands = await guild.GetApplicationCommandsAsync();
         if (!commands.Any(c => c.Type == ApplicationCommandType.Slash && c.Name == Name && c.Description == Description))
             await guild.CreateApplicationCommandAsync(new SlashCommandBuilder().WithName(Name).WithDescription(Description).Build());
+        if (!commands.Any(c => c.Type == ApplicationCommandType.Slash && c.Name == DiscordReviews.Name && c.Description == DiscordReviews.Description))
+            await guild.CreateApplicationCommandAsync(DiscordReviews.Command());
     }
 
     internal static async Task Reply(SocketSlashCommand command, NpgsqlDataSource db, Guid? session,

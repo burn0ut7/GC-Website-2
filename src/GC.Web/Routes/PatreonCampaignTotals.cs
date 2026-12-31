@@ -11,6 +11,19 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
     private string? cachedCampaign;
     private Totals cached = new(null, null, null);
     private DateTimeOffset retryAt;
+    private sealed record Publication(string Campaign, Totals Totals);
+    private volatile Publication? publication;
+
+    // Public page requests never wait on Patreon, GitHub, or a queued refresh.
+    public Totals? Current(string? campaign)
+        => publication is { } entry && entry.Campaign == campaign ? At(entry.Totals, DateTimeOffset.UtcNow) : null;
+
+    internal static Totals At(Totals value, DateTimeOffset now)
+    {
+        if (value.CheckedAt is not { } time) return value;
+        if (time > now || time < now.AddHours(-24)) return new(null, null, null, Lookup: "estimate_expired");
+        return time < now.AddHours(-6) ? value with { Stale = true } : value;
+    }
 
     private sealed record Estimate(string Campaign, string Currency, long? EarningsCents, DateTimeOffset CheckedAt);
 
@@ -42,7 +55,7 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
                 cached = new(null, null, null);
                 retryAt = default;
             }
-            if (now < retryAt) return cached;
+            if (now < retryAt) return At(cached, now);
             using var client = clients.CreateClient("patreon");
             using var response = await client.GetAsync($"https://www.patreon.com/api/campaigns/{campaign}?fields%5Bcampaign%5D=pledge_sum,pledge_sum_currency,earnings_visibility,paid_member_count", ct);
             if ((int)response.StatusCode == 403 && campaign == "5074062")
@@ -72,7 +85,11 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
                 HttpRequestException h => h.HttpRequestError.ToString(), OperationCanceledException => "timeout", _ => "invalid_response" };
             cached = cached.CheckedAt > DateTimeOffset.UtcNow.AddHours(-1) ? cached with { Stale = true, Lookup = reason } : new(null, null, null, Lookup: reason);
         }
-        finally { gate.Release(); }
+        finally
+        {
+            if (!ct.IsCancellationRequested) publication = new(campaign!, cached);
+            gate.Release();
+        }
         return cached;
     }
 }

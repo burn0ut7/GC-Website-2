@@ -9,26 +9,51 @@ namespace GC.Web;
 public static class DonationRoutes
 {
     public sealed record Privacy(bool Anonymous = false, bool ShowAmount = false);
-    public sealed record Donor(string Name, string? AvatarUrl, decimal? MonthlyCents, DateTimeOffset? SupportingSince);
     public sealed record Cost(string Name, decimal MonthlyCents, bool Estimated);
-    public sealed record Snapshot(string Status, DateTimeOffset? CheckedAt, decimal? MonthlyCents, int SupporterCount,
-        int AnonymousCount, decimal? AnonymousMonthlyCents, IReadOnlyList<Donor> Donors, long? PublicEarningsCents = null);
+    internal sealed record Funding(int? SupporterCount);
+    internal sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, Funding Funding, PatreonCampaignTotals.Totals Campaign)
+    {
+        public string PatreonUrl => DonationRoutes.PatreonUrl;
+        public string PayPalUrl => DonationRoutes.PayPalUrl;
+    }
+    internal const string PatreonUrl = "https://www.patreon.com/c/globalconflicts/";
+    internal const string PayPalUrl = "https://paypal.me/GlobalConflictsArmA";
 
-    private sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, string PatreonUrl, Snapshot Funding, PatreonCampaignTotals.Totals Campaign);
     private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
     {
         var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 9519, false), new("Cloudflare", 200, false)];
-        if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
-            return null;
-        var publicTotals = await http.RequestServices.GetRequiredService<PatreonCampaignTotals>().Read(config["Patreon:CampaignId"], http.RequestAborted);
-        var db = http.RequestServices.GetService<NpgsqlDataSource>();
-        var snapshot = new Snapshot("not_configured", null, null, 0, 0, null, []);
-        if (db is not null && DonationSync.Enabled(config))
+        if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0 ||
+            c.MonthlyCents != decimal.Truncate(c.MonthlyCents)) || costs.Sum(c => c.MonthlyCents) <= 0) return null;
+
+        var campaign = config["Patreon:CampaignId"];
+        var totals = http.RequestServices.GetRequiredService<PatreonCampaignTotals>().Current(campaign);
+        int? count = null;
+        if (DonationSync.Enabled(config) && http.RequestServices.GetService<NpgsqlDataSource>() is { } db)
         {
-            try { snapshot = await Read(db, config["Patreon:CampaignId"]!, http.RequestAborted); }
-            catch (NpgsqlException) { snapshot = new("unavailable", null, null, 0, 0, null, []); }
+            try
+            {
+                // Count the last complete snapshot. No identities, pledge amounts or preferences enter this projection.
+                await using var query = db.CreateCommand("""
+                    SELECT CASE WHEN checked_at >= now() - interval '1 hour' THEN
+                        (SELECT count(*)::int FROM gc.patreon_campaign_members WHERE campaign_id=$1) END,
+                        public_earnings_cents,public_estimate_at
+                    FROM gc.patreon_campaign_sync WHERE campaign_id=$1 AND currency='USD'
+                    """);
+                query.Parameters.AddWithValue(campaign!);
+                await using var row = await query.ExecuteReaderAsync(http.RequestAborted);
+                if (await row.ReadAsync(http.RequestAborted))
+                {
+                    if (!row.IsDBNull(0)) count = row.GetInt32(0);
+                    // Only use persisted data on cold start. An explicit hidden estimate always wins.
+                    if (totals is null && !row.IsDBNull(1) && !row.IsDBNull(2))
+                        totals = PatreonCampaignTotals.At(new(row.GetInt64(1), null, row.GetFieldValue<DateTimeOffset>(2)), DateTimeOffset.UtcNow);
+                }
+            }
+            catch (NpgsqlException) { /* Costs and any current public estimate remain available. */ }
         }
-        return new("USD", costs.Sum(c => c.MonthlyCents), costs, "https://www.patreon.com/c/globalconflicts/", snapshot with { PublicEarningsCents = publicTotals.EarningsCents }, publicTotals);
+        totals ??= new(null, null, null);
+        return new("USD", costs.Sum(c => c.MonthlyCents), costs,
+            new(count ?? (totals.Stale ? null : totals.PaidMembers)), totals);
     }
 
     public static void Map(WebApplication app)
@@ -44,9 +69,8 @@ public static class DonationRoutes
             http.Response.Headers.CacheControl = "no-store";
             var data = await PageData(http, app.Configuration);
             var template = await File.ReadAllTextAsync(Path.Combine(app.Environment.WebRootPath, "donations.html"), http.RequestAborted);
-            // The default JSON encoder escapes HTML delimiters inside supporter names.
-            var json = JsonSerializer.Serialize(data, JsonSerializerOptions.Web);
-            return Results.Content(template.Replace("<!--donation-snapshot-->", $"<script type=\"application/json\" id=\"donationSnapshot\">{json}</script>"), "text/html; charset=utf-8");
+            return Results.Content(template.Replace("<!--donation-summary-->", DonationSummary.Render(data))
+                .Replace("<!--patreon-url-->", PatreonUrl).Replace("<!--paypal-url-->", PayPalUrl), "text/html; charset=utf-8");
         });
         var group = app.MapGroup("/api/account/donations").RequireAuthorization();
         group.AddEndpointFilter(async (context, next) =>
@@ -99,54 +123,5 @@ public static class DonationRoutes
         command.Parameters.AddWithValue(user); command.Parameters.AddWithValue(privacy.Anonymous);
         command.Parameters.AddWithValue(!privacy.Anonymous && privacy.ShowAmount);
         await command.ExecuteNonQueryAsync(token);
-    }
-    public static async Task<Snapshot> Read(NpgsqlDataSource db, string campaign, CancellationToken token)
-    {
-        // A single statement reads one consistent snapshot, including current privacy settings.
-        await using var command = db.CreateCommand("""
-            SELECT s.checked_at,m.subject,m.monthly_cents,m.supporting_since,
-                CASE WHEN u.moderation_state='active' THEN p.display_name END,d.subject,d.avatar_hash,
-                COALESCE(v.anonymous,false),COALESCE(v.show_amount,false),s.public_earnings_cents
-            FROM gc.patreon_campaign_sync s
-            LEFT JOIN gc.patreon_campaign_members m ON m.campaign_id=s.campaign_id
-            LEFT JOIN gc.external_identities e ON e.provider='patreon' AND e.subject=m.subject
-            LEFT JOIN gc.external_identities d ON d.provider='discord' AND d.user_id=e.user_id
-            LEFT JOIN gc.users u ON u.id=e.user_id
-            LEFT JOIN gc.account_preferences p ON p.user_id=e.user_id
-            LEFT JOIN gc.donation_preferences v ON v.user_id=e.user_id
-            WHERE s.campaign_id=$1
-            """);
-        command.Parameters.AddWithValue(campaign);
-        await using var reader = await command.ExecuteReaderAsync(token);
-        DateTimeOffset? checkedAt = null;
-        long? earnings = null;
-        decimal total = 0;
-        var complete = true;
-        var count = 0;
-        var anonymous = 0;
-        decimal? anonymousTotal = 0;
-        var donors = new List<Donor>();
-        while (await reader.ReadAsync(token))
-        {
-            checkedAt = reader.GetFieldValue<DateTimeOffset>(0);
-            earnings = reader.IsDBNull(9) ? null : reader.GetInt64(9);
-            if (reader.IsDBNull(1)) continue;
-            count++;
-            decimal? amount = reader.IsDBNull(2) ? null : reader.GetDecimal(2);
-            if (amount.HasValue) total += amount.Value; else complete = false;
-            if (reader.IsDBNull(4) || reader.GetBoolean(7))
-            {
-                anonymous++;
-                anonymousTotal += amount;
-                continue;
-            }
-            string? avatar = reader.IsDBNull(6) ? null : $"https://cdn.discordapp.com/avatars/{reader.GetString(5)}/{reader.GetString(6)}.png?size=96";
-            donors.Add(new(reader.GetString(4), avatar, reader.GetBoolean(8) ? amount : null,
-                reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
-        }
-        if (checkedAt is null) return new("awaiting_sync", null, null, 0, 0, null, []);
-        var status = checkedAt < DateTimeOffset.UtcNow.AddHours(-1) ? "stale" : complete ? "ready" : "incomplete";
-        return new(status, checkedAt, complete ? total : null, count, anonymous, anonymous > 1 ? anonymousTotal : null,
-            donors.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray(), earnings);
     }
 }

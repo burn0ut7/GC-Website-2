@@ -153,7 +153,26 @@
     <header class="mission-heading">
       <div class="mission-identity">
         <h1><span id="missionName"></span> <span id="missionAuthor"></span></h1>
-        <p id="missionMeta" class="muted"><span id="missionType"></span><span id="missionMap"></span><span id="missionCapacity"></span><span id="missionAvailability"></span></p>
+        <div class="mission-overview">
+          <p id="missionMeta" class="muted"><span id="missionType"></span><span id="missionMap"></span><span id="missionCapacity"></span><span id="missionAvailability"></span></p>
+          <div id="missionReviews" role="group" aria-label="Mission reviews" hidden>
+            <div class="review-choices" hidden>
+              <button type="button" data-vote="up" aria-label="Thumbs up">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 21H3V10h4m0 11V10l4-5 1-3a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2l-2 8a2.5 2.5 0 0 1-2.5 2z"/></svg>
+                <span></span>
+              </button>
+              <button type="button" data-vote="down" aria-label="Thumbs down">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3H3v11h4m0-11v11l4 5 1 3a3 3 0 0 0 3-3l-1-4h5a2 2 0 0 0 2-2l-2-8A2.5 2.5 0 0 0 16.5 3z"/></svg>
+                <span></span>
+              </button>
+            </div>
+            <span class="review-status" role="status"></span>
+            <a class="review-link" hidden></a>
+            <button type="button" class="review-confirm" hidden>Confirm</button>
+            <button type="button" class="review-cancel" hidden>Cancel</button>
+            <button type="button" class="review-retry" hidden>Retry</button>
+          </div>
+        </div>
       </div>
       <div class="mission-actions">
         <button type="button" id="editMission" hidden>Edit mission</button>

@@ -127,6 +127,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddConcurrencyLimiter("admin-workspace", limiter => { limiter.PermitLimit = 5; limiter.QueueLimit = 4; });
     options.AddConcurrencyLimiter("game-admin", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("game-admin-changes", limiter => { limiter.PermitLimit = 8; limiter.QueueLimit = 0; });
+    options.AddConcurrencyLimiter("game-reviews", limiter => { limiter.PermitLimit = 8; limiter.QueueLimit = 128; });
 });
 
 builder.Services.AddHttpLogging(options =>

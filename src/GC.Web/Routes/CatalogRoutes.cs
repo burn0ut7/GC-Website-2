@@ -51,6 +51,7 @@ public static class CatalogRoutes
             return inventory.Report();
         });
         WebMissionLaunch.Map(app);
+        MissionReviewRoutes.Map(app);
         MissionEditor.Map(app);
         MapRead(app.MapGroup("/api/catalog"));
         var admin = app.MapGroup("/api/admin/catalog").RequireAuthorization(SiteNavigation.AdminPolicy);

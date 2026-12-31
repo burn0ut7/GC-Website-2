@@ -9,7 +9,8 @@ namespace GC.Web;
 // issuing an administrator cookie or exporting subjects, log lines or record IDs.
 internal static class AdministrationDiagnostics
 {
-    internal static async Task<JsonElement> Check(NpgsqlDataSource db,IConfiguration config,CancellationToken ct)
+    internal static async Task<JsonElement> Check(NpgsqlDataSource db,IConfiguration config,CancellationToken ct,
+        DiscordRoleGateway? gateway=null)
     {
         var timer=Stopwatch.StartNew();
         var elapsed=new Dictionary<string,long>();
@@ -94,6 +95,7 @@ internal static class AdministrationDiagnostics
         var verified=archive && add && packs>0 && (runs.Length==0 || inspected && log);
         return JsonSerializer.SerializeToElement(new {
             verified,archive,add,packs,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),
                 parsed=Count("parsed"),invalidTime=Count("invalidTime"),processSamples,cpuSamples,hourSessions},

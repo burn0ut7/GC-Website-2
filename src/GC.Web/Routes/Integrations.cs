@@ -89,6 +89,7 @@ public static class Integrations
             return account is null?Results.NotFound(new {error="identity_not_linked"}):Results.Ok(account);
         }).RequireRateLimiting("intake");
         GameAdminAccess.Map(app, AuthorizeGameControl);
+        MissionReviewRoutes.MapGame(app, AuthorizeGameControl);
         app.MapPost("/api/v1/players/{identity:guid}/first-visit", async (HttpContext http, Guid identity,
             FirstVisitRequest request, CancellationToken ct) =>
         {
