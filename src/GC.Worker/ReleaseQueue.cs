@@ -80,7 +80,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var known=await previous.ExecuteScalarAsync(token) as string;
             var baseline=known??await source.Git(token,"rev-list","--first-parent","-1","--before="+live.Created.ToString("O"),sha);
             var same=known!=null && !await ReleasePackage.Changed(source,mod,known,sha,token);
-            var notes=same?"":baseline==sha?$"GC {mod.Key} update":await source.Notes(mod,baseline,sha,token);
+            var notes=same?"":await source.Notes(mod,baseline,sha,token);
             await using var save=db.CreateCommand("""
                 UPDATE gc.workshop_releases SET state=$2,revision=$3,baseline=nullif($4,''),estimated=$5,
                     version=$6,notes=$7,detail=$8,updated_at=now() WHERE id=$1 AND state='comparing'

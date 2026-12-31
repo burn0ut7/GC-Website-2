@@ -10,6 +10,8 @@ internal static class ReleasePackage
 {
     static readonly string[] LobbyInputs=["addon.gproj","thumbnail.png","Configs","Language","Prefabs","scripts/Game","scripts/GameCode","Sounds","UI","worlds"];
     static bool IncludeRoot(string name)=>!name.StartsWith('.') && name is not ("README.md" or "Broken" or "external" or "AGENTS.md");
+    internal static string[] LogPaths(WorkshopMod mod)=>mod.Key=="Lobby"?LobbyInputs:
+        [":(exclude,top).*",":(exclude,top)README.md",":(exclude,top)Broken",":(exclude,top)external",":(exclude,top)AGENTS.md"];
 
     internal static async Task<bool> Changed(ReleaseSource source,WorkshopMod mod,string baseline,string sha,CancellationToken ct)
     {

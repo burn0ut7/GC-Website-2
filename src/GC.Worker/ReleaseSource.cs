@@ -64,7 +64,7 @@ internal sealed class ReleaseSource(string directory)
             throw new InvalidDataException("The addon GUID does not match the registered Workshop item.");
     }
 
-    record Mission(string Path,string World,string Title,string Author,string Players)
+    record Mission(string Path,string World,string Title,string Author,string Players,string Content)
     {
         public string Display => Title+(Players.Length>0?$" ({Players} players)":"")+(Author.Length>0?$" by {Author}":"");
     }
@@ -74,6 +74,8 @@ internal sealed class ReleaseSource(string directory)
         var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".zip");
         try
         {
+            if((await Git(ct,"ls-tree","--name-only",sha,"--","Missions")).Length==0)
+                return new(StringComparer.OrdinalIgnoreCase);
             await Git(ct,"archive","--format=zip","--output="+temp,sha,"--","Missions");
             using var zip=ZipFile.OpenRead(temp);
             var result=new Dictionary<string,Mission>(StringComparer.OrdinalIgnoreCase);
@@ -93,7 +95,8 @@ internal sealed class ReleaseSource(string directory)
                     if(guid.Success)id=guid.Groups[1].Value;
                 }
                 result.Add(id,new(entry.FullName,world,title.Length>0?title:Path.GetFileNameWithoutExtension(entry.FullName),
-                    Field("m_sAuthor"),Regex.Match(body,@"(?m)^\s*m_iPlayerCount\s+(\d+)").Groups[1].Value));
+                    Field("m_sAuthor"),Regex.Match(body,@"(?m)^\s*m_iPlayerCount\s+(\d+)").Groups[1].Value,
+                    Regex.Replace(body.ReplaceLineEndings("\n"),@"(?m)^[ \t]*m_aRuntimeAddonIds\s*\{[^{}]*\}[ \t]*\n?","")));
             }
             return result;
         }
@@ -102,31 +105,78 @@ internal sealed class ReleaseSource(string directory)
 
     public async Task<string> Notes(WorkshopMod mod,string before,string sha,CancellationToken ct)
     {
-        var lines=new List<string>();
-        if(mod.Key=="Missions" && before.Length>0)
+        var url=$"https://github.com/{mod.Repository}/";
+        if(before.Length==0 || before==sha)
+            return $"GC {mod.Key} update\n\nSource: {url}commit/{sha}";
+        var link=$"Full changes: {url}compare/{before}...{sha}";
+        if(mod.Key=="Missions")
         {
             var old=await Headers(before,ct);
             var now=await Headers(sha,ct);
             var changes=(await Git(ct,"diff","--name-only","--no-renames","-z",before,sha)).Split('\0',StringSplitOptions.RemoveEmptyEntries);
-            bool Changed(Mission m)=>changes.Any(path=>path.Equals(m.Path,StringComparison.OrdinalIgnoreCase)
-                ||path.StartsWith("Scripts/Game/"+Path.ChangeExtension(m.Path["Missions/".Length..],null)+"/",StringComparison.OrdinalIgnoreCase)
+            bool RelatedChange(Mission m)=>changes.Any(path=>path.StartsWith("Scripts/Game/"+Path.ChangeExtension(m.Path["Missions/".Length..],null)+"/",StringComparison.OrdinalIgnoreCase)
                 ||path.Equals(m.Path+".meta",StringComparison.OrdinalIgnoreCase)
                 ||path.Equals(m.World,StringComparison.OrdinalIgnoreCase)
+                ||path.Equals(m.World+".meta",StringComparison.OrdinalIgnoreCase)
+                ||path.StartsWith(Path.ChangeExtension(m.World,null)+"/",StringComparison.OrdinalIgnoreCase)
                 ||path.StartsWith(Path.ChangeExtension(m.World,null)+"_Layers/",StringComparison.OrdinalIgnoreCase)
                 ||path.StartsWith(m.World+"_Layers/",StringComparison.OrdinalIgnoreCase));
-            foreach(var (id,m) in now.Where(x=>!old.ContainsKey(x.Key)))lines.Add("Added: "+m.Display);
-            foreach(var (id,m) in old.Where(x=>!now.ContainsKey(x.Key)))lines.Add("Removed: "+m.Title);
+            var added=new List<string>();
+            var updated=new List<string>();
+            var removed=new List<string>();
+            var dependencies=0;
             foreach(var (id,m) in now)
-                if(old.TryGetValue(id,out var prior) && (m!=prior||Changed(m)))
-                    lines.Add("Updated: "+(prior.Title==m.Title?"":prior.Title+" → ")+m.Title);
+            {
+                if(!old.TryGetValue(id,out var prior))added.Add(m.Display);
+                else if(m!=prior || RelatedChange(m))
+                    updated.Add((prior.Title==m.Title?"":prior.Title+" → ")+m.Title);
+                else if(changes.Contains(m.Path,StringComparer.OrdinalIgnoreCase))dependencies++;
+            }
+            foreach(var (id,m) in old)
+                if(!now.ContainsKey(id))removed.Add(m.Title);
+            if(added.Count+updated.Count+removed.Count+dependencies>0)
+                return MissionNotes(added,updated,removed,link,dependencies);
         }
-        var subjects=await Git(ct,"log","--no-merges","--format=%s","-40",before.Length==0?sha:before+".."+sha);
-        var details=subjects.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
-            .Where(s=>!Regex.IsMatch(s,@"^(updates?|fix(es)?|wip|merge\b.*|[.]+)$",RegexOptions.IgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-        if(lines.Count==0)lines.AddRange(details.Select(s=>"• "+s));
-        if(lines.Count==0)lines.Add($"GC {mod.Key} content update");
-        var notes=string.Join("\n",lines);
-        return notes.Length<=1800?notes:notes[..(notes.LastIndexOf('\n',1760) is >0 and var cut ? cut : 1760)]+"\n… See GitHub for the full list.";
+        var subjects=await Git(ct,["log","--no-merges","--format=%s","-100",before+".."+sha,"--",..ReleasePackage.LogPaths(mod)]);
+        var highlights=subjects.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+            .Where(s=>s.Length is >=6 and <=120 &&
+                !Regex.IsMatch(s,@"^(updates?|fix(es)?|wip|merge\b.*|revert\b.*|(?:create|delete|update) \S+\.\w+)[. !]*$|https?://|[\p{C}]|(?:password|token|secret)\s*[:=]",RegexOptions.IgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToArray();
+        var heading=mod.Key=="Missions"?"Shared mission content":$"GC {mod.Key}";
+        return (highlights.Length==0?heading+" update":heading+" highlights\n• "+string.Join("\n• ",highlights))+"\n\n"+link;
+    }
+
+    internal static string MissionNotes(List<string> added,List<string> updated,List<string> removed,string link,int dependencies=0)
+    {
+        // Share the Workshop note budget across sections before filling unused space.
+        var groups=new[]{added,updated,removed};
+        var titles=new[]{"Added missions","Updated missions","Removed missions"};
+        foreach(var group in groups)group.Sort(StringComparer.OrdinalIgnoreCase);
+        var shown=new int[3];
+        string Section(int i)
+        {
+            var list=groups[i];
+            var rest=list.Count-shown[i];
+            var suffix=rest==0?"":$"\n… and {rest} more";
+            var shared=i==1?dependencies:0;
+            var count=list.Count+shared;
+            return $"{titles[i]} ({count})"+(count==0?"\nNone":"")+
+                string.Concat(list.Take(shown[i]).Select(name=>"\n• "+name))+suffix+
+                (shared==0?"":$"\n• Addon dependencies only ({shared})");
+        }
+        string Render()=>string.Join("\n\n",Enumerable.Range(0,3).Select(Section))+"\n\n"+link;
+        bool grew;
+        do
+        {
+            grew=false;
+            for(var i=0;i<3;i++)
+            {
+                if(shown[i]>=groups[i].Count)continue;
+                shown[i]++;
+                if(Render().Length>1800)shown[i]--;
+                else grew=true;
+            }
+        }while(grew);
+        return Render();
     }
 }

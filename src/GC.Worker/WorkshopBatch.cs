@@ -13,18 +13,19 @@ internal static partial class DesktopPublisher
         await using var claim=db.CreateCommand("""
             UPDATE gc.workshop_runs SET state='running',updated_at=now()
             WHERE state='requested' AND session_id=$1 AND (NOT publish OR $2)
-            RETURNING id,publish,requested_by
+            RETURNING id,publish,requested_by,test_packages
             """);
         claim.Parameters.AddWithValue(session);
         claim.Parameters.AddWithValue(enabled);
         Guid run,user;
-        bool publish;
+        bool publish,rehearse;
         await using(var row=await claim.ExecuteReaderAsync(ct))
         {
             if(!await row.ReadAsync(ct))return false;
             run=row.GetGuid(0);
             publish=row.GetBoolean(1);
             user=row.GetGuid(2);
+            rehearse=row.GetBoolean(3);
         }
 
         async Task Report(string message,string state="running")
@@ -57,6 +58,7 @@ internal static partial class DesktopPublisher
                 await compare(db,items[mod.Key],mod,ct);
             }
             var candidates=new List<Job>();
+            var current=new HashSet<Guid>();
             var unknown=0;
             foreach(var mod in WorkshopMod.All)
             {
@@ -68,37 +70,47 @@ internal static partial class DesktopPublisher
                 query.Parameters.AddWithValue(mod.Key);
                 await using var row=await query.ExecuteReaderAsync(ct);
                 if(!await row.ReadAsync(ct))throw new InvalidOperationException("Missing release.");
-                if(row.GetString(1)=="current")continue;
-                if(row.GetString(1)!="draft")throw new InvalidOperationException("Unexpected release state.");
-                if(row.GetBoolean(2)){unknown++;continue;}
-                candidates.Add(new(row.GetGuid(0),mod,row.GetString(3),row.GetString(4),row.GetString(5),false));
+                if(row.GetString(1)=="current")
+                {
+                    current.Add(row.GetGuid(0));
+                    if(!rehearse)continue;
+                }
+                else if(row.GetString(1)!="draft")throw new InvalidOperationException("Unexpected release state.");
+                else if(row.GetBoolean(2)){unknown++;if(!rehearse)continue;}
+                candidates.Add(new(row.GetGuid(0),mod,row.GetString(3),row.GetString(4),row.GetString(5),rehearse));
             }
-            if(publish)
+            if(publish || rehearse)
             {
                 foreach(var job in candidates)
                 {
                     ct.ThrowIfCancellationRequested();
-                    phase="publishing "+job.Mod.Key;
-                    await Report(builds+" · Building and publishing "+job.Mod.Key+"…");
+                    phase=(rehearse?"testing ":"publishing ")+job.Mod.Key;
+                    await Report(builds+(rehearse?" · Testing package ":" · Building and publishing ")+job.Mod.Key+"…");
                     await using var take=db.CreateCommand("""
-                        UPDATE gc.workshop_releases SET state='packing',approved_by=$2,session_id=$3,dry_run=false,
+                        UPDATE gc.workshop_releases SET state='packing',approved_by=$2,session_id=$3,dry_run=$5,
                           detail='Checking revision and building package…',updated_at=now()
-                        WHERE id=$1 AND state='draft' AND NOT estimated AND revision=$4
+                        WHERE id=$1 AND revision=$4 AND
+                            (($5 AND state IN ('draft','current')) OR (state='draft' AND NOT estimated))
                         """);
                     take.Parameters.AddWithValue(job.Id);
                     take.Parameters.AddWithValue(user);
                     take.Parameters.AddWithValue(session);
                     take.Parameters.AddWithValue(job.Sha);
+                    take.Parameters.AddWithValue(job.Test);
                     if(await take.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Candidate changed.");
                     await execute(job);
                     await using var verified=db.CreateCommand("SELECT state FROM gc.workshop_releases WHERE id=$1");
                     verified.Parameters.AddWithValue(job.Id);
-                    if(await verified.ExecuteScalarAsync(ct) as string!="published")
-                        throw new InvalidOperationException("Release not verified. Stopped remaining uploads.");
+                    if(await verified.ExecuteScalarAsync(ct) as string!=(rehearse?"draft":"published"))
+                        throw new InvalidOperationException("Release not verified. Stopped remaining jobs.");
+                    if(current.Contains(job.Id))
+                        await ReleaseQueue.Set(db,job.Id,"current","Unchanged. Test package passed.",ct);
                 }
             }
             var count=candidates.Count;
-            await Report($"{builds} · {count} {(publish?"published":"changed")} · {items.Count-count-unknown} unchanged · {unknown} awaiting baseline review.","complete");
+            var changed=items.Count-current.Count-unknown;
+            var summary=rehearse?$"{count} test packages passed · no uploads · ":"";
+            await Report($"{builds} · {summary}{changed} {(publish?"published":"changed")} · {current.Count} unchanged · {unknown} awaiting baseline review.","complete");
         }
         catch(Exception error)
         {

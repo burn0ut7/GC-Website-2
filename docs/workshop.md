@@ -14,7 +14,11 @@ Use the same SteamCMD installation and Windows profile on each run. Enter passwo
 
 Run **Start-Workshop.cmd** and choose TEST. **Check updates & prepare drafts** reads public build IDs, checks the local Steam manifests and installs only missing or outdated apps, game first. No forced installation directory or dedicated server update is used. It then fetches all five dev branches. A Steam failure stops the run before publication.
 
+After deploying a new publisher, restart **Start-Workshop.cmd** while idle to load the new version. Choose TEST and click **Test full workflow**. This performs the same Steam updates and GitHub comparisons, then validates scripts and checks packed files for all five mods, including unchanged and unconfirmed revisions. This action never uploads, even in PUBLISH mode. A failed package stops the run. Check the console and the affected card for details.
+
 On the first scan, verify any estimated draft against the live version. Use **Mark commit as already live** only when that exact commit matches the current Workshop item. Otherwise test and publish the correct individual draft. This also applies after an update made outside the publisher.
+
+GC Missions groups scenario changes under Added, Updated and Removed with counts. Missions with only a runtime addon list change share one line under Updated. Long lists show how many names were omitted in each section. For other releases and changes to shared mission content, the draft includes up to three highlights. Follow the GitHub comparison link for the full diff. Review shared changes and estimated comparisons before publishing.
 
 In PUBLISH mode **Check & publish changed mods** performs a fresh scan and uses generated notes. It skips unknown baselines and unchanged release files. A Core update alone cannot trigger a Units release. The order is Core, Lobby, Units, Missions, Workshop. Any upload that cannot be verified stops subsequent uploads. Batch runs replace prior batch drafts. Use individual publish for edited notes. Finish or discard pending individual drafts before a batch.
 

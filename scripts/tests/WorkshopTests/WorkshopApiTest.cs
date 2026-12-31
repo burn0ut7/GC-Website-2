@@ -14,7 +14,7 @@ using Npgsql;
 
 internal static class WorkshopApiTest
 {
-    internal static async Task Run(NpgsqlDataSource db)
+    internal static async Task Run(NpgsqlDataSource db,string[] args)
     {
         if(!db.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Use a disposable publisher_test database.");
         var builder=WebApplication.CreateBuilder();
@@ -44,6 +44,29 @@ internal static class WorkshopApiTest
         }
         await Post("prepare",HttpStatusCode.BadRequest);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN",await client.GetStringAsync("/token"));
+        if(args is ["--rehearse",var probe,var steam])
+        {
+            await using var register=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false,true,true) RETURNING session_id");
+            var testSession=(Guid)(await register.ExecuteScalarAsync())!;
+            await Post("rehearse",HttpStatusCode.OK);
+            var common=Path.Combine(steam,"steamapps","common");
+            var wb=Path.Combine(common,"Arma Reforger Tools","Workbench","ArmaReforgerWorkbenchSteamDiag.exe");
+            var addons=Path.Combine(common,"Arma Reforger","addons")+","+Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"My Games","ArmaReforger","addons");
+            await DesktopPublisher.Batch(db,testSession,false,async (_,ct)=>{
+                var info=await new SteamUpdates(Path.GetFullPath(probe),"unused").Metadata(ct);
+                if(new SteamUpdates(steam,"unused").Pending(info).Length!=0)throw new Exception("Update local Steam apps first");
+                return "Game and Tools current";
+            },ReleaseQueue.Compare,job=>{
+                if(!job.Test)throw new Exception("Upload attempted");
+                return DesktopPublisher.Execute(db,job,wb,addons,default,isolatedTest:true);
+            },default);
+            var result=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
+            Console.WriteLine(result.GetProperty("run"));
+            if(result.GetProperty("run").GetProperty("state").GetString()!="complete" ||
+                result.GetProperty("jobs").EnumerateArray().Count(j=>j.GetProperty("state").GetString() is "current" or "draft")!=5)
+                throw new Exception("Incomplete rehearsal");
+            return;
+        }
         await Post("prepare",HttpStatusCode.OK);
         await Post("prepare",HttpStatusCode.Conflict);
         var status=await client.GetFromJsonAsync<JsonElement>(path);
@@ -54,7 +77,7 @@ internal static class WorkshopApiTest
         if(row.GetProperty("state").GetString()!="draft")throw new Exception("Missing draft");
         sha=row.GetProperty("revision").GetString()!;
         await Post("publish",HttpStatusCode.Conflict);
-        await using var insert=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false,true) RETURNING session_id");
+        await using var insert=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false,true,true) RETURNING session_id");
         var session=(Guid)(await insert.ExecuteScalarAsync())!;
         await Post("publish",HttpStatusCode.Conflict);
         await Post("test",HttpStatusCode.OK);
@@ -73,7 +96,7 @@ internal static class WorkshopApiTest
         Console.WriteLine("Simulated Steam failure released all reservations.");
         await Post("scan",HttpStatusCode.OK);
         var operations=new List<string>();
-        async Task RunBatch(bool enabled,bool failFirst=false)
+        async Task RunBatch(bool enabled,bool failFirst=false,bool rehearse=false)
         {
             operations.Clear();
             if(!await DesktopPublisher.Batch(db,session,enabled,
@@ -89,10 +112,10 @@ internal static class WorkshopApiTest
                     change.Parameters.AddWithValue(mod.Key=="Workshop");
                     await change.ExecuteNonQueryAsync(ct);
                 }, async job=>{
-                    operations.Add("upload:"+job.Mod.Key);
-                    await ReleaseQueue.Set(db,job.Id,failFirst?"verify":"published","simulated",default,"1.0.1");
+                    operations.Add((job.Test?"test:":"upload:")+job.Mod.Key);
+                    await ReleaseQueue.Set(db,job.Id,job.Test?"draft":failFirst?"verify":"published","simulated",default,job.Test?null:"1.0.1");
                 },default))throw new Exception("Run not claimed");
-            var expected="Steam,Core,Lobby,Units,Missions,Workshop"+(enabled?",upload:Core":"");
+            var expected="Steam,Core,Lobby,Units,Missions,Workshop"+(rehearse?",test:Core,test:Lobby,test:Units,test:Missions,test:Workshop":enabled?",upload:Core":"");
             Console.WriteLine(string.Join(",",operations));
             if(string.Join(",",operations)!=expected)throw new Exception("Unexpected batch order");
             var data=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
@@ -100,6 +123,8 @@ internal static class WorkshopApiTest
             id=data.GetProperty("jobs").EnumerateArray().First(j=>j.GetProperty("mod").GetString()=="Workshop").GetProperty("id").GetGuid();
         }
         await RunBatch(false);
+        await Post("rehearse",HttpStatusCode.OK);
+        await RunBatch(false,rehearse:true);
         await Post("baseline",HttpStatusCode.OK);
         await using var enable=db.CreateCommand("UPDATE gc.workshop_publisher SET enabled=true,seen_at=now()");
         await enable.ExecuteNonQueryAsync();

@@ -9,20 +9,21 @@ public static class WorkshopAdmin
 {
     public record Request(string Mod, string Action, Guid Id, string? Notes, string? Revision);
 
-    static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,bool publish,CancellationToken ct)
+    static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,string action,CancellationToken ct)
     {
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
         var run=Guid.NewGuid();
         await using var reserve=new NpgsqlCommand("""
-            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish)
-            SELECT $1,session_id,$2,$3 FROM gc.workshop_publisher
-            WHERE steamcmd AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
+            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages)
+            SELECT $1,session_id,$2,$3,$4 FROM gc.workshop_publisher
+            WHERE steamcmd AND full_test AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
             ON CONFLICT DO NOTHING
             """,connection,tx);
         reserve.Parameters.AddWithValue(run);
         reserve.Parameters.AddWithValue(user);
-        reserve.Parameters.AddWithValue(publish);
+        reserve.Parameters.AddWithValue(action=="sync");
+        reserve.Parameters.AddWithValue(action=="rehearse");
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
         await using var replace=new NpgsqlCommand("""
             UPDATE gc.workshop_releases SET state='cancelled',detail='Superseded by another scan.',updated_at=now()
@@ -53,7 +54,8 @@ public static class WorkshopAdmin
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
                   'steamcmd',coalesce((SELECT steamcmd FROM gc.workshop_publisher),false),
-                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
+                  'fullTest',coalesce((SELECT full_test FROM gc.workshop_publisher),false),
+                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
@@ -69,7 +71,7 @@ public static class WorkshopAdmin
             try { await csrf.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
-            if(request.Action is "scan" or "sync")return await StartRun(db,user,request.Action=="sync",ct);
+            if(request.Action is "scan" or "sync" or "rehearse")return await StartRun(db,user,request.Action,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();

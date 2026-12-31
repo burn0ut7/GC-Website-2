@@ -41,8 +41,8 @@ internal static partial class DesktopPublisher
             while(!ct.IsCancellationRequested)
             {
                 await using var beat=new NpgsqlCommand("""
-                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled,steamcmd) VALUES($1,now(),$2,$3)
-                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2,steamcmd=$3
+                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled,steamcmd,full_test) VALUES($1,now(),$2,$3,true)
+                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2,steamcmd=$3,full_test=true
                     """,lease);
                 beat.Parameters.AddWithValue(session);
                 beat.Parameters.AddWithValue(enabled);
@@ -94,7 +94,7 @@ internal static partial class DesktopPublisher
 
     static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
 
-    static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token)
+    internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false)
     {
         var upload=false;
         var phase="checking the GitHub revision";
@@ -115,7 +115,7 @@ internal static partial class DesktopPublisher
             await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+marker,ct);
             async Task Workbench(params string[] args)
             {
-                if(WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
+                if(!(isolatedTest && job.Test) && WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
                 var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
                     WindowStyle=ProcessWindowStyle.Minimized};
                 // Allow DirectX software rendering when the host has no compatible hardware adapter.

@@ -13,7 +13,8 @@
 <section aria-labelledby="batch-title">
 <h2 id="batch-title">Update all five repositories</h2>
 <p>Check the base game and Workbench for updates, then fetch Core, Lobby, Units, Missions and Workshop from GitHub. Only changed release files count. Mods without a confirmed starting commit stay in review.</p>
-<div class="actions"><button id="scan" disabled>Check updates &amp; prepare drafts</button><button class="primary" id="sync" disabled>Check &amp; publish changed mods</button></div>
+<div class="actions"><button id="scan" disabled>Prepare drafts</button><button id="rehearse" disabled>Test full workflow</button><button class="primary" id="sync" disabled>Check &amp; publish changed mods</button></div>
+<p><small>Test full workflow checks Steam updates, fetches all five repositories and builds every package without uploading. Publishing skips unchanged mods and estimates.</small></p>
 <p id="run" role="status"></p><small id="availability"></small>
 </section>
 <details><summary>Connect the server box</summary>
@@ -24,4 +25,4 @@
 <p role="status" id="notice"></p>
 <div id="mods"></div>
 <h2>Release history</h2><div id="history"></div>
-</main><script src="/workshop.js?v=steam-batch-1"></script></body></html>
+</main><script src="/workshop.js?v=release-notes-2"></script></body></html>

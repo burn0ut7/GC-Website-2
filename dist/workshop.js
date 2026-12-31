@@ -18,7 +18,7 @@
     if (busy) return;
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
     if (action === 'sync' && !confirm('Update the game and Tools, fetch the latest dev commits and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
-    if (['scan','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
+    if (['scan','rehearse','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
     if (action === 'publish' && job.baseline === job.revision && !confirm('No commits since the last Workshop update. This may replace newer content with an older build. Continue?')) return;
     if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
     if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
@@ -30,7 +30,7 @@
         body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
-      if (['scan','sync'].includes(action)) edits.clear();
+      if (['scan','rehearse','sync'].includes(action)) edits.clear();
       byId('notice').textContent = '';
       last = '';
     } catch (e) { byId('notice').textContent = e.message; }
@@ -41,13 +41,16 @@
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
     const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
-    byId('scan').disabled = running || blocked || !agent || !steamcmd;
+    byId('scan').disabled = running || blocked || !agent || !steamcmd || !status.fullTest;
+    byId('rehearse').disabled = byId('scan').disabled;
+    byId('rehearse').onclick = () => send({key:'all'},'rehearse');
     byId('sync').disabled = byId('scan').disabled || agent !== 'publish';
     byId('scan').onclick = () => send({key:'all'},'scan');
     byId('sync').onclick = () => send({key:'all'},'sync');
-    byId('run').textContent = run ? [new Date(run.created_at).toLocaleString(),run.publish?'Publish':'Scan',run.state,run.detail].join(' · ') : '';
+    byId('run').textContent = run ? [new Date(run.created_at).toLocaleString(),run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.detail].join(' · ') : '';
     byId('availability').textContent = running ? 'Follow progress here. Steam Guard prompts appear on the host.' :
       !agent || !steamcmd ? 'Connect Start-Workshop.cmd in SteamCMD mode on the server.' :
+      !status.fullTest ? 'Restart Start-Workshop.cmd to load the latest publisher.' :
       blocked ? 'Finish individual drafts or resolve pending jobs first.' :
       'Each run refreshes batch drafts. For custom notes, use Publish update on an individual draft.';
     byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
@@ -63,16 +66,19 @@
       const source = add(card,'p');
       link(source, mod.repository + ' · ' + mod.branch, repo + '/tree/' + mod.branch);
       if (job?.revision) link(source, ' / ' + job.revision.slice(0,12), repo + '/commit/' + job.revision);
-      if (job?.baseline) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '..' + job.revision);
+      if (job?.baseline && job.baseline !== job.revision) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '...' + job.revision);
       if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
         (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
       let field;
       if (job?.state === 'draft') {
-        if(job.estimated) add(card,'small','First comparison is approximate. Confirm the changes against the previous Workshop release.');
+        if(job.estimated) add(card,'small',job.baseline === job.revision
+          ? 'No commits since the Workshop release. This branch may be older than the live mod. Verify the exact source before confirming or publishing.'
+          : 'First comparison is approximate. Confirm the changes against the previous Workshop release.');
         field = add(card,'textarea');
         field.setAttribute('aria-label',mod.key + ' change notes');
         field.maxLength = 1800;
         field.value = edits.get(job.id) ?? job.notes;
+        field.rows = Math.min(18,field.value.split('\n').length+1);
         field.oninput = () => edits.set(job.id,field.value);
       }
       const actions = add(card,'div',null,'actions');
