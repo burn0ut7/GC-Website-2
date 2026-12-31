@@ -14,3 +14,9 @@
 #workshop a,#workshop #agent{color:#bddc91}
 #workshop #notice,#workshop .warning{color:#ffcb84}
 #workshop a:focus-visible,#workshop button:focus-visible,#workshop summary:focus-visible{outline:2px solid white}
+#workshop .timings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:16px;margin:16px 0;padding:14px 0;border-block:1px solid #37434c}
+#workshop .timings strong,#workshop #progress strong{display:block;line-height:1.5;font-variant-numeric:tabular-nums}
+#workshop .timings div:first-child strong,#workshop #progress strong{color:#bddc91}
+#workshop details.events{background:#0e151b;padding:10px 14px;font-size:.94rem}
+#workshop .events div{display:flex;gap:12px;margin-top:8px;line-height:1.4;overflow-wrap:anywhere}
+#workshop .events time{white-space:nowrap;color:#b6c3cd;font-variant-numeric:tabular-nums}

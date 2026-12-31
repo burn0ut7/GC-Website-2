@@ -143,9 +143,11 @@ internal static partial class DesktopPublisher
         Console.WriteLine($"{job.Mod.Key} {job.Sha} | {root}");
         try
         {
+            await ReleaseQueue.BeginBuild(db,job.Id,ct);
             var source=ReleaseSource.For(job.Mod);
             if(await source.Fetch(job.Mod,ct)!=job.Sha)throw new InvalidOperationException("GitHub changed. Prepare again.");
             phase="staging the approved files";
+            await ReleaseQueue.Set(db,job.Id,"packing","Extracting approved files from GitHub…",ct);
             var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
             var packed=Path.Combine(root,"packed");
             var notes=Path.Combine(root,"changes.txt");
@@ -179,10 +181,13 @@ internal static partial class DesktopPublisher
                 }
             }
             phase="validating scripts";
+            await ReleaseQueue.Set(db,job.Id,"packing","Validating scripts in Workbench…",ct);
             await Workbench("-exitAfterInit","-wbModule=ScriptEditor","-run","-validate","PC");
             phase="packing the addon";
+            await ReleaseQueue.Set(db,job.Id,"packing","Packing the addon in Workbench…",ct);
             await Workbench("-wbModule=ResourceManager","-packAddon","-packAddonDir",packed);
             phase="checking packed files";
+            await ReleaseQueue.Set(db,job.Id,"packing","Checking packed files…",ct);
             ReleasePackage.Check(packed,job.Mod);
             if(job.Test)
             {
@@ -190,6 +195,7 @@ internal static partial class DesktopPublisher
                 return;
             }
             phase="checking for intervening releases or active players";
+            await ReleaseQueue.Set(db,job.Id,"packing","Rechecking GitHub, the Workshop version and player count…",ct);
             var live=await WorkshopVersion.Read(job.Mod,ct);
             if(live.Version!=job.Version || await source.Fetch(job.Mod,ct)!=job.Sha)
                 throw new InvalidOperationException("Workshop or GitHub changed. Prepare again.");
@@ -198,11 +204,12 @@ internal static partial class DesktopPublisher
                     AND (process_started_at IS NULL OR (live->>'count')::int=0))
                 """);
             if(await active.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Players online or server status unavailable.");
-            await ReleaseQueue.Set(db,job.Id,"uploading","Waiting for Workshop confirmation…",ct);
+            await ReleaseQueue.Set(db,job.Id,"uploading","Uploading the package to Workshop…",ct);
             upload=true;
             await Workbench("-wbModule=ResourceManager","-publishAddon","-publishAddonDir",packed,"-publishAddonChangeNoteFile",notes);
             for(int attempt=0;attempt<20;attempt++)
             {
+                await ReleaseQueue.Set(db,job.Id,"uploading",$"Waiting for Workshop confirmation · check {attempt+1} of 20 in 15 seconds",ct);
                 await Task.Delay(TimeSpan.FromSeconds(15),ct);
                 if(await Verify(db,job.Id,job.Mod,job.Sha,job.Version,ct))return;
             }
@@ -228,7 +235,7 @@ internal static partial class DesktopPublisher
     {
         var live=await WorkshopVersion.Read(mod,ct);
         if(live.Version==prior || !live.Notes.Contains(ReleaseQueue.Marker(id,sha),StringComparison.Ordinal))return false;
-        await ReleaseQueue.Set(db,id,"published","Verified on Workshop.",ct,live.Version);
+        await ReleaseQueue.Set(db,id,"published","Verified on Workshop.",ct,live.Version,live.Created);
         return true;
     }
 }

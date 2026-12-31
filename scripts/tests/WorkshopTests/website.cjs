@@ -29,5 +29,19 @@ setImmediate(async()=>{
  assert.equal(byId('rehearse').disabled,false);
  await byId('rehearse').onclick();assert.equal(posts[3].website,true);assert.equal(posts[3].action,'rehearse');
  status.dispatch=true;tick();await new Promise(setImmediate);assert.equal(byId('rehearse').disabled,true);
- console.log('OK: website startup with no manual publisher, five cards, scan, publish, active and unverified gates');
+ status.run={id:'run',state:'running',publish:true,elapsed:90,created_at:new Date().toISOString(),detail:'Publishing'};
+ status.timings={Core:{samples:2,average_seconds:120,last_seconds:110,last_test:35,last_published:new Date().toISOString()}};
+ status.jobs=[{mod:'Core',run_id:'run',state:'uploading',elapsed:50,detail:'Uploading',activity:[{at:new Date().toISOString(),message:'Validating scripts'}]},
+   {mod:'Units',run_id:'run',state:'draft',notes:''}];
+ tick();await new Promise(setImmediate);
+ const content=el=>[el.textContent,...el.children.map(content)].join(' ');
+ assert.match(content(byId('progress')),/1m 10s remaining/);
+ assert.match(content(byId('progress')),/partial estimate/);
+ assert.match(content(byId('mods')),/About 2m/);
+ assert.match(content(byId('mods')),/Validating scripts/);
+ assert.match(content(byId('mods')),/Awaiting first timed publish/);
+ status.jobs[0].elapsed=150;tick();await new Promise(setImmediate);
+ assert.match(content(byId('progress')),/Taking longer than average/);
+ assert.doesNotMatch(content(byId('progress')),/remaining/);
+ console.log('OK: website startup, scan, publish, job gates, timing, partial estimates and overruns');
 });

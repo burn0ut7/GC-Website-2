@@ -171,6 +171,46 @@ internal static class WorkshopApiTest
         await RunBatch(true,true);
         await Post("sync",HttpStatusCode.Conflict);
         Console.WriteLine("Unconfirmed Core upload stopped Units and blocked automatic retry.");
+        async Task Timed(string mod,int seconds,bool test=false,bool late=false)
+        {
+            await using var create=db.CreateCommand("""
+                INSERT INTO gc.workshop_releases(id,mod,requested_by,state,dry_run)
+                VALUES(gen_random_uuid(),$1,gen_random_uuid(),'packing',$2) RETURNING id
+                """);
+            create.Parameters.AddWithValue(mod);
+            create.Parameters.AddWithValue(test);
+            var key=(Guid)(await create.ExecuteScalarAsync())!;
+            await ReleaseQueue.BeginBuild(db,key,default);
+            await using var backdate=db.CreateCommand("UPDATE gc.workshop_releases SET build_started_at=now()-$2*interval '1 second' WHERE id=$1");
+            backdate.Parameters.AddWithValue(key);
+            backdate.Parameters.AddWithValue(seconds);
+            await backdate.ExecuteNonQueryAsync();
+            if(test)
+            {
+                await ReleaseQueue.Set(db,key,"draft","Test passed",default);
+                await ReleaseQueue.Set(db,key,"cancelled","Discarded draft",default);
+                return;
+            }
+            await ReleaseQueue.Set(db,key,"uploading","Uploading…",default);
+            if(late)await ReleaseQueue.Set(db,key,"verify","Delayed verification",default);
+            await ReleaseQueue.Set(db,key,"published","Verified",default,"2.0.0",DateTimeOffset.UtcNow);
+        }
+        await using(var discard=db.CreateCommand("UPDATE gc.workshop_releases SET state='cancelled' WHERE state='draft'"))
+            await discard.ExecuteNonQueryAsync();
+        await Timed("Units",30);
+        await Timed("Units",90);
+        await Timed("Units",900,false,true);
+        await Timed("Units",12,true);
+        await Timed("Lobby",150);
+        var report=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
+        var stats=report.GetProperty("timings").GetProperty("Units");
+        if(stats.GetProperty("samples").GetInt32()!=2 || Math.Abs(stats.GetProperty("average_seconds").GetDouble()-60)>2
+            || Math.Abs(stats.GetProperty("last_seconds").GetDouble()-90)>2 || Math.Abs(stats.GetProperty("last_test").GetDouble()-12)>2
+            || stats.GetProperty("last_published").ValueKind!=JsonValueKind.String
+            || report.GetProperty("jobs")[0].GetProperty("activity").GetArrayLength()<3
+            || report.GetProperty("run").GetProperty("activity").GetArrayLength()<3)
+            throw new Exception(report.ToString());
+        Console.WriteLine("Verified per-mod averages, late confirmation exclusion, test timing and activity history.");
         await app.StopAsync();
         Console.WriteLine("Verified CSRF, duplicate exclusion, GitHub preparation, offline & test-only gates, cancellation.");
     }

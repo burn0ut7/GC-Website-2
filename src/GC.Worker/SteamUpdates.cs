@@ -46,18 +46,48 @@ internal sealed class SteamUpdates(string root,string user,bool website=false,bo
             File.Exists(Path.Combine(folder,game?@"addons\data\ArmaReforger.gproj":@"Workbench\ArmaReforgerWorkbenchSteamDiag.exe"));
     }
 
-    async Task<string> Invoke(bool metadata,string[] args,CancellationToken ct)
+    // Only send recognized SteamCMD events to the website, never account or login output.
+    internal static string? UpdateStatus(string line)
+    {
+        var percent=Regex.Match(line,@"Update state .*?progress:\s*(100|[0-9]{1,2})(?:\.\d+)?\s*\(",RegexOptions.IgnoreCase);
+        if(percent.Success)
+        {
+            var step=line.Contains("validating",StringComparison.OrdinalIgnoreCase)?"Validating":
+                line.Contains("downloading",StringComparison.OrdinalIgnoreCase)?"Downloading":"Installing";
+            return $"{step} · {percent.Groups[1].Value}%";
+        }
+        if(line.Contains("Steam Guard",StringComparison.OrdinalIgnoreCase))return "Check Steam Guard for an approval request.";
+        if(line.Contains($"Success! App '{Game}'"))return "Base game update complete.";
+        if(line.Contains($"Success! App '{Tools}'"))return "Workbench update complete.";
+        return null;
+    }
+
+    async Task<string> Invoke(bool metadata,string[] args,CancellationToken ct,Func<string,Task>? progress=null)
     {
         var start=new ProcessStartInfo(Path.Combine(root,"steamcmd.exe")){
-            WorkingDirectory=root,UseShellExecute=false,RedirectStandardOutput=metadata,RedirectStandardInput=website
+            WorkingDirectory=root,UseShellExecute=false,RedirectStandardOutput=metadata || website,RedirectStandardInput=website
         };
         start.Environment.Remove("ConnectionStrings__Gc");
         foreach(var arg in args)start.ArgumentList.Add(arg);
         ct.ThrowIfCancellationRequested();
         using var child=Process.Start(start)??throw new IOException("SteamCMD unavailable.");
         if(website)child.StandardInput.Close();
-        var read=metadata?child.StandardOutput.ReadToEndAsync(ct):Task.FromResult("");
-        try { await child.WaitForExitAsync(ct); }
+        async Task<string> ReadProgress()
+        {
+            if(!website)return "";
+            string? last=null;
+            while(await child.StandardOutput.ReadLineAsync(ct) is {} line)
+            {
+                var message=UpdateStatus(line);
+                if(message==null || message==last || progress==null)continue;
+                last=message;
+                try { await progress("SteamCMD · "+message); }
+                catch(Exception e) when(!ct.IsCancellationRequested){Console.Error.WriteLine(e);}
+            }
+            return "";
+        }
+        var read=metadata?child.StandardOutput.ReadToEndAsync(ct):ReadProgress();
+        try { await child.WaitForExitAsync(ct); await read; }
         catch(OperationCanceledException){if(!child.HasExited)child.Kill(true);throw;}
         if(child.ExitCode!=0)throw new IOException("SteamCMD failed. Check the operator console and Steam Guard.");
         return await read;
@@ -89,7 +119,7 @@ internal sealed class SteamUpdates(string root,string user,bool website=false,bo
             await progress($"Updating {names}. Check Steam Guard for an approval request.");
             Console.WriteLine("Updating "+names+". If prompted, sign in directly in SteamCMD.");
             await Invoke(false,["+@ShutdownOnFailedCommand","1","+login",user,
-                ..missing.SelectMany(id=>new[]{"+app_update",id}),"+quit"],timeout.Token);
+                ..missing.SelectMany(id=>new[]{"+app_update",id}),"+quit"],timeout.Token,progress);
         }
         if(Apps.Any(id=>!Current(id,builds[id])))throw new IOException("Steam installation does not match the public builds.");
         var result=$"Game {builds[Game]} · Workbench {builds[Tools]}";

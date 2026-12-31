@@ -79,13 +79,24 @@ public static class WorkshopAdmin
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
                   'dispatch',EXISTS(SELECT FROM gc.workshop_dispatch),
+                  'timings',coalesce((SELECT json_object_agg(t.mod,t) FROM (
+                    SELECT mod,max(workshop_at) AS last_published,
+                        count(publish_seconds) AS samples,avg(publish_seconds) AS average_seconds,
+                        (array_agg(publish_seconds ORDER BY updated_at DESC) FILTER(WHERE publish_seconds IS NOT NULL))[1] AS last_seconds,
+                        (array_agg(test_seconds ORDER BY build_started_at DESC) FILTER(WHERE test_seconds IS NOT NULL))[1] AS last_test
+                    FROM gc.workshop_releases GROUP BY mod
+                  ) t),'{}'),
                   'steamcmd',coalesce((SELECT steamcmd FROM gc.workshop_publisher),false),
                   'fullTest',coalesce((SELECT full_test FROM gc.workshop_publisher),false),
-                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
+                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages,activity,
+                    extract(epoch FROM (CASE WHEN state IN ('requested','running') THEN now() ELSE updated_at END)-created_at)::int AS elapsed
+                    FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
-                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id
+                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,
+                        workshop_at,publish_seconds,test_seconds,updated_at,CASE WHEN n=1 THEN activity END AS activity,
+                        CASE WHEN state IN ('packing','uploading') THEN extract(epoch FROM now()-build_started_at)::int END AS elapsed
                     FROM (SELECT *,row_number() OVER(PARTITION BY mod ORDER BY created_at DESC) AS n
                           FROM gc.workshop_releases) r WHERE n<=12
                   ) j),'[]'))::text
@@ -130,7 +141,7 @@ public static class WorkshopAdmin
                     """,
                 "test" or "publish" => """
                     UPDATE gc.workshop_releases r SET state='queued',approved_by=@userId,updated_at=now(),notes=@notes,
-                      session_id=p.session_id,dry_run=@test,detail='Waiting for the desktop publisher.'
+                      session_id=p.session_id,dry_run=@test,build_started_at=null,detail='Waiting for the desktop publisher.'
                     FROM (SELECT session_id FROM gc.workshop_publisher WHERE seen_at>now()-interval '30 seconds'
                           AND (@test OR enabled) AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
                           UNION ALL SELECT @session::uuid WHERE @session IS NOT NULL) p

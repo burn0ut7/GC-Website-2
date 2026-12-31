@@ -71,8 +71,11 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             timeout.CancelAfter(TimeSpan.FromMinutes(30));
             var token=timeout.Token;
             var source=ReleaseSource.For(mod);
+            await Set(db,id,"comparing","Reading the live Workshop release…",token);
             var live=await WorkshopVersion.Read(mod,token);
+            await Set(db,id,"comparing","Fetching the GitHub dev branch…",token);
             var sha=await source.Fetch(mod,token);
+            await Set(db,id,"comparing","Comparing release files and preparing notes…",token);
             await using var previous=db.CreateCommand("""
                 SELECT revision FROM gc.workshop_releases WHERE mod=$1 AND (state='published' OR confirmed_by IS NOT NULL) AND version=$2
                 ORDER BY updated_at DESC LIMIT 1
@@ -85,12 +88,13 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var notes=same?"":await source.Notes(mod,baseline,sha,token);
             await using var save=db.CreateCommand("""
                 UPDATE gc.workshop_releases SET state=$2,revision=$3,baseline=nullif($4,''),estimated=$5,
-                    version=$6,notes=$7,detail=$8,updated_at=now() WHERE id=$1 AND state='comparing'
+                    version=$6,notes=$7,detail=$8,workshop_at=$9,updated_at=now() WHERE id=$1 AND state='comparing'
                 """);
             foreach(var v in new object[]{id,same?"current":"draft",sha,baseline,known==null,live.Version,notes,
                 same?"No changed release files.":baseline==sha?"No commits since Workshop updated. This branch may be older than the live mod.":
                 known==null?"Estimated from Workshop date. Check the notes before publishing.":"Compared with the last verified release."})
                 save.Parameters.AddWithValue(v);
+            save.Parameters.AddWithValue(live.Created.UtcDateTime);
             await save.ExecuteNonQueryAsync(token);
         }
         catch(Exception e)
@@ -100,15 +104,32 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
         }
     }
 
-    public static async Task Set(NpgsqlDataSource db,Guid id,string state,string detail,CancellationToken ct,string? version=null)
+    internal static async Task BeginBuild(NpgsqlDataSource db,Guid id,CancellationToken ct)
+    {
+        await using var start=db.CreateCommand("""
+            UPDATE gc.workshop_releases SET build_started_at=now(),updated_at=now(),detail='Checking the pinned GitHub revision…'
+            WHERE id=$1 AND state='packing'
+            """);
+        start.Parameters.AddWithValue(id);
+        if(await start.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Build is no longer active.");
+    }
+
+    public static async Task Set(NpgsqlDataSource db,Guid id,string state,string detail,CancellationToken ct,string? version=null,DateTimeOffset? published=null)
     {
         await using var cmd=db.CreateCommand("""
-            UPDATE gc.workshop_releases SET state=$2,detail=$3,version=coalesce(nullif($4,''),version),updated_at=now() WHERE id=$1
+            UPDATE gc.workshop_releases SET state=$2,detail=$3,version=coalesce(nullif($4,''),version),updated_at=now(),
+                workshop_at=coalesce($5,workshop_at),
+                publish_seconds=CASE WHEN $2='published' AND state='uploading' AND NOT dry_run AND $5 IS NOT NULL
+                    THEN extract(epoch FROM now()-build_started_at) ELSE publish_seconds END,
+                test_seconds=CASE WHEN $2='draft' AND state='packing' AND dry_run
+                    THEN extract(epoch FROM now()-build_started_at) ELSE test_seconds END
+            WHERE id=$1
             """);
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(state);
         cmd.Parameters.AddWithValue(detail);
         cmd.Parameters.AddWithValue(version??"");
+        cmd.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.TimestampTz,(object?)published?.UtcDateTime??DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

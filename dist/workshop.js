@@ -38,6 +38,26 @@
     finally { busy = false; }
     await refresh();
   }
+  function duration(seconds) {
+    const n = Math.max(1,Math.round(seconds));
+    const h = Math.floor(n/3600), m = Math.floor(n/60)%60, s = n%60;
+    return [h && h+'h',m && m+'m',s && s+'s'].filter(Boolean).join(' ');
+  }
+  function timeline(parent,entries,key) {
+    if (!entries?.length) return;
+    const details = add(parent,'details',null,'events');
+    details.open = openLogs.has(key);
+    details.ontoggle = () => {
+      if (details.isConnected) details.open ? openLogs.add(key) : openLogs.delete(key);
+    };
+    add(details,'summary','Recent activity');
+    for (const entry of entries.slice().reverse()) {
+      const line = add(details,'div');
+      add(line,'time',new Date(entry.at).toLocaleTimeString());
+      add(line,'span',entry.message);
+    }
+  }
+  const openLogs = new Set();
   function draw({mods, status}) {
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
@@ -49,7 +69,34 @@
     byId('sync').disabled = byId('scan').disabled || agent === 'test';
     byId('scan').onclick = () => send({key:'all'},'scan');
     byId('sync').onclick = () => send({key:'all'},'sync');
-    byId('run').textContent = run ? [new Date(run.created_at).toLocaleString(),run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.detail].join(' · ') : '';
+    const timings = status.timings || {};
+    const active = jobs.find(j=>['packing','uploading','queued'].includes(j.state));
+    const progress = byId('progress');
+    progress.replaceChildren();
+    byId('run').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
+      run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
+    if (active) {
+      const average = timings[active.mod]?.average_seconds;
+      const parts = ['GC '+active.mod,active.detail];
+      if (active.elapsed != null) {
+        parts.push(duration(active.elapsed)+' elapsed');
+        if (!active.dry_run && average) parts.push(average>active.elapsed ?
+          'About '+duration(average-active.elapsed)+' remaining for this mod' : 'Taking longer than average');
+      }
+      add(progress,'strong',parts.join(' · '));
+    }
+    const pending = jobs.filter(j=>j.run_id===run?.id && run?.id && !j.estimated &&
+      (j.state==='draft' || (['packing','uploading'].includes(j.state) && !j.dry_run)));
+    if (pending.length && (!running || (run.publish && !jobs.some(j=>j.run_id===run.id && j.state==='comparing')))) {
+      const known = pending.filter(j=>timings[j.mod]?.average_seconds);
+      const total = known.reduce((sum,j)=>sum+Math.max(0,timings[j.mod].average_seconds-(j.elapsed||0)),0);
+      const overdue = known.some(j=>j.elapsed>=timings[j.mod].average_seconds);
+      const partial = known.length!==pending.length || overdue;
+      if (!overdue || total>0) add(progress,'p',total ? 'Estimated publish time for '+known.length+' of '+pending.length+' pending mods · about '+duration(total)+
+        (partial?' (partial estimate)':'') : 'Publish estimate pending timed releases for these mods.');
+    }
+    byId('timeline').replaceChildren();
+    if (!active || running) timeline(byId('timeline'),run?.activity,run?.id);
     byId('availability').textContent = occupied ? 'Follow progress here. This page refreshes automatically.' :
       agent && (!steamcmd || !status.fullTest) ? 'An older or desktop-only publisher is connected. Disconnect it to use website startup.' :
       blocked ? 'Finish individual drafts or resolve pending jobs first.' :
@@ -63,6 +110,18 @@
       const bar = add(card,'div',null,'bar');
       add(bar,'h2','GC ' + mod.key);
       link(bar,'Workshop ↗','https://reforger.armaplatform.com/workshop/' + mod.id + '/changelog');
+      const stats = timings[mod.key] || {};
+      const metrics = add(card,'div',null,'timings');
+      function metric(title,value) {
+        const item = add(metrics,'div');
+        add(item,'small',title);
+        add(item,'strong',value);
+      }
+      metric('Estimated publish time',stats.samples ? 'About '+duration(stats.average_seconds) : 'Awaiting first timed publish');
+      metric('Last published',stats.last_published ? new Date(stats.last_published).toLocaleString() : 'Awaiting Workshop check');
+      metric('Last timed publish',stats.last_seconds!=null ? duration(stats.last_seconds) : 'No timing yet');
+      if (stats.last_test!=null) metric('Last test build',duration(stats.last_test));
+      if (stats.samples) add(card,'small','Average of '+stats.samples+' verified '+(stats.samples===1?'publish':'publishes')+' · Includes build, upload and confirmation. Excludes Steam updates and queue time.');
       const repo = 'https://github.com/' + mod.repository;
       const source = add(card,'p');
       link(source, mod.repository + ' · ' + mod.branch, repo + '/tree/' + mod.branch);
@@ -70,6 +129,7 @@
       if (job?.baseline && job.baseline !== job.revision) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '...' + job.revision);
       if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
         (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
+      timeline(card,job?.activity,job?.id);
       let field;
       if (job?.state === 'draft') {
         if(job.estimated) add(card,'small',job.baseline === job.revision
@@ -103,19 +163,22 @@
     }
     for (const job of jobs.filter(j=>['published','failed','verify'].includes(j.state))) {
       const d = add(byId('history'),'details');
-      add(d,'summary',[new Date(job.created_at).toLocaleString(),'GC '+job.mod,job.state,job.version,job.revision?.slice(0,12)].filter(Boolean).join(' · '));
+      const at = job.state==='published' && job.workshop_at ? job.workshop_at : job.updated_at || job.created_at;
+      add(d,'summary',[new Date(at).toLocaleString(),'GC '+job.mod,job.state,job.version,job.revision?.slice(0,12),
+        job.publish_seconds!=null && duration(job.publish_seconds)].filter(Boolean).join(' · '));
       add(d,'p',job.detail); add(d,'pre',job.notes);
     }
     if (!byId('history').children.length) add(byId('history'),'p','No completed releases yet.');
   }
   async function refresh() {
-    if (busy || document.activeElement?.tagName === 'TEXTAREA') return;
+    const editing = () => document.activeElement?.tagName === 'TEXTAREA' && !document.activeElement.readOnly;
+    if (busy || editing()) return;
     busy = true;
     try {
       const r = await fetch(endpoint,{cache:'no-store'});
       if (!r.ok) throw Error('Could not load releases (' + r.status + ').');
       const text = await r.text();
-      if (last !== text && document.activeElement?.tagName !== 'TEXTAREA') { draw(JSON.parse(text)); last = text; }
+      if (last !== text && !editing()) { draw(JSON.parse(text)); last = text; }
     } catch(e) { byId('notice').textContent = e.message; }
     finally { busy = false; }
   }

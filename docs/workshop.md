@@ -14,6 +14,12 @@ GC Missions groups scenario changes under Added, Updated and Removed with counts
 
 **Check & publish changed mods** performs a fresh scan and uses generated notes. It skips unknown baselines and unchanged release files. A Core update alone cannot trigger a Units release. The order is Core, Lobby, Units, Missions, Workshop. Any upload that cannot be verified stops subsequent uploads. Batch runs replace prior batch drafts. Use individual publish for edited notes. Finish or discard pending individual drafts before a batch.
 
+## Timing and progress
+
+Each card shows the publication date reported by Workshop at the latest successful comparison or verification. The estimate averages that mod's measured, verified publishes from the start of the build through upload and confirmation. Waiting for approval, Steam updates, test builds, failed attempts and later manual verifications do not count. The last test build is shown separately. Existing releases without measured durations do not contribute to the average.
+
+During a run, the page refreshes every six seconds. The remaining time subtracts elapsed build time from the average. Batch estimates include confirmed changed mods and show when only some have timing data. Recent activity retains the latest 40 status changes for the run and each job. Recognized SteamCMD update percentages refer to the current Steam step. Raw authentication output stays off the site.
+
 ## Optional manual publisher and initial host setup
 
 Use the website host's normal Windows operator account. Keep SteamCMD in `C:\steamCMD` or set GC_STEAMCMD_ROOT to its directory. The default SteamCMD library places the game and Tools alongside each other in `steamapps\common`. For initial setup or a manual update from Command Prompt replace YOUR_STEAM_USERNAME with the account name.

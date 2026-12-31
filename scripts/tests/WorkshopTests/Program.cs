@@ -3,6 +3,9 @@ using GC.Worker;
 
 var missions=WorkshopMod.All.Single(m=>m.Key=="Missions");
 var ct=CancellationToken.None;
+if(SteamUpdates.UpdateStatus("Update state (0x61) downloading, progress: 58.77 (123 / 234)")!="Downloading · 58%" ||
+    SteamUpdates.UpdateStatus("Steam Guard code: private-value")!.Contains("private-value") ||
+    SteamUpdates.UpdateStatus("Logging in user example")!=null)throw new Exception("Unsafe Steam progress reporting");
 if(args is ["--notes",var directory,var from,var to])
 {
     Console.WriteLine(await new ReleaseSource(directory).Notes(missions,from,to,ct));
