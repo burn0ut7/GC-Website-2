@@ -31,7 +31,13 @@ manual ZIPs remain available. The standalone PowerShell script is still at
 `/server-mods/updater`. It checks the last confirmed path in
 `%LOCALAPPDATA%\GlobalConflicts\ModUpdater\addons.txt`, then recent Reforger
 client startup logs, redirected Documents and standard game folders. The
-player can confirm or replace the suggested path before each scan. Press
+player can confirm or replace the suggested path before each scan. The pack
+prompt appears every time. Enter defaults to all mods initially. C selects
+GC Workshop and its recursive dependencies, A selects all mods, and the
+updater remembers the choice in `pack.txt` beside `addons.txt`. The server
+reads dependencies from installed Workshop projects when the catalog changes.
+An incomplete dependency tree blocks core-only updates. Removed mods are left
+on disk. The M report still covers the entire server catalog. Press
 **Enter** again to install all missing, changed or incomplete addons, or
 type **N** to cancel. The updater starts with
 the largest addons and downloads two at a time, showing combined throughput.

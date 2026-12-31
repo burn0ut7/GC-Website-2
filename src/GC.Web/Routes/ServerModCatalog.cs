@@ -15,7 +15,59 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
         public string Name => Source.Name;
         public long Size => Content?.LongLength ?? Source.Length;
     }
-    internal sealed record Mod(string Id, string Name, string Folder, string Version, string Key, Part[] Files);
+    internal sealed record Mod(string Id, string Name, string Folder, string Version, string Key, Part[] Files,
+        bool Core = false);
+
+    internal const string WorkshopId = "6B8E05204D634FA9";
+
+    // Read the installed projects. ServerData.json can have an empty dependency
+    // list even when the Workshop project references dozens of addons.
+    internal static HashSet<string> ResolveCore(Func<string, string> readProject)
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<string>();
+        pending.Push(WorkshopId);
+        while (pending.TryPop(out var id))
+        {
+            if (id is "58D0FB3206B6F859" or "5614BBCCBB55ED1C" or "6566A2D70498DA6B" || !visited.Add(id)) continue;
+            var project = readProject(id);
+            var block = Regex.Match(project, @"(?m)^\s*Dependencies\s*\{([^{}]*)\}");
+            if (!block.Success || !Regex.IsMatch(project, $@"(?im)^\s*GUID\s+""{id}"""))
+                throw new InvalidDataException($"Invalid addon project {id}");
+            // Some Workshop projects contain empty quoted placeholders.
+            var dependencies = block.Groups[1].Value;
+            const string entry = @"""([0-9a-fA-F]{16})?""";
+            if (!string.IsNullOrWhiteSpace(Regex.Replace(dependencies, entry, "")))
+                throw new InvalidDataException($"Invalid dependency list for {id}");
+            foreach (Match match in Regex.Matches(dependencies, entry))
+                if (match.Groups[1].Success) pending.Push(match.Groups[1].Value.ToUpperInvariant());
+        }
+        return visited;
+    }
+
+    private Mod[] WithCore(Mod[] mods)
+    {
+        if (snapshot != null && snapshot.Select(m => m.Key).SequenceEqual(mods.Select(m => m.Key))
+            && snapshot.Any(m => m.Core)) return snapshot;
+        var byId = mods.ToDictionary(m => m.Id);
+        if (!byId.ContainsKey(WorkshopId)) return mods;
+        try
+        {
+            var core = ResolveCore(id =>
+            {
+                if (!byId.TryGetValue(id, out var mod)) throw new InvalidDataException($"Missing addon {id}");
+                var project = mod.Files.Single(f => f.Name.EndsWith(".gproj", StringComparison.OrdinalIgnoreCase));
+                if (project.Size > 2 * 1024 * 1024) throw new InvalidDataException($"Oversized project {id}");
+                return File.ReadAllText(project.Source.FullName);
+            });
+            return mods.Select(m => m with { Core = core.Contains(m.Id) }).ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            logger.LogWarning(error, "GC Workshop pack unavailable. Keeping the full addon catalog available.");
+            return mods;
+        }
+    }
 
     private static readonly EnumerationOptions Entries = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
     private readonly DirectoryInfo root = new(Path.Combine(profile, "addons"));
@@ -31,10 +83,10 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
             try
             {
                 root.Refresh();
-                snapshot = IsDirectory(root) ? root.GetDirectories("*", Entries)
+                snapshot = IsDirectory(root) ? WithCore(root.GetDirectories("*", Entries)
                     .Select(Describe).OfType<Mod>()
                     .GroupBy(mod => mod.Id).Where(group => group.Count() == 1).Select(group => group.First())
-                    .OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray() : null;
+                    .OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray()) : null;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {

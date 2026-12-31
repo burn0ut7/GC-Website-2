@@ -567,14 +567,49 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
     }
 }
 
-function Confirm-GCModUpdate($Plan, [bool]$HasUpdates) {
+function Select-GCModPack($Storage = [Environment]::GetFolderPath('LocalApplicationData')) {
+    $file = if ($Storage) { [IO.Path]::Combine($Storage, 'GlobalConflicts', 'ModUpdater', 'pack.txt') }
+    $default = 'all'
+    try {
+        if ($file -and [IO.File]::Exists($file) -and [IO.File]::ReadAllText($file).Trim() -eq 'core') {
+            $default = 'core'
+        }
+    } catch { Write-Warning 'Could not read the saved mod pack. Choose A or C below.' }
+    $prompt = if ($default -eq 'core') { '[Enter/C] Core only  [A] All mods' }
+              else { '[Enter/A] All mods  [C] Core only' }
+    Write-Host 'Core includes GC Workshop and everything it requires. Other installed mods stay on your PC.'
+    while ($true) {
+        $choice = (Read-Host $prompt).Trim()
+        if (!$choice) { return $default }
+        if ($choice -in 'a','c') { break }
+        Write-Warning 'Press Enter for the default, A for all mods or C for core only.'
+    }
+    $pack = if ($choice -eq 'c') { 'core' } else { 'all' }
+    try {
+        if (!$file) { throw 'Local application data is unavailable.' }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+        [IO.File]::WriteAllText($file, $pack)
+    } catch { Write-Warning "Could not remember this mod pack for next time. $($_.Exception.Message)" }
+    return $pack
+}
+
+function Get-GCPackPlan($Plan, $Pack) {
+    if ($Pack -eq 'all') { return $Plan }
+    $core = @($Plan | Where-Object { $_.Mod.core -eq $true })
+    if (!($core | Where-Object { $_.Mod.id -eq '6B8E05204D634FA9' })) {
+        throw 'The server cannot verify the GC Workshop pack right now. Try again later or choose A for all mods.'
+    }
+    return $core
+}
+
+function Confirm-GCModUpdate($Plan, [bool]$HasUpdates, $Action = 'Update all') {
     Write-Host 'M opens your mod status in the browser. The link contains no folder paths or installed version numbers.'
-    $prompt = if ($HasUpdates) { '[Enter] Update all  [M] View mod status  [N] Cancel' }
+    $prompt = if ($HasUpdates) { "[Enter] $Action  [M] View mod status  [N] Cancel" }
               else { '[Enter] Finish  [M] View mod status' }
     $choice = Read-Host $prompt
     if ($choice -eq 'm') {
         Start-Process -FilePath (Get-GCModReportLink -Plan $Plan)
-        if ($HasUpdates) { $choice = Read-Host '[Enter] Update all  [N] Cancel' }
+        if ($HasUpdates) { $choice = Read-Host "[Enter] $Action  [N] Cancel" }
     }
     return $HasUpdates -and ($choice -eq '' -or $choice -eq 'y')
 }
@@ -584,6 +619,9 @@ function Start-GCModUpdater {
     Write-Host 'Global Conflicts - Arma Reforger addon updater' -ForegroundColor Cyan
     Write-Host 'Close Arma Reforger before updating. No addon files will change until you confirm.'
     $root = Select-GCAddonRoot
+    $pack = Select-GCModPack
+    $action = if ($pack -eq 'core') { 'Update core only' } else { 'Update all' }
+    $label = if ($pack -eq 'core') { 'GC Workshop core mods' } else { 'All server addons' }
 
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
@@ -593,7 +631,10 @@ function Start-GCModUpdater {
     try {
         Write-Host 'Checking versions...'
         $mods = @(Get-GCModCatalog $client)
-        $plan = @(Get-GCModPlan $root.FullName $mods)
+        # The browser report fingerprint requires the complete catalog in server order.
+        $report = @(Get-GCModPlan $root.FullName $mods)
+        $plan = @(Get-GCPackPlan $report $pack)
+        Write-Host ("{0} ({1} of {2} addons)" -f $label, $plan.Count, $report.Count)
         $pending = @($plan | Where-Object Status -in 'missing','update','repair')
         $blocked = @($plan | Where-Object Status -eq 'conflict')
         foreach ($row in $blocked) { Write-Warning ("Skipped conflicting folder for " + $row.Mod.folder) }
@@ -605,13 +646,14 @@ function Start-GCModUpdater {
             }
             Write-Host ('{0} addons, {1:N1} MiB to download into {2}' -f $pending.Count, ($total / 1MB), $root.FullName)
         } elseif ($blocked.Count) { Write-Warning 'Resolve the folder conflicts and check again.' }
-        else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }
+        else { Write-Host "$label are up to date. You can start Arma Reforger." -ForegroundColor Green }
 
-        if (Confirm-GCModUpdate -Plan $plan -HasUpdates ($pending.Count -gt 0)) {
+        if (Confirm-GCModUpdate -Plan $report -HasUpdates ($pending.Count -gt 0) -Action $action) {
             Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads -Lanes $MaxConnections
-            $plan = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
+            $report = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
+            $plan = @(Get-GCPackPlan $report $pack)
             if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }
-            else { Write-Host 'All server addons are up to date. You can start Arma Reforger.' -ForegroundColor Green }
+            else { Write-Host "$label are up to date. You can start Arma Reforger." -ForegroundColor Green }
         }
     } finally { $client.Dispose() }
 }

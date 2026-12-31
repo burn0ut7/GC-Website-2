@@ -54,6 +54,25 @@ static void CheckScheduling()
 }
 CheckScheduling();
 
+static void CheckCorePack()
+{
+    const string root = ServerModCatalog.WorkshopId, a = "AAAAAAAAAAAAAAAA", b = "BBBBBBBBBBBBBBBB";
+    var dependencies = new Dictionary<string, string[]> {
+        [root] = ["58D0FB3206B6F859", a.ToLowerInvariant(), ""],
+        [a] = [b, "6566A2D70498DA6B"], [b] = [a]
+    };
+    string Read(string id) => $"GameProject {{\n GUID \"{id}\"\n Dependencies {{ " +
+        string.Join(" ", dependencies[id].Select(dep => $"\"{dep}\"")) + " }\n}";
+    Check(ServerModCatalog.ResolveCore(Read).SetEquals([root,a,b]), "Core must include nested dependencies once.");
+    dependencies[root] = [b];
+    dependencies[b] = [];
+    Check(ServerModCatalog.ResolveCore(Read).SetEquals([root,b]), "Removed mods must leave the pack.");
+    try { ServerModCatalog.ResolveCore(id => id == b ? "broken" : Read(id)); }
+    catch (InvalidDataException) { return; }
+    throw new Exception("An unreadable dependency should prevent a partial core list.");
+}
+CheckCorePack();
+
 static async Task CheckActiveShares(IServiceProvider services)
 {
     var limiter = new ServerModBandwidth(new ConfigurationManager());

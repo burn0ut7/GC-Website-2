@@ -61,6 +61,57 @@ function Test-ModUpdatePrompt {
     }
 }
 
+function Test-ModPackSelection($Sandbox) {
+    $answers = [Collections.Generic.Queue[string]]::new()
+    function Read-Host($Prompt) { return $answers.Dequeue() }
+    foreach ($case in @(@('', 'all'), @('C', 'core'), @('', 'core'), @('a', 'all'), @('', 'all'))) {
+        $answers.Enqueue($case[0])
+        if ((Select-GCModPack -Storage $Sandbox) -ne $case[1] -or $answers.Count) {
+            throw "Incorrect pack selection for $case"
+        }
+    }
+    $rows = @(
+        @{ Mod = @{ id = '6B8E05204D634FA9'; core = $true } },
+        @{ Mod = @{ id = 'AAAAAAAAAAAAAAAA'; core = $false } },
+        @{ Mod = @{ id = 'BBBBBBBBBBBBBBBB'; core = $true } }
+    )
+    if (@(Get-GCPackPlan $rows all).Count -ne 3 -or @(Get-GCPackPlan $rows core).Count -ne 2) {
+        throw 'Incorrect pack membership.'
+    }
+    $rows[0].Mod.core = $false
+    try { Get-GCPackPlan $rows core | Out-Null }
+    catch { if ($_.Exception.Message -like '*cannot verify*') { return }; throw }
+    throw 'Missing Workshop pack did not stop core-only installation.'
+}
+
+function Test-CoreUpdate {
+    # Only the pack is installed and rechecked, even if extras still need updates.
+    $installed = [Collections.Generic.List[string]]::new()
+    $messages = [Collections.Generic.List[string]]::new()
+    function Select-GCAddonRoot { return @{ FullName = 'test' } }
+    function Select-GCModPack { return 'core' }
+    function Get-GCModCatalog {
+        foreach ($id in '6B8E05204D634FA9','AAAAAAAAAAAAAAAA','BBBBBBBBBBBBBBBB') {
+            [pscustomobject]@{ id = $id; core = $id -ne 'AAAAAAAAAAAAAAAA'; folder = $id
+                version = '1.0.0'; files = @([pscustomobject]@{size=20}) }
+        }
+    }
+    function Get-GCModPlan($Folder, $Mods) {
+        foreach ($mod in $Mods) {
+            $status = if ($installed.Contains($mod.id)) { 'current' } else { 'missing' }
+            [pscustomobject]@{ Mod = $mod; Status = $status }
+        }
+    }
+    function Read-Host($Prompt) { return '' }
+    function Write-Host($Message, $ForegroundColor) { $messages.Add($Message) }
+    function Install-GCModBatch($Rows, $Client, $Workers, $Lanes) {
+        foreach ($row in $Rows) { $installed.Add($row.Mod.id) }
+    }
+    Start-GCModUpdater
+    if (($installed -join ',') -ne '6B8E05204D634FA9,BBBBBBBBBBBBBBBB' -or
+        $messages[-1] -notlike 'GC Workshop core mods are up to date*') { throw 'Incorrect core update or recheck.' }
+}
+
 function Test-ModFolderSelection($Sandbox) {
     $answers = [Collections.Generic.Queue[string]]::new()
     $warnings = [Collections.Generic.List[string]]::new()
@@ -215,6 +266,8 @@ $http = [Net.Http.HttpClient]::new($handler)
 try {
     Test-ModReportLink
     Test-ModUpdatePrompt
+    Test-ModPackSelection $sandbox
+    Test-CoreUpdate
     Test-ModFolderSelection $sandbox
     $http.BaseAddress = $testOrigin
     $http.Timeout = [TimeSpan]::FromSeconds(60)
