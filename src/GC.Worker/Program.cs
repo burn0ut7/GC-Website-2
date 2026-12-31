@@ -2,12 +2,14 @@ using GC.Infrastructure;
 using GC.Worker;
 using Quartz;
 
-if (args is ["--workshop", "test" or "publish", var workbench, var addons])
+if (args is ["--workshop" or "--workshop-once", var mode, var workbench, var addons])
 {
     await using var db = Database.Open(Environment.GetEnvironmentVariable("ConnectionStrings__Gc")
         ?? throw new InvalidOperationException("Use Start-Workshop.cmd on the website host."));
     Environment.SetEnvironmentVariable("ConnectionStrings__Gc",null);
-    await DesktopPublisher.Run(db,workbench,addons,args[1]=="publish");
+    if(args[0]=="--workshop-once")await DesktopPublisher.Website(db,workbench,addons,Guid.ParseExact(mode,"N"));
+    else if(mode is "test" or "publish")await DesktopPublisher.Run(db,workbench,addons,mode=="publish");
+    else throw new ArgumentException("Invalid Workshop mode.");
     return;
 }
 

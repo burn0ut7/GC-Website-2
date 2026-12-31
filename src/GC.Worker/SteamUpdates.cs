@@ -4,20 +4,24 @@ using System.Text.RegularExpressions;
 namespace GC.Worker;
 
 // The operator's SteamCMD installation owns authentication. Only a login name is supplied.
-internal sealed class SteamUpdates(string root,string user)
+internal sealed class SteamUpdates(string root,string user,bool website=false,bool isolated=false)
 {
     internal const string Game="1874880", Tools="1874910";
     static readonly string[] Apps=[Game,Tools];
-    public static SteamUpdates? FromEnvironment()
+    internal sealed class SetupError(string message):Exception(message);
+    internal static string Failure(Exception e)=>e is SetupError?e.Message:
+        "Steam update failed. Check SteamCMD sign-in, Steam Guard approval and available disk space.";
+    public static SteamUpdates? FromEnvironment(bool once=false,bool allowEditor=false)
     {
         var root=Environment.GetEnvironmentVariable("GC_PUBLISHER_STEAM_ROOT");
         var user=Environment.GetEnvironmentVariable("GC_PUBLISHER_STEAM_USER");
         if(string.IsNullOrEmpty(root) && string.IsNullOrEmpty(user))return null;
         if(root==null || !Path.IsPathFullyQualified(root) || !File.Exists(Path.Combine(root,"steamcmd.exe"))
-            || user==null || !Regex.IsMatch(user,@"\A[A-Za-z0-9_]{2,64}\z") || user.Equals("anonymous",StringComparison.OrdinalIgnoreCase))
+            || (!(once && string.IsNullOrEmpty(user)) &&
+               (user==null || !Regex.IsMatch(user,@"\A[A-Za-z0-9_]{2,64}\z") || user.Equals("anonymous",StringComparison.OrdinalIgnoreCase))))
             throw new InvalidOperationException("Invalid SteamCMD path or Steam account name.");
         Environment.SetEnvironmentVariable("GC_PUBLISHER_STEAM_USER",null);
-        return new(root,user);
+        return new(root,user??"",once,allowEditor);
     }
 
     internal static string PublicBuild(string info,string id)
@@ -45,12 +49,13 @@ internal sealed class SteamUpdates(string root,string user)
     async Task<string> Invoke(bool metadata,string[] args,CancellationToken ct)
     {
         var start=new ProcessStartInfo(Path.Combine(root,"steamcmd.exe")){
-            WorkingDirectory=root,UseShellExecute=false,RedirectStandardOutput=metadata
+            WorkingDirectory=root,UseShellExecute=false,RedirectStandardOutput=metadata,RedirectStandardInput=website
         };
         start.Environment.Remove("ConnectionStrings__Gc");
         foreach(var arg in args)start.ArgumentList.Add(arg);
         ct.ThrowIfCancellationRequested();
         using var child=Process.Start(start)??throw new IOException("SteamCMD unavailable.");
+        if(website)child.StandardInput.Close();
         var read=metadata?child.StandardOutput.ReadToEndAsync(ct):Task.FromResult("");
         try { await child.WaitForExitAsync(ct); }
         catch(OperationCanceledException){if(!child.HasExited)child.Kill(true);throw;}
@@ -65,10 +70,11 @@ internal sealed class SteamUpdates(string root,string user)
 
     internal async Task<string> Ensure(Func<string,Task> progress,CancellationToken ct)
     {
-        if(Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length>0 ||
-           Process.GetProcessesByName("ArmaReforgerSteam").Length>0 ||
+        static bool InUse()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length>0 ||
+            Process.GetProcessesByName("ArmaReforgerSteam").Length>0;
+        if((!isolated && InUse()) ||
            Process.GetProcessesByName("steamcmd").Length>0)
-            throw new InvalidOperationException("Close the game, Workbench and other SteamCMD sessions first.");
+            throw new SetupError("Close the game client, Workbench and other SteamCMD sessions first. The dedicated server can stay online.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(60));
         await progress("Checking base game and Workbench public builds…");
@@ -77,8 +83,10 @@ internal sealed class SteamUpdates(string root,string user)
         var missing=Pending(info);
         if(missing.Length>0)
         {
+            if(InUse())throw new SetupError("Update required. Close the game client and Workbench before retrying. The dedicated server can stay online.");
+            if(string.IsNullOrEmpty(user))throw new SetupError("Update required. Enter the Steam account name on this page and try again.");
             var names=string.Join(" then ",missing.Select(id=>id==Game?"base game":"Workbench"));
-            await progress($"Updating {names}. Check the server console for a Steam Guard prompt.");
+            await progress($"Updating {names}. Check Steam Guard for an approval request.");
             Console.WriteLine("Updating "+names+". If prompted, sign in directly in SteamCMD.");
             await Invoke(false,["+@ShutdownOnFailedCommand","1","+login",user,
                 ..missing.SelectMany(id=>new[]{"+app_update",id}),"+quit"],timeout.Token);

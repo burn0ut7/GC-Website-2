@@ -121,7 +121,8 @@ internal static partial class DesktopPublisher
                 """);
             skip.Parameters.AddWithValue(run);
             await skip.ExecuteNonQueryAsync();
-            await Report("Stopped while "+phase+". No further uploads.","failed");
+            await Report(phase.StartsWith("updating Steam")?SteamUpdates.Failure(error):
+                "Stopped while "+phase+". No further uploads.","failed");
         }
         return true;
     }

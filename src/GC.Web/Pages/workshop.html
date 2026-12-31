@@ -13,16 +13,19 @@
 <section aria-labelledby="batch-title">
 <h2 id="batch-title">Update all five repositories</h2>
 <p>Check the base game and Workbench for updates, then fetch Core, Lobby, Units, Missions and Workshop from GitHub. Only changed release files count. Mods without a confirmed starting commit stay in review.</p>
-<div class="actions"><button id="scan" disabled>Prepare drafts</button><button id="rehearse" disabled>Test full workflow</button><button class="primary" id="sync" disabled>Check &amp; publish changed mods</button></div>
+<div class="actions"><button class="primary" id="rehearse" disabled>Test full workflow</button><button id="scan" disabled>Prepare drafts</button><button id="sync" disabled>Check &amp; publish changed mods</button></div>
+<details><summary>Steam update account (optional)</summary>
+<label>Steam account name <input id="steam-user" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Use server default"></label>
+<p>Only needed when an update requires a login and the host has no account name saved. Enter the account name only. Never enter a password or Steam Guard code.</p></details>
 <p><small>Test full workflow checks Steam updates, fetches all five repositories and builds every package without uploading. Publishing skips unchanged mods and estimates.</small></p>
 <p id="run" role="status"></p><small id="availability"></small>
 </section>
-<details><summary>Connect the server box</summary>
+<details><summary>How website publishing works</summary>
 <p>Use the Windows account linked in Workbench. Keep SteamCMD in C:\steamCMD and install the game and Tools in its default library. Accept contributor invitations and close Workbench. Keep the GC collection downloaded.</p>
-<p>Run <code>Start-Workshop.cmd</code> in the website checkout. Choose Test for packing only or Publish to accept website approvals. Leave that console open. Closing it disconnects publishing.</p>
+<p>The website starts a publisher in the signed-in Windows session for each request. The job continues if you leave this page. Test runs cannot upload. Live publishing requires a separate confirmation.</p>
 <p>Prepare compares GitHub with Workshop. Review the commit and edit the player-facing notes before approving. A release reference is appended for verification. Use a test build before the first upload.</p>
 </details>
 <p role="status" id="notice"></p>
 <div id="mods"></div>
 <h2>Release history</h2><div id="history"></div>
-</main><script src="/workshop.js?v=release-notes-2"></script></body></html>
+</main><script src="/workshop.js?v=on-demand-1"></script></body></html>

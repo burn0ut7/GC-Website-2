@@ -27,7 +27,8 @@
       const csrf = await fetch('/api/auth/csrf',{cache:'no-store'});
       const {token} = await csrf.json();
       const response = await fetch(endpoint,{method:'POST', headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},
-        body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes})});
+        body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes,
+          website:true,steamUser:byId('steam-user').value?.trim() || undefined})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
       if (['scan','rehearse','sync'].includes(action)) edits.clear();
@@ -41,20 +42,20 @@
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
     const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
-    byId('scan').disabled = running || blocked || !agent || !steamcmd || !status.fullTest;
+    const occupied = running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
+    byId('scan').disabled = !!(occupied || blocked || (agent && (!steamcmd || !status.fullTest)));
     byId('rehearse').disabled = byId('scan').disabled;
     byId('rehearse').onclick = () => send({key:'all'},'rehearse');
-    byId('sync').disabled = byId('scan').disabled || agent !== 'publish';
+    byId('sync').disabled = byId('scan').disabled || agent === 'test';
     byId('scan').onclick = () => send({key:'all'},'scan');
     byId('sync').onclick = () => send({key:'all'},'sync');
     byId('run').textContent = run ? [new Date(run.created_at).toLocaleString(),run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.detail].join(' · ') : '';
-    byId('availability').textContent = running ? 'Follow progress here. Steam Guard prompts appear on the host.' :
-      !agent || !steamcmd ? 'Connect Start-Workshop.cmd in SteamCMD mode on the server.' :
-      !status.fullTest ? 'Restart Start-Workshop.cmd to load the latest publisher.' :
+    byId('availability').textContent = occupied ? 'Follow progress here. This page refreshes automatically.' :
+      agent && (!steamcmd || !status.fullTest) ? 'An older or desktop-only publisher is connected. Disconnect it to use website startup.' :
       blocked ? 'Finish individual drafts or resolve pending jobs first.' :
       'Each run refreshes batch drafts. For custom notes, use Publish update on an individual draft.';
     byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
-      agent === 'test' ? 'Test mode · uploads disabled' : 'Publisher offline or busy · drafts available';
+      agent === 'test' ? 'Test mode · uploads disabled' : status.dispatch ? 'Website job in progress' : 'Publisher starts on demand';
     byId('mods').replaceChildren(); byId('history').replaceChildren();
     for (const mod of mods) {
       const job = jobs.find(j => j.mod === mod.key);
@@ -90,8 +91,8 @@
       }
       if (field) {
         if (job.estimated) button('Mark commit as already live','baseline');
-        button('Test package','test',!agent);
-        button('Publish update','publish',agent!=='publish',true);
+        button('Test package','test',occupied);
+        button('Publish update','publish',occupied || agent==='test',true);
       }
       if (['draft','requested','queued'].includes(job?.state)) button('Discard','cancel');
       if (job?.state === 'verify') {

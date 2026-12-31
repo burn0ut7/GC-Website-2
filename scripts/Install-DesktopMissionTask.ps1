@@ -12,3 +12,10 @@ $scheduler.Connect()
 $task = $scheduler.GetFolder('\').GetTask('GC Website Desktop Mission')
 $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $task.SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$ownerSid)", 0)
+
+# The website passes only a generated request ID. The publisher reads the approved job from PostgreSQL.
+$arguments = '-NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "{0}\scripts\Start-Workshop.ps1" -WebsiteSession "$(Arg0)"' -f $Checkout
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arguments
+Register-ScheduledTask -TaskName 'GC Website Workshop' -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+$task = $scheduler.GetFolder('\').GetTask('GC Website Workshop')
+$task.SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$ownerSid)", 0)
