@@ -1,3 +1,9 @@
+export function workshopId(value){
+  const match=value.trim().match(/^(?:([a-f0-9]{16})|https?:\/\/reforger\.armaplatform\.com\/workshop\/([a-f0-9]{16})(?:[-/?#]\S*)?)$/i);
+  if(!match)throw Error('Enter a 16-character Workshop ID or a Reforger Workshop link.');
+  return (match[1] || match[2]).toUpperCase();
+}
+
 export function workshopIds(value) {
   let mods=value;
   if(typeof mods==='string') {
@@ -5,7 +11,7 @@ export function workshopIds(value) {
     if(text.startsWith('[')) {
       try { mods=JSON.parse(text); }
       catch { throw Error('Check the JSON mods array for missing commas or brackets.'); }
-    } else mods=text.split(/[\s,;]+/).filter(Boolean);
+    } else mods=text.split(/[\s,;]+/).filter(Boolean).map(workshopId);
   }
   if(!Array.isArray(mods))throw Error('Expected an array of Workshop mods.');
   const ids=mods.map(mod=>typeof mod==='string'?mod:mod?.modId);

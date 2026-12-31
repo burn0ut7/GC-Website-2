@@ -99,6 +99,44 @@ test('first picks, old plays and review filters in the catalog',async()=>{
   }finally{globalThis.setInterval=original;w.close();}
 });
 
+test('staff Add opens one dialog and saves a standalone mod through the pack endpoint',async()=>{
+  const {w,$}=setup('/missions',u=>{
+    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions:[fresh]};
+    if(u.pathname==='/api/catalog/status')return {sources:[]};
+    if(u.pathname==='/api/catalog/installations')return pack;
+    if(u.pathname==='/api/mission-launch/packs')return {};
+    if(u.pathname==='/api/auth/csrf')return {token:'fixture'};
+  });
+  const original=globalThis.setInterval,read=globalThis.fetch,posts=[];
+  try{
+    globalThis.setInterval=()=>0;
+    globalThis.fetch=async (url,init)=>{
+      if(url==='/api/mission-launch/manual' && init.method!=='POST')return new Response(null,{status:204});
+      if(init.method==='POST'){
+        posts.push([url,init.headers['X-CSRF-TOKEN'],JSON.parse(init.body)]);
+        return new Response(JSON.stringify({id:'shared-pack'}));
+      }
+      return read(url,init);
+    };
+    $('manualDialog').showModal=function(){this.open=true;};
+    await import('../../dist/missions.js?test=staff-add');
+    await until(()=>!$('addMission').hidden && $('missions').rows.length);
+    assert.ok($('filters').contains($('addMission')));
+    $('addMission').click();
+    assert.ok($('manualDialog').open);
+    const pick=value=>$('entryKind').querySelector('input[value="'+value+'"]').click();
+    pick('pack');
+    $('packName').value='Extra';
+    $('packMods').value='0123456789ABCDEF';
+    $('saveEntry').click();
+    await until(()=>$('packStatus').textContent.includes('saved'));
+    assert.deepEqual(posts,[['/api/mission-launch/packs','fixture',{label:'Extra',modIds:['0123456789ABCDEF']}]]);
+    pick('manual');
+    assert.equal($('modePack').value,'shared-pack');
+    assert.ok(!$('saveEntry').disabled);
+  }finally{globalThis.setInterval=original;w.close();}
+});
+
 test('New missions ignores baseline imports and preserves download and session warnings',async()=>{
   const since=days=>new Date(Date.now()-days*86400000).toISOString();
   const added={...fresh,id:'added',displayName:'New one',afterInitialSync:true,catalogSince:since(5)};
@@ -123,8 +161,13 @@ test('New missions ignores baseline imports and preserves download and session w
     const first=()=>$('missions').rows[0];
     assert.equal($('filter-type').placeholder,'3 excluded');
     assert.match($('filter-type').title,/Training, Testing, Broken/);
-    assert.equal($('newMissionCount').textContent,'2');
-    assert.equal($('newMissions').getAttribute('aria-pressed'),'true');
+    const choose=value=>{
+      $('filter-history').value=value;
+      $('filter-history').dispatchEvent(new w.Event('change',{bubbles:true}));
+    };
+    assert.equal($('filter-history').value,'new');
+    assert.equal($('catalog').querySelector('#newMissions,#updatedMissions,#addMode,a[href="/missions/archive"]'),null);
+    assert.ok($('addMission').hidden);
     assert.match($('catalogDate').textContent,/Added/);
     assert.equal(first().querySelector('a').textContent,'Newer');
     assert.equal(first().cells[6].textContent,historyDay(newer.catalogSince.slice(0,10)));
@@ -133,7 +176,7 @@ test('New missions ignores baseline imports and preserves download and session w
     assert.match($('missions').textContent,/2 add-ons missing/);
     $('catalogDate').querySelector('button').click();
     assert.equal(first().querySelector('a').textContent,'New one');
-    $('newMissions').click();
+    choose('');
     assert.match($('catalogDate').textContent,/Last played/);
     assert.equal(w.location.search,'');
     assert.equal($('missions').rows.length,6);
@@ -146,23 +189,23 @@ test('New missions ignores baseline imports and preserves download and session w
     $('clearFilters').click();await wait(10);
     assert.equal($('missions').rows.length,6);
     assert.equal($('filter-type').placeholder,'3 excluded');
-    $('newMissions').click();
+    choose('new');
     assert.equal(w.location.search,'?history=new');
     assert.equal($('missions').rows.length,2);
     assert.equal(first().querySelector('a').textContent,'Newer');
-    $('updatedMissions').click();
+    choose('updated');
     assert.equal(w.location.search,'?history=updated');
-    assert.equal($('updatedMissionCount').textContent,'2');
+    assert.equal($('missions').rows.length,2);
     assert.match($('catalogDate').textContent,/Last updated/);
     assert.equal(first().querySelector('a').textContent,'Played');
     assert.equal(first().cells[6].textContent,historyDay(played.lastUpdated.slice(0,10)));
     $('catalogDate').querySelector('button').click();
     assert.equal(first().querySelector('a').textContent,'Baseline');
-    $('newMissions').click();
+    choose('new');
     $('filter-server').value='addons';
     $('filter-server').dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.equal($('missions').rows.length,1);
-    assert.equal($('newMissionCount').textContent,'1');
+    assert.equal($('filter-history').value,'new');
   }finally{globalThis.setInterval=original;w.close();}
 });
 

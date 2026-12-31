@@ -1,4 +1,4 @@
-import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission,updatedMission} from './mission-history.mjs?v=5';
+import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission} from './mission-history.mjs?v=5';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=12';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
@@ -97,13 +97,8 @@ for(const [value,label] of Object.entries(missionTypes)) {
 }
 const catalogFilters=new Map([['type',searchableFilter(filters.elements.type,['TRNG','TEST','BROKEN'])]]);
 
-const newButton=$('newMissions'),updatedButton=$('updatedMissions'),playHistory=$('filter-history');
 const dateHeading=$('catalogDate').querySelector('.column-sort');
 let showingNew=false,showingUpdated=false;
-for(const [button,value] of [[newButton,'new'],[updatedButton,'updated']])button.addEventListener('click',()=>{
-  playHistory.value=playHistory.value===value?'':value;
-  playHistory.dispatchEvent(new Event('change',{bubbles:true}));
-});
 
 function catalogRow(m) {
   const row=node('tr'),name=node('td');
@@ -203,9 +198,7 @@ function updateCatalog(resetPage=true) {
   const history=data.get('history'),server=data.get('server'),now=Date.now();
   if(showingNew!==(history==='new') || showingUpdated!==(history==='updated')){
     showingUpdated=history==='updated';
-    updatedButton.setAttribute('aria-pressed',String(showingUpdated));
     showingNew=history==='new';
-    newButton.setAttribute('aria-pressed',String(showingNew));
     dateHeading.firstChild.nodeValue=showingUpdated?'Last updated':showingNew?'Added':'Last played';
     catalogOrder.resetSort();
   }
@@ -213,14 +206,7 @@ function updateCatalog(resetPage=true) {
     ?{sort:showingUpdated?'updated':'added',direction:catalogOrder.sort?catalogOrder.direction:'desc'}:catalogOrder;
   fields.server=server;
   matches=missionBrowser.find(fields,order);
-  if(server)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),'',server,now));
-  const recent=matches.filter(m=>newMission(m,now));
-  $('newMissionCount').textContent=String(recent.length);
-  const updated=matches.filter(m=>updatedMission(m,now));
-  $('updatedMissionCount').textContent=String(updated.length);
-  if(showingUpdated)matches=updated;
-  else if(showingNew)matches=recent;
-  else if(history)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,'',now));
+  if(server || history)matches=matches.filter(m=>historyMatches(m,installation.get(m.id),history,server,now));
   historyHelp(history,server);
   if(resetPage)currentPage=1;
   renderCatalogPage();
@@ -354,7 +340,7 @@ async function enableManualMissions(detail) {
   const endpoint='/api/mission-launch/manual';
   const access=await fetch(endpoint,{cache:'no-store'}).catch(()=>null);
   const entry=new URLSearchParams(location.search).get('add');
-  const direct=!missionId && ['manual','mode'].includes(entry);
+  const direct=!missionId && ['manual','mode','pack'].includes(entry);
   if(access?.status!==204) {
     if(direct) {
       const message=$('manualAccess');
@@ -377,10 +363,6 @@ async function enableManualMissions(detail) {
   }
   const editor=modeEditor(form,get,post);
   add.onclick=()=>{editor.reset();dialog.showModal();};
-  if(!missionId){
-    $('addMode').hidden=false;
-    $('addMode').onclick=()=>{editor.reset();editor.startMode();dialog.showModal();};
-  }
   if(missionId){
     const mission=await detail.catch(()=>null);
     if(mission?.repository==='local/manual' && mission.metadata?.profile){
@@ -431,20 +413,30 @@ async function enableManualMissions(detail) {
       form.elements.namedItem('name').focus();
     } catch(e) { $('importError').textContent=e.message; }
   };
-  if(direct){editor.reset();if(entry==='mode')editor.startMode();dialog.showModal();}
+  if(direct){editor.reset(entry);dialog.showModal();}
   form.onsubmit=async event=>{
     event.preventDefault();
-    const submit=form.querySelector('[type=submit]');
-    submit.disabled=true;
+    const submit=$('saveEntry');
+    if(submit.disabled)return;
+    submit.disabled=$('entryKind').disabled=$('cancelManual').disabled=true;
+    dialog.oncancel=e=>e.preventDefault();
     error.textContent='';
     try {
+      if(form.elements.entryType.value==='pack'){
+        await editor.savePack();
+        return;
+      }
       if($('missionJson').value.trim() || $('missionFile').files.length) {
         $('importMission').open=true;
         throw Error('Select Fill mission fields to apply your config before saving.');
       }
       const id=await post(endpoint,editor.read());
       location.assign('/missions?id='+encodeURIComponent(id));
-    } catch(e) { error.textContent=e.message; submit.disabled=false; }
+    } catch(e) { error.textContent=e.message; }
+    finally {
+      submit.disabled=$('entryKind').disabled=$('cancelManual').disabled=false;
+      dialog.oncancel=null;
+    }
   };
 }
 

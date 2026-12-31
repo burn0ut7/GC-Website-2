@@ -1,4 +1,5 @@
-import {workshopIds} from './manual-mission.mjs?v=1';
+import {workshopId,workshopIds} from './manual-mission.mjs?v=1';
+export {workshopId};
 
 export const examples=[
   {name:'Prop Hunt',modIds:['BC87355FAD000001'],maps:[
@@ -24,15 +25,11 @@ export function workshopMode(data){
   return {id,name:String(data.name||id).slice(0,128),maps};
 }
 
-export function workshopId(value){
-  const match=value.trim().match(/^(?:https?:\/\/reforger\.armaplatform\.com\/workshop\/)?([0-9a-f]{16})(?:[-/?#].*)?$/i);
-  if(!match)throw Error('Enter a 16-character Workshop ID or a Reforger Workshop link.');
-  return match[1].toUpperCase();
-}
-
 export function modeEditor(form,get,post){
   const $=id=>document.getElementById(id),fields=form.elements;
-  const kind=$('entryKind'),pack=$('modePack'),template=$('modeTemplate'),extra=$('extraMaps');
+  const kind=fields.entryType,pack=$('modePack'),template=$('modeTemplate'),extra=$('extraMaps');
+  const active=()=>kind.value==='mode';
+  const packs=new Map();
   let editing=null,owner=null;
   const picker=$('workshopMode'),choices=$('workshopMaps'),use=$('useMode'),status=$('modeStatus');
   const inventory=new Map();
@@ -41,6 +38,7 @@ export function modeEditor(form,get,post){
   function modList(details,field){
     const search=document.createElement('input'),rows=document.createElement('div');
     search.type='search';search.placeholder='Search by name or ID';search.setAttribute('aria-label',search.placeholder);
+    search.onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
     rows.className='server-mods';details.append(search,rows);
     function render(){
       if(!details.open)return;
@@ -89,20 +87,27 @@ export function modeEditor(form,get,post){
       for(const [id,name] of [...installed].sort((a,b)=>a[1].localeCompare(b[1]))){
         if(!inventory.has(id))picker.add(new Option(name+' · '+id,id));
       }
-      if(!picker.value)status.textContent=installed.size?'Select a mod to see its scenarios, or look up another by ID.':'Paste a Workshop ID or import ServerData.json.';
-    }catch{status.textContent='Installed scenarios unavailable. Import ServerData.json or enter the scenario manually.';}
+      if(!picker.value)status.textContent='';
+    }catch{status.textContent='Installed mods unavailable. Try a Workshop ID.';}
     finally{loading=false;redraw.forEach(render=>render());}
   }
   function showMaps(){
     const item=inventory.get(picker.value);
     choices.replaceChildren();use.hidden=!item;status.textContent='';
     if(!item)return;
+    use.textContent=active()?'Use selected scenarios':'Use scenario';
+    if(!item.maps.length){
+      status.textContent=item.name+' has no published scenarios.';
+      use.textContent='Add to required mods';
+      return;
+    }
     for(const [i,map] of item.maps.entries()){
       const label=document.createElement('label'),box=document.createElement('input');
-      box.type='checkbox';box.value=String(i);box.checked=item.maps.length<=32||i===0;
+      box.type=active()?'checkbox':'radio';box.name='workshopScenario';
+      box.value=String(i);box.checked=(active() && item.maps.length<=32)||i===0;
       label.title=map.scenarioId;label.append(box,map.label);choices.append(label);
     }
-    status.textContent='Choose up to 32 scenarios. The first selected map is the default.';
+    if(active() && item.maps.length>1)status.textContent='First selected map is the default · 32 maximum';
   }
   picker.onchange=()=>{
     lookupGeneration++;
@@ -120,10 +125,6 @@ export function modeEditor(form,get,post){
       const item=inventory.get(id)??await get('/api/mission-launch/workshop-modes/'+id);
       if(generation!==lookupGeneration)return;
       installed.set(id,item.name);redraw.forEach(render=>render());
-      if(!item.maps.length){
-        status.textContent=item.name+' has no published scenarios. Choose a playable scenario from another mod and select this mod under Choose mods from the server.';
-        return;
-      }
       addChoice(item);picker.value=id;showMaps();
     }catch(e){
       if(generation===lookupGeneration)status.textContent=e.status?'Workshop lookup failed. Check the ID or import ServerData.json.':e.message;
@@ -132,39 +133,64 @@ export function modeEditor(form,get,post){
   lookup.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();$('lookupMode').click();}};
   use.onclick=()=>{
     const item=inventory.get(picker.value);
+    if(!item)return;
+    if(!item.maps.length){
+      try{
+        fields.mods.value=[...new Set([...workshopIds(fields.mods.value),item.id])].join('\n');
+        redraw.forEach(render=>render());
+        status.textContent=item.name+' added.';
+        use.hidden=true;
+      }catch(e){status.textContent=e.message;}
+      return;
+    }
     const maps=[...choices.querySelectorAll('input:checked')].map(box=>item.maps[Number(box.value)]);
     if(!maps.length||maps.length>32){status.textContent='Select 1–32 scenarios.';return;}
     template.value='';
     try{
       const ids=workshopIds(fields.mods.value).filter(id=>id!==owner);
-      fill({name:item.name,modIds:[...new Set([item.id,...ids])],profile:{maps,defaultPack:pack.value||'mission',
+      const modIds=[...new Set([item.id,...ids])];
+      if(!active()){
+        fields.namedItem('name').value=maps[0].label;
+        fields.scenarioId.value=maps[0].scenarioId;
+        fields.mods.value=modIds.join('\n');
+        redraw.forEach(render=>render());
+      }else fill({name:item.name,modIds,profile:{maps,defaultPack:pack.value||'mission',
         seeder:$('isSeeder').checked,description:$('modeDescription').value,incompatible:workshopIds($('blockedMods').value),
         disableThirdPerson:$('camera').value===''?null:$('camera').value==='true'},maxPlayers:fields.maxPlayers.value,
         missionType:fields.missionType.value});
       owner=item.id;
     }catch(e){status.textContent=e.message;return;}
-    status.textContent='Added '+maps.length+' scenarios and the required mod. Review the fields and save.';
+    $('workshopPicker').open=false;
     fields.namedItem('name').focus();
   };
-  const active=()=>kind.value==='mode';
   function display(){
-    $('modeFields').hidden=!active();
+    const creatingPack=kind.value==='pack';
+    $('missionFields').hidden=$('missionFields').disabled=creatingPack;
+    $('packFields').hidden=$('packFields').disabled=!creatingPack;
+    $('modeFields').hidden=$('modeFields').disabled=!active();
+    $('manualChoice').hidden=!!editing;
+    $('packLabel').textContent=active()?'Default mod pack':'Include mod pack';
+    pack.options[0].textContent=active()?'Mission only':'None';
     $('workshopPicker').hidden=!!editing;
-    use.textContent=active()?'Use selected scenarios':'Use as game mode';
-    if(!editing)void loadInventory();
     $('templateRow').hidden=!active()||!!editing;
-    $('manualTitle').textContent=editing?'Edit game mode':active()?'Add game mode':'Add manual mission';
+    $('manualTitle').textContent=creatingPack?'New shared pack':editing?'Edit game mode':'Add to catalog';
+    $('saveEntry').textContent=creatingPack?'Save pack':editing?'Save changes':active()?'Save game mode':'Save mission';
+    $('manualError').textContent='';
+    $('cancelManual').textContent=creatingPack && $('packStatus').textContent?'Done':'Cancel';
     fields.maxPlayers.max=active()?128:10000;
     fields.scenarioId.readOnly=!!editing;
-    kind.disabled=!!editing;
     $('importMission').hidden=!!editing;
   }
-  kind.onchange=display;
+  $('workshopPicker').ontoggle=()=>{if($('workshopPicker').open)void loadInventory();};
+  $('entryKind').onchange=()=>{
+    display();showMaps();
+    if(!editing)$('workshopPicker').open=active()&&!fields.scenarioId.value;
+  };
   function addMap(map={}){
     const group=document.createElement('fieldset');
     for(const [title,key] of [['Map name','label'],['Scenario ID','scenarioId']]){
       const label=document.createElement('label'),input=document.createElement('input');
-      input.value=map[key]??'';input.maxLength=key==='label'?80:512;
+      input.value=map[key]??'';input.maxLength=key==='label'?80:512;input.required=true;
       label.append(title,input);group.append(label);
     }
     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove map';
@@ -196,24 +222,31 @@ export function modeEditor(form,get,post){
       fill({...item,maxPlayers:128,profile:{maps:item.maps,defaultPack:'mission',seeder:true}});
       owner=item.modIds[0];
     }
-    else {form.reset();kind.value='mode';extra.replaceChildren();display();}
+    else reset('mode');
   };
   const endpoint='/api/mission-launch/packs';
-  const loaded=get(endpoint).then(packs=>{
-    for(const [id,p] of Object.entries(packs))pack.add(new Option(p.label,id));
-  }).catch(()=>{$('packStatus').textContent='Shared packs unavailable. Reopen the page to retry.';});
-  $('saveShared').onclick=async()=>{
-    const status=$('packStatus'),button=$('saveShared');
-    button.disabled=true;
-    try{
-      const label=$('packName').value.trim(),modIds=workshopIds($('packMods').value);
-      const id=await post(endpoint,{label,modIds});
-      pack.add(new Option(label,id));pack.value=id;
-      $('packName').value=$('packMods').value='';redraw.forEach(render=>render());
-      status.textContent='Shared pack saved and selected.';
-    }catch(e){status.textContent=e.message;}
-    finally{button.disabled=false;}
-  };
+  function addPack(id,label,ids){
+    if(!packs.has(id))pack.add(new Option(label+' · '+ids.length+(ids.length===1?' mod':' mods'),id));
+    packs.set(id,ids);
+  }
+  let loaded;
+  function loadPacks(){
+    return loaded??=get(endpoint).then(data=>{
+      for(const [id,p] of Object.entries(data))addPack(id,p.label,Object.keys(p.mods));
+      $('packsError').hidden=true;
+    }).catch(()=>{loaded=null;$('packsError').hidden=false;});
+  }
+  async function savePack(){
+    const label=$('packName').value.trim(),modIds=workshopIds($('packMods').value);
+    if(!label || !modIds.length)throw Error('Enter a pack name and at least one Workshop mod.');
+    const id=await post(endpoint,{label,modIds});
+    addPack(id,label,modIds);
+    pack.value=id;
+    $('packName').value=$('packMods').value='';redraw.forEach(render=>render());
+    $('packPicker').open=false;
+    $('packStatus').textContent=label+' saved and selected.';
+    $('cancelManual').textContent='Done';
+  }
   function read(){
     const {name,scenarioId,mods,missionType,maxPlayers}=Object.fromEntries(new FormData(form));
     const input={name,scenarioId,modIds:workshopIds(mods),missionType,maxPlayers:maxPlayers?Number(maxPlayers):null};
@@ -228,7 +261,12 @@ export function modeEditor(form,get,post){
         seeder:$('isSeeder').checked,description:$('modeDescription').value,disableThirdPerson:camera?camera==='true':null};
       if(editing)Object.assign(input,editing);
     }
-    if(active()&&owner&&!input.modIds.includes(owner))throw Error('Keep the Workshop mod that provides these scenarios: '+owner);
+    else if(pack.value!=='mission'){
+      const ids=packs.get(pack.value);
+      if(!ids)throw Error('Choose an available mod pack.');
+      input.modIds=[...new Set([...input.modIds,...ids])];
+    }
+    if(owner&&!input.modIds.includes(owner))throw Error('Keep the Workshop mod that provides this scenario: '+owner);
     return input;
   }
   $('exportMode').onclick=()=>{
@@ -239,12 +277,15 @@ export function modeEditor(form,get,post){
       link.download='game-mode.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     }catch(e){$('manualError').textContent=e.message;}
   };
-  function reset(){
-    owner=null;lookupGeneration++;form.reset();extra.replaceChildren();editing=null;showMaps();display();redraw.forEach(render=>render());
+  function reset(entry='manual'){
+    owner=null;lookupGeneration++;form.reset();kind.value=entry;extra.replaceChildren();editing=null;
+    for(const details of form.querySelectorAll('details'))details.open=false;
     $('manualError').textContent=$('packStatus').textContent='';
+    showMaps();display();void loadPacks();
+    if(active())$('workshopPicker').open=true;
   }
   async function edit(mission){
-    await loaded;
+    await loadPacks();
     const menu=await get('/api/mission-launch/'+mission.id+'/mods');
     if(!menu.profile)throw Error('Refresh to load the current profile.');
     reset();
@@ -252,17 +293,17 @@ export function modeEditor(form,get,post){
     fill({name:mission.name,missionType:mission.metadata.missionType,maxPlayers:menu.profile.playerLimit,
       modIds:menu.roots,profile:menu.profile});
   }
-  return {read,edit,reset,startMode(){kind.value='mode';display();},async importConfig(raw){
+  return {read,edit,reset,savePack,async importConfig(raw){
     let config;
     try{config=JSON.parse(raw.trim());}catch{return false;}
     owner=null;
     if(Array.isArray(config?.revision?.scenarios)){
       const item=workshopMode(config);
       kind.value='mode';display();
-      lookupGeneration++;addChoice(item);picker.value=item.id;showMaps();
+      lookupGeneration++;addChoice(item);picker.value=item.id;showMaps();$('workshopPicker').open=true;
       return true;
     }
-    if(config?.format==='gc-mode-1'){await loaded;fill(config);return true;}
+    if(config?.format==='gc-mode-1'){await loadPacks();fill(config);return true;}
     const camera=(config?.game??config)?.gameProperties?.disableThirdPerson;
     if(active())$('camera').value=typeof camera==='boolean'?String(camera):'';
     return false;

@@ -92,12 +92,24 @@ only mod IDs and labels for this feed. Hosts running a separate managed Python
 worker need the GC Lobby launcher and worker from 97bfa5c3 or later. The local
 website worker downloads and verifies its pinned launcher automatically.
 
+## Adding missions and packs
+
+Choose **Add** beside the catalog filters. **Mission** accepts one scenario.
+**Include mod pack** copies the pack’s Workshop IDs into the mission’s required
+mods when you save. The Standard GC pack here contributes Core and Lobby. Host
+baseline settings still apply separately at launch.
+
+Choose **Mod pack** to save one or more Workshop IDs or links without a
+scenario. You can also pick installed server mods. The new shared pack is
+selected when you return to the Mission or Game mode tab. The archive is
+available under **Administration → Missions → Mission archive**.
+
 ## Game modes and seeders
 
-On the shared Windows launcher, choose **Missions → Add mission → Game mode**.
+On the shared Windows launcher, choose **Missions → Add → Game mode**.
 Use a blank profile for any Workshop mode, choose a starter template, or import
 a Reforger config. Templates are examples and create no catalog entries until
-saved. Only add mods needed on every map to **Workshop mods**. Config import
+saved. Only add mods needed on every map to **Required mods**. Config import
 copies every listed mod there, so move optional downloads to a pack before saving.
 The first scenario identifies the public catalog entry and stays fixed when editing.
 Add other maps by label and scenario ID. Each uses the same required mods and settings.
@@ -130,10 +142,10 @@ grants with the web and worker release.
 
 ### Add a Workshop mode
 
-Choose **Missions → Add game mode** or go to /missions?add=mode. Select a
+Choose **Missions → Add → Game mode** or go to /missions?add=mode. Select a
 Workshop mod or paste a Workshop ID or link and click **Look up**. Check its
 playable scenarios, then choose **Use selected scenarios**. This lookup reads
-public Workshop data without installing the mod. Use **Choose mods from the server**
+public Workshop data without installing the mod. Use **Choose server mods**
 to search and check additional required mods. Shared packs have their own checklist.
 The first checked scenario becomes the primary map. Review the required mods,
 choose the pack and save. This adds a catalog entry without launching it.

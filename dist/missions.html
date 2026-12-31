@@ -13,10 +13,16 @@
 <body class="field"><header class="quiet-header"></header><script defer src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
   <dialog id="manualDialog" aria-labelledby="manualTitle">
     <form id="manualForm">
-      <h2 id="manualTitle">Add manual mission</h2>
-      <label>Entry type<select id="entryKind"><option value="manual">Manual mission</option><option value="mode">Game mode</option></select></label>
-      <section id="workshopPicker" hidden>
-        <label>Workshop mod<select id="workshopMode"><option value="">Choose an installed mod</option></select></label>
+      <h2 id="manualTitle">Add to catalog</h2>
+      <fieldset id="entryKind" aria-label="Entry type">
+        <label id="manualChoice"><input type="radio" name="entryType" value="manual" checked><span>Mission</span></label>
+        <label><input type="radio" name="entryType" value="mode"><span>Game mode</span></label>
+        <label><input type="radio" name="entryType" value="pack"><span>Mod pack</span></label>
+      </fieldset>
+      <fieldset id="missionFields" aria-label="Mission details">
+      <details id="workshopPicker">
+        <summary>Find a Workshop scenario</summary>
+        <label>Installed mod<select id="workshopMode"><option value="">Choose a mod</option></select></label>
         <div class="workshop-lookup">
           <label>Workshop ID or link<input id="lookupId" type="text" maxlength="350" placeholder="Paste a mod ID or Workshop URL"></label>
           <button type="button" id="lookupMode">Look up</button>
@@ -24,38 +30,30 @@
         <small role="status" id="modeStatus"></small>
         <div id="workshopMaps"></div>
         <button id="useMode" type="button" hidden>Use selected scenarios</button>
-      </section>
-      <label id="templateRow" hidden>Or start from a template<select id="modeTemplate"><option value="">Blank profile</option></select></label>
+      </details>
+      <label id="templateRow" hidden>Template<select id="modeTemplate"><option value="">Blank game mode</option></select></label>
       <details id="importMission">
-        <summary>Import ServerData.json, a Reforger config or a profile</summary>
+        <summary>Import config or profile</summary>
         <small>Only scenario, mod, player limit and game mode settings are imported. Your file stays on this device.</small>
         <input id="missionFile" type="file" accept=".json,application/json" aria-label="Choose server JSON">
         <textarea id="missionJson" rows="4" autocomplete="off" spellcheck="false" aria-label="Server configuration JSON" placeholder="Paste the full config or its game section"></textarea>
         <button type="button" id="applyMission">Fill mission fields</button>
         <div role="alert" id="importError"></div>
       </details>
-      <label>Mission name<input name="name" required maxlength="200" placeholder="Prop Hunt" autofocus></label>
-      <label>Scenario ID (mission header)<input name="scenarioId" required maxlength="512" spellcheck="false" placeholder="{0123456789ABCDEF}Missions/Example.conf"></label>
-      <label>Workshop mods<textarea name="mods" rows="4" maxlength="24000" spellcheck="false" placeholder="One mod ID per line, comma-separated IDs or a JSON mods array"></textarea>
-        <small>Include the scenario mod. Leave blank for vanilla.</small></label>
-      <details id="requiredPicker"><summary>Choose mods from the server</summary></details>
+      <label>Name<input name="name" required maxlength="200" autofocus></label>
+      <label>Scenario ID<input name="scenarioId" required maxlength="512" spellcheck="false" placeholder="{0123456789ABCDEF}Missions/Example.conf"></label>
+      <label><span id="packLabel">Include mod pack</span><select id="modePack"><option value="mission">None</option></select></label>
+      <small id="packsError" role="status" hidden>Shared packs unavailable</small>
+      <label>Required mods<textarea name="mods" rows="2" maxlength="24000" spellcheck="false" placeholder="Workshop IDs, links or a JSON mods array"></textarea></label>
+      <details id="requiredPicker"><summary>Choose server mods</summary></details>
       <div class="manual-options">
-        <label>Mission type (optional)<input name="missionType" maxlength="60" placeholder="Hide and seek"></label>
-        <label>Max players (optional)<input name="maxPlayers" type="number" min="1" max="10000"></label>
+        <label>Type<input name="missionType" maxlength="60" placeholder="Optional"></label>
+        <label>Max players<input name="maxPlayers" type="number" min="1" max="10000" placeholder="Optional"></label>
       </div>
-      <section id="modeFields" hidden>
-        <small>Workshop mods above are required on every map. Put optional downloads in a pack below.</small>
-        <label>Primary map name<input id="primaryMap" maxlength="80" placeholder="Arland"></label>
+      <fieldset id="modeFields" hidden disabled>
+        <label>Primary map<input id="primaryMap" maxlength="80" placeholder="Arland" required></label>
         <div id="extraMaps"></div>
         <button type="button" id="addMap">+ Add map</button>
-        <label>Default mod pack<select id="modePack"><option value="mission">Mission only</option></select></label>
-        <details><summary>Create shared pack</summary>
-          <label>Pack name<input id="packName" maxlength="60"></label>
-          <label>Workshop IDs<textarea id="packMods" rows="3" placeholder="Paste IDs or a JSON mods array"></textarea></label>
-          <details id="packPicker"><summary>Choose pack mods from the server</summary></details>
-          <button type="button" id="saveShared">Save shared pack</button>
-          <small id="packStatus" role="status"></small>
-        </details>
         <label class="seed-option"><input id="isSeeder" type="checkbox"> Show in Seeders</label>
         <details id="modeSettings"><summary>Game settings and compatibility</summary>
           <label>Description<textarea id="modeDescription" rows="2" maxlength="1000"></textarea></label>
@@ -64,14 +62,22 @@
           <small>Launches containing these mods are blocked. The player limit above applies to this launch only.</small>
         </details>
         <button type="button" id="exportMode">Export profile JSON</button>
-      </section>
-      <small>Saved missions are public. Launch separately.</small>
+      </fieldset>
+      <small>Saved entries are public.</small>
+      </fieldset>
+      <fieldset id="packFields" hidden disabled aria-label="Shared mod pack">
+        <label>Pack name<input id="packName" maxlength="60" required></label>
+        <label>Workshop mods<textarea id="packMods" rows="3" required spellcheck="false" placeholder="One or more Workshop IDs, links or a JSON mods array"></textarea></label>
+        <details id="packPicker"><summary>Choose server mods</summary></details>
+        <small>Shared with other hosts. No scenario required.</small>
+        <small id="packStatus" role="status"></small>
+      </fieldset>
       <div role="alert" id="manualError"></div>
-      <footer><button type="button" id="cancelManual">Cancel</button><button type="submit">Save mission</button></footer>
+      <footer><button type="button" id="cancelManual">Cancel</button><button id="saveEntry" type="submit">Save mission</button></footer>
     </form>
   </dialog>
 <section id="catalog">
-  <div class="mission-heading"><h1>Missions</h1><button id="newMissions" type="button" aria-pressed="false" aria-controls="catalogTable">New missions<span id="newMissionCount"></span></button><button id="updatedMissions" type="button" aria-pressed="false" aria-controls="catalogTable">Recently updated<span id="updatedMissionCount"></span></button><a class="archive-link" href="/missions/archive">Mission archive</a><button id="addMission" hidden>Add mission</button><button type="button" id="addMode" hidden>Add game mode</button></div>
+  <h1>Missions</h1>
   <p id="manualAccess" role="status" hidden></p>
   <div class="mission-catalog-panel">
     <form id="filters" role="search" aria-label="Mission catalog">
@@ -83,7 +89,10 @@
           <option value="review">Unconfirmed plays</option><option value="legacy">Played on old site</option>
           <option value="absent">Absent from old catalog</option>
         </select></label>
-        <button id="clearFilters" type="reset" aria-label="Clear search and filters" disabled>Clear</button>
+        <div class="catalog-tools">
+          <button id="clearFilters" type="reset" aria-label="Clear search and filters" disabled>Clear</button>
+          <button id="addMission" type="button" aria-haspopup="dialog" aria-controls="manualDialog" aria-label="Add mission, game mode or mod pack" hidden><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Add</button>
+        </div>
       </div>
       <div class="mission-filter-grid" role="group" aria-label="Mission filters">
         <div class="mission-filter"><label for="filter-type">Type</label><select id="filter-type" name="type"><option value="">All types</option></select></div>
