@@ -246,7 +246,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #c0c5b2; font: 11px
 #play svg { width: 23px; height: 23px; fill: currentColor; }
 #play .pause-icon, #play[data-playing="true"] .play-icon { display: none; }
 #play[data-playing="true"] .pause-icon { display: block; }
-#clock { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#clock {
+  /* Reserve 000:00 / 000:00 so the track stays put across minute boundaries. */
+  flex: 0 0 15ch; text-align: right; white-space: nowrap;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
 #speed { padding: 6px; min-width: 62px; font-size: 14px; font-weight: 600; background: transparent; }
 #shareStatus { position: absolute; right: 0; bottom: calc(100% + 12px); max-width: 100%; overflow-wrap: anywhere; padding: 9px 14px; font-size: 13px; }
 .timeline-track { position: relative; min-width: 0; flex: 1; height: 48px; }
