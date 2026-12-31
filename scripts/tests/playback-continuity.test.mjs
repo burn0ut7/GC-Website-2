@@ -55,3 +55,50 @@ test("reject duplicate manifests and mismatched totals, preserve revision holes"
   await assert.rejects(collect([0,0],2),/batch list/);
   await assert.rejects(collect([0,1],3),/count changed/);
 });
+
+test("negotiated groups leave the opening batch independent and stop at manifest holes",async()=>{
+  const revisions = [1,2,3,4,5,6,7,8,10,11,12,14];
+  const calls = [], pieces = [];
+  async function get(url) {
+    calls.push(url);
+    const [rev,count="1"] = url.slice("/batches/".length).split("?count=");
+    return Array.from({length:+count}, (_,i) => row(+rev+i));
+  }
+  for await (const part of recordingBatches({...info, revisions, validatedBatches:revisions.length,
+    recordCount:revisions.length,batchSpan:99},"",get,new AbortController().signal)) pieces.push(part);
+  assert.deepEqual(calls,["/batches/1","/batches/2?count=6","/batches/8","/batches/10?count=3","/batches/14"]);
+  assert.deepEqual(pieces[0].rows,[row(1)]);
+  assert.deepEqual(pieces.flatMap(p=>p.rows),revisions.map(row));
+  assert.equal(pieces.at(-1).complete,true);
+});
+
+test("a large group splits in order and a missing batch still stops playback",async()=>{
+  const calls = [];
+  async function collect(fail) {
+    const seen = [];
+    async function get(url) {
+      calls.push(url);
+      const [rev,count="1"] = url.slice("/batches/".length).split("?count=");
+      if (+count>2) throw Object.assign(new Error("large"),{status:413});
+      if (fail && +rev===3) throw Object.assign(new Error("missing"),{status:404});
+      return Array.from({length:+count},(_,i)=>row(+rev+i));
+    }
+    for await (const part of recordingBatches({...info,batchSpan:6},"",get,new AbortController().signal)) seen.push(...part.rows);
+    return seen;
+  }
+  assert.deepEqual(await collect(false),info.revisions.map(row));
+  assert.deepEqual(calls,["/batches/0","/batches/1?count=5","/batches/1?count=2","/batches/3?count=3","/batches/3","/batches/4?count=2"]);
+  await assert.rejects(collect(true),/missing/);
+});
+
+test("switching recordings cancels grouped reads before any further work",async()=>{
+  const controller = new AbortController();
+  const stream = recordingBatches({...info,batchSpan:6},"",async url=>{
+    if(url.includes("?count=")){
+      controller.abort();
+      throw Object.assign(new Error("large"),{status:413});
+    }
+    return [row(0)];
+  },controller.signal);
+  await assert.rejects(stream.next(), {name:"AbortError"});
+});

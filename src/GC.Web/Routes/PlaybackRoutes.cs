@@ -2,6 +2,8 @@ using Npgsql;
 namespace GC.Web;
 public static class PlaybackRoutes
 {
+    internal sealed class PublicBatch;
+
     public static void Map(WebApplication app,RouteGroupBuilder admin, RouteGroupBuilder member)
     {
         app.MapGet("/playback",()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","playback.html"),"text/html"))

@@ -1,151 +1,250 @@
 <!doctype html>
 <html lang="en">
-  <head><link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <meta charset="utf-8" /><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <head>
+    <meta charset="utf-8">
+    <meta name="color-scheme" content="dark">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Playback — Global Conflicts</title>
-    <link rel="stylesheet" href="/playback.css?v=member-records-1" />
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/site.css?v=site-frame-2">
-  <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-</head>
+    <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
+    <link rel="stylesheet" href="/playback.css?v=focus-1">
+  </head>
   <body class="field playback-page">
-    <header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script>
+    <header class="quiet-header"></header>
+    <script src="/navigation.js?v=shared-header-2"></script>
     <main>
-      <section id="mapNotice" class="map-notice" role="status" hidden>
-        <strong id="mapNoticeTitle">Map background missing</strong>
-        <span id="mapNoticeText"></span>
-        <a id="mapNoticeAction" hidden href="/admin/maps">Add map package →</a>
-      </section>
       <div class="workspace">
-<aside id="filterPanel" class="filters" aria-label="Playback filters">
-<h1 class="workspace-title">Playback</h1>
-<section class="recording-bar" aria-label="Recording selection">
-  <div id="recordingCalendar" class="recording-calendar" popover="auto" role="dialog" aria-label="Recording date"></div>
-  <div class="recording-row"><button id="calendarToggle" type="button" popovertarget="recordingCalendar" aria-label="Choose recording date" title="Choose recording date"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h3M14 15h3"/></svg></button><select id="recording" aria-label="Mission"><option>Loading…</option></select><button id="reload" type="button" aria-label="Refresh recording" title="Refresh recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M19 11a7 7 0 0 0-12-4L4 10m16 4-3 3A7 7 0 0 1 5 13"/></svg></button></div>
-  <div id="recordingDate" class="recording-date"></div>
-  <button id="older" hidden>Older recordings</button>
-  <span id="status" class="recording-status" role="status">Loading recordings…</span>
-</section>
-<div class="filter-heading"><h2>Filters</h2><button id="resetFilters" type="button">Reset</button></div><fieldset><legend>Units</legend><label><input type="checkbox" id="players" checked /> Players</label>
-<label><input type="checkbox" id="ai" checked /> AI</label>
-<label><input type="checkbox" id="vehicles" checked /> Vehicles</label>
-<details  data-filter-section="factions"><summary>Factions</summary><div id="factions"></div></details>
-<details hidden><summary>Recorded lobby slots</summary><div id="recorded-slots"></div></details>
-<details  data-filter-section="units"><summary>Individual units</summary><input type="search" id="search" maxlength="120" placeholder="Search units" aria-label="Search units" /><div class="actions"><button id="all">Select all</button><button id="none">Clear</button></div><div id="actors" class="actors"></div></details>
-</fieldset><details open data-filter-section="display"><summary>Display</summary><label><input type="checkbox" id="labels" checked /> Unit names</label>
-<label><input type="checkbox" id="showActorIcons" checked /> Unit icons</label>
-<label><input type="checkbox" id="worldScaleUnits" checked /> World-scale units</label>
-<label><input type="checkbox" id="facing" checked /> Facing direction</label>
-<label><input type="checkbox" id="shots" checked /> Gunfire &amp; grenades</label>
-<label><input type="checkbox" id="explosions" checked /> Explosions (radius in metres)</label>
-<label><input type="checkbox" id="dead" checked /> Dead units</label>
-<label><input type="checkbox" id="timelineCombat" checked /> Timeline kills &amp; deaths</label>
-</details>
-<details  data-filter-section="map"><summary>Map</summary><label><input type="checkbox" id="showGrid" /> Show grid</label><label><input type="checkbox" id="annotations" checked /> Mission markers &amp; areas</label>
-<label for="mapFaction">Markers visible to</label><select id="mapFaction"><option value="@all">All factions</option></select><label><input type="checkbox" id="terrainLabels" checked /> Place names</label>
-<label><input type="checkbox" id="terrainSymbols" checked /> Landmarks</label>
-<label><input type="checkbox" id="terrainContours" checked /> Contour lines</label>
-<details  data-filter-section="terrain"><summary>Terrain layers</summary><label><input type="checkbox" id="terrainRelief" checked /> Terrain shading</label>
-<label><input type="checkbox" id="vegetation" checked /> Trees &amp; bushes</label>
-<label><input type="checkbox" id="terrainRocks" checked /> Rocks</label>
-<label><input type="checkbox" id="terrainWater" checked /> Inland water</label>
-<label><input type="checkbox" id="terrainRoads" checked /> Roads</label>
-<label><input type="checkbox" id="terrainBuildings" checked /> Buildings &amp; walls</label>
-<label><input type="checkbox" id="terrainPower" checked /> Power lines</label>
-<label for="sceneryOpacity">Scenery opacity</label><input id="sceneryOpacity" type="range" min="0" max="100" value="100" /></details>
-</details>
-<details  data-filter-section="recording"><summary>Recording details</summary><p id="playbackTiming"></p><pre id="statistics"></pre><details  data-filter-section="coverage"><summary>Data coverage</summary><p id="shotCoverage"></p><p id="mapCoverage"></p><p id="symbolCoverage"></p><p id="labelCoverage"></p><p id="naturalCoverage"></p><p id="terrainCoverage"></p><p id="contourKey"></p><pre id="coverage"></pre></details>
-</details>
-</aside>
         <section class="map-panel" aria-label="2D playback map">
-          <div class="map-toolbar">
-
-          <div class="map-actions">
-            
-            
-            <button type="button" id="openExport" disabled>Export video</button>
-            <button id="fit">Fit recording</button
-            ><button id="whole">Full map</button
-            ><button id="zoomIn" aria-label="Zoom in">+</button
-            ><button id="zoomOut" aria-label="Zoom out">−</button
-            >
+          <canvas id="map" tabindex="0" aria-label="Recorded positions. Drag to pan and scroll or pinch to zoom. Select a unit to follow it, or a structure to inspect its model."></canvas>
+          <div class="map-toolbar floating" role="group" aria-label="Map view">
+            <button id="fit" data-icon="fit" aria-label="Fit recording"></button>
+            <button id="whole" data-icon="map" aria-label="Show full map"></button>
+            <button id="zoomIn" data-icon="add" aria-label="Zoom in"></button>
+            <button id="zoomOut" data-icon="minus" aria-label="Zoom out"></button>
           </div>
+          <div class="map-readout floating">
+            <span id="mapName" class="map-name"></span>
+            <span id="mapScale" hidden></span>
           </div>
-          <button class="panel-edge-toggle panel-edge-filters" type="button" data-panel-toggle="filters" aria-controls="filterPanel" aria-expanded="true" aria-label="Collapse filters" title="Collapse filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button class="panel-edge-toggle panel-edge-activity" type="button" data-panel-toggle="activity" aria-controls="activityPanel" aria-expanded="true" aria-label="Collapse activity" title="Collapse activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
-          <span id="mapName" class="map-name"></span>
-          <canvas
-            id="map"
-            tabindex="0"
-              aria-label="Recorded positions. Drag to pan, scroll to zoom. Select actors using the list or map. Click structures, walls or facility icons to inspect their model."
-          ></canvas
-          >
-          <aside id="buildingInspector" class="building-inspector" aria-label="Building model" hidden>
-            <button id="closeBuilding" class="building-close" aria-label="Close building preview">×</button>
+          <aside id="buildingInspector" class="building-inspector floating" aria-label="Building model" hidden>
+            <button id="closeBuilding" data-icon="close" aria-label="Close building preview"></button>
             <h2 id="buildingTitle">Building</h2>
             <p id="buildingStatus" role="status"></p>
-            <img id="buildingImage" alt="" hidden />
-
+            <img id="buildingImage" alt="" hidden>
           </aside>
         </section>
-        <aside id="activityPanel" class="activity"><div id="selection" class="selection" hidden></div>
-          <h2>Activity</h2>
-          <div class="event-filters">
-            <label
-              ><input type="checkbox" data-event="combat" checked /> Damage
-              &amp; deaths</label
-            ><label
-              ><input type="checkbox" data-event="shots" checked /> Shots</label
-            ><label><input type="checkbox" data-event="seats" checked /> Vehicle seats</label
-            >
+
+        <div class="review-bar playback-only">
+          <section class="recording-bar floating" aria-label="Recording selection">
+            <div id="recordingCalendar" class="recording-calendar" popover="auto" role="dialog" aria-label="Recording date"></div>
+            <button id="calendarToggle" popovertarget="recordingCalendar" data-icon="calendar" aria-label="Choose recording date"></button>
+            <div class="recording-title">
+              <select id="recording" aria-label="Mission"><option>Loading…</option></select>
+              <div id="recordingDate"></div>
+            </div>
+            <button id="older" data-icon="down" aria-label="Load older recordings" hidden></button>
+            <button id="reload" data-icon="refresh" aria-label="Refresh recording"></button>
+          </section>
+          <div id="teamFocus" class="team-focus floating" role="group" aria-label="Focus a player faction" hidden></div>
+          <div class="review-tools floating" role="group" aria-label="Replay tools">
+            <button data-icon="users" aria-label="Find a unit" aria-controls="rosterPanel" aria-expanded="false" data-drawer></button>
+            <button data-icon="layers" aria-label="Map layers and visibility" aria-controls="filterPanel" aria-expanded="false" data-drawer></button>
+            <button data-icon="activity" aria-label="Activity" aria-controls="activityPanel" aria-expanded="false" data-drawer></button>
+            <button data-icon="info" aria-label="Recording details and shortcuts" aria-controls="infoPanel" aria-expanded="false" data-drawer></button>
           </div>
+        </div>
+
+        <div class="notices">
+          <span id="status" class="floating playback-only" role="status">Loading recordings…</span>
+          <section id="mapNotice" class="map-notice floating" role="status" hidden>
+            <strong id="mapNoticeTitle">Map background missing</strong>
+            <span id="mapNoticeText"></span>
+            <a id="mapNoticeAction" hidden href="/admin/maps">Add map package</a>
+            <button id="closeNotice" data-icon="close" aria-label="Dismiss map notice"></button>
+          </section>
+        </div>
+        <aside id="selection" class="selection floating playback-only" aria-label="Selected unit" hidden>
+          <div class="selection-actions">
+            <button id="followUnit" data-icon="target" aria-label="Follow unit" aria-pressed="false"></button>
+            <button id="clearUnit" data-icon="close" aria-label="Clear unit selection"></button>
+          </div>
+          <strong id="unitName"></strong>
+          <p id="unitEvent" hidden></p>
+          <div id="unitDetails"></div>
+          <div id="unitStack" hidden>
+            <button id="previousUnit" data-icon="left" aria-label="Previous overlapping unit"></button>
+            <span id="stackPosition"></span>
+            <button id="nextUnit" data-icon="right" aria-label="Next overlapping unit"></button>
+          </div>
+        </aside>
+
+        <aside id="rosterPanel" class="drawer filters floating playback-only" aria-labelledby="rosterTitle" hidden>
+          <div class="drawer-heading">
+            <h2 id="rosterTitle">Units</h2>
+            <button id="all" data-icon="view" aria-label="Show all individual units"></button>
+            <button id="none" data-icon="hidden" aria-label="Hide all individual units"></button>
+            <button data-close-drawer data-icon="close" aria-label="Close units"></button>
+          </div>
+          <input type="search" id="search" maxlength="120" placeholder="Find a player, squad or vehicle" aria-label="Search units">
+          <div id="actors" class="actors"></div>
+          <p id="emptyActors" hidden>No matching units.</p>
+        </aside>
+        <aside id="filterPanel" class="drawer filters floating" aria-label="Map layers and visibility" hidden>
+          <h1 class="workspace-title">Playback</h1>
+          <div class="drawer-heading playback-only">
+            <h2>Layers</h2>
+            <button id="resetFilters" data-icon="undo" aria-label="Reset all filters and faction focus"></button>
+            <button data-close-drawer data-icon="close" aria-label="Close layers"></button>
+          </div>
+          <fieldset>
+            <legend>Units</legend>
+            <div class="option-grid">
+              <label><input type="checkbox" id="players" checked> Players</label>
+              <label><input type="checkbox" id="ai" checked> AI</label>
+              <label><input type="checkbox" id="vehicles" checked> Vehicles</label>
+              <label><input type="checkbox" id="dead" checked> Dead units</label>
+              <label><input type="checkbox" id="labels" checked> Names</label>
+              <label><input type="checkbox" id="showActorIcons" checked> Unit icons</label>
+            </div>
+            <details data-filter-section="factions">
+              <summary>Faction visibility</summary>
+              <div id="factions"></div>
+            </details>
+          </fieldset>
+          <details data-filter-section="display">
+            <summary>Symbols &amp; combat</summary>
+            <label><input type="checkbox" id="worldScaleUnits" checked> Scale icons with zoom</label>
+            <label><input type="checkbox" id="facing" checked> Facing direction</label>
+            <label><input type="checkbox" id="shots" checked> Gunfire &amp; grenades</label>
+            <label><input type="checkbox" id="explosions" checked> Explosion flashes</label>
+            <label><input type="checkbox" id="timelineCombat" checked> Timeline activity, kills &amp; deaths</label>
+          </details>
+          <details open data-filter-section="map">
+            <summary>Map</summary>
+            <label><input type="checkbox" id="annotations" checked> Markers &amp; drawings</label>
+            <label for="mapFaction">Markers visible to</label>
+            <select id="mapFaction"><option value="@all">All factions</option></select>
+            <div class="option-grid">
+              <label><input type="checkbox" id="showGrid"> Grid</label>
+              <label><input type="checkbox" id="terrainLabels" checked> Place names</label>
+              <label><input type="checkbox" id="terrainSymbols" checked> Landmarks</label>
+              <label><input type="checkbox" id="terrainContours" checked> Contours</label>
+            </div>
+          </details>
+          <details data-filter-section="terrain">
+            <summary>Terrain</summary>
+            <label><input type="checkbox" id="terrainRelief" checked> Terrain shading</label>
+            <label><input type="checkbox" id="vegetation" checked> Trees &amp; bushes</label>
+            <label><input type="checkbox" id="terrainRocks" checked> Rocks</label>
+            <label><input type="checkbox" id="terrainWater" checked> Inland water</label>
+            <label><input type="checkbox" id="terrainRoads" checked> Roads</label>
+            <label><input type="checkbox" id="terrainBuildings" checked> Buildings &amp; walls</label>
+            <label><input type="checkbox" id="terrainPower" checked> Power lines</label>
+            <label for="sceneryOpacity">Scenery opacity</label>
+            <input id="sceneryOpacity" type="range" min="0" max="100" value="100">
+          </details>
+        </aside>
+        <button class="briefing-only floating" data-panel-toggle="filters" data-icon="layers" aria-label="Toggle briefing tools" aria-controls="filterPanel" aria-expanded="true"></button>
+
+        <aside id="activityPanel" class="drawer activity floating playback-only" aria-labelledby="activityTitle" hidden>
+          <div class="drawer-heading">
+            <h2 id="activityTitle">Activity</h2>
+            <button data-close-drawer data-icon="close" aria-label="Close activity"></button>
+          </div>
+          <div class="event-filters">
+            <label><input type="checkbox" data-event="combat" checked> Combat</label>
+            <label><input type="checkbox" data-event="shots" checked> Shots</label>
+            <label><input type="checkbox" data-event="seats" checked> Seats</label>
+          </div>
+          <details><summary>Selected event data</summary><pre id="eventData">No event selected.</pre></details>
           <div id="events"></div>
-          <button id="moreEvents" hidden>Show more events</button>
-          <details>
-            <summary>Selected event data</summary>
-            <pre id="eventData">No event selected.</pre>
+          <button id="moreEvents" data-icon="down" aria-label="Show more events" hidden></button>
+        </aside>
+
+        <aside id="infoPanel" class="drawer floating playback-only" aria-labelledby="infoTitle" hidden>
+          <div class="drawer-heading">
+            <h2 id="infoTitle">Recording</h2>
+            <span id="missionReport"></span>
+            <button data-icon="refresh" id="retryRecording" aria-label="Refresh recording"></button>
+            <button data-close-drawer data-icon="close" aria-label="Close recording details"></button>
+          </div>
+          <p id="recordingStatus"></p>
+          <p id="mapCoverage"></p>
+          <p id="shotCoverage"></p>
+          <details open>
+            <summary>Map &amp; timeline guide</summary>
+            <p>Choose a flag to see that side’s markers. The count shows living players at this time. Other units stay visible in gray.</p>
+            <p>Drag to pan. Scroll or pinch to zoom. Select a unit to follow it. If symbols overlap, use the arrows on the unit card to cycle through them by elevation.</p>
+            <p>Select a structure to inspect it. Use the eye beside the flags to see all sides again.</p>
+            <p>Bars show recorded combat activity. Ticks above the track mark player kills and those below mark player deaths.</p>
+            <dl>
+              <dt>Space</dt><dd>Play or pause</dd>
+              <dt>← / →</dt><dd>Skip 5 seconds</dd>
+              <dt>[ / ]</dt><dd>Previous or next combat tick</dd>
+              <dt>Esc</dt><dd>Close a panel or selection</dd>
+            </dl>
+          </details>
+          <details hidden><summary>Recorded lobby slots</summary><div id="recorded-slots"></div></details>
+          <details data-filter-section="recording">
+            <summary>Recording statistics</summary>
+            <p id="playbackTiming"></p>
+            <pre id="statistics"></pre>
+          </details>
+          <details data-filter-section="coverage">
+            <summary>Data coverage</summary>
+            <p id="symbolCoverage"></p><p id="labelCoverage"></p><p id="naturalCoverage"></p>
+            <p id="terrainCoverage"></p><p id="contourKey"></p><pre id="coverage"></pre>
           </details>
         </aside>
       </div>
-      <section class="transport" aria-label="Playback controls">
-        <button id="play" type="button" title="Play (Space)" aria-label="Play" aria-keyshortcuts="Space" data-playing="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="play-icon" d="M7 4 L20 12 L7 20 Z"/><path class="pause-icon" d="M6 4 H10 V20 H6 Z M14 4 H18 V20 H14 Z"/></svg></button>
-        <output id="clock">0:00 / 0:00</output
-        ><div class="timeline-track"><div id="timelineCheckpoints" aria-label="Player kills and deaths"></div><input
-          id="timeline"
-          type="range"
-          min="0"
-          max="1"
-          value="0"
-          step="1"
-          aria-label="Recording time"
-          aria-keyshortcuts="ArrowLeft ArrowRight"
-          title="Left / Right: skip 5 seconds"
-          disabled
-        /></div><label
-          >Speed
-          <select id="speed">
-            <option value="0.25">¼×</option>
-            <option value="0.5">½×</option>
-            <option value="1" selected>1×</option>
-            <option value="2">2×</option>
-            <option value="4">4×</option>
-            <option value="8">8×</option>
-          </select></label
-        >
+
+      <section class="transport floating playback-only" aria-label="Playback controls">
+        <div class="transport-buttons">
+          <button id="previousMoment" data-icon="previous" aria-label="Previous player kill or death" aria-keyshortcuts="[" disabled></button>
+          <button id="rewind" data-icon="rewind" aria-label="Back 5 seconds" aria-keyshortcuts="ArrowLeft" disabled></button>
+          <button id="play" type="button" title="Play (Space)" aria-label="Play" aria-keyshortcuts="Space" data-playing="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M7 4 20 12 7 20Z"/><path class="pause-icon" d="M6 4H10V20H6Z M14 4H18V20H14Z"/></svg>
+          </button>
+          <button id="forward" data-icon="forward" aria-label="Forward 5 seconds" aria-keyshortcuts="ArrowRight" disabled></button>
+          <button id="nextMoment" data-icon="next" aria-label="Next player kill or death" aria-keyshortcuts="]" disabled></button>
+        </div>
+        <output id="clock" aria-live="off">0:00 / 0:00</output>
+        <div class="timeline-track">
+          <svg id="activityBars" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
+          <div id="timelineCheckpoints" aria-label="Player kills and deaths"></div>
+          <input id="timeline" type="range" min="0" max="1" value="0" step="any" aria-label="Recording time" aria-keyshortcuts="ArrowLeft ArrowRight" disabled>
+          <span id="timelineHint" hidden></span>
+        </div>
+        <select id="speed" aria-label="Playback speed" title="Playback speed">
+          <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option>
+          <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+        </select>
+        <div class="transport-actions">
+          <button id="shareMoment" data-icon="link" aria-label="Copy link to this moment" disabled></button>
+          <button id="openExport" data-icon="video" aria-label="Export video" disabled></button>
+        </div>
+        <span id="shareStatus" role="status" hidden></span>
       </section>
     </main>
     <dialog id="exportDialog" aria-labelledby="exportTitle">
       <form id="exportForm">
-        <h2 id="exportTitle">Export playback video</h2>
-        <p>The MP4 fits the whole recording in frame and uses your current map filters.</p>
-        <label>Export speed (×) <input id="exportSpeed" type="number" min="1" max="120" step="any" value="8" required /></label>
+        <div class="drawer-heading">
+          <h2 id="exportTitle">Export video</h2>
+          <button id="closeExport" type="button" data-icon="close" aria-label="Close export"></button>
+        </div>
+        <p>The MP4 fits the entire recording in frame with your current layers and faction focus.</p>
+        <label>Export speed (×) <input id="exportSpeed" type="number" min="1" max="120" step="any" value="8" required></label>
         <p id="exportEstimate"></p>
         <p id="exportStatus" role="status"></p>
-        <div class="actions"><button id="startExport">Create MP4</button>
-          <a id="downloadExport" hidden>Download MP4</a>
-          <button id="closeExport" type="button">Close</button></div>
+        <div class="actions">
+          <button id="startExport" type="submit" class="primary" data-icon="video" aria-label="Create MP4"></button>
+          <a id="downloadExport" data-icon="download" aria-label="Download MP4" hidden></a>
+        </div>
       </form>
     </dialog>
-    <script type="module" src="/playback.js?v=labels-1"></script>
-
+    <script type="module" src="/playback.js?v=focus-1"></script>
   </body>
 </html>

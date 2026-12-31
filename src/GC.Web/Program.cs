@@ -189,6 +189,7 @@ app.UseAuthorization();
 // account data into compressed HTTPS responses.
 app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Value is {} path &&
     (path is "/missions" or "/api/catalog/browse" or "/api/catalog/installations" or "/api/catalog/archive" or "/api/catalog/maps" or "/aar" ||
+     context.GetEndpoint()?.Metadata.GetMetadata<PlaybackRoutes.PublicBatch>() is not null ||
      (path.StartsWith("/api/catalog/",StringComparison.Ordinal) && Guid.TryParseExact(path.AsSpan(13),"D",out _)) ||
      (context.GetEndpoint() is null && Path.GetExtension(path) is ".js" or ".mjs" or ".css" or ".svg" or ".json")),
     branch => branch.UseResponseCompression());

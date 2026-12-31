@@ -20,46 +20,6 @@ export function playbackPreferences(doc = document, storage = null) {
     }
     for (const el of sections) if (typeof opened?.[el.dataset.filterSection] === 'boolean') el.open = opened[el.dataset.filterSection];
   }
-  // Start the new edge controls with both panels open; remember subsequent choices.
-  if (state.panelControlsVersion !== 2) { state.panels = {}; state.panelControlsVersion = 2; }
-  if (doc.getElementById('briefingTools')) state.panels = {...state.panels, filters:false};
-  const workspace = doc.querySelector('.workspace');
-  const panelButtons = [...doc.querySelectorAll('[data-panel-toggle]')];
-  function applyPanels() {
-    for (const button of panelButtons) {
-      const panel = button.dataset.panelToggle;
-      const collapsed = state.panels?.[panel] === true;
-      workspace?.classList.toggle(panel+'-collapsed', collapsed);
-      button.setAttribute('aria-expanded', String(!collapsed));
-      const action = (collapsed ? 'Expand ' : 'Collapse ') + panel;
-      button.setAttribute('aria-label', action);
-      button.title = action;
-    }
-  }
-  applyPanels();
-  for (const button of panelButtons) button.addEventListener('click', () => {
-    const panel = button.dataset.panelToggle;
-    state.panels = {...state.panels, [panel]: state.panels?.[panel] !== true};
-    applyPanels();
-    save();
-  });
-  const mapPanel = doc.querySelector('.map-panel');
-  // Reveal controls near the boundary without stealing map dragging or opening panels unexpectedly.
-  doc.addEventListener('pointermove', event => {
-    if (event.pointerType === 'touch' || event.buttons) return;
-    const rect = mapPanel?.getBoundingClientRect();
-    if (!rect) return;
-    const width = doc.defaultView.innerWidth;
-    for (const button of panelButtons) {
-      const panel = button.dataset.panelToggle;
-      const horizontal = panel === 'activity' ? width <= 1100 : width <= 650;
-      const near = horizontal
-        ? event.clientX >= rect.left && event.clientX <= rect.right && Math.abs(event.clientY - (panel === 'activity' ? rect.bottom : rect.top)) < 64
-        : event.clientY >= rect.top && event.clientY <= rect.bottom && Math.abs(event.clientX - (panel === 'activity' ? rect.right : rect.left)) < 64;
-      button.classList.toggle('edge-near', near);
-    }
-  }, {passive: true});
-  doc.documentElement.addEventListener('pointerleave', () => panelButtons.forEach(button => button.classList.remove('edge-near')));
   let markerFaction = typeof state.controls?.mapFaction === "string" ? state.controls.mapFaction : "@all";
   apply(state.controls,state.sections);
   function save() {
@@ -78,6 +38,7 @@ export function playbackPreferences(doc = document, storage = null) {
   function saveUnits() { try { storage.setItem(unitKey,JSON.stringify(units)); } catch {} }
   return {
     markerFaction:()=>markerFaction,
+    showAllMarkers() { markerFaction="@all"; save(); },
     factionEnabled:key=>state.factions?.[key] !== false,
     setFaction(key,enabled) { state.factions={...state.factions,[key]:enabled};save(); },
     loadUnits(recording) {
@@ -87,6 +48,6 @@ export function playbackPreferences(doc = document, storage = null) {
     unitEnabled:id=>typeof units.exceptions[id]==='boolean'?units.exceptions[id]:units.default,
     setUnit(id,enabled) { units.exceptions[id]=enabled;saveUnits(); },
     allUnits(enabled) { units.default=enabled;units.exceptions={};saveUnits(); },
-    reset() { state={panels:state.panels,panelControlsVersion:2};markerFaction="@all";apply(defaults,defaultSections);units.default=true;units.exceptions={};saveUnits();save(); }
+    reset() { state={};markerFaction="@all";apply(defaults,defaultSections);units.default=true;units.exceptions={};saveUnits();save(); }
   };
 }

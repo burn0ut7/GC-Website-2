@@ -76,3 +76,4 @@ await Sql("UPDATE gc.expired_replay_files SET remove_after=now()");
 await Run(0,1,0);
 if(!File.Exists(reimported) || Directory.GetFiles(archive).Length!=8) throw new Exception("Reimport was lost");
 Console.WriteLine("Passed replay expiry, server isolation, incomplete delivery, retries, reimport, stats, history and kill preservation.");
+await PlaybackBatches.Check(db, archive);

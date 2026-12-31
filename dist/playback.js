@@ -1,8 +1,10 @@
 import { bankMask, prepareWaterLayer } from "./playback-water.mjs?v=water-2";
 import { landmarkMinimumScale } from "./playback-symbol-visibility.mjs";
 import { recordingCalendar } from "./playback-calendar.mjs";
-import { combatCheckpoints } from "./playback-checkpoints.mjs";
-import { playbackControls } from "./playback-controls.mjs";
+import { glyph, hydrate, icon } from "./event-controls.mjs";
+import { playbackTimeline } from "./playback-timeline.mjs";
+import { playbackControls, reviewPanels } from "./playback-controls.mjs";
+import { focusedMap, playerCounts, unitEmphasis, momentLink, readMoment, overlappingUnits, pickUnit } from "./playback-focus.mjs";
 import { playbackPreferences } from "./playback-preferences.mjs";
 import { TerrainRenderer } from "./playback-terrain-client.mjs?v=water-1";
 import { findBuilding, buildingModels, findMapObject } from "./playback-buildings.mjs?v=engine-previews-1";
@@ -13,23 +15,22 @@ import {
   visibleMapState, allMarkerFactions,
   actorAt,
   actorNameAt, vehicleOccupants,
-  shotAt,
+  shotAt, shotsAtTime,
   position,
   bounds,
   label,
   eventActors,
   eventActorAt,
-  factionKey,
   factionColor,
-} from "./playback-model.mjs?v=tracers-1";
+} from "./playback-model.mjs";
 import { drawMapShapes, mapColor } from "./playback-map.mjs";
 import { markerIcon } from "./playback-marker-icons.mjs";
 import { drawSovietMarker, sovietMarker } from "./playback-soviet-markers.mjs";
 import { vehicleShape } from "./playback-vehicles.mjs?v=engines-1";
 import { actorIcon } from "./playback-icons.mjs";
 import { unitLabelSize, unitSymbolSize } from "./playback-unit-scale.mjs?v=labels-1";
-import { coveredMounts, actorLabelPlacement } from "./playback-labels.mjs?v=anchored-names-1";
-import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs?v=engines-1";
+import { coveredMounts, labelRows, nameColor, placeName } from "./playback-labels.mjs";
+import { deadUnitOpacity, drawUnitSymbol } from "./playback-unit-symbol.mjs";
 import { drawExplosions } from "./playback-explosions.mjs?v=blasts-1";
 import {
   prepareTopography,
@@ -45,7 +46,23 @@ const $ = (id) => document.getElementById(id),
   canvas = $("map"),
   ctx = canvas.getContext("2d");
 const briefingPage = location.pathname.endsWith("/briefing");
+hydrate();
+const siteMenu = document.querySelector(".quiet-header .pages-toggle");
+if (!briefingPage && siteMenu) icon(siteMenu, "menu", "Explore");
+if (briefingPage) {
+  const toggle = document.querySelector("[data-panel-toggle]");
+  $("filterPanel").hidden = false;
+  toggle.onclick = () => {
+    const closed = document.querySelector(".workspace").classList.toggle("filters-collapsed");
+    $("filterPanel").hidden = closed;
+    toggle.setAttribute("aria-expanded", String(!closed));
+  };
+}
 const preferences = playbackPreferences();
+const panels = reviewPanels(id => {
+  if (id === "rosterPanel") renderActors();
+  if (id === "activityPanel") renderEvents();
+});
 const transportControls = playbackControls(document.querySelector('.transport'), document.getElementById('play'));
 let mapSymbols = [];
 let mapLabels = [];
@@ -76,7 +93,11 @@ let view = { x: 0, z: 0, scale: 1 },
   mapConfig = null;
 let factions = new Set();
 let recordedColors = Object.create(null);
+const labelColors = new Map();
 let factionNames = new Map();
+let focusedFaction = null, pendingMoment = null;
+let markerOptionsKey = "", teamOptionsKey = "";
+const teamButtons = new Map();
 const iconImages = new Map();
 const mapGlyphs = new Map();
 const unconsciousIcon = { url: "/icons/reforger/lobby-spectator-wounded.png" };
@@ -132,6 +153,8 @@ const time = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 const displayTime = (t) => time(t - (summary?.fromMs ?? 0));
+const moments = playbackTimeline({timeLabel:displayTime, colorFor, factionLabel:key => factionNames.get(key) || key,
+  jump:point => inspectEvent(point.event, point.id)});
 async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
   const response = await fetch(url, {
     cache: "no-store",
@@ -147,23 +170,22 @@ async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
   const text = await response.text();
   if (text.length > maxBytes)
     throw new Error("Response exceeded the playback limit.");
-  return JSON.parse(text);
+  const data = JSON.parse(text);
+  const span = Number(response.headers.get("X-GC-Playback-Batches"));
+  if (Array.isArray(data?.revisions) && Number.isInteger(span) && span > 1) data.batchSpan = span;
+  return data;
 }
 const calendar = recordingCalendar($("recordingCalendar"), () => list());
 let recordingBusy = 0;
 function busyRecording() {
   recordingBusy++;
   $("reload").classList.add("refreshing");
-  $("reload").disabled = true;
-  $("older").disabled = true;
-  calendar.setBusy(true);
+  $("retryRecording").disabled = $("reload").disabled = true;
   $("status").classList.remove("recording-error");
   return () => {
     if (--recordingBusy) return;
     $("reload").classList.remove("refreshing");
-    $("reload").disabled = false;
-    $("older").disabled = false;
-    calendar.setBusy(false);
+    $("retryRecording").disabled = $("reload").disabled = false;
   };
 }
 function recordingTitle(r) {
@@ -179,7 +201,9 @@ let initialRecordingLink = true;
 let appliedRecordingDay = "";
 function recordingDateQuery() { return calendar.query(); }
 
-function message(text, error = false) {
+function message(text, error = false, quiet = false) {
+  $("status").classList.toggle("quiet", quiet);
+  $("recordingStatus").textContent = text;
   $("status").classList.toggle("recording-error", error);
   $("status").textContent = text;
 }
@@ -194,11 +218,38 @@ function controls(on) {
     $("openExport").disabled = true;
     setTimelineBounds(0, 0);
   }
-  for (const id of ["play", "timeline"])
+  for (const id of ["play", "timeline", "rewind", "forward", "shareMoment"])
     $(id).disabled = !on;
+}
+function resetReview() {
+  focusedFaction = pendingMoment = selected = following = selectedEvent = null;
+  resetStack();
+  teamOptionsKey = markerOptionsKey = "";
+  teamButtons.clear();
+  rosterRows.clear();
+  eventNodes.clear();
+  eventCursor = -2;
+  $("teamFocus").replaceChildren();
+  $("teamFocus").hidden = true;
+  $("selection").hidden = $("moreEvents").hidden = true;
+  $("mapFaction").replaceChildren(new Option("All factions", allMarkerFactions));
+  $("mapFaction").disabled = true;
+  $("recorded-slots").parentElement.hidden = true;
+  $("eventData").textContent = "No event selected.";
+  for (const id of ["actors", "events", "factions", "mapCoverage", "statistics", "coverage", "shotCoverage", "mapName", "missionReport"])
+    $(id).replaceChildren();
+  mapCoverageState = undefined;
+  moments.setFocus(null);
+  closeBuilding();
+  mapConfig = mapImage = topography = terrainData = null;
+  mapSymbols = []; mapLabels = []; powerLines = []; naturalImages = {};
+  mapAssetsReady = false;
+  controls(false);
 }
 async function list(append = false) {
   const finished = busyRecording();
+  calendar.setBusy(true);
+  $("older").disabled = $("recording").disabled = true;
   try {
     const query = new URLSearchParams(location.search);
     const serverId = initialRecordingLink && query.get("server");
@@ -235,10 +286,11 @@ async function list(append = false) {
     }
     $("older").hidden = nextOffset == null;
     if (append) $("recording").value = old;
-    else if (recordings.length) await load(recordings[0], selectedSummary);
+    // The date picker can switch missions while a long recording streams.
+    else if (recordings.length) void load(recordings[0], selectedSummary);
     else {
       abort?.abort(); pause(); model = null; summary = null; current = null;
-      controls(false); $("recordingDate").textContent = ""; $("recording").title = "";
+      resetReview(); $("mapNotice").hidden = true; $("recordingDate").textContent = ""; $("recording").title = "";
       $("recording").append(new Option("No recordings", ""));
       $("actors").replaceChildren(); $("events").replaceChildren(); draw();
       message("No recordings for these dates.", true);
@@ -246,7 +298,12 @@ async function list(append = false) {
   } catch (e) {
     calendar.select(appliedRecordingDay);
     message(e.message, true);
-  } finally { finished(); }
+  } finally {
+    $("older").disabled = false;
+    $("recording").disabled = !recordings.length;
+    calendar.setBusy(false);
+    finished();
+  }
 }
 async function load(recording, selectedSummary) {
   const finished = busyRecording();
@@ -256,7 +313,7 @@ async function load(recording, selectedSummary) {
   const signal = abort.signal;
   pause();
   wheelZoom = null;
-  controls(false);
+  resetReview();
   model = null;
   summary = null;
   keepRecordingFit = true;
@@ -265,37 +322,17 @@ async function load(recording, selectedSummary) {
   $("recordingDate").textContent = recordingDate(recording);
   if (recording.missionId) {
     const sessionLink = document.createElement("a");
-    sessionLink.textContent = "View mission report";
+    icon(sessionLink, "report", "View mission report");
     sessionLink.href = "/sessions/" + encodeURIComponent(recording.serverId) + "/" + encodeURIComponent(recording.missionId);
-    $("recordingDate").append(" · ", sessionLink);
+    $("missionReport").replaceChildren(sessionLink);
   }
   preferences.loadUnits(recording.serverId + ":" + recording.recordingId);
-  selected = null;
-  following = null;
-  selectedEvent = null;
-  mapImage = null;
-  mapSymbols = [];
   $("symbolCoverage").textContent = "No facility symbols for this world.";
-  mapLabels = [];
   $("labelCoverage").textContent = "No place labels for this world.";
-  naturalImages = {};
-  mapAssetsReady = false;
   $("naturalCoverage").textContent = "No scenery layers loaded.";
-  topography = null;
-  terrainData = null;
-  powerLines = [];
-  closeBuilding();
-
   $("terrainCoverage").textContent = "Select a recording.";
-  mapConfig = null;
-  $("actors").replaceChildren();
-  $("factions").replaceChildren();
   $("shotCoverage").textContent = "Loading shot coverage…";
-  $("events").replaceChildren();
   $("statistics").textContent = "Loading…";
-  $("coverage").textContent = "";
-  $("eventData").textContent = "No event selected.";
-  $("mapName").textContent = "";
   enabled = new Set();
   loadedUntil = 0;
   buffering = false;
@@ -311,8 +348,10 @@ async function load(recording, selectedSummary) {
     const partial = !info.closed || !info.allBatchesPresent || info.status !== "complete";
     const automatic = document.body.hasAttribute("data-aar-render");
     summary = info;
+    if (selectedSummary && !automatic) pendingMoment = readMoment(new URLSearchParams(location.search), info);
     const mapReady = loadMap(info, recording, signal);
     recordedColors = Object.assign(Object.create(null), info.metadata?.factionColors);
+    labelColors.clear();
     factionNames = new Map();
     for (const faction of info.metadata?.factions ?? []) {
       recordedColors[faction.key] = faction.color;
@@ -324,7 +363,7 @@ async function load(recording, selectedSummary) {
       for (const slot of info.metadata?.slots ?? []) {
         const row = document.createElement("div");
         row.textContent = [factionNames.get(slot.slotFaction) || slot.slotFaction, slot.groupName,
-          "Slot " + slot.slotId, slot.slotRole || (slot.rolePrefab && label(slot.rolePrefab))].filter(Boolean).join(" � ");
+          "Slot " + slot.slotId, slot.slotRole || (slot.rolePrefab && label(slot.rolePrefab))].filter(Boolean).join(" · ");
         roster.append(row);
       }
       roster.parentElement.hidden = !roster.childElementCount;
@@ -369,12 +408,14 @@ async function load(recording, selectedSummary) {
     setTimelineBounds(info.fromMs, info.untilMs);
     eventLimit = 100;
     let nextPanelUpdate = 0;
+    let openingFramed = false;
     let loadedCount = 0;
     for await (const part of recordingBatches(info, base, get, signal)) {
       if (signal.aborted) return;
       const first = !model;
-      const previousActors = new Set(model?.actors.keys() ?? []);
+      const oldSize = model?.actors.size ?? 0;
       if (first) model = buildModel([], players, info.fromMs);
+      const changesFrame = first || loadedUntil <= clock + 1000;
       appendRecords(model, part.rows);
       loadedUntil = part.until;
       if (buffering && loadedUntil > clock) {
@@ -382,22 +423,38 @@ async function load(recording, selectedSummary) {
         nextPanelUpdate = 0;
       }
       loadedCount = part.count;
-      for (const id of model.actors.keys())
-        if (!previousActors.has(id) && preferences.unitEnabled(id)) enabled.add(id);
+      if (oldSize !== model.actors.size) {
+        for (const row of part.rows)
+          if (row.type === "spawn" && preferences.unitEnabled(row.data.entity)) enabled.add(row.data.entity);
+      }
       $("timeline").style.setProperty("--buffered", part.complete ? "100%" : timelinePercent(loadedUntil));
-      draw();
+      if (changesFrame) draw();
       if (!first && !part.complete && performance.now() < nextPanelUpdate) continue;
       nextPanelUpdate = performance.now() + 500;
+      if (pendingMoment && loadedUntil >= pendingMoment.time &&
+          (!pendingMoment.focus || model.playerFactions.has(pendingMoment.focus) || part.complete)) {
+        clock = pendingMoment.time;
+        if (pendingMoment.view) { view = pendingMoment.view; keepRecordingFit = false; }
+        if (model.playerFactions.has(pendingMoment.focus)) {
+          focusedFaction = pendingMoment.focus;
+          $("annotations").checked = true;
+        }
+        pendingMoment = null;
+      }
       renderMapFactions();
-      renderFactions(!first);
+      if (first || $("factions").childElementCount !== model.factions.size) renderFactions(!first);
       renderActors();
       renderEvents();
-      renderCheckpoints();
-      if ((first || part.complete) && keepRecordingFit) fit();
+      moments.render(model, part.complete);
+      const openingReady = loadedUntil >= info.fromMs + 1000 && model.actors.size > 0;
+      if (keepRecordingFit && (first || (!openingFramed && openingReady) || part.complete)) fit();
+      openingFramed ||= openingReady;
       controls(true);
       update();
       message(
-        `${partial ? "Partial recording" : "Ready to play"} · ${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded · ${part.count.toLocaleString()} / ${info.recordCount.toLocaleString()} records${part.complete ? " · checking completeness..." : " · loading more..."}`,
+        pendingMoment ? `Loading shared moment · ${displayTime(loadedUntil)} / ${displayTime(pendingMoment.time)}`
+          : `${partial ? "Partial recording · " : ""}${displayTime(loadedUntil)} / ${time(info.durationMs)} loaded`,
+        false, !partial && !pendingMoment && !buffering,
       );
       // Let the browser paint and accept Play while further windows arrive.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -414,7 +471,7 @@ async function load(recording, selectedSummary) {
     message(
       partial
         ? `Partial recording · ${info.recordCount.toLocaleString()} saved events loaded.${changed ? " Updates are available. Press Refresh to load them." : ""}`
-        : `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`,
+        : `${info.recordCount.toLocaleString()} records · fully loaded · ${info.status}`, false, !partial,
     );
     if (document.body.hasAttribute("data-viewer-check")) {
       drawNow();
@@ -509,14 +566,14 @@ function mapNotice(world, failed = false, raster = false) {
   $("mapNotice").hidden = false;
   $("mapNoticeTitle").textContent = raster ? "Basic map only" : failed ? "Map could not load" : "Map background missing";
   $("mapNoticeText").textContent = raster
-    ? "Using the game map texture. Import a full map package for terrain detail and object previews."
+    ? "Terrain detail and building previews are unavailable."
     : failed
-    ? "Playback can continue without the background. Reload to retry, or check the map package."
-    : `This replay has no map package${world ? ": " + world : "; its world was not recorded"}. Actors and events can still play. Enable Show grid under Map for coordinates.`;
+    ? "You can still follow units and events. Refresh to retry."
+    : "You can still follow units and events. Turn on Grid in Layers for coordinates.";
   if (briefingPage && !raster) $("mapNoticeText").textContent = failed
     ? "Terrain could not load. Reload to retry." : "No map package is available for this mission terrain.";
-  $("mapNoticeAction").textContent = failed ? "Manage maps →" : "Add map package →";
   const action = $("mapNoticeAction");
+  icon(action, "map", failed ? "Manage maps" : "Add map package");
   action.href = "/admin/maps?world=" + encodeURIComponent(world || "");
   mapManagementAccess ??= fetch("/api/admin/maps/access", {cache: "no-store"})
     .then(response => response.ok).catch(() => false);
@@ -548,7 +605,7 @@ async function loadTerrainDetail(config, signal) {
           for (const feature of part.features) features.push(feature);
         }
         signal.throwIfAborted();
-        $("terrainCoverage").textContent = `Loading terrain detail� ${Math.min(i + 3, data.parts.length)}/${data.parts.length}`;
+        $("terrainCoverage").textContent = `Loading terrain detail… ${Math.min(i + 3, data.parts.length)}/${data.parts.length}`;
       }
       data = {...data, features};
     }
@@ -777,7 +834,9 @@ async function loadPlayers(recording, signal) {
       after = page.nextAfter;
     } while (after);
     for (const player of players) if (player.name) model.names.set(player.identity, player.name);
-    renderCheckpoints();
+    moments.render(model, true);
+    eventNodes.clear();
+    $("events").replaceChildren();
     $("statistics").textContent +=
       `\n\nMission totals (latest, not seek time)\n${players.map((p) => `${p.name || p.identity}\n${JSON.stringify(p.counters, null, 2)}`).join("\n\n") || "No player statistics received."}`;
     renderActors();
@@ -791,16 +850,84 @@ async function loadPlayers(recording, signal) {
 }
 
 function renderMapFactions() {
-  const selected = preferences.markerFaction();
-  $("mapFaction").replaceChildren(new Option("All factions", allMarkerFactions));
-  for (const key of [...model.mapStates.keys()].sort()) {
-    const option = document.createElement("option");
-    option.value = key;
-    option.textContent = key || "Everyone";
-    $("mapFaction").append(option);
+  const selector = $("mapFaction");
+  const keys = [...model.playerFactions];
+  const optionKey = JSON.stringify([keys, model.mapStates.size]);
+  if (optionKey !== markerOptionsKey) {
+    markerOptionsKey = optionKey;
+    const layers = [...new Set([...keys, ...model.mapStates.keys()])];
+    const options = [new Option("All factions", allMarkerFactions)];
+    for (const key of layers) {
+      const name = factionNames.get(key) || key || "Shared only";
+      options.push(new Option(name, key));
+    }
+    selector.replaceChildren(...options);
+    selector.disabled = !model.mapStates.size;
   }
-  $("mapFaction").value = model.mapStates.has(selected) ? selected : allMarkerFactions;
-  $("mapFaction").disabled = !model.mapStates.size;
+  const manual = preferences.markerFaction();
+  selector.value = focusedFaction ?? (model.mapStates.has(manual) || model.playerFactions.has(manual) ? manual : allMarkerFactions);
+  const teams = $("teamFocus");
+  const signature = JSON.stringify(keys);
+  if (signature !== teamOptionsKey) {
+    teamOptionsKey = signature;
+    teams.hidden = !keys.length;
+    if (keys.length && !teamButtons.size) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.append(glyph("view"));
+      all.title = "Show all factions and markers";
+      all.setAttribute("aria-label", all.title);
+      all.onclick = () => chooseFaction(null);
+      teamButtons.set(null, all);
+      teams.append(all);
+    }
+    for (const key of keys) {
+      if (teamButtons.has(key)) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.faction = key;
+      button.style.setProperty("--team", colorFor(key));
+      const name = document.createElement("span");
+      name.className = "team-name";
+      name.textContent = factionNames.get(key) || key;
+      const count = document.createElement("span");
+      count.className = "team-count";
+      button.append(glyph("flag"), name, count);
+      button.onclick = () => chooseFaction(focusedFaction === key ? null : key);
+      teamButtons.set(key, button);
+      teams.append(button);
+    }
+  }
+  for (const [key, button] of teamButtons) {
+    const active = key === null ? selector.value === allMarkerFactions : focusedFaction === key;
+    button.setAttribute("aria-pressed", String(active));
+  }
+  moments.setFocus(focusedFaction);
+  markCustomFilters();
+}
+function updateCounts() {
+  if (!teamButtons.size) return;
+  const counts = playerCounts(model, clock);
+  for (const [key, button] of teamButtons) {
+    if (!key) continue;
+    const count = counts.get(key) ?? 0;
+    const label = button.lastElementChild;
+    if (label.textContent === String(count)) continue;
+    label.textContent = count;
+    const name = factionNames.get(key) || key;
+    button.title = `Focus ${name} · ${count} living player${count === 1 ? "" : "s"}`;
+    button.setAttribute("aria-label", button.title);
+  }
+}
+function chooseFaction(key) {
+  if (!model) return;
+  pendingMoment = null;
+  focusedFaction = key;
+  // A flag requests the team's map, even after drawings were switched off.
+  $("annotations").checked = true;
+  if (!key) preferences.showAllMarkers();
+  renderMapFactions();
+  update();
 }
 let mapCoverageState;
 let briefingState = null;
@@ -830,14 +957,14 @@ function markerBounds(marker) {
     const vector=briefingState.vectorBounds(marker,icon);
     if(vector) {
       const [, ,w,h]=vector, scale=size/Math.max(w,h);
-      return {x,y,w:w*scale,h:h*scale,size};
+      return {x,y,w:w*scale,h:h*scale,size,icon};
     }
     if(image) {
       const crop=artworkCrop(image),scale=size/image.naturalWidth;
-      return {x,y,w:crop[2]*scale,h:crop[3]*scale,size,crop};
+      return {x,y,w:crop[2]*scale,h:crop[3]*scale,size,crop,icon};
     }
   }
-  return {x,y,w:size,h:image?size*image.naturalHeight/image.naturalWidth:size,size};
+  return {x,y,w:size,h:image?size*image.naturalHeight/image.naturalWidth:size,size,icon};
 }
 function revealBriefingMarker(marker,panel) {
   const bounds=markerBounds(marker),map=canvas.getBoundingClientRect(),inspector=panel.getBoundingClientRect();
@@ -850,7 +977,7 @@ function revealBriefingMarker(marker,panel) {
   draw();
 }
 function drawRecordedMap() {
-  const state = briefingState ?? visibleMapState(model, $("mapFaction").value, clock);
+  const state = briefingState ?? focusedMap(model, focusedFaction, $("mapFaction").value, clock);
   const coverage = state ?? Boolean(model.mapStates.size);
   if (coverage !== mapCoverageState) {
     mapCoverageState = coverage;
@@ -865,9 +992,12 @@ function drawRecordedMap() {
     drawMapShapes(ctx, state.shapes, screen, view.scale, width, height);
   if (!checked("mapMarkers")) return;
   for (const marker of state.markers) {
-    const {x,y,w,h:markerHeight,size,crop}=markerBounds(marker);
+    const {x,y,w,h:markerHeight,size,crop,icon}=markerBounds(marker);
+    if (!briefingState) {
+      const reach = Math.hypot(w, markerHeight) / 2 + (marker.label ? size * 2.5 : 10);
+      if (x < -reach || x > width + reach || y < -reach || y > height + reach) continue;
+    }
     const p=[x,y];
-    const icon = markerIcon(marker) ?? actorIcon(marker);
     ctx.save();
     ctx.translate(...p);
     ctx.rotate((marker.rotation * Math.PI) / 180);
@@ -905,13 +1035,25 @@ function drawRecordedSymbol(marker, icon, size, markerHeight, crop) {
       glyph.height = image.naturalHeight;
       const paint = glyph.getContext("2d");
       paint.drawImage(image, 0, 0);
-      paint.globalCompositeOperation = "source-in";
-      paint.fillStyle = mapColor(marker.color);
-      paint.fillRect(0, 0, glyph.width, glyph.height);
+      // Group symbols have colored faces and dark interior markings. Tinting
+      // their alpha mask alone would erase the role and leave a solid box.
+      if (icon.fullColor) {
+        if ((marker.color & 0xffffff) !== 0xffffff) {
+          paint.globalCompositeOperation = "source-atop";
+          paint.globalAlpha = .55;
+          paint.fillStyle = mapColor(marker.color | 0xff000000);
+          paint.fillRect(0, 0, glyph.width, glyph.height);
+        }
+      } else {
+        paint.globalCompositeOperation = "source-in";
+        paint.fillStyle = mapColor(marker.color);
+        paint.fillRect(0, 0, glyph.width, glyph.height);
+      }
       if (mapGlyphs.size >= 1024)
         mapGlyphs.delete(mapGlyphs.keys().next().value);
       mapGlyphs.set(key, glyph);
     }
+    if (icon.fullColor) ctx.globalAlpha *= (marker.color >>> 24) / 255;
     if(crop) ctx.drawImage(glyph,...crop,-size/2,-markerHeight/2,size,markerHeight);
     else ctx.drawImage(
       glyph,
@@ -987,48 +1129,75 @@ function renderFactions(preserve = false) {
     $("factions").append(row);
   }
 }
-function renderActorFaction(badge, title, actor) {
-  const state = actorAt(model, actor, clock, false);
-  const color = state ? colorFor(state.faction) : "";
-  const faction = state ? (state.faction === "Unknown" ? "Faction unrecorded" : factionNames.get(state.faction) || state.faction) : "Not present";
-  if (badge.textContent !== faction) badge.textContent = faction;
-  badge.style.color = color;
-  title.style.color = state?.kind === "player" ? color : "";
-}
+const rosterRows = new Map();
 function renderActors() {
-  const search = $("search").value.toLowerCase();
-  $("actors").replaceChildren();
-  if (!model) return;
+  if ($("rosterPanel").hidden || !model) return;
+  const container = $("actors");
+  const fragment = document.createDocumentFragment();
   for (const actor of model.actors.values()) {
-    const name = actorNameAt(model, actor, clock);
-    if (!`${name} ${actor.id}`.toLowerCase().includes(search)) continue;
+    if (rosterRows.has(actor.id)) continue;
     const row = document.createElement("div");
     row.className = "actor-row";
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = enabled.has(actor.id);
-    input.setAttribute("aria-label", `Show ${name}`);
     input.onchange = () => {
       input.checked ? enabled.add(actor.id) : enabled.delete(actor.id);
       preferences.setUnit(actor.id, input.checked);
       renderEvents();
+      markCustomFilters();
       draw();
     };
     const button = document.createElement("button");
+    button.type = "button";
+    const copy = document.createElement("span");
     const title = document.createElement("span");
     title.className = "actor-name";
-    title.dataset.actor = actor.id;
-    title.textContent = name;
-    button.append(title);
     const badge = document.createElement("small");
     badge.className = "actor-faction";
-    renderActorFaction(badge, title, actor);
-    button.append(badge);
-    button.setAttribute("aria-pressed", String(selected === actor.id));
-    button.onclick = () => selectEntity(actor.id);
+    copy.append(title, badge);
+    button.append(glyph(actor.kind === "vehicle" ? "car" : "target"), copy);
+    button.onclick = () => {
+      selectEntity(actor.id);
+      if (matchMedia("(max-width: 820px)").matches) panels.close(true);
+    };
     row.append(input, button);
-    $("actors").append(row);
+    rosterRows.set(actor.id, {row, input, button, badge, title});
+    fragment.append(row);
   }
+  if (container.firstChild?.nodeType === 3) container.replaceChildren();
+  container.append(fragment);
+  updateActorList();
+}
+function updateActorList() {
+  if (!model || $("rosterPanel").hidden) return;
+  const search = $("search").value.trim().toLowerCase();
+  let count = 0;
+  for (const [id, {row, input, button, badge, title}] of rosterRows) {
+    const actor = model.actors.get(id);
+    const state = actorAt(model, actor, clock, false);
+    const data = state?.data || actor.spawn.data;
+    const name = state?.name ?? actorNameAt(model, actor, clock);
+    const faction = state && (factionNames.get(state.faction) || state.faction);
+    const subtitle = state ? [faction, data.groupName, state.dead ? "Dead" :
+      state.status === "unconscious" ? "Unconscious" : null].filter(Boolean).join(" · ") : "Not present";
+    const match = !search || [id, name, subtitle, data.slotRole, state?.faction].join(" ").toLowerCase().includes(search);
+    if (row.hidden === match) row.hidden = !match;
+    if (!match) continue;
+    count++;
+    if (input.checked !== enabled.has(id)) input.checked = enabled.has(id);
+    if (title.textContent !== name) {
+      title.textContent = name;
+      input.setAttribute("aria-label", "Show " + name);
+      button.title = "Follow " + name;
+    }
+    if (badge.textContent !== subtitle) badge.textContent = subtitle;
+    const color = state ? colorFor(state.faction) : "";
+    if (button.style.getPropertyValue("--team") !== color) button.style.setProperty("--team", color);
+    button.classList.toggle("muted-unit", !!focusedFaction && state?.faction !== focusedFaction);
+    if (button.getAttribute("aria-pressed") !== String(selected === id))
+      button.setAttribute("aria-pressed", String(selected === id));
+  }
+  $("emptyActors").hidden = count > 0;
 }
 function eventName(row) {
   const d = row.data,
@@ -1043,6 +1212,7 @@ function eventName(row) {
     const action = row.previousVehicle === d.vehicle ? "changed seats in" : "boarded";
     return `${name(d.entity)} ${action} ${name(d.vehicle)}`;
   }
+  if (row.type === "detonation") return "Detonation";
   if (row.type === "damage")
     return `${name(d.attacker)} → ${name(d.entity)} · ${Number(d.reportedDamage ?? 0).toFixed(1)} reported damage`;
   if (row.type === "death")
@@ -1051,77 +1221,88 @@ function eventName(row) {
       : `${name(d.entity)} died`;
   return row.type;
 }
+const eventIcons = {shot:"target", grenade:"blast", damage:"impact", death:"close", seat:"car", detonation:"blast"};
+let eventNodes = new Map();
+function inspectEvent(row, unit = row.data.entity) {
+  following = null;
+  resetStack();
+  selectedEvent = row;
+  eventCursor = -2;
+  pause();
+  seek(row.timeMs, false);
+  closeBuilding();
+  const actor = model.actors.get(unit);
+  // Recorded damage hit positions can be unset. Focus the recorded victim.
+  const p = unit !== row.data.entity || row.type === "damage" || row.type === "seat"
+    ? actor && actorAt(model, actor, clock, false)?.position
+    : (position(row.data) ?? row.data.origin);
+  if (p) {
+    keepRecordingFit = false;
+    view.x = p[0];
+    view.z = p[2];
+  }
+  selected = unit ?? null;
+  $("eventData").textContent = JSON.stringify(row, null, 2);
+  if (matchMedia("(max-width: 820px)").matches && panels.open) panels.close(true);
+  update();
+}
+function eventButton(row) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "event " + row.type;
+  button.dataset.time = row.timeMs;
+  button.dataset.sequence = row.sequence;
+  const stamp = document.createElement("time");
+  stamp.textContent = displayTime(row.timeMs);
+  const caption = document.createElement("span");
+  caption.textContent = eventName(row);
+  button.append(stamp, glyph(eventIcons[row.type]), caption);
+  button.onclick = () => inspectEvent(row);
+  return button;
+}
 function renderEvents() {
-  if (!model) return;
-  const categories = new Set(
-    [...document.querySelectorAll("[data-event]:checked")].map(
-      (x) => x.dataset.event,
-    ),
-  );
-  eventCursor = latest(model.events, clock);
+  if (!model || $("activityPanel").hidden) return;
+  const categories = new Set([...document.querySelectorAll("[data-event]:checked")].map(x => x.dataset.event));
+  const rows = model.activity;
+  eventCursor = latest(rows, clock);
   const events = [];
-  for (let i = eventCursor; i >= 0 && events.length <= eventLimit; i--) {
-    const r = model.events[i];
-    if (!["shot", "grenade", "damage", "death", "seat"].includes(r.type)) continue;
+  for (let i = eventCursor; categories.size && i >= 0 && events.length <= eventLimit; i--) {
+    const r = rows[i];
     const category = r.type === "seat" ? "seats" : ["shot", "grenade"].includes(r.type) ? "shots" : "combat";
-    if (categories.has(category) && eventActors(r, model).some((id) => {
+    if (!categories.has(category)) continue;
+    const actors = eventActors(r, model);
+    if ((r.type === "detonation" && !actors.length) || actors.some(id => {
       const actor = model.actors.get(id);
       const state = actor && eventActorAt(model, actor, r);
       return state && visible(state);
     })) events.push(r);
   }
-  $("events").replaceChildren();
+  // A burst of gunfire usually adds one row. Reuse the remaining buttons so
+  // focus and scroll survive, and discard nodes outside the current window.
+  const list = $("events");
+  const next = new Map();
+  if (events.length && list.firstChild?.nodeType === 3) list.replaceChildren();
   for (const row of events.slice(0, eventLimit)) {
-    const button = document.createElement("button");
-    button.className = "event";
-    button.dataset.time = row.timeMs;
-    button.dataset.sequence = row.sequence;
-    const stamp = document.createElement("time");
-    stamp.textContent = displayTime(row.timeMs);
-    button.append(stamp, document.createTextNode(eventName(row)));
-    button.onclick = () => {
-      following = null;
-      selectedEvent = row.sequence;
-      pause();
-      seek(row.timeMs);
-      const actor = model.actors.get(row.data.entity);
-      // Damage hitPosition is sometimes unset (0,0,0); focus its recorded actor.
-      const p =
-        (row.type === "damage" || row.type === "seat")
-          ? actor && actorAt(model, actor, clock, false)?.position
-          : (position(row.data) ?? row.data.origin);
-      if (p) {
-        keepRecordingFit = false;
-        view.x = p[0];
-        view.z = p[2];
-      }
-      selected = row.data.entity ?? null;
-      $("eventData").textContent = JSON.stringify(row, null, 2);
-      renderActors();
-      update();
-    };
-    $("events").append(button);
+    const button = eventNodes.get(row.sequence) ?? eventButton(row);
+    button.classList.toggle("active", row === selectedEvent);
+    next.set(row.sequence, button);
   }
-  if (!events.length)
-    $("events").textContent =
-      "No activity yet at this time with these filters.";
+  for (const [key, button] of eventNodes) if (!next.has(key)) button.remove();
+  let sibling = list.firstElementChild;
+  for (const button of next.values()) {
+    if (button !== sibling) list.insertBefore(button, sibling);
+    else sibling = sibling.nextElementSibling;
+  }
+  eventNodes = next;
+  if (!events.length) list.textContent = "No matching activity yet at this time.";
   $("moreEvents").hidden = events.length <= eventLimit;
-  updateEvents();
 }
 function updateEvents() {
-  if (model && latest(model.events, clock) !== eventCursor) {
-    renderEvents();
-    return;
-  }
-  for (const button of $("events").querySelectorAll("button")) {
-    button.classList.toggle("future", Number(button.dataset.time) > clock);
-    button.classList.toggle(
-      "active",
-      Number(button.dataset.sequence) === selectedEvent,
-    );
-  }
+  if ($("activityPanel").hidden) return;
+  if (latest(model.activity, clock) !== eventCursor) renderEvents();
 }
 function setTimelineBounds(start, end) {
+  moments.reset(start, end);
   const timeline = $("timeline");
   timeline.min = start;
   timeline.max = end;
@@ -1137,100 +1318,109 @@ function timelinePercent(position) {
   return duration > 0 ? (position - summary.fromMs) / duration * 100 + "%" : "0%";
 }
 
-function renderCheckpoints() {
-  const container = $("timelineCheckpoints");
-  container.replaceChildren();
-  if (!model || !summary || !checked("timelineCombat")) return;
-  const duration = summary.untilMs - summary.fromMs;
-  if (duration <= 0) return;
-  const fragment = document.createDocumentFragment();
-  for (const point of combatCheckpoints(model)) {
-    if (point.timeMs < summary.fromMs || point.timeMs > loadedUntil) continue;
-    const tick = document.createElement("button");
-    tick.type = "button";
-    tick.className = "timeline-checkpoint " + point.kind;
-    tick.style.left = ((point.timeMs-summary.fromMs)/duration*100) + "%";
-    tick.style.color = colorFor(point.faction);
-    tick.title = `${displayTime(point.timeMs)} | ${point.name} | ${point.kind === "kill" ? "Kill" : "Death"} | ${point.faction}`;
-    tick.setAttribute("aria-label",tick.title);
-    tick.onclick = () => seek(point.timeMs);
-    fragment.append(tick);
-  }
-  container.append(fragment);
+$("timelineCombat").onchange = () => moments.render(model, true);
+let stack = [], stackAnchor = null;
+function resetStack() {
+  stackAnchor = null;
+  stack = [];
+  $("unitStack").hidden = true;
 }
-$("timelineCombat").onchange = renderCheckpoints;
+function showStack() {
+  if (selected === null || exportJob) return;
+  stack = overlappingUnits(hitActors, stackAnchor ?? selected);
+  if (stackAnchor && !stack.includes(selected)) {
+    stackAnchor = null;
+    stack = overlappingUnits(hitActors, selected);
+  }
+  const hidden = stack.length < 2;
+  if ($("unitStack").hidden !== hidden) $("unitStack").hidden = hidden;
+  if (hidden) return;
+  const caption = `${stack.indexOf(selected) + 1} of ${stack.length} overlapping units`;
+  if ($("stackPosition").textContent !== caption) $("stackPosition").textContent = caption;
+}
+function cycleStack(direction) {
+  if (stack.length < 2) return;
+  stackAnchor ??= selected;
+  selected = stack[(stack.indexOf(selected) + direction + stack.length) % stack.length];
+  if (following) following = selected;
+  update();
+}
+$("previousUnit").onclick = () => cycleStack(-1);
+$("nextUnit").onclick = () => cycleStack(1);
 function selectEntity(id) {
+  resetStack();
   keepRecordingFit = false;
+  pendingMoment = null;
   selected = following = id;
   closeBuilding();
-  renderActors();
   update();
 }
 function clearEntitySelection() {
   if (selected === null && following === null) return;
+  resetStack();
   selected = following = null;
-  renderActors();
   update();
 }
+$("clearUnit").onclick = clearEntitySelection;
+$("followUnit").onclick = () => {
+  following = following ? null : selected;
+  update();
+};
 function seek(t, refreshSidebar = true) {
   if (!summary) return;
+  pendingMoment = null;
   clock = Math.max(summary.fromMs, Math.min(loadedUntil, t));
   if (refreshSidebar) update();
   else draw();
 }
-const unitDetails = $("actors").closest("details");
-function updateActorList() {
-  if (!model || !unitDetails.open) return;
-  if ($("search").value) renderActors();
-  for (const title of $("actors").querySelectorAll(".actor-name")) {
-    const name = actorNameAt(
-      model,
-      model.actors.get(title.dataset.actor),
-      clock,
-    );
-    if (title.textContent !== name) {
-      renderActors();
-      break;
-    }
-  }
-  for (const title of $("actors").querySelectorAll(".actor-name")) {
-    renderActorFaction(title.nextElementSibling, title, model.actors.get(title.dataset.actor));
-  }
-}
-unitDetails.addEventListener("toggle", updateActorList);
 function update() {
   if (briefingPage) {draw();return;}
   if (!model) return;
   updateActorList();
+  updateCounts();
+  moments.update(clock);
   $("timeline").value = clock;
   $("timeline").style.setProperty("--played", timelinePercent(clock));
-  $("clock").textContent =
-    `${displayTime(clock)} / ${time(summary.durationMs)}`;
-  $("timeline").setAttribute("aria-valuetext", $("clock").textContent);
+  const stamp = `${displayTime(clock)} / ${time(summary.durationMs)}`;
+  if ($("clock").textContent !== stamp) {
+    $("clock").textContent = stamp;
+    $("timeline").setAttribute("aria-valuetext", stamp);
+  }
   updateEvents();
   draw();
   const actor = model.actors.get(selected);
-  const state = actor && actorAt(model, actor, clock, checked("interpolate"));
   $("selection").hidden = !actor;
+  if (!actor) return;
+  const event = selectedEvent;
+  const active = event && event.timeMs === clock && (event.data.entity === selected || event.data.killer === selected);
+  $("unitEvent").hidden = !active;
+  if (active) $("unitEvent").textContent = `${displayTime(clock)} · ${eventName(event)}`;
+  const state = actorAt(model, actor, clock);
+  $("followUnit").setAttribute("aria-pressed", String(following === selected));
+  $("followUnit").disabled = !state?.position;
   if (!state) {
-    $("selection").textContent = actor
-      ? "This actor is not present at this time."
-      : "Select an actor to inspect stance, equipment and vehicle.";
+    $("unitName").textContent = actorNameAt(model, actor, clock);
+    $("unitDetails").textContent = "Not present at this time.";
     return;
   }
-  const d = state.data,
-    vehicle = model.actors.get(d.vehicle);
+  const d = state.data, vehicle = model.actors.get(d.vehicle);
   const crew = state.kind === "vehicle" ? vehicleOccupants(model, state.id, clock) : null;
-  $("selection").textContent = [
-    [state.name, characterStatusLabels[state.status]].filter(Boolean).join(" · "),
-    d.slotId >= 0 ? [d.groupName, "Slot " + d.slotId, d.slotRole || (d.rolePrefab && label(d.rolePrefab))].filter(Boolean).join(" � ") : "",
+  const name = [state.name, characterStatusLabels[state.status]].filter(Boolean).join(" · ");
+  const details = [
+    [factionNames.get(state.faction) || state.faction, d.groupName,
+      d.slotId >= 0 ? "Slot " + d.slotId : "", d.slotRole || (d.rolePrefab && label(d.rolePrefab))].filter(Boolean).join(" · "),
     [d.stance != null ? (["Standing", "Crouched", "Prone"][d.stance] ?? "") : "",
       d.vehicle ? (vehicle?.name ?? "In vehicle") : "",
       d.weaponPrefab ? label(d.weaponPrefab) : ""].filter(Boolean).join(" · "),
+    [Number.isFinite(state.position?.[1]) ? `Elevation ${state.position[1].toFixed(1)} m` : "",
+      Number.isFinite(state.heading) && !state.carrier ? `Heading ${Math.round(state.heading) % 360}°` : ""].filter(Boolean).join(" · "),
     state.engineOn == null ? "" : state.engineOn ? "Engine on" : "Engine off",
     crew ? (crew.length ? [`Occupants (${crew.length})`, ...crew].join("\n") : "No recorded occupants") : "",
     state.gap ? "Recording gap" : "",
   ].filter(Boolean).join("\n");
+  if ($("unitName").textContent !== name) $("unitName").textContent = name;
+  if ($("unitDetails").textContent !== details) $("unitDetails").textContent = details;
+  $("selection").style.setProperty("--team", colorFor(state.faction));
 }
 function screen(p) {
   return [
@@ -1245,16 +1435,22 @@ function world(x, y) {
     view.z - (y - height / 2) / view.scale,
   ];
 }
+let cameraTop = 0, cameraBottom = 0;
+function measureCamera() {
+  if (briefingPage || exportJob) return;
+  cameraTop = Math.min(height * .4, document.querySelector(".review-bar").getBoundingClientRect().bottom + 12);
+  cameraBottom = Math.min(height * .35, height - document.querySelector(".transport").getBoundingClientRect().top + 12);
+}
 function minimumMapScale() {
   if (!mapConfig?.bounds || width <= 0 || height <= 0) return 0.01;
   const [left, bottom, right, top] = mapConfig.bounds;
   const margin = Math.min(24, Math.min(width, height) * 0.05);
-  return Math.min(30, (width - 2 * margin) / (right - left), (height - 2 * margin) / (top - bottom));
+  return Math.min(30, (width - 2 * margin) / (right - left), (height - cameraTop - cameraBottom - 2 * margin) / (top - bottom));
 }
 function centerMapOverview(scale = minimumMapScale()) {
   const [left, bottom, right, top] = mapConfig.bounds;
   following = null;
-  view = { x: (left + right) / 2, z: (bottom + top) / 2, scale };
+  view = { x: (left + right) / 2, z: (bottom + top) / 2 + (cameraTop - cameraBottom) / (2 * scale), scale };
 }
 function fit(extent) {
   if (!model) return;
@@ -1263,19 +1459,35 @@ function fit(extent) {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   if (!width || !height) return;
+  measureCamera();
   setFittedView(extent ?? bounds(model), minimumMapScale());
 }
 function setFittedView(b, minimumScale = 0.01) {
+  const top = exportJob ? 0 : cameraTop, bottom = exportJob ? 0 : cameraBottom;
+  const available = height - top - bottom;
+  const scale = Math.min(
+    (width - Math.min(exportJob ? 80 : 104, width * .15)) / (b[2] - b[0]),
+    (available - Math.min(exportJob ? 170 : 80, available * .15)) / (b[3] - b[1]),
+  );
+  const fitted = Math.max(minimumScale, Math.min(20, scale));
   view = {
     x: (b[0] + b[2]) / 2,
-    z: (b[1] + b[3]) / 2,
-    scale: Math.min(
-      (width - Math.min(80, width * 0.15)) / (b[2] - b[0]),
-      (height - Math.min(170, height * 0.15)) / (b[3] - b[1]),
-    ),
+    z: (b[1] + b[3]) / 2 + (top - bottom) / (2 * fitted),
+    scale: fitted,
   };
-  view.scale = Math.max(minimumScale, Math.min(20, view.scale));
   draw();
+}
+let measuredScale;
+function updateScale() {
+  if (measuredScale === view.scale && !$("mapScale").hidden) return;
+  measuredScale = view.scale;
+  const target = 96 / view.scale;
+  const base = Math.pow(10, Math.floor(Math.log10(target)));
+  const metres = (target >= 5 * base ? 5 : target >= 2 * base ? 2 : 1) * base;
+  const ruler = $("mapScale");
+  ruler.hidden = false;
+  ruler.textContent = metres >= 1000 ? metres / 1000 + " km" : metres + " m";
+  ruler.style.width = Math.round(metres * view.scale) + "px";
 }
 let drawRequested = false;
 let zoomUntil = 0, zoomPending = false;
@@ -1285,6 +1497,7 @@ const terrainRenderer = new TerrainRenderer(() => draw(), error => {
   console.warn("Switching playback terrain to the 2D renderer.", error);
 }, canvas, new URLSearchParams(location.search).get("terrain") !== "worker");
 function drawNow() {
+  if (!width || !height) return;
   if (mapConfig?.bounds && view.scale < minimumMapScale())
     centerMapOverview();
   const target = model?.actors.get(following);
@@ -1293,6 +1506,8 @@ function drawNow() {
     view.x = tracked.position[0];
     view.z = tracked.position[2];
   }
+  if (model) updateScale();
+  else $("mapScale").hidden = true;
   ctx.clearRect(0, 0, width, height);
   hitActors = [];
   paintTerrain();
@@ -1334,9 +1549,10 @@ function paintRecording() {
     ctx.font = "bold 14px system-ui";
     const text = "Telemetry gap · holding last frame";
     ctx.fillStyle = "#171717";
-    ctx.fillRect(8, 8, ctx.measureText(text).width + 16, 28);
+    const top = exportJob ? 8 : cameraTop;
+    ctx.fillRect(8, top, ctx.measureText(text).width + 16, 28);
     ctx.fillStyle = "#fff";
-    ctx.fillText(text, 16, 27);
+    ctx.fillText(text, 16, top + 19);
     ctx.restore();
   }
 }
@@ -1397,25 +1613,36 @@ function paintRecordingAtClock() {
   if (briefingPage) return;
   const woundedBadge = iconImage(unconsciousIcon);
   const worldScale = checked("worldScaleUnits"), showIcon = checked("showActorIcons");
-  const showLabels = checked("labels");
+  const showLabels = checked("labels"), face = checked("facing");
   const labels = [];
   const fontSize = unitLabelSize(view.scale);
-  const livingLabelSize = showLabels && fontSize >= 1 ? fontSize : 0;
-  let hoveredDead = null, nearest = Infinity;
+  const livingLabelSize = !showLabels ? 0 : !showIcon ? 12 : fontSize >= 6 ? Math.max(10, Math.round(fontSize)) : 0;
+  const claim = labelRows();
+  const batches = {muted:[], normal:[], highlight:[], selected:[]};
   for (const actor of model.actors.values()) {
-    const state = actorAt(model, actor, clock, checked("interpolate"));
+    if (!enabled.has(actor.id)) continue;
+    const state = actorAt(model, actor, clock);
     if (!state?.position || !visible(state)) continue;
     if (state.carrier?.position && visible(state.carrier) && (showIcon || livingLabelSize)) continue;
-    const color = colorFor(state.faction, state.dead);
     const p = screen(state.position);
-    const icon = state.kind === "vehicle" ? {shape: actor.shape ??= vehicleShape(state.data)} : actorIcon(state.data);
-    const image = state.kind === "vehicle" ? null : iconImage(icon);
+    if (p[1] < -34 || p[1] > height + 34 || p[0] > width + 34) continue;
+    const emphasis = unitEmphasis(state, focusedFaction);
+    batches[selected === actor.id ? "selected" : emphasis].push({actor, state, p, emphasis});
+  }
+  let hovered = null, nearest = Infinity;
+  for (const batch of Object.values(batches)) for (const {actor, state, p, emphasis} of batch) {
+    const muted = emphasis === "muted";
+    const color = muted ? "#a4ada5" : colorFor(state.faction, state.dead);
+    if (actor.icon === undefined) actor.icon = state.kind === "vehicle" ? {shape:vehicleShape(state.data)} : actorIcon(state.data);
+    const icon = actor.icon;
     const sizing = unitSymbolSize(state.kind, icon, view.scale, worldScale);
     const radius = sizing.radius;
     const hitRadius = Math.max(6, radius + 3);
-    const distance = state.dead && showLabels && showIcon && hoverPoint && !exportJob
-      ? Math.hypot(p[0] - hoverPoint.x, p[1] - hoverPoint.y) : Infinity;
-    const labelSize = state.dead ? (distance <= hitRadius ? 12 : 0) : livingLabelSize;
+    const distance = showLabels && showIcon && hoverPoint && !exportJob
+      ? (p[0] - hoverPoint.x) ** 2 + (p[1] - hoverPoint.y) ** 2 : Infinity;
+    const inspecting = showLabels && !exportJob && (selected === actor.id || distance <= hitRadius ** 2);
+    const prominent = emphasis === "highlight" && showLabels && view.scale >= .5;
+    const labelSize = inspecting ? 12 : state.dead ? 0 : prominent ? Math.max(11, livingLabelSize) : livingLabelSize;
     // Include the rotated silhouette, facing pointer, selection ring and voice badge.
     const margin = Math.max(radius + 10, 30 * sizing.factor + 2, labelSize);
     if (p[1] < -margin || p[1] > height + margin || p[0] > width + margin) continue;
@@ -1427,43 +1654,57 @@ function paintRecordingAtClock() {
       if (labelRight < 0) continue;
     }
     if (showIcon) {
+      if (livingLabelSize || (focusedFaction && showLabels && view.scale >= .5))
+        claim([p[0]-radius, p[1]-radius, p[0]+radius, p[1]+radius], true);
+      const image = state.kind === "vehicle" ? null : iconImage(icon);
       drawUnitSymbol(ctx, p, state, color, icon, image && state.kind !== "vehicle" && !state.voice ? roleGlyph(image) : null,
-        woundedBadge, sizing, checked("facing"), selected === actor.id);
+        woundedBadge, sizing, face, selected === actor.id, emphasis);
     }
-    const hit = {id:actor.id, p, showIcon, hitRadius, dead:state.dead};
-    if (distance <= hitRadius && distance <= nearest) {
-      hoveredDead = hit;
+    const hit = {id:actor.id, p, showIcon, hitRadius, radius, elevation:state.position[1]};
+    if (distance <= hitRadius ** 2 && distance <= nearest) {
+      hovered = hit;
       nearest = distance;
     }
     if (labelSize) {
-      ctx.font = `${labelSize}px system-ui`;
-      const gap = (showIcon ? radius : 0) + labelSize / 3;
-      const placement = actorLabelPlacement(p, gap, ctx.measureText(state.name).width, labelSize);
-      labels.push({...placement, vehicleModel:actor.vehicleModel, position:state.position,
-        size:labelSize, name:state.name, dead:state.dead, color, hit});
+      if (actor.label?.size !== labelSize || actor.label.name !== state.name) {
+        ctx.font = `600 ${labelSize}px system-ui`;
+        actor.label = {size:labelSize, name:state.name, width:ctx.measureText(state.name).width};
+      }
+      if (!labelColors.has(color)) labelColors.set(color, nameColor(color));
+      labels.push({vehicleModel:actor.vehicleModel, position:state.position, textWidth:actor.label.width,
+        gap:(showIcon ? radius : 0) + labelSize / 3, size:labelSize, name:state.name, dead:state.dead,
+        color:labelColors.get(color), hit, muted, inspecting, prominent});
     }
     if (!exportJob && (showIcon || labelSize)) hitActors.push(hit);
   }
+  showStack();
   const redundant = coveredMounts(labels, selected);
 
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.strokeStyle = "#182016";
+  ctx.strokeStyle = "#131912eb";
+  ctx.lineJoin = "round";
   const labelAlpha = ctx.globalAlpha;
+  // Reserve space for the inspected unit and the focused side before opponents.
+  const priority = label => label.hit === hovered ? 4 : label.hit.id === selected ? 3 : label.prominent ? 2 : label.muted ? 0 : 1;
+  labels.sort((a,b) => priority(b) - priority(a));
   for (const label of labels) {
-    if (label.dead ? label.hit !== hoveredDead : redundant.has(label)) continue;
-    ctx.globalAlpha = label.dead ? labelAlpha * deadUnitOpacity : labelAlpha;
-    ctx.font = `${label.size}px system-ui`;
-    ctx.lineWidth = label.size / 3;
-    ctx.strokeText(label.name, label.x, label.y);
-    ctx.fillStyle = label.color;
-    ctx.fillText(label.name, label.x, label.y);
-    label.hit.labelBounds = label.bounds;
+    const inspecting = label.inspecting && (label.hit === hovered || label.hit.id === selected);
+    if (!inspecting && (label.dead || redundant.has(label) || (!label.prominent && !livingLabelSize))) continue;
+    const placed = placeName(claim, label.hit.p, label.gap, label.textWidth, label.size, width, inspecting || !showIcon);
+    if (!placed) continue;
+    ctx.globalAlpha = labelAlpha * (label.dead ? deadUnitOpacity : label.muted && !inspecting ? .75 : 1);
+    ctx.font = `600 ${label.size}px system-ui`;
+    ctx.lineWidth = 3;
+    ctx.strokeText(label.name, placed.x, placed.y);
+    ctx.fillStyle = inspecting ? "#fff9dc" : label.color;
+    ctx.fillText(label.name, placed.x, placed.y);
+    label.hit.labelBounds = placed.bounds;
   }
   ctx.restore();
   if (checked("shots"))
-    for (const shot of model.shots.values()) {
+    for (const shot of shotsAtTime(model, clock)) {
       const ray = shotAt(shot, clock),
         actor = ray && model.actors.get(ray.actor),
         state = actor && eventActorAt(model, actor, shot.shot);
@@ -1497,24 +1738,57 @@ function sizeMap() {
   const wasAtOverview = mapConfig?.bounds && !following && view.scale === minimumMapScale();
   width = rect.width;
   height = rect.height;
-  if (wasAtOverview && width > 0 && height > 0)
-    centerMapOverview();
+  measureCamera();
+  if (width > 0 && height > 0) {
+    if (model && !briefingPage && keepRecordingFit && !selected) setFittedView(bounds(model), minimumMapScale());
+    else if (wasAtOverview) centerMapOverview();
+  }
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   draw();
 }
 new ResizeObserver(() => { if (!exportJob) sizeMap(); }).observe(canvas);
-let pointer = null, hoverPoint = null, briefingClick;
+let pointer = null, hoverPoint = null, hoverId = null, briefingClick;
+const touches = new Map();
+function pinchGeometry() {
+  const [a,b] = touches.values();
+  return {x:(a.x+b.x)/2, y:(a.y+b.y)/2, distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+}
+function releaseTouch(event) {
+  if (!touches.delete(event.pointerId) || touches.size !== 1) return;
+  const [[id, point]] = touches;
+  pointer = {id, ...point, moved:true};
+}
 function updateHover(point) {
-  const previous = hoverPoint;
+  if (briefingPage) return;
   hoverPoint = point;
-  if (hitActors.some(hit => hit.dead && hit.showIcon && [previous, point].some(p =>
-    p && Math.hypot(hit.p[0] - p.x, hit.p[1] - p.y) <= hit.hitRadius))) draw();
+  const id = point ? pickUnit(hitActors, point.x, point.y)?.id ?? null : null;
+  if (id === hoverId) return;
+  hoverId = id;
+  canvas.style.cursor = id ? "pointer" : "";
+  if (checked("labels")) draw();
+}
+function detachCamera() {
+  keepRecordingFit = false;
+  pendingMoment = null;
+  if (!following) return;
+  following = null;
+  update();
 }
 canvas.onpointerleave = () => updateHover(null);
 canvas.onpointerdown = (e) => {
-  if (e.isPrimary === false) return;
+  if (!briefingPage && e.pointerType === "touch") {
+    if (touches.size >= 2) return;
+    touches.set(e.pointerId, {x:e.offsetX, y:e.offsetY});
+    if (touches.size === 2) {
+      canvas.setPointerCapture(e.pointerId);
+      pointer = null;
+      wheelZoom = null;
+      detachCamera();
+      return;
+    }
+  } else if (e.isPrimary === false) return;
   updateHover(null);
   wheelZoom = null;
   pointer = {
@@ -1528,6 +1802,17 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove = (e) => {
+  if (touches.has(e.pointerId)) {
+    const before = touches.size === 2 ? pinchGeometry() : null;
+    touches.set(e.pointerId, {x:e.offsetX, y:e.offsetY});
+    if (before) {
+      const after = pinchGeometry();
+      zoom(after.distance / before.distance, before.x, before.y);
+      view.x -= (after.x - before.x) / view.scale;
+      view.z += (after.y - before.y) / view.scale;
+      return;
+    }
+  }
   if (!pointer) {
     if (e.pointerType === "mouse") updateHover({x:e.offsetX, y:e.offsetY});
     return;
@@ -1535,10 +1820,7 @@ canvas.onpointermove = (e) => {
   if (pointer.id !== e.pointerId) return;
   pointer.moved ||= Math.hypot(e.offsetX-pointer.startX, e.offsetY-pointer.startY) >= 5;
   if (briefingPage && !pointer.moved) return;
-  if (pointer.moved) {
-    keepRecordingFit = false;
-    clearEntitySelection();
-  }
+  if (pointer.moved) detachCamera();
   view.x -= (e.offsetX - pointer.x) / view.scale;
   view.z += (e.offsetY - pointer.y) / view.scale;
   pointer.x = e.offsetX;
@@ -1604,6 +1886,7 @@ async function inspectBuilding(feature) {
       $("buildingStatus").textContent = "Preview unavailable for this object.";
   }
 }
+$("closeNotice").onclick = () => { $("mapNotice").hidden = true; };
 $("closeBuilding").onclick = () => { closeBuilding(); canvas.focus({preventScroll:true}); };
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !$("buildingInspector").hidden) {
@@ -1611,28 +1894,14 @@ document.addEventListener("keydown", e => {
   }
 });
 canvas.onpointerup = (e) => {
+  releaseTouch(e);
   if (pointer && pointer.id !== e.pointerId) return;
   if (
     pointer && !pointer.moved &&
     Math.hypot(e.offsetX - pointer.startX, e.offsetY - pointer.startY) < 5
   ) {
     if (briefingClick?.(e)) { pointer = null; return; }
-    const hit = hitActors
-      .filter(
-        (a) =>
-          (a.showIcon &&
-            Math.hypot(a.p[0] - e.offsetX, a.p[1] - e.offsetY) < a.hitRadius) ||
-          (a.labelBounds &&
-            e.offsetX >= a.labelBounds[0] &&
-            e.offsetX <= a.labelBounds[2] &&
-            e.offsetY >= a.labelBounds[1] &&
-            e.offsetY <= a.labelBounds[3]),
-      )
-      .sort(
-        (a, b) =>
-          Math.hypot(a.p[0] - e.offsetX, a.p[1] - e.offsetY) -
-          Math.hypot(b.p[0] - e.offsetX, b.p[1] - e.offsetY),
-      )[0];
+    const hit = pickUnit(hitActors, e.offsetX, e.offsetY);
     if (hit) {
       selectEntity(hit.id);
     } else {
@@ -1647,8 +1916,12 @@ canvas.onpointerup = (e) => {
   if (e.pointerType === "mouse" && e.offsetX >= 0 && e.offsetX < width && e.offsetY >= 0 && e.offsetY < height)
     updateHover({x:e.offsetX, y:e.offsetY});
 };
-canvas.onpointercancel = e => { if (pointer?.id === e.pointerId) pointer = null; };
+canvas.onpointercancel = e => {
+  releaseTouch(e);
+  if (pointer?.id === e.pointerId) pointer = null;
+};
 function zoom(factor, x = width / 2, y = height / 2) {
+  pendingMoment = null;
   keepRecordingFit = false;
   // Reuse nearby terrain detail during wheel bursts; restore exact detail on settle.
   zoomUntil = performance.now() + 120;
@@ -1681,8 +1954,8 @@ canvas.addEventListener(
 );
 $("zoomIn").onclick = () => { wheelZoom = null; zoom(1.5); };
 $("zoomOut").onclick = () => { wheelZoom = null; zoom(1 / 1.5); };
-$("fit").onclick = () => { wheelZoom = null; keepRecordingFit = true; fit(); };
-$("whole").onclick = () => { wheelZoom = null; keepRecordingFit = false; fit(mapConfig?.bounds); };
+$("fit").onclick = () => { pendingMoment = wheelZoom = null; keepRecordingFit = true; fit(); };
+$("whole").onclick = () => { pendingMoment = wheelZoom = null; keepRecordingFit = false; fit(mapConfig?.bounds); };
 let exportJob = null;
 const dialog = $("exportDialog");
 const download = $("downloadExport");
@@ -1732,7 +2005,7 @@ async function renderVideo(automatic) {
   clearDownload();
   pause();
   $("exportSpeed").disabled = $("startExport").disabled = true;
-  $("closeExport").textContent = "Cancel";
+  icon($("closeExport"), "close", "Cancel export");
   const output = document.createElement("canvas");
   const background = document.createElement("canvas");
   const paint = output.getContext("2d", { alpha: false });
@@ -1796,11 +2069,12 @@ async function renderVideo(automatic) {
       update();
     }
     $("exportSpeed").disabled = $("startExport").disabled = false;
-    $("closeExport").textContent = "Close";
+    icon($("closeExport"), "close", "Close export");
   }
 }
 function togglePlayback() {
   if ($("play").disabled || !summary) return;
+  pendingMoment = null;
   if (playing) {
     pause();
     return;
@@ -1810,8 +2084,31 @@ function togglePlayback() {
   transportControls.setPlaying(true);
 }
 $("play").onclick = togglePlayback;
+$("rewind").onclick = () => seek(clock - 5000);
+$("forward").onclick = () => seek(clock + 5000);
+let shareTimeout;
+$("shareMoment").onclick = async () => {
+  if (!summary || !current) return;
+  const url = momentLink(location.origin, current, clock - summary.fromMs, focusedFaction, view);
+  const status = $("shareStatus");
+  clearTimeout(shareTimeout);
+  try {
+    await navigator.clipboard.writeText(url);
+    status.textContent = "Link copied";
+    shareTimeout = setTimeout(() => { status.hidden = true; }, 2500);
+  } catch {
+    status.textContent = url;
+    shareTimeout = setTimeout(() => { status.hidden = true; }, 15000);
+  }
+  status.hidden = false;
+};
 document.addEventListener("keydown", (event) => {
-  if ($("exportDialog").open) return;
+  if (briefingPage || dialog.open || $("recordingCalendar").matches(":popover-open")) return;
+  if (event.key === "Escape") {
+    if (panels.open) panels.close(true);
+    else if (selected) clearEntitySelection();
+    return;
+  }
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
   const target = event.target;
   // Keep typing and native form controls usable. The timeline itself uses the
@@ -1825,23 +2122,44 @@ document.addEventListener("keydown", (event) => {
   if (event.code === "Space") {
     event.preventDefault();
     if (!event.repeat) togglePlayback();
+  } else if (event.key === "[" || event.key === "]") {
+    event.preventDefault();
+    moments.step(event.key === "[" ? -1 : 1);
   } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
     seek(clock + (event.key === "ArrowRight" ? 5000 : -5000));
   }
 });
+let scrubbing = false;
 $("timeline").oninput = (e) => {
-  seek(Number(e.target.value));
+  seek(Number(e.target.value), false);
+  scrubbing = true;
 };
+$("timeline").onchange = () => { scrubbing = false; update(); };
 $("recording").onchange = (e) => load(recordings[Number(e.target.value)]);
-$("reload").onclick = () => (current ? load(current) : list());
+$("retryRecording").onclick = $("reload").onclick = () => (current ? load(current) : list());
 $("older").onclick = () => list(true);
 
-$("search").oninput = renderActors;
-$("mapFaction").onchange = update;
+const filterButton = document.querySelector('[aria-controls="filterPanel"][data-drawer]');
+function markCustomFilters() {
+  const changed = [...$("filterPanel").querySelectorAll('input[type="checkbox"]')].some(input =>
+    input.id ? input.checked !== input.defaultChecked : !input.checked);
+  filterButton.classList.toggle("custom-filter", changed || $("sceneryOpacity").value !== "100" ||
+    (!!model && enabled.size !== model.actors.size) || (!focusedFaction && $("mapFaction").value !== allMarkerFactions));
+}
+$("filterPanel").addEventListener("change", markCustomFilters);
+$("search").oninput = updateActorList;
+$("mapFaction").onchange = () => {
+  if (!model) return;
+  focusedFaction = null;
+  pendingMoment = null;
+  renderMapFactions();
+  update();
+};
 $("all").onclick = () => {
   preferences.allUnits(true);
   if (model) enabled = new Set(model.actors.keys());
+  markCustomFilters();
   renderActors();
   renderEvents();
   draw();
@@ -1849,6 +2167,7 @@ $("all").onclick = () => {
 $("none").onclick = () => {
   preferences.allUnits(false);
   enabled.clear();
+  markCustomFilters();
   renderActors();
   renderEvents();
   draw();
@@ -1856,7 +2175,8 @@ $("none").onclick = () => {
 $("resetFilters").onclick = () => {
   preferences.reset();
   draw();
-  renderCheckpoints();
+  focusedFaction = null;
+  moments.render(model, true);
   if (model) {
     enabled = new Set(model.actors.keys());
     renderFactions();
@@ -1909,7 +2229,7 @@ const timingOutput = $("playbackTiming");
 const recordingDetails = timingOutput.closest("details");
 let timingIntervals = [], timingRedraws = 0, timingStart = null;
 function reportTiming(now, redrawn) {
-  if (!recordingDetails.open || document.hidden) {
+  if ($("infoPanel").hidden || !recordingDetails.open || document.hidden) {
     timingStart = null;
     return;
   }
@@ -1944,7 +2264,10 @@ function tick(now) {
     if (distance) zoom(settled ? scale / view.scale : Math.exp(distance * (1 - Math.exp(-delta / 35))), x, y);
     if (settled) wheelZoom = null;
   }
-  if (playing && summary) {
+  if (scrubbing) {
+    scrubbing = false;
+    update();
+  } else if (playing && summary) {
     const refreshSidebar = now - sidebarAt >= 100;
     if (clock < loadedUntil) seek(clock + delta * Number($("speed").value), refreshSidebar);
     else if (clock < summary.untilMs) bufferWaitMs += delta;

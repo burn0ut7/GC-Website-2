@@ -6,17 +6,45 @@ namespace GC.Infrastructure;
 
 public static class Recordings
 {
+    public const int MaximumPlaybackBatches = 6;
+
     public static async Task<JsonElement> ExportBatch(NpgsqlDataSource db,string archive,Guid server,Guid recording,int revision,CancellationToken ct)
+        => (await ExportBatches(db,archive,server,recording,revision,1,ct))![0];
+
+    // Adjacent, projected revisions only. A null result asks the viewer to split
+    // a large request. Read and verify every file before emitting any events.
+    public static async Task<JsonElement[]?> ExportBatches(NpgsqlDataSource db, string archive, Guid server, Guid recording,
+        int revision, int count, CancellationToken ct)
     {
-        await using var query=db.CreateCommand("""
-            SELECT r.archive_name,r.byte_count,r.sha256 FROM gc.telemetry_batches b JOIN gc.ingest_receipts r
-              USING(server_id,recording_id,revision) WHERE r.stream='telemetry' AND b.server_id=$1 AND b.recording_id=$2 AND b.revision=$3
-            """);
-        query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(recording);query.Parameters.AddWithValue(revision);
-        await using var row=await query.ExecuteReaderAsync(ct);
-        if(!await row.ReadAsync(ct))throw new FileNotFoundException("Missing replay batch.");
-        using var batch=TelemetryBatch.Read(await TelemetryProjection.ReadVerified(archive,row.GetString(0),row.GetInt32(1),row.GetString(2),ct));
-        return batch.RootElement.GetProperty("records").Clone();
+        if (revision < 0 || count is < 1 or > MaximumPlaybackBatches || revision > int.MaxValue - (count - 1))
+            throw new ArgumentOutOfRangeException(nameof(count));
+        var files = new List<(string Name,int Bytes,string Hash,int Records)>(count);
+        await using (var query = db.CreateCommand("""
+            SELECT r.archive_name,r.byte_count,r.sha256,b.record_count
+            FROM gc.telemetry_batches b JOIN gc.ingest_receipts r USING(server_id,recording_id,revision)
+            WHERE r.stream='telemetry' AND b.server_id=$1 AND b.recording_id=$2 AND b.revision BETWEEN $3 AND $4
+            ORDER BY b.revision
+            """))
+        {
+            query.Parameters.AddWithValue(server);
+            query.Parameters.AddWithValue(recording);
+            query.Parameters.AddWithValue(revision);
+            query.Parameters.AddWithValue(revision + (count - 1));
+            await using var reader = await query.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                files.Add((reader.GetString(0),reader.GetInt32(1),reader.GetString(2),reader.GetInt32(3)));
+        }
+        if (files.Count != count) throw new FileNotFoundException("Missing replay batch.");
+        if (count > 1 && (files.Sum(f => (long)f.Bytes) > Intake.MaximumBytes || files.Sum(f => (long)f.Records) > 4096))
+            return null;
+        var result = new JsonElement[count];
+        for (var i = 0; i < count; i++)
+        {
+            var file = files[i];
+            using var batch = TelemetryBatch.Read(await TelemetryProjection.ReadVerified(archive,file.Name,file.Bytes,file.Hash,ct));
+            result[i] = batch.RootElement.GetProperty("records").Clone();
+        }
+        return result;
     }
 
     public static async Task<object?> Summary(NpgsqlDataSource database, Guid server, Guid recording, CancellationToken token, bool includeRevisions=false)

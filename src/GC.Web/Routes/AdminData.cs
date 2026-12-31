@@ -92,20 +92,33 @@ public static class AdminData
             var database = context.RequestServices.GetService<NpgsqlDataSource>();
             if (database is null) return Results.StatusCode(503);
             var summary = await Recordings.Summary(database, server, recording, context.RequestAborted, includeRevisions:true);
+            if (publicReport && summary is not null)
+                context.Response.Headers["X-GC-Playback-Batches"] = Recordings.MaximumPlaybackBatches.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return summary is null ? Results.NotFound() : Results.Ok(summary);
         });
-        routes.MapGet("/recordings/{server:guid}/{recording:guid}/batches/{revision:int:min(0)}", async Task<IResult>
+        var batches = routes.MapGet("/recordings/{server:guid}/{recording:guid}/batches/{revision:int:min(0)}", async Task<IResult>
             (HttpContext context, Guid server, Guid recording, int revision) =>
         {
+            var span = 1;
+            if (context.Request.Query.TryGetValue("count", out var count) &&
+                (count.Count != 1 || !int.TryParse(count[0], out span) ||
+                 span is < 1 or > Recordings.MaximumPlaybackBatches || revision > int.MaxValue - (span - 1)))
+                return Results.BadRequest();
             var db=context.RequestServices.GetService<NpgsqlDataSource>();
             var archive=app.Configuration["Ingest:ArchivePath"];
             if(db is null || !Path.IsPathFullyQualified(archive ?? "")) return Results.StatusCode(503);
             PrivatePath.EnsureOutsideWebRoot(archive!,app.Environment.WebRootPath);
-            try { return Results.Json(await Recordings.ExportBatch(db,archive!,server,recording,revision,context.RequestAborted)); }
+            try
+            {
+                var pages = await Recordings.ExportBatches(db,archive!,server,recording,revision,span,context.RequestAborted);
+                if (pages is null) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                return pages.Length == 1 ? Results.Json(pages[0]) : Results.Json(pages.SelectMany(p => p.EnumerateArray()));
+            }
             catch(FileNotFoundException) { return Results.NotFound(); }
             catch(InvalidDataException) { return Results.Json(new {error="invalid_batch"},statusCode:503); }
             catch(IOException) { return Results.StatusCode(503); }
         });
+        if (publicReport) batches.WithMetadata(new PlaybackRoutes.PublicBatch());
         // Raw range inspection belongs to the data explorer, not the playback viewer.
         if(publicReport)routes=routes.MapGroup("").RequireAuthorization(SessionReadRequirement.Policy);
         routes.MapGet("/recordings/{server:guid}/{recording:guid}/records", async (HttpContext context, Guid server, Guid recording,

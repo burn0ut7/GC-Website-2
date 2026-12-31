@@ -127,7 +127,7 @@ export function vehicleName(data) {
   return actorIcon(data)?.label || "Vehicle";
 }
 
-export const factionKey = (data) => data.faction?.trim() || "Unknown";
+export const factionKey = (data) => data.faction?.trim() || data.slotFaction?.trim() || "Unknown";
 export function factionColor(key, recorded) {
   const packed = recorded?.[key];
   if (Number.isInteger(packed)) return "#" + (packed >>> 0).toString(16).padStart(8, "0").slice(2);
@@ -145,10 +145,44 @@ export function latest(rows, time) {
 }
 export function buildModel(records, players = [], startMs) {
   const model = { startMs, actors: new Map(), riders: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
-    explosions: [], events: [], gaps: [], factions: new Set(), previous: null,
+    shotTimeline: [], maxShotAge: 0, explosions: [], events: [], activity: [], deaths: [], gaps: [],
+    factions: new Set(), playerFactions: new Set(), playerActors: new Set(), previous: null,
     names: new Map(players.map(p => [p.identity, p.name])) };
   appendRecords(model, [...records].sort((a,b) => a.sequence - b.sequence));
   return model;
+}
+
+// Most rows are 5 Hz motion. Retain only geometry and its interpolation evidence
+// here. Ownership, appearance, equipment and stance have their own sparse history.
+function sample(actor, row) {
+  const d = row.data, p = position(d);
+  if (!p) return;
+  actor.positions.push({
+    timeMs: row.timeMs, position: p, heading: heading(d),
+    previousSampleMs: d.previousSampleMs, discontinuity: !!d.discontinuity || row.type === "death",
+  });
+  // Keep the camera extent incremental. Fitting, resizing and each video
+  // pass should visit units, never rescan millions of movement samples.
+  if (!Number.isFinite(p[0]) || !Number.isFinite(p[2])) return;
+  if (p[0] === 0 && p[1] === 0 && p[2] === 0) { actor.origins++; return; }
+  actor.nearest = Math.min(actor.nearest, Math.max(Math.abs(p[0]), Math.abs(p[2])));
+  includePoint(actor.extent, p[0], p[2]);
+}
+
+function indexShot(model, track) {
+  // An upper bound, including late contacts arriving in a subsequent batch.
+  const age = track.shot.type === "grenade" ? track.lastTime - track.timeMs + 3000 : 700 * track.points.length + 150;
+  model.maxShotAge = Math.max(model.maxShotAge, age);
+}
+
+export function* shotsAtTime(model, time) {
+  const tracks = model.shotTimeline;
+  const first = latest(tracks, time - model.maxShotAge - 1) + 1;
+  const last = latest(tracks, time);
+  for (let i = first; i <= last; i++) {
+    const track = tracks[i];
+    if (model.shots.get(track.shot.data.projectileId) === track) yield track;
+  }
 }
 
 // The range API delivers records in sequence order, including across page boundaries.
@@ -177,6 +211,7 @@ export function appendRecords(model, rows) {
         spawn: row,
         states: [],
         positions: [],
+        extent: emptyExtent(), origins: 0, nearest: Infinity,
         voice: { local: [], radio: [] },
         vehicleModel: d.kind === "vehicle" ? recordedVehicleModel(d.prefab) : null,
         name: d.kind === "vehicle" ? vehicleName(d) : d.kind === "ai" ? aiRole(d) : label(d.prefab)
@@ -186,6 +221,13 @@ export function appendRecords(model, rows) {
     const actor = actors.get(d.entity);
     const previousVehicle = row.type === "seat" && actor?.states.at(-1)?.data.vehicle;
     if (actor) {
+      if (row.type === "state" || row.type === "vehicle-state") {
+        sample(actor, row);
+        const prev = actor.states.at(-1);
+        if (d.stance != null && d.stance !== prev.data.stance)
+          actor.states.push({...prev, timeMs: row.timeMs, data: {...prev.data, stance: d.stance}});
+        continue;
+      }
       if (row.type === "turret-state") (actor.turrets ??= []).push(row);
       if (actor.kind === "vehicle" && (row.type === "spawn" || row.type === "engine-state") &&
           typeof d.engineOn === "boolean") {
@@ -207,16 +249,10 @@ export function appendRecords(model, rows) {
         actor.voice.local.push(stop);
         actor.voice.radio.push(stop);
       }
-      if (
-        position(d) &&
-        ["spawn", "state", "vehicle-state", "death"].includes(row.type)
-      )
-        actor.positions.push(row);
+      if (row.type === "spawn" || row.type === "death") sample(actor, row);
       if (
         [
           "spawn",
-          "state",
-          "vehicle-state",
           "character-status",
           "death",
           "despawn",
@@ -233,24 +269,36 @@ export function appendRecords(model, rows) {
           ["conscious", "unconscious", "dead"].includes(d.status)) {
           status = d.status;
         }
-        actor.states.push({
+        const human = row.type === "ownership" ? !!d.playerIdentity :
+          row.type === "spawn" ? d.kind === "player" || (d.kind === "ai" && !!d.playerIdentity) : prev.human;
+        const state = {
           timeMs: row.timeMs,
           data: row.type === "character-status" ? prev.data : row.type === "ownership"
             ? { ...prev?.data, slotId: -1, playerName: "", slotRole: "", rolePrefab: "", groupName: "", groupId: null, slotFaction: "", ...d }
             : { ...prev?.data, ...d },
           status,
+          human,
           despawn: prev?.despawn || row.type === "despawn",
           wasPlayer:
             prev?.wasPlayer || d.kind === "player" || !!d.playerIdentity,
-        });
-        model.factions.add(factionKey(actor.states.at(-1).data));
+        };
+        actor.states.push(state);
+        const faction = factionKey(state.data);
+        model.factions.add(faction);
+        if (human && !state.despawn && actor.kind !== "vehicle" && actor.kind !== "spectator") {
+          model.playerActors.add(actor);
+          if (faction !== "Unknown") model.playerFactions.add(faction);
+        }
       }
     }
     if (row.type === "shot" || row.type === "grenade") {
       const points = pendingContacts.get(d.projectileId) ?? [];
       let lastTime = row.timeMs;
       for (const point of points) lastTime = Math.max(lastTime, point.timeMs);
-      shots.set(d.projectileId, { shot: row, points, lastTime });
+      const track = { timeMs: row.timeMs, shot: row, points, lastTime };
+      shots.set(d.projectileId, track);
+      model.shotTimeline.push(track);
+      indexShot(model, track);
       pendingContacts.delete(d.projectileId);
     }
     if (
@@ -263,19 +311,33 @@ export function appendRecords(model, rows) {
       if (shot) {
         shot.points.push(row);
         shot.lastTime = Math.max(shot.lastTime, row.timeMs);
+        indexShot(model, shot);
       } else {
         if (!pendingContacts.has(d.projectileId)) pendingContacts.set(d.projectileId, []);
         pendingContacts.get(d.projectileId).push(row);
       }
     }
     if (row.type === "seat") {
-      if (d.vehicle || previousVehicle) events.push({...row, previousVehicle:previousVehicle || ""});
+      if (d.vehicle || previousVehicle) {
+        const change = {...row, previousVehicle:previousVehicle || ""};
+        events.push(change);
+        model.activity.push(change);
+      }
     } else if (["shot", "grenade", "damage", "death", "impact", "detonation", "gap"].includes(row.type)) {
       events.push(row);
+      if (row.type !== "impact" && row.type !== "gap") model.activity.push(row);
     }
+    if (row.type === "death") model.deaths.push(row);
     if (row.type === "gap") gaps.push(row);
   }
   model.previous = previous;
+}
+export function actorStateAt(model, actor, time) {
+  if (time < actor.spawn.timeMs) {
+    if (!openingObservation(model, actor.spawn, time)) return null;
+    time = actor.spawn.timeMs;
+  }
+  return actor.states[latest(actor.states, time)];
 }
 export function actorAt(
   model,
@@ -284,20 +346,18 @@ export function actorAt(
   interpolate = true,
   includeDespawn = false,
 ) {
-  if (time < actor.spawn.timeMs) {
-    if (!openingObservation(model, actor.spawn, time)) return null;
-    time = actor.spawn.timeMs;
-  }
-  const { data, status, despawn, wasPlayer } =
-    actor.states[latest(actor.states, time)];
+  const state = actorStateAt(model, actor, time);
+  if (!state) return null;
+  const { data, status, despawn, wasPlayer, human } = state;
+  time = Math.max(time, actor.spawn.timeMs);
   const dead = status === "dead";
   if (despawn && !includeDespawn) return null;
   const idx = latest(actor.positions, time),
     prev = actor.positions[idx],
     next = actor.positions[idx + 1];
   // A transform sample must supersede a spawn's position field.
-  let p = prev ? position(prev.data) : null;
-  let facing = prev ? heading(prev.data) : null;
+  let p = prev?.position ?? null;
+  let facing = prev?.heading ?? null;
   let inferred = false;
   const gap = model.gaps.some(
     (g) => time >= g.data.fromMs && time <= g.data.untilMs,
@@ -310,7 +370,7 @@ export function actorAt(
     );
   // Unchanged observations aren't written. Hold until the last successful
   // observation, even if the previous written position was seconds earlier.
-  const observed = next?.data.previousSampleMs;
+  const observed = next?.previousSampleMs;
   const start = Number.isFinite(observed) && observed > prev?.timeMs ? observed : prev?.timeMs;
   if (
     interpolate &&
@@ -319,16 +379,15 @@ export function actorAt(
     !crossesGap &&
     prev &&
     next &&
-    !next.data.discontinuity &&
+    !next.discontinuity &&
     next.timeMs - start <= 1000 && time > start &&
-    next.timeMs > start &&
-    next.type !== "death"
+    next.timeMs > start
   ) {
-    const a = position(prev.data),
-      b = position(next.data),
+    const a = prev.position,
+      b = next.position,
       f = (time - start) / (next.timeMs - start);
     p = a.map((v, i) => v + (b[i] - v) * f);
-    const nextFacing = heading(next.data);
+    const nextFacing = next.heading;
     if (facing !== null && nextFacing !== null)
       facing =
         (facing + (((nextFacing - facing + 540) % 360) - 180) * f + 360) % 360;
@@ -350,9 +409,10 @@ export function actorAt(
     engineOn: known ? engine.on : null,
     engineMs: known ? engine.elapsed + (engine.on ? time - engine.timeMs : 0) : 0,
     status,
+    human,
     dead,
     kind,
-    name: actorNameAt(model, actor, time),
+    name: actorName(model, actor, data),
     faction: (kind === "vehicle" && crewFaction(model, actor.id, time)) || factionKey(data),
     turrets: kind === "vehicle" && !dead && !gap ? turretHeadings(model, actor, time, interpolate) : null,
     inferred,
@@ -426,10 +486,13 @@ export function voiceAt(actor, time) {
   return null;
 }
 export function actorNameAt(model, actor, time) {
-  if (actor.kind === "vehicle") return actor.name;
   const index = latest(actor.states, time);
-  const identity = index >= 0 ? actor.states[index].data.playerIdentity : "";
-  if (identity) return actor.states[index].data.playerName || model.names.get(identity) || "Player";
+  return actorName(model, actor, actor.states[index]?.data);
+}
+function actorName(model, actor, data) {
+  if (actor.kind === "vehicle") return actor.name;
+  const identity = data?.playerIdentity;
+  if (identity) return data.playerName || model.names.get(identity) || "Player";
   return actor.name;
 }
 export function shotAt(shot, time, ttl = 3000) {
@@ -539,24 +602,23 @@ export function bounds(model, report) {
       spectators++;
       continue;
     }
-    for (const {data} of actor.positions) {
-      const p = position(data);
-      if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[2])) continue;
-      if (p[0] === 0 && p[2] === 0 && p[1] === 0) {
-        origins++;
-        continue;
+    origins += actor.origins;
+    nearest = Math.min(nearest, actor.nearest);
+    const [left, bottom, right, top] = actor.extent;
+    if (!Number.isFinite(left)) continue;
+    if (report) {
+      const prefab = spawn.prefab?.split("/").pop();
+      if (left < tracks[0]) extremes[0] = prefab;
+      if (bottom < tracks[1]) extremes[1] = prefab;
+      if (right > tracks[2]) extremes[2] = prefab;
+      if (top > tracks[3]) extremes[3] = prefab;
+      if (actor.states.at(-1)?.wasPlayer) {
+        includePoint(players, left, bottom);
+        includePoint(players, right, top);
       }
-      nearest = Math.min(nearest, Math.max(Math.abs(p[0]), Math.abs(p[2])));
-      if (report) {
-        const prefab = spawn.prefab?.split("/").pop();
-        if (p[0] < tracks[0]) extremes[0] = prefab;
-        if (p[2] < tracks[1]) extremes[1] = prefab;
-        if (p[0] > tracks[2]) extremes[2] = prefab;
-        if (p[2] > tracks[3]) extremes[3] = prefab;
-        if (actor.states.at(-1)?.wasPlayer) includePoint(players, p[0], p[2]);
-      }
-      includePoint(tracks, p[0], p[2]);
     }
+    includePoint(tracks, left, bottom);
+    includePoint(tracks, right, top);
   }
   // Preserve origin-only tracks and real activity within the normal fit padding.
   if (origins && (!Number.isFinite(nearest) || nearest <= 30)) includePoint(tracks, 0, 0);

@@ -8,7 +8,9 @@ export function playbackControls(bar, button, doc = document) {
     new ResizeObserver(measure).observe(header);
     measure();
   }
-  const surfaces = [bar, ...doc.querySelectorAll(".quiet-header, .map-toolbar, .map-name")];
+  const surfaces = [bar, ...doc.querySelectorAll(".quiet-header, .review-bar, .map-toolbar, .map-readout")];
+  const menu = header?.querySelector('.pages-toggle');
+  const workspace = doc.querySelector('.workspace');
   function reveal() {
     lastActivity = performance.now();
     setHidden(false);
@@ -37,9 +39,43 @@ export function playbackControls(bar, button, doc = document) {
       reveal();
     },
     tick(now) {
+      if (!playing || hidden || pointers.size || now-lastActivity < 3000) return;
       const keyboardFocus = surfaces.some(surface => surface.contains(doc.activeElement)) && doc.activeElement.matches(':focus-visible');
-      const navigationOpen = Boolean(doc.querySelector('.quiet-header .pages-toggle[aria-expanded="true"]'));
-      setHidden(playing && !pointers.size && !keyboardFocus && !navigationOpen && now-lastActivity >= 3000);
+      const reviewing = workspace?.hasAttribute("data-reviewing") || doc.querySelector('dialog[open], :popover-open');
+      if (!keyboardFocus && !reviewing && menu?.getAttribute('aria-expanded') !== 'true') setHidden(true);
     }
+  };
+}
+
+export function reviewPanels(onOpen, doc = document) {
+  const workspace = doc.querySelector(".workspace");
+  const buttons = [...doc.querySelectorAll("[data-drawer]")];
+  let active = null;
+  function toggle(next, returnFocus = false) {
+    if (active) {
+      const previous = active;
+      doc.getElementById(previous.getAttribute("aria-controls")).hidden = true;
+      previous.setAttribute("aria-expanded", "false");
+      active = null;
+      workspace.removeAttribute("data-reviewing");
+      if (returnFocus) previous.focus({preventScroll:true});
+      if (next === previous) return;
+    }
+    if (!next) return;
+    active = next;
+    const panel = doc.getElementById(next.getAttribute("aria-controls"));
+    panel.hidden = false;
+    next.setAttribute("aria-expanded", "true");
+    workspace.dataset.reviewing = panel.id;
+    onOpen(panel.id);
+    const target = panel.querySelector('input[type="search"], [data-close-drawer]');
+    target?.focus({preventScroll:true});
+  }
+  for (const button of buttons) button.addEventListener("click", () => toggle(button));
+  for (const close of doc.querySelectorAll("[data-close-drawer]"))
+    close.addEventListener("click", () => toggle(null, true));
+  return {
+    close(returnFocus = false) { toggle(null, returnFocus); },
+    get open() { return active !== null; },
   };
 }

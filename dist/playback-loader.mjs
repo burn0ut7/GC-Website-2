@@ -7,15 +7,24 @@ export async function* recordingBatches(info, base, get, signal) {
   if (!Array.isArray(manifest) || !manifest.length || manifest.length !== info.validatedBatches ||
       manifest.some((r,i) => !Number.isSafeInteger(r) || r < 0 || (i && r <= manifest[i-1])))
     throw new Error("Recording batch list is incomplete.");
-  async function read(revision) {
+  // Only ask for groups when this server advertises support. Older endpoints
+  // ignore unknown query parameters and would silently skip later revisions.
+  const span = Number.isInteger(info.batchSpan) ? Math.max(1, Math.min(info.batchSpan, 6)) : 1;
+  async function read(revision, length) {
+    const url = base + "/batches/" + revision + (length > 1 ? "?count=" + length : "");
     for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
       try {
-        return await get(base + "/batches/" + revision, signal, 64 * 1024 * 1024, 60000);
+        return await get(url, signal, 64 * 1024 * 1024, 60000);
       } catch (error) {
+        if (error.status === 413 && length > 1) {
+          const half = Math.floor(length / 2);
+          const left = await read(revision, half);
+          return left.concat(await read(revision + half, length - half));
+        }
         if (signal.aborted || attempt >= 2 || !(error.name === "TimeoutError" ||
           error instanceof TypeError || [429, 502, 503, 504].includes(error.status))) throw error;
         await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
-        signal.throwIfAborted();
       }
     }
   }
@@ -26,7 +35,14 @@ export async function* recordingBatches(info, base, get, signal) {
   function fill() {
     while (queue.length < 4 && scheduled < manifest.length) {
       const entry = {};
-      entry.done = read(manifest[scheduled++]).then(
+      const revision = manifest[scheduled];
+      let length = 1;
+      // Start playback with the first available revision, then read consecutive
+      // runs. Never request a hole in a partial recording.
+      if (scheduled > 0)
+        while (length < span && manifest[scheduled + length] === revision + length) length++;
+      scheduled += length;
+      entry.done = read(revision, length).then(
         rows => { entry.rows = rows; }, error => { entry.error = error; });
       queue.push(entry);
     }
@@ -37,7 +53,7 @@ export async function* recordingBatches(info, base, get, signal) {
     signal.throwIfAborted();
     if ("error" in queue[0]) throw queue[0].error;
     const rows = queue.shift().rows;
-    while (queue[0]?.rows) {
+    while (span === 1 && queue[0]?.rows) {
       for (const row of queue.shift().rows) rows.push(row);
     }
     fill();

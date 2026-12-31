@@ -1,3 +1,5 @@
+import {icon} from './event-controls.mjs';
+
 export function dayKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
@@ -28,8 +30,11 @@ export function recordingCalendar(root, changed) {
     changed();
   }
   let value = "", month = new Date(), busy = false;
-  root.innerHTML = `<div class="calendar-heading"><button type="button" aria-label="Previous month">‹</button><span aria-live="polite"></span><button type="button" aria-label="Next month">›</button></div><div class="calendar-week" aria-hidden="true">${["M","T","W","T","F","S","S"].map(d=>`<span>${d}</span>`).join("")}</div><div class="calendar-days" role="group" aria-label="Choose recording day"></div><button type="button" class="calendar-all">All dates</button>`;
+  root.innerHTML = `<div class="calendar-heading"><button type="button" aria-label="Previous month"></button><span aria-live="polite"></span><button type="button" aria-label="Next month"></button></div><div class="calendar-week" aria-hidden="true">${["M","T","W","T","F","S","S"].map(d=>`<span>${d}</span>`).join("")}</div><div class="calendar-days" role="group" aria-label="Choose recording day"></div><button type="button" class="calendar-all" aria-label="Show recordings from all dates"></button>`;
   const heading = root.querySelector('.calendar-heading'), days = root.querySelector('.calendar-days'), all = root.querySelector('.calendar-all');
+  icon(heading.firstElementChild, 'left');
+  icon(heading.lastElementChild, 'right');
+  icon(all, 'calendar');
   function render() {
     heading.querySelector('span').textContent = month.toLocaleDateString(undefined,{month:"long",year:"numeric"});
     days.replaceChildren();
@@ -56,5 +61,15 @@ export function recordingCalendar(root, changed) {
     render();
   }
   render();
-  return {get value(){return value;},select,query:()=>dayQuery(value),selectTimestamp(seconds){const date=new Date(seconds*1000);if(Number.isFinite(date.getTime()))select(dayKey(date));},setBusy(on){busy=on;root.querySelectorAll('button').forEach(button=>button.disabled=on);}};
+  return {
+    get value(){return value;},select,query:()=>dayQuery(value),
+    selectTimestamp(seconds){
+      const date=new Date(seconds*1000);
+      if(Number.isFinite(date.getTime()))select(dayKey(date));
+    },
+    setBusy(on){
+      trigger.disabled=busy=on;
+      root.querySelectorAll('button').forEach(button=>button.disabled=on);
+    },
+  };
 }

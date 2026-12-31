@@ -1,13 +1,23 @@
-# Local playback
+# Playback
 
-[Vehicle inventory, crew colors and turret playback](replay-vehicles.md)
+Open [Playback](https://new.globalconflicts.net/playback) without signing in. Pick a recording by date and mission. For background, see [design choices, evidence and proposed telemetry](playback-review.md) and [vehicle inventory, crew colors and turrets](replay-vehicles.md).
+
+## Review a mission
+
+- **Compare sides.** Select a flag to highlight a player faction and see its markers and drawings. The count is the number of living players at the playhead, independent of filters. Other visible units stay selectable in gray. Use the eye or press the same flag again for all sides. The flag stays available even when its count reaches zero.
+- **Find a fight.** Bars summarize gunfire, grenades, damage, deaths and detonations. Ticks above the track mark player kills and those below mark player deaths. Select a tick, use the skip icons or press `[` and `]` to inspect the previous or next moment. Coincident ticks take one step. Space toggles play, and the left and right arrow keys skip five seconds.
+- **Inspect the map.** Drag to pan and scroll or pinch to zoom. Select a unit to follow it. Dragging detaches the camera. Use the target icon to resume following. Overlapping symbols have arrows on the unit card to cycle by recorded elevation. Select a structure for its model preview when available.
+- **Look deeper.** The top right icons open Units, Layers, Activity and Recording. Each occupies the same space over the map. Search by name or group, adjust visibility, inspect an event or check recording coverage. A dot on Layers indicates a custom filter. Escape closes the panel or selection.
+- **Share.** The link icon copies a public replay URL with the recording, elapsed time in seconds, camera and optional faction. Playback waits for the requested moment to buffer. The link carries no user identity, cookies or private filters. For a retained recording, reopening the link uses the recipient's local layer preferences.
+
+The viewer starts with the original terrain renderer. Tools fade after three idle seconds while playing. Pointer, touch or keyboard activity brings them back.
 
 ## Exporting a recording
 
 Once the full recording and map have loaded, choose **Export video**, set the
 speed (8Ã— by default, so a 90-minute mission produces an 11-minute 15-second video), then choose **Create MP4** and **Download MP4**.
 The video fits the recording bounds into a 16:9 frame and uses the current
-unit, marker, and terrain filters. Exporting or canceling restores the camera
+unit, marker, terrain and faction focus settings. Exporting or canceling restores the camera
 and playback position.
 
 Encoding runs locally in a browser with WebCodecs H.264 support. The exporter
@@ -19,19 +29,23 @@ the selected playback speed.
 
 ## Progressive loading
 
-The interactive viewer enables Play with the first validated archive batch and loads up to three further batches concurrently. It applies them in revision order and advances the buffered timeline as they arrive. Transient network failures retry the affected batch twice. Completion requires the loaded event count to match the recording summary. The server verifies archive integrity before returning each playback batch.
+The viewer enables Play with the first validated batch. A summary response with `X-GC-Playback-Batches` advertises support for `/batches/{revision}?count=N`. The viewer requests up to six adjacent revisions per group and keeps at most four requests in flight. Older servers and the automatic renderer still use individual revisions. The API returns a flat sequence of records in the original order and can compress public batch responses with Brotli or gzip.
 
-GC Lobby records the mission faction keys, display names and packed colors, along with its starting slot catalog (slot ID, role, group and faction). Spawn and ownership events capture player names and assigned slots as play progresses. The viewer and video renderer use the recording’s palette. Older recordings without a color show a neutral marker.
+A group stops at a hole in the manifest. The server verifies each file's length and checksum before returning any rows. Missing revisions return 404. Groups over 1 MiB of archived bytes or 4,096 records return 413 so the viewer splits them. Transient failures retry twice. The buffered timeline advances only through the ready prefix. Completion checks the event count against the summary. Switching missions cancels the previous read.
+
+GC Lobby records the mission faction keys, display names and packed colors, along with its starting slot catalog (slot ID, role, group and faction). Spawn and ownership events capture player names and assigned slots as play progresses. The viewer and video renderer use the recording's palette. Older recordings without a color show a neutral marker.
 
 Discord role checks use the bounded server cache described in discord-identity.md.
 Regression checks cover cancellation, pagination failures and role-cache expiry.
 A delayed browser test enabled Play at 7 / 1,241 records and then completed all
 records while playing.
 
-## Current producer update â€” engine contacts
+## Capture history and data limits
+
+### Engine contacts
 
 Lobby2 now records native bullet contacts for ammunition inheriting the stock
-bullet base. The latest imported recording is
+bullet base. The original contact test used recording
 `01a19dec-5106-8e74-8400-00000064f19e`: 1,241 records, including 53 player shots
 plus one explicit native-flight probe, 110 linked contacts, 42 damage events,
 3 AI kills and vehicle data. All player shots include separately observed
@@ -51,22 +65,20 @@ The earlier investigation notes below describe the initial capture before this
 producer update; their missing-impact limitation no longer applies to the new
 capture. Complete AI census and dedicated multiplayer latency remain untested.
 
-Open `/playback` without signing in. Sessions, player statistics, replay batches and map assets are public. Editing and moderation remain restricted.
-
-Choose a closed recording, press Play, drag the timeline or click an activity event. Use player/AI/vehicle checkboxes and individual actor checkboxes. Select an actor to view character status, stance, equipment and its recorded vehicle/seat. Pan by dragging and zoom with the wheel or buttons. Mission statistics are latest cumulative totals, not reconstructed totals at the playhead.
+Mission statistics in Recording are the latest cumulative totals. The map and unit inspector reflect the playhead.
 
 The map uses GC Lobby's amber spectator badge for unconscious characters and a white cross for deaths. The badge follows recorded status when playing or seeking and clears on recovery. Older recordings still show recorded deaths. A character with no status evidence has no status label. The badge is a cropped and tinted copy of the `LobbySpectatorWounded` cell from GC Lobby's spectator atlas.
 
 ## Data truth and boundaries
 
 - The viewer loads bounded, cancellable pages and retains actor and event indexes for the buffered timeline. Missing sequence intervals are marked as gaps.
-- Actor states are precomputed for binary-search seeking, including backward seeks, ownership, seats, death and despawn. Interpolation only joins adjacent continuous samples within one second and never crosses a recorded gap. Paths show only recorded samples in the previous 3 seconds. Last-known positions remain visible until despawn; absent telemetry is not proof of an actor's current state.
-- Players are sampled regularly. Current Lobby2 captures AI incidentally during combat, not a complete AI census. Vehicle transforms and seat changes are supported, but this walking/shooting capture contains no vehicle entry; vehicle behavior has synthetic model coverage only.
+- Actor states are precomputed for binary-search seeking, including backward seeks, ownership, seats, death and despawn. Interpolation only joins adjacent continuous samples within one second and never crosses a recorded gap. Last-known positions remain visible until despawn; absent telemetry is not proof of an actor's current state.
+- Players are sampled regularly. Older captures can have only incidental AI sightings. The first walking and shooting test had no vehicle entry. See the later stationary unit notes and the vehicle guide for newer coverage.
 - Shots draw a moving red trail representing 40 ms of travel. Each leg takes 100-700 ms based on map distance and launch speed (800 m/s fallback). The last segment fades over 60 ms. This animation can differ from recorded contact timing. Unlinked shots display only a brief velocity cue.
 - Hand-grenade markers appear at observed projectile samples and confirmed contacts. Older recordings with only a throw event still show the throw in Activity.
 - Explosions appear as unlabeled flashes for 1.5 seconds. The viewer matches the detonation to its launch by projectile ID. Recognized hand grenades, 40 mm rounds, mortars and Hellfires use illustrative map radii of 3, 7, 15 and 30 metres respectively. These sizes do not indicate damage or fragmentation. Unrecognized sources use the recorded blastRadiusM when available, otherwise just a point.
 - This capture has 59 shots, 26 damage events, three deaths and all three stance values. Its damage projectile IDs are empty, its hit positions are zero, and coverage explicitly says impacts=false. Exact bullet landings cannot be recovered from it. Future precise landing capture needs an authoritative engine collision hook and schema evidence; the UI already accepts those event types.
-- AI labels use the editable component display name recorded in the spawn event’s optional `roleName` field. Older captures use prefab and icon metadata where available. Vehicle names use readable prefab names. AI entity IDs distinguish otherwise identical units. Arma identities are not automatically matched to Discord accounts.
+- AI labels use the editable component display name recorded in the spawn event's optional `roleName` field. Older captures use prefab and icon metadata where available. Vehicle names use readable prefab names. AI entity IDs distinguish otherwise identical units. Arma identities are not automatically matched to Discord accounts.
 - Viewing does not change recordings, stats, Lobby2 files or server state. There are no browser-to-game calls or test-login bypasses in the shipped app.
 
 ## Arland map provenance
@@ -156,13 +168,15 @@ GC Lobby captures shared [TilW Map Drawing](https://reforger.armaplatform.com/wo
 
 [Woody's USSR Tactical Graphics](https://reforger.armaplatform.com/workshop/6268CA95211B65E9) markers resolve from the recorded imageset and quad. Playback uses original map glyphs and keeps the recorded placement, rotation, color, and text.
 
-Bounds: at most 64 factions, 384 shapes, 512 markers and 64 KiB per snapshot; overflow stops capture explicitly. Map records are not activity-log entries. The viewer offers independent Map faction, AO & drawings and Map markers controls.
+Each snapshot supports up to 64 factions, 384 shapes, 512 markers and 64 KiB. Overflow stops capture explicitly. Map records stay out of Activity. Layers contains the combined markers and drawings switch and a manual marker selector for advanced review. A flag selects the complete snapshot for that faction. If it is missing, only the shared layer may stand in. An explicitly empty team snapshot stays empty.
+
+Compact character and marker resource IDs resolve to known artwork using the website's roster metadata and event launch mappings. Full resource paths remain supported. Group symbols preserve interior markings.
 
 Provenance: game1.8.0.13, catalogue721cd7b05eb54d3ca3591d9097af381d. `icons_mapMarkersUI.imageset` SHA25614f7ac4f8d8531d0694b9b44a360df54bdd8b3e771ba7b8be30b5ae339f68701; `icons_mapMarkersUI-200_atlas.edds` SHA2569f1a64db37c843727cdfcfacf56a6ba178be4bb4caeeac9bef346d08e77f659f. Both are in game/data/data010.pak/UI/Textures/Icons. Converted EDDS and cropped 91 named 2x atlas cells, preserving padding. Artwork remains Bohemia Interactive material.
 
 Live proof: recording01a19e1e-6933-897d-8400-00000072245f, 9530 records, zero drops, 11 map snapshots, complete through production intake and read APIs. Public/US/USSR contents, concave polygon inversion, AO visibility and mission-marker deletion verified. Recording01a19e23-5486-8a30-8400-00000074f037 additionally proves native shared-marker deletion. Temporary markers were removed and map recovery is empty. Workbench compile passed; three existing Arland resource GUID errors remain. Browser checked desktop/mobile, faction layers, toggles, backward seek and continued playback. Optional MapDrawing and military symbol appearance remain outside this live proof.
 
-Vehicle map symbols now use north-facing top-down silhouettes classified from recorded native vehicle icon metadata; their entire silhouette rotates with recorded yaw. These are viewer drawings, not exported native artwork. Unknown types use a generic vehicle silhouette. Recent paths show three seconds.
+Vehicle map symbols now use north-facing top-down silhouettes classified from recorded native vehicle icon metadata; their entire silhouette rotates with recorded yaw. These are viewer drawings, not exported native artwork. Unknown types use a generic vehicle silhouette.
 
 Voice telemetry (Lobby2.Contracts 1.1.2): while speaking, a white speaker or radio
 glyph replaces the role artwork inside the faction-colored marker. Radio takes
@@ -171,7 +185,7 @@ Voice does not add noise to the combat activity log. Start/refresh/stop records
 remain inspectable under Server data. These are client-reported capture signals,
 not audio or proof of reception. Old recordings have no voice indicators.
 The model reconstructs speech on seek and clears it on ownership changes/death.
-With World-scale units enabled, unit symbols grow from an 8-pixel overview diameter to their fixed screen size as you zoom in. The dot, facing arrow, role or speaking icon, and status badges scale together. AI infantry and players use circular markers. Actor names scale at three world metres per font em. Playback skips names smaller than one screen pixel.
+With zoom scaling enabled, symbols grow from an 8-pixel overview diameter to their fixed screen size. The dot, facing arrow, role or speaking icon, and status badges scale together. Name placement reserves space for icons and tries both sides of a unit. Names on the focused side appear earlier as you zoom in. Hover or select a unit to reveal a suppressed name when Names is enabled.
 
 ## Terrain rendering and performance
 
@@ -180,3 +194,11 @@ Playback composites baked terrain images beneath the actor and marker overlay. R
 Buildings and walls retain their indexed footprints and model inspection. Older map exports with vector terrain bake their static layers once in a worker when the recording loads. The tile renderer remains available if this initialization fails.
 
 Playback uses WebGL by default. It uploads road, contour, utility and structure geometry once per map when present, keeps the ground and scenery textures on the GPU, and culls offscreen geometry. At overview zoom, the renderer reuses a map-aligned terrain image up to 3072 pixels across. It switches to source geometry before any overview texel would be enlarged. Source contours use 20, 10, or 5 metre intervals based on zoom, with a heavier index line every fifth interval. Canvas 2D also strokes source contour paths during zoom and can reuse a supersampled contour layer during fixed-scale overview pans. Maps with only raster contours use the available contour interval for the current zoom. When WebGL cannot initialize or a map exceeds GPU limits, Canvas 2D draws the current viewport at display resolution using the loaded layers and indexed footprints. Add `terrain=worker` to the Playback URL to compare the same camera movement with the worker renderer.
+
+## Repeating the checks
+
+Run `node --test scripts/tests/playback-*.test.mjs` with jsdom available to Node, as for the other website DOM tests. The in-memory page test covers delayed responses, switching sides and recordings, drawing commands, overlapping units, reverse seeks, keyboard controls, links and panels. Set `GC_PLAYBACK_PACKAGE` to a published directory to test its stamped page and modules. The ReplayRetention test project also checks grouped reads on a disposable PostgreSQL instance. It takes an isolated loopback port and requires an empty database.
+
+Run `node --expose-gc scripts/tests/benchmark-playback.mjs` and optionally supply the path to a baseline copy of `playback-model.mjs` with its imports. The deterministic workload simulates 128 players for ten minutes at 5 Hz. It retains 395,996 records' worth of movement and activity, including 11,996 shots. The benchmark warms the model and samples 1,200 nonsequential seeks. Compare checksums and repeat runs on the same machine.
+
+In five alternating local runs against the pre-rework model, median retained heap fell from 273.0 to 59.1 MiB. Median p95 seek cost fell from 0.421 to 0.095 ms. These measurements exclude JSON parsing, the network, DOM, terrain and rendering. To measure a browser, open Recording â†’ Recording statistics and check frame intervals and buffer stops while playing, panning, zooming and following a unit.

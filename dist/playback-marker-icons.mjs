@@ -1,3 +1,5 @@
+import {recordedResource} from "./playback-icons.mjs";
+
 export const nativeMarkers = new Set([
   "ambush",
   "ambush-2",
@@ -264,14 +266,21 @@ export const groupMarkers = {
     "system-outline"
   ]
 };
+// Same resource IDs as EventLaunch.WireMarker. The recorder may strip the path.
+const groupResources = new Map(Object.entries({
+  "1228936E5DB30403": "Blufor", "7CD99D22C7AE8195": "Opfor", "D7E06968B5F9FC92": "Civilian",
+  "301FC1A2A46D3E0D": "Indfor", "F1C5FFB823624D44": "Shared",
+}));
 export function markerIcon(marker) {
-  const resource = (marker.iconResource ?? "").replace(/^\{[A-Fa-f0-9]+\}/, "");
-  const group = /^UI\/Textures\/GroupManagement\/FlagIcons\/GroupFlags(Blufor|Civilian|Indfor|Opfor|Shared)\.imageset$/.exec(resource)?.[1];
-  if (group && groupMarkers[group].includes(marker.iconName)) return {url:"/icons/groups/"+group+"/"+marker.iconName+".png"};
-  if (["imagesets/soviet_tactical_graphics.imageset","83b695ff662ac163","{83b695ff662ac163}"].includes((resource || marker.iconResource || "").toLowerCase()) && woodyMarkers.has(marker.iconName))
+  const resource = recordedResource(marker.iconResource);
+  const group = groupResources.get(resource) ??
+    /^UI\/Textures\/GroupManagement\/FlagIcons\/GroupFlags(Blufor|Civilian|Indfor|Opfor|Shared)\.imageset$/.exec(resource)?.[1];
+  if (group && groupMarkers[group].includes(marker.iconName))
+    return {url:"/icons/groups/"+group+"/"+marker.iconName+".png", fullColor:true};
+  if (["imagesets/soviet_tactical_graphics.imageset","83b695ff662ac163"].includes(resource.toLowerCase()) && woodyMarkers.has(marker.iconName))
     return {url:"/icons/woody/"+marker.iconName+".png"};
   if (
-    resource !== "UI/Textures/Icons/icons_mapMarkersUI.imageset" ||
+    (resource !== "E23427CAC80DA8B7" && resource !== "UI/Textures/Icons/icons_mapMarkersUI.imageset") ||
     !nativeMarkers.has(marker.iconName)
   )
     return null;
