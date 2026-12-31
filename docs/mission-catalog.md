@@ -4,6 +4,8 @@ Open `/missions`. Definitions come from the configured GitHub repositories; a pl
 
 ## Startup and download sizes
 
+The web process can serve a saved public catalogue while it rebuilds play history. The saved copy must match the current listed mission revision and be less than ten minutes old. The usual stale indicator applies after two minutes. Changes to download sizes update the response without recalculating play history. Increase `CatalogBrowseCache.Format` when changing the public response incompatibly.
+
 The web process saves validated public Workshop releases in `gc.workshop_addon_cache`. It rebuilds packs from the current catalogue roots on startup. A restart preserves each release’s original ten-minute freshness window. The site also checks installed projects and refreshes Workshop metadata in the background. The catalogue updates when sizes arrive.
 
 An exact total requires a complete dependency graph and known sizes. A lower bound is marked ≥. If both live and installed lookups fail, a previous Workshop observation up to 24 hours old can contribute to an estimate marked ≈. Estimates cannot verify dependency coverage. Missions without verified runtime roots have no total. Launch checks and server inventory still use their own authoritative sources.

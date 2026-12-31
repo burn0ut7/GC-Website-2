@@ -86,6 +86,25 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             await Age(25);
             await CheckRestart(null,false,false);
             Console.WriteLine("Workshop cache restart, outage, estimate and expiry checks passed.");
+            var revision=await MissionCatalog.BrowseRevision(db,default);
+            var now=DateTimeOffset.UtcNow;
+            var media=new MissionCatalog.MediaMission[]{new(mission,"Test","Arland",null)};
+            foreach(var size in new[]{250,500})
+            {
+                var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {missions=new[]{new {id=mission,size}}});
+                var before=CatalogBrowseCache.Create(bytes,now,media);
+                await CatalogBrowseCache.Save(db,revision,before,default);
+                var saved=await CatalogBrowseCache.Restore(db,revision,default);
+                if(saved==null || !saved.Json.SequenceEqual(bytes) || !saved.Tag.Equals(before.Tag) ||
+                    !saved.Media.SequenceEqual(media))throw new Exception("Catalog restart lost body, validator or media");
+            }
+            if(await CatalogBrowseCache.Restore(db,"changed",default)!=null)
+                throw new Exception("Restored a different mission revision");
+            await using(var expire=db.CreateCommand("UPDATE gc.catalog_browse_cache SET built_at=now()-interval '11 minutes'"))
+                await expire.ExecuteNonQueryAsync();
+            if(await CatalogBrowseCache.Restore(db,revision,default)!=null)
+                throw new Exception("Restored an expired catalog");
+            Console.WriteLine("Public catalog restart, size replacement, revision and age checks passed.");
         }
         finally {folder.Delete(true);}
     }
