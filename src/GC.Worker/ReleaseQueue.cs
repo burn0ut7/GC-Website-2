@@ -19,6 +19,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
 
     internal static async Task Tick(NpgsqlDataSource db,CancellationToken ct)
     {
+        await WorkshopDispatch.Tick(db,WorkshopDispatch.Start,ct);
         await using var check=db.CreateCommand("""
             SELECT id,mod,revision,version FROM gc.workshop_releases
             WHERE state='verify' AND detail='Checking Workshop…' LIMIT 1
@@ -44,7 +45,8 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             UPDATE gc.workshop_releases SET state='failed',detail='Comparison timed out. Prepare a fresh draft.',updated_at=now()
               WHERE state='comparing' AND run_id IS NULL AND updated_at<now()-interval '35 minutes';
             UPDATE gc.workshop_releases SET state='draft',detail='Publisher disconnected before starting. Review again.',updated_at=now()
-              WHERE state='queued' AND (updated_at<now()-interval '30 minutes' OR NOT EXISTS
+              WHERE state='queued' AND NOT EXISTS(SELECT FROM gc.workshop_dispatch d WHERE d.session_id=workshop_releases.session_id)
+              AND (updated_at<now()-interval '30 minutes' OR NOT EXISTS
               (SELECT 1 FROM gc.workshop_publisher p WHERE p.session_id=workshop_releases.session_id AND seen_at>now()-interval '1 minute'));
             UPDATE gc.workshop_releases SET state='comparing',updated_at=now(),detail='Comparing GitHub with Workshop…'
               WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='requested' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -80,7 +82,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var known=await previous.ExecuteScalarAsync(token) as string;
             var baseline=known??await source.Git(token,"rev-list","--first-parent","-1","--before="+live.Created.ToString("O"),sha);
             var same=known!=null && !await ReleasePackage.Changed(source,mod,known,sha,token);
-            var notes=same?"":baseline==sha?$"GC {mod.Key} update":await source.Notes(mod,baseline,sha,token);
+            var notes=same?"":await source.Notes(mod,baseline,sha,token);
             await using var save=db.CreateCommand("""
                 UPDATE gc.workshop_releases SET state=$2,revision=$3,baseline=nullif($4,''),estimated=$5,
                     version=$6,notes=$7,detail=$8,updated_at=now() WHERE id=$1 AND state='comparing'

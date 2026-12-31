@@ -7,25 +7,52 @@ namespace GC.Worker;
 internal static partial class DesktopPublisher
 {
     internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test);
-    public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled)
+    internal static async Task Website(NpgsqlDataSource db,string wb,string addons,Guid session)
     {
-        var steam=SteamUpdates.FromEnvironment();
+        await using var request=db.CreateCommand("""
+            UPDATE gc.workshop_dispatch SET connected=true
+            WHERE session_id=$1 AND NOT connected AND started_at>now()-interval '2 minutes'
+            RETURNING publish,steam_user
+            """);
+        request.Parameters.AddWithValue(session);
+        bool publish;
+        await using(var row=await request.ExecuteReaderAsync())
+        {
+            if(!await row.ReadAsync())return;
+            publish=row.GetBoolean(0);
+            if(row.GetString(1).Length>0)Environment.SetEnvironmentVariable("GC_PUBLISHER_STEAM_USER",row.GetString(1));
+        }
+        var reason="Publisher stopped before completing the request.";
+        try
+        {
+            if(publish && WorkbenchOpen())reason="Workbench is already open. Close the editor before publishing.";
+            else if(!File.Exists(Path.Combine(Environment.GetEnvironmentVariable("GC_PUBLISHER_STEAM_ROOT")??"","steamcmd.exe")))
+                reason="SteamCMD was not found in the configured Steam library.";
+            else await Run(db,wb,addons,publish,session);
+        }
+        finally {await WorkshopDispatch.Finish(db,session,reason);}
+    }
+
+    public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled,Guid? website=null)
+    {
+        var isolated=website.HasValue && !enabled;
+        var steam=SteamUpdates.FromEnvironment(website.HasValue,isolated);
         if(!OperatingSystem.IsWindows() || !Environment.UserInteractive || Process.GetCurrentProcess().SessionId==0 ||
            Path.GetFileName(wb)!="ArmaReforgerWorkbenchSteamDiag.exe" ||
            (steam==null && (!File.Exists(wb) || addons.Split(',').Any(dir=>!Directory.Exists(dir)))))
             throw new InvalidOperationException("Start from an interactive Windows session with stable Tools and downloaded addons.");
         Directory.CreateDirectory(ReleaseSource.Root);
         using var exclusive=File.Open(Path.Combine(ReleaseSource.Root,"publisher.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
-        var session=Guid.NewGuid();
+        var session=website??Guid.NewGuid();
         using var stop=new CancellationTokenSource();
         Console.CancelKeyPress+=(_,e)=>{e.Cancel=true;stop.Cancel();};
         var ct=stop.Token;
         Console.WriteLine(enabled?"Publishing enabled for new website approvals.":"Test only. Uploads disabled.");
-        Console.WriteLine("Leave this window open. Ctrl+C disconnects the publisher.");
+        if(website==null)Console.WriteLine("Leave this window open. Ctrl+C disconnects the publisher.");
         await using var lease=await db.OpenConnectionAsync(ct);
         await using var acquire=new NpgsqlCommand("SELECT pg_try_advisory_lock(583104031)",lease);
         if(await acquire.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Another publisher is online.");
-        if(WorkbenchOpen())throw new InvalidOperationException("Close Workbench before starting the publisher.");
+        if(!isolated && WorkbenchOpen())throw new InvalidOperationException("Close Workbench before starting the publisher.");
         await using var recover=db.CreateCommand("""
             UPDATE gc.workshop_runs SET state='failed',detail='Publisher session ended. Start a new scan.',updated_at=now()
               WHERE state IN ('requested','running');
@@ -35,21 +62,30 @@ internal static partial class DesktopPublisher
             UPDATE gc.workshop_releases SET state='verify',detail='Interrupted during upload. Verify Workshop before retrying.' WHERE state='uploading';
             UPDATE gc.workshop_releases SET state='draft',detail='New publisher session. Review again.' WHERE state='queued'
             """);
-        await recover.ExecuteNonQueryAsync(ct);
+        if(website==null)
+        {
+            await using var guard=db.CreateCommand("SELECT EXISTS(SELECT FROM gc.workshop_dispatch)");
+            if(await guard.ExecuteScalarAsync(ct) is true)throw new InvalidOperationException("Website request pending.");
+            await recover.ExecuteNonQueryAsync(ct);
+        }
         try
         {
             while(!ct.IsCancellationRequested)
             {
                 await using var beat=new NpgsqlCommand("""
-                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled,steamcmd) VALUES($1,now(),$2,$3)
-                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2,steamcmd=$3
+                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled,steamcmd,full_test) VALUES($1,now(),$2,$3,true)
+                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2,steamcmd=$3,full_test=true
                     """,lease);
                 beat.Parameters.AddWithValue(session);
                 beat.Parameters.AddWithValue(enabled);
                 beat.Parameters.AddWithValue(steam!=null);
-                await beat.ExecuteNonQueryAsync(ct);
+                if(website==null)await beat.ExecuteNonQueryAsync(ct);
                 if(steam!=null && await Batch(db,session,enabled,steam.Ensure,ReleaseQueue.Compare,
-                    job=>Execute(db,job,wb,addons,ct),ct))continue;
+                    job=>Execute(db,job,wb,addons,ct,isolated),ct))
+                {
+                    if(website!=null)return;
+                    continue;
+                }
                 await using var take=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='packing',updated_at=now(),detail='Checking revision and building package…'
                     WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='queued' AND session_id=$1 AND (dry_run OR $2)
@@ -74,13 +110,15 @@ internal static partial class DesktopPublisher
                         catch(Exception e)
                         {
                             Console.Error.WriteLine(e);
-                            await ReleaseQueue.Set(db,job.Id,"failed","Steam update failed. Check the server console.",CancellationToken.None);
+                            await ReleaseQueue.Set(db,job.Id,"failed",SteamUpdates.Failure(e),CancellationToken.None);
+                            if(website!=null)return;
                             continue;
                         }
                     }
-                    await Execute(db,job,wb,addons,ct);
+                    await Execute(db,job,wb,addons,ct,isolated);
                 }
-                else await Task.Delay(3000,ct);
+                if(website!=null)return;
+                if(job==null)await Task.Delay(3000,ct);
             }
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
@@ -94,7 +132,7 @@ internal static partial class DesktopPublisher
 
     static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
 
-    static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token)
+    internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false)
     {
         var upload=false;
         var phase="checking the GitHub revision";
@@ -115,7 +153,7 @@ internal static partial class DesktopPublisher
             await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+marker,ct);
             async Task Workbench(params string[] args)
             {
-                if(WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
+                if(!(isolatedTest && job.Test) && WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
                 var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
                     WindowStyle=ProcessWindowStyle.Minimized};
                 // Allow DirectX software rendering when the host has no compatible hardware adapter.
@@ -173,8 +211,16 @@ internal static partial class DesktopPublisher
         catch(Exception e)
         {
             Console.Error.WriteLine(e);
+            var detail=phase switch
+            {
+                "validating scripts"=>"Script validation failed. Check the GC addon dependencies and Workbench installation.",
+                "packing the addon"=>"Workbench could not pack the addon. Check dependencies and free disk space.",
+                "checking packed files"=>"The packed addon failed verification. No upload attempted.",
+                "checking for intervening releases or active players"=>"Check for active players or a new GitHub or Workshop revision, then prepare again.",
+                _=>$"Stopped while {phase}. Prepare a fresh draft and retry."
+            };
             await ReleaseQueue.Set(db,job.Id,upload?"verify":"failed",upload?
-                "Upload outcome unknown. Recheck Workshop before any retry.":$"Stopped while {phase}. See publisher console.",CancellationToken.None);
+                "Upload outcome unknown. Recheck Workshop before any retry.":detail,CancellationToken.None);
         }
     }
 

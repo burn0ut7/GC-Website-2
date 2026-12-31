@@ -4,6 +4,18 @@ Open [Administration → Workshop releases](https://new.globalconflicts.net/admi
 
 ## Check all five mods from the website
 
+Select **Test full workflow** to check Steam, compare the five GitHub sources and validate and pack every mod. No upload is possible during this test. The website starts one publisher in the signed-in Windows session using the GC Website Workshop task installed during deployment. It exits when the request finishes. You can leave the page and return to see the result. If a Steam update requires an account name, use the optional field on the page. Passwords and Steam Guard codes stay out of the website. An expired login may require reauthentication in SteamCMD.
+
+Select **Prepare drafts** to check the public Steam builds and local manifests. The publisher installs missing or outdated apps, game first, and fetches the five dev branches. A Steam failure stops the run before publication. The dedicated server installation is left alone.
+
+On the first scan, verify any estimated draft against the live version. Use **Mark commit as already live** only when that exact commit matches the current Workshop item. Otherwise test and publish the correct individual draft. This also applies after an update made outside the publisher.
+
+GC Missions groups scenario changes under Added, Updated and Removed with counts. Missions with only a runtime addon list change share one line under Updated. Long lists show how many names were omitted in each section. For other releases and changes to shared mission content, the draft includes up to three highlights. Follow the GitHub comparison link for the full diff. Review shared changes and estimated comparisons before publishing.
+
+**Check & publish changed mods** performs a fresh scan and uses generated notes. It skips unknown baselines and unchanged release files. A Core update alone cannot trigger a Units release. The order is Core, Lobby, Units, Missions, Workshop. Any upload that cannot be verified stops subsequent uploads. Batch runs replace prior batch drafts. Use individual publish for edited notes. Finish or discard pending individual drafts before a batch.
+
+## Optional manual publisher and initial host setup
+
 Use the website host's normal Windows operator account. Keep SteamCMD in `C:\steamCMD` or set GC_STEAMCMD_ROOT to its directory. The default SteamCMD library places the game and Tools alongside each other in `steamapps\common`. For initial setup or a manual update from Command Prompt replace YOUR_STEAM_USERNAME with the account name.
 
 ```cmd
@@ -12,13 +24,6 @@ C:\steamCMD\steamcmd.exe +login YOUR_STEAM_USERNAME +app_update 1874880 +app_upd
 
 Use the same SteamCMD installation and Windows profile on each run. Enter passwords and Steam Guard approvals directly in SteamCMD. Keep Steam Guard on. The launcher remembers only the username in `%LOCALAPPDATA%\GC Workshop\steam-user.txt`. Set GC_STEAM_USER to change it. SteamCMD and Workbench manage their own sign-ins. Protect the Windows profile and SteamCMD folder. Expired sessions can require interactive authentication.
 
-Run **Start-Workshop.cmd** and choose TEST. **Check updates & prepare drafts** reads public build IDs, checks the local Steam manifests and installs only missing or outdated apps, game first. No forced installation directory or dedicated server update is used. It then fetches all five dev branches. A Steam failure stops the run before publication.
-
-On the first scan, verify any estimated draft against the live version. Use **Mark commit as already live** only when that exact commit matches the current Workshop item. Otherwise test and publish the correct individual draft. This also applies after an update made outside the publisher.
-
-In PUBLISH mode **Check & publish changed mods** performs a fresh scan and uses generated notes. It skips unknown baselines and unchanged release files. A Core update alone cannot trigger a Units release. The order is Core, Lobby, Units, Missions, Workshop. Any upload that cannot be verified stops subsequent uploads. Batch runs replace prior batch drafts. Use individual publish for edited notes. Finish or discard pending individual drafts before a batch.
-
-## Connect the publisher
 
 If the server reports **Couldn't find any compatible adapter**, run **Start-Workbench.cmd** to open Workbench with DirectX WARP available. It looks in the SteamCMD library first, then the default Steam desktop library. The publisher also passes [Bohemia's -enableWARP option](https://community.bistudio.com/wiki/Arma_Reforger%3AStartup_Parameters#enableWARP) during validation, packing and upload. It permits CPU rendering when no supported graphics adapter is available. Close the manual editor before starting the publisher. The game client can stay closed.
 

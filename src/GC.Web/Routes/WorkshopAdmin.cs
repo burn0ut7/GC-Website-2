@@ -7,22 +7,48 @@ namespace GC.Web;
 
 public static class WorkshopAdmin
 {
-    public record Request(string Mod, string Action, Guid Id, string? Notes, string? Revision);
+    public record Request(string Mod, string Action, Guid Id, string? Notes, string? Revision, bool Website=false, string? SteamUser=null);
 
-    static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,bool publish,CancellationToken ct)
+    // Reserve a unique desktop session in the same transaction as its approved job.
+    static async Task<Guid?> Reserve(NpgsqlConnection connection,NpgsqlTransaction tx,Request request,CancellationToken ct)
+    {
+        if(!request.Website)return null;
+        var session=Guid.NewGuid();
+        await using var start=new NpgsqlCommand("""
+            INSERT INTO gc.workshop_dispatch(session_id,publish,steam_user)
+            SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT FROM gc.workshop_publisher WHERE seen_at>now()-interval '30 seconds')
+            AND NOT EXISTS(SELECT FROM gc.workshop_runs WHERE state IN ('requested','running'))
+            AND NOT EXISTS(SELECT FROM gc.workshop_releases WHERE state IN ('queued','packing','uploading'))
+            ON CONFLICT DO NOTHING
+            """,connection,tx);
+        start.Parameters.AddWithValue(session);
+        start.Parameters.AddWithValue(request.Action is "sync" or "publish");
+        start.Parameters.AddWithValue(request.SteamUser?.Trim()??"");
+        return await start.ExecuteNonQueryAsync(ct)==1?session:null;
+    }
+
+    static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,Request request,CancellationToken ct)
     {
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
+        var action=request.Action;
         var run=Guid.NewGuid();
+        var session=await Reserve(connection,tx,request,ct);
         await using var reserve=new NpgsqlCommand("""
-            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish)
-            SELECT $1,session_id,$2,$3 FROM gc.workshop_publisher
-            WHERE steamcmd AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
+            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages)
+            SELECT $1,p.session_id,$2,$3,$4 FROM (
+              SELECT session_id FROM gc.workshop_publisher
+              WHERE steamcmd AND full_test AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
+              AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
+              UNION ALL SELECT $5::uuid WHERE $5 IS NOT NULL
+            ) p
             ON CONFLICT DO NOTHING
             """,connection,tx);
         reserve.Parameters.AddWithValue(run);
         reserve.Parameters.AddWithValue(user);
-        reserve.Parameters.AddWithValue(publish);
+        reserve.Parameters.AddWithValue(action=="sync");
+        reserve.Parameters.AddWithValue(action=="rehearse");
+        reserve.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
         await using var replace=new NpgsqlCommand("""
             UPDATE gc.workshop_releases SET state='cancelled',detail='Superseded by another scan.',updated_at=now()
@@ -52,8 +78,10 @@ public static class WorkshopAdmin
             http.Response.Headers.CacheControl="private, no-store";
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
+                  'dispatch',EXISTS(SELECT FROM gc.workshop_dispatch),
                   'steamcmd',coalesce((SELECT steamcmd FROM gc.workshop_publisher),false),
-                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
+                  'fullTest',coalesce((SELECT full_test FROM gc.workshop_publisher),false),
+                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
@@ -69,7 +97,9 @@ public static class WorkshopAdmin
             try { await csrf.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
-            if(request.Action is "scan" or "sync")return await StartRun(db,user,request.Action=="sync",ct);
+            if(request.SteamUser?.Trim() is {Length:>0} login && (!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_]{2,64}\z") ||
+                login.Equals("anonymous",StringComparison.OrdinalIgnoreCase)))return Results.BadRequest();
+            if(request.Action is "scan" or "sync" or "rehearse")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();
@@ -101,21 +131,32 @@ public static class WorkshopAdmin
                 "test" or "publish" => """
                     UPDATE gc.workshop_releases r SET state='queued',approved_by=@userId,updated_at=now(),notes=@notes,
                       session_id=p.session_id,dry_run=@test,detail='Waiting for the desktop publisher.'
-                    FROM gc.workshop_publisher p WHERE r.id=@id AND r.mod=@mod AND r.state='draft' AND r.revision=@revision
-                    AND p.seen_at>now()-interval '30 seconds' AND (@test OR p.enabled)
+                    FROM (SELECT session_id FROM gc.workshop_publisher WHERE seen_at>now()-interval '30 seconds'
+                          AND (@test OR enabled) AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
+                          UNION ALL SELECT @session::uuid WHERE @session IS NOT NULL) p
+                    WHERE r.id=@id AND r.mod=@mod AND r.state='draft' AND r.revision=@revision
                     AND NOT EXISTS(SELECT FROM gc.workshop_runs WHERE state IN ('requested','running'))
                     """,
                 _ => null
             };
             if(sql is null) return Results.BadRequest();
-            await using var q=db.CreateCommand(sql);
+            await using var connection=await db.OpenConnectionAsync(ct);
+            await using var tx=await connection.BeginTransactionAsync(ct);
+            await using var q=new NpgsqlCommand(sql,connection,tx);
+            if(request.Action is "test" or "publish")
+            {
+                var session=await Reserve(connection,tx,request,ct);
+                q.Parameters.AddWithValue("session",NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
+            }
             q.Parameters.AddWithValue("id",request.Action=="prepare"?Guid.NewGuid():request.Id);
             q.Parameters.AddWithValue("mod",request.Mod);
             q.Parameters.AddWithValue("userId",user);
             q.Parameters.AddWithValue("notes",notes);
             q.Parameters.AddWithValue("test",request.Action=="test");
             q.Parameters.AddWithValue("revision",request.Revision??"");
-            return await q.ExecuteNonQueryAsync(ct)==1 ? Results.Ok() : Results.Conflict();
+            if(await q.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
+            await tx.CommitAsync(ct);
+            return Results.Ok();
         });
     }
 }

@@ -3,6 +3,11 @@ using GC.Worker;
 
 var missions=WorkshopMod.All.Single(m=>m.Key=="Missions");
 var ct=CancellationToken.None;
+if(args is ["--notes",var directory,var from,var to])
+{
+    Console.WriteLine(await new ReleaseSource(directory).Notes(missions,from,to,ct));
+    return;
+}
 if(args is ["--builds",var metadata,var steamRoot])
 {
     var info=Directory.Exists(metadata)?await new SteamUpdates(metadata,"unused").Metadata(ct):File.ReadAllText(metadata);
@@ -67,10 +72,11 @@ if(args is ["--local",var addons,var before])
     }
     return;
 }
-if(args is ["--db"])
+if(args is ["--db"] or ["--rehearse",_,_])
 {
     await using var db=Database.Open(Environment.GetEnvironmentVariable("GC_TEST_DATABASE")!);
-    await WorkshopApiTest.Run(db);
+    Environment.SetEnvironmentVariable("GC_TEST_DATABASE",null);
+    await WorkshopApiTest.Run(db,args);
     return;
 }
 var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
@@ -110,7 +116,22 @@ try
         throw new Exception("Lobby tooling triggered publish");
     var notes=await git.Notes(missions,a,b,ct);
     Console.WriteLine(notes);
-    if(notes!="Added: New (42 players) by Wade\nRemoved: Old\nUpdated: Retained")throw new Exception("Incorrect changelog");
+    if(notes!=$"Added missions (1)\n• New (42 players) by Wade\n\nUpdated missions (1)\n• Retained\n\nRemoved missions (1)\n• Old\n\nFull changes: https://github.com/{missions.Repository}/compare/{a}...{b}")throw new Exception("Incorrect changelog");
+    var huge=ReleaseSource.MissionNotes(["New"],Enumerable.Range(1,200).Select(i=>"Scenario "+i).ToList(),["Gone"],"link");
+    if(huge.Length>1800 || !huge.Contains("Updated missions (200)") || !huge.Contains("• Gone") || !huge.EndsWith("link"))throw new Exception("Long changelog dropped a section");
+    var span=await git.Notes(missions,b,docs,ct);
+    var header=Path.Combine(temp,"Missions/Test/Unchanged.conf");
+    File.WriteAllText(header,File.ReadAllText(header).Replace(" World"," m_aRuntimeAddonIds {\n  \"AAAAAAAAAAAAAAAA\"\n }\n World"));
+    var deps=await Commit("Refresh dependencies");
+    var grouped=await git.Notes(missions,a,deps,ct);
+    if(!grouped.Contains("Updated missions (2)\n• Retained\n• Addon dependencies only (1)") || grouped.Contains("Unchanged"))
+        throw new Exception("Dependency-only updates crowded out scenario changes");
+    if(!span.Contains("Full changes:") || span.Contains("Added missions"))throw new Exception("Invented a mission change");
+    for(var n=0;n<6;n++) {Write("Configs/foo.conf",n.ToString()); await Commit("Update vehicle "+n);}
+    var latest=await git.Git(ct,"rev-parse","HEAD");
+    var shortNotes=await git.Notes(WorkshopMod.All[0],tool,latest,ct);
+    if(shortNotes.Count(c=>c=='•')!=3 || !shortNotes.Contains("Update vehicle 5") || !shortNotes.EndsWith(tool+"..."+latest))
+        throw new Exception("Commit highlights or compare link incorrect");
     try {ReleaseSource.ValidateProject(" GUID \"1234567890ABCDEF\"",missions);throw new Exception("Accepted wrong mod");}
     catch(InvalidDataException){}
     Write("test.pak","not an archive");
