@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="../../../src/GC.Worker/LobbyStartupActivity.cs" />
     <Compile Include="../../../src/GC.Worker/ServerSample.cs" />
+    <Compile Include="../../../src/GC.Worker/ServerResources.cs" />
     <Compile Include="../../../src/GC.Worker/EnginePerformance.cs" />
     <Compile Include="../../../src/GC.Web/Routes/ViewerEmbed.cs" />
   </ItemGroup>

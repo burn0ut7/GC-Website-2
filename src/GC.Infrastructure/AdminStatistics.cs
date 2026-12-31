@@ -72,7 +72,7 @@ public static class AdminStatistics
         ) engine ON true
         LEFT JOIN LATERAL (
             SELECT t.recording_id FROM gc.telemetry_batches t WHERE t.server_id=s.server_id AND t.mission_id=s.mission_id
-            AND t.record_count>0 ORDER BY t.recording_id,t.revision LIMIT 1
+            AND t.record_count>0 ORDER BY t.recording_id LIMIT 1
         ) replay ON true
         """;
 
@@ -82,17 +82,27 @@ public static class AdminStatistics
             'sessions',coalesce((SELECT jsonb_agg(detail ORDER BY origin DESC,server_id,mission_id) FROM sessions),'[]'::jsonb),
             'uniquePlayers',(SELECT count(DISTINCT p.identity) FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)),
             'listedMissions',(SELECT count(*) FROM gc.catalog_missions WHERE listed),
-            'intake',(SELECT jsonb_build_object('issues',count(*) FILTER (WHERE status IN ('failed','rejected')),
-                'pending',count(*) FILTER (WHERE status='received_unvalidated'),'latest',max(received_at))
-                FROM gc.ingest_receipts WHERE received_at>=to_timestamp($1)),
+            'intake',(SELECT jsonb_build_object('issues',count(*)) FROM gc.ingest_receipts
+                WHERE status IN ('failed','rejected') AND received_at>=to_timestamp($1)),
             'host',(SELECT jsonb_build_object('at',h.checked_at,'started',h.process_started_at,'server',
-                coalesce(h.server_id,(SELECT server_id FROM gc.server_performance ORDER BY measured_at DESC LIMIT 1)),
+                coalesce(h.server_id,CASE WHEN h.process_started_at IS NULL THEN (
+                    SELECT server_id FROM (
+                        (SELECT server_id,measured_at FROM gc.server_performance ORDER BY measured_at DESC LIMIT 1)
+                        UNION ALL
+                        (SELECT server_id,measured_at FROM gc.server_resource_samples ORDER BY measured_at DESC LIMIT 1)
+                    ) recent ORDER BY measured_at DESC LIMIT 1) END),
                 'mission',h.live->>'mission','phase',h.live->>'phase','players',h.live->'count','limit',coalesce(h.live->'capacity',to_jsonb(h.max_players)),
+                'sampling',h.sampling,'measured',r.measured_at,'cpu',r.cpu_percent,'bytes',r.working_set_bytes,
                 'sample',g.measured_at,'fps',g.fps,'maxMs',g.maximum_ms,'memory',g.memory_kb,'ai',g.ai,'errors',g.errors,'warnings',g.warnings)
                 FROM gc.game_host_status h LEFT JOIN LATERAL (
                     SELECT * FROM gc.server_performance f WHERE f.server_id=h.server_id AND f.process_started_at=h.process_started_at
+                        AND f.measured_at>=h.process_started_at-interval '1 second'
                     ORDER BY measured_at DESC LIMIT 1
-                ) g ON true)
+                ) g ON true LEFT JOIN LATERAL (
+                    SELECT * FROM gc.server_resource_samples s WHERE s.server_id=h.server_id AND s.process_started_at=h.process_started_at
+                        AND s.measured_at>=h.process_started_at
+                    ORDER BY measured_at DESC LIMIT 1
+                ) r ON true)
         )::text
         """;
 
@@ -120,16 +130,20 @@ public static class AdminStatistics
         // Include runs already in progress when the hour starts. Only the latest
         // history revision or a session batch with overlapping events is needed.
         const string candidates="""
-            SELECT b.server_id,b.mission_id,min(b.started_at) started_at
-            FROM gc.mission_batches b
-            WHERE b.server_id=$1 AND b.started_at<=$3
-              AND (b.started_at>=$2 OR b.started_at+ceil(b.last_seconds)::bigint>=$2 OR
-                b.stream='history' AND b.revision=(SELECT max(h.revision) FROM gc.mission_batches h
-                  WHERE h.server_id=b.server_id AND h.mission_id=b.mission_id AND h.stream='history')
-                AND greatest((b.header::jsonb->>'endedAt')::bigint,
-                  b.started_at+ceil((b.header::jsonb->>'observedSeconds')::float8)::bigint)>=$2)
-              AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=b.server_id AND x.mission_id=b.mission_id)
-            GROUP BY b.server_id,b.mission_id
+            WITH bounds AS (
+                SELECT b.server_id,b.mission_id,min(b.started_at) started_at,
+                    max(b.started_at+ceil(coalesce(b.last_seconds,0))::bigint) last_event,
+                    max(b.revision) FILTER(WHERE b.stream='history') history
+                FROM gc.mission_batches b
+                WHERE b.server_id=$1 AND b.started_at<=$3
+                GROUP BY b.server_id,b.mission_id
+            )
+            SELECT r.server_id,r.mission_id,r.started_at
+            FROM bounds r LEFT JOIN gc.mission_batches h
+                ON h.server_id=r.server_id AND h.mission_id=r.mission_id AND h.stream='history' AND h.revision=r.history
+            WHERE (r.last_event>=$2 OR greatest((h.header::jsonb->>'endedAt')::bigint,
+                  h.started_at+ceil(coalesce(h.header::jsonb->>'observedSeconds',h.header::jsonb->>'durationSeconds')::float8)::bigint)>=$2)
+              AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=r.server_id AND x.mission_id=r.mission_id)
             """;
         await using var query=db.CreateCommand($"""
             SELECT coalesce(jsonb_agg(jsonb_build_object('server',server_id,'session',mission_id,'start',origin,

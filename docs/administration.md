@@ -5,14 +5,16 @@ Open [Administration](https://new.globalconflicts.net/admin) from Explore. Acces
 ## Investigate a hitch
 
 1. In Overview, choose a period and select a review count. Open a session or pick **Server log** to examine the most recent hour.
-2. Select a point in the chart or use Previous and Next to jump between flagged samples. The clock in the log shows UTC. The chart shows elapsed time. Copy the page address to share the selected time with another administrator.
-3. Choose a window of 30 seconds to five minutes. Timeline shows samples alongside recorded events. Engine samples and History intervals show the underlying measurements.
+2. Select a point in the chart or use Previous and Next to jump between flagged samples. The session chart shows elapsed time. The server chart and log use UTC. Set **Hour ending** to inspect a different hour. Copy the page address to share the selected time with another administrator.
+3. Choose a window of 30 seconds to five minutes. Timeline shows samples alongside recorded events. Switch to Engine samples, Server process or History intervals for the underlying measurements. Session links in the server log open the corresponding moment in the mission.
 4. Use **Download JSON** to save the window. Very active sessions may need multiple files. Download the next part until the continuation notice clears. Each file includes its time bounds, filter, event cursor and coverage details.
 5. **Source data** leads to the original batches. **Play record** opens the existing report and authorized correction controls.
 
 A maximum frame time of at least 100 ms or a sample below 15 FPS flags the observation for review. An engine reading describes an interval ending at its timestamp. A spike and an event in that interval can be related without establishing a cause. A history interval uses the difference between consecutive cumulative totals. It cannot pinpoint an individual frame.
 
-The worker reads numeric engine measurements and counts of warnings and errors from the active server log. It retains samples for 90 days. A missing host identity, missing log or absent engine statistics leaves gaps. Raw console text stays on the host. Earlier mission history and recorded events remain available independently.
+The worker reads numeric engine measurements and counts of warnings and errors from the active server log. Raw console text stays on the host. Frame logging depends on the current game launch. Earlier mission history and recorded events remain available independently.
+
+Every ten seconds the worker also samples the dedicated process. CPU is the share of total logical processor capacity over that interval. RAM is the process working set in decimal GB. The first reading after a restart or a long gap has no CPU value. The worker stores both series for 90 days and requires a verified server ID. Missing measurements leave gaps.
 
 ## Interpret the reports
 

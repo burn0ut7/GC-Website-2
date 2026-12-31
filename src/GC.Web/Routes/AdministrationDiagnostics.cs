@@ -17,6 +17,26 @@ internal static class AdministrationDiagnostics
         var overview=await AdminStatistics.Summary(db,7,ct);
         Mark("overview");
         var runs=overview.GetProperty("sessions").EnumerateArray().ToArray();
+        var host=overview.GetProperty("host");
+        var sampling=host.ValueKind==JsonValueKind.Object ? host.GetProperty("sampling") : default;
+        // Only the following typed counters may cross the operations boundary.
+        bool? Flag(string name)=>sampling.ValueKind==JsonValueKind.Object && sampling.TryGetProperty(name,out var value)
+            && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
+        long? Count(string name)=>sampling.ValueKind==JsonValueKind.Object && sampling.TryGetProperty(name,out var value)
+            && value.ValueKind==JsonValueKind.Number && value.TryGetInt64(out var n) ? n : null;
+        var processSamples=0;
+        var cpuSamples=0;
+        var hourSessions=0;
+        if(host.ValueKind==JsonValueKind.Object && host.GetProperty("server").ValueKind==JsonValueKind.String)
+        {
+            var active=host.GetProperty("server").GetGuid();
+            var end=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var process=await AdminPerformance.Resources(db,active,end-3600,end,ct);
+            processSamples=process.Count;
+            cpuSamples=process.Count(p=>p.Cpu.HasValue);
+            hourSessions=(await AdminStatistics.Overlapping(db,active,end-3600,end,ct)).GetArrayLength();
+            Mark("hour");
+        }
         var players=await AdminStatistics.Players(db,7,null,null,ct);
         Mark("players");
         var guild=config["Discord:GuildId"]??"";
@@ -74,6 +94,9 @@ internal static class AdministrationDiagnostics
         var verified=archive && add && packs>0 && (runs.Length==0 || inspected && log);
         return JsonSerializer.SerializeToElement(new {
             verified,archive,add,packs,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
+                caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),
+                parsed=Count("parsed"),invalidTime=Count("invalidTime"),processSamples,cpuSamples,hourSessions},
             sessions=runs.Length,linked=runs.Count(s=>s.GetProperty("mission").ValueKind==JsonValueKind.String),
             withFps=runs.Count(s=>s.GetProperty("fps").ValueKind==JsonValueKind.Number),
             players=players.GetArrayLength(),reviewed,issuesOnPage=issues.Rows.Count,

@@ -59,6 +59,9 @@
 .admin .live-label i.on {background:#acd38a;box-shadow:0 0 0 4px #acd38a17}
 .admin .live-label strong {font-size:18px;font-weight:550;overflow-wrap:anywhere}
 .admin .live-stats {color:#bfc6b3;gap:16px;font-size:14px}
+.admin .hour-picker,.admin .hour-picker label {display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.admin .hour-picker input {color-scheme:dark;font-variant-numeric:tabular-nums}
+.admin .hour-picker .muted {font-size:14px}
 .admin .tag {display:inline-flex;align-items:center;font-size:13px;line-height:1.4;color:#c3cbb9;background:#343d30;border-radius:4px;padding:3px 8px;white-space:nowrap}
 .admin .tag::first-letter {text-transform:uppercase}
 .admin .tag.ok {color:#c0e0ab;background:#35462e}
@@ -153,6 +156,7 @@
 .admin .chart-key .muted {font-size:13px}
 .admin .offset {display:inline-flex;gap:6px;align-items:center}
 .admin .offset input {width:95px}
+.admin .offset input[type=time] {width:161px;color-scheme:dark;padding-inline:8px}
 .admin .clock {font-weight:600;font-size:17px}
 .admin :is(.log-results,.sample-pane):not(:empty) {margin-top:15px}
 .admin .roster summary,.admin .event-detail summary {color:var(--accent);cursor:pointer}
@@ -190,6 +194,7 @@
   .admin td .inline {min-height:28px}
   .admin .sample-pane tbody tr {grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
   .admin .sample-pane td:first-child {grid-column:span 2}
+  .admin .sample-pane td.numeric {text-align:left}
 }
 @media(max-width:790px){
   .admin .overview-split,.admin .tool-list {grid-template-columns:minmax(0,1fr)}
@@ -216,6 +221,9 @@
   .admin .search-input {flex-basis:100%}
   .admin .live-label {width:100%}
   .admin .live-stats {gap:8px 12px}
+  .admin .hour-picker {width:100%;align-items:flex-end;flex-wrap:nowrap}
+  .admin .hour-picker label {flex:1;display:grid;gap:5px}
+  .admin .hour-picker input {width:100%;padding-inline:7px}
   .admin .live-row .text-link {margin-left:0}
   .admin .bar-count {font-size:11px}
   .admin .metrics>* {padding:14px}

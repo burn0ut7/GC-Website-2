@@ -23,8 +23,15 @@ internal static class MissionSessionLinks
             SELECT s.*,CASE WHEN e.fields IS NULL THEN b.header::jsonb ELSE coalesce(b.header::jsonb,'{}'::jsonb) || e.fields END metadata, coalesce(nullif(b.world,''),t.header::jsonb->>'world') world_resource,
                 coalesce(nullif(b.header::jsonb->>'scenarioResource',''),b.header::jsonb->>'scenarioPath') scenario
             FROM sessions s LEFT JOIN gc.session_edits e USING(server_id,mission_id) LEFT JOIN LATERAL (
-                SELECT header,world FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id
-                ORDER BY (stream='history') DESC,(stream='stats') DESC,revision DESC LIMIT 1
+                -- A run can have thousands of revisions. Use the last key in each
+                -- stream, then choose the authoritative stream among those three.
+                SELECT latest.header,latest.world
+                FROM (VALUES ('history',1),('stats',2),('session',3)) streams(stream,priority)
+                CROSS JOIN LATERAL (
+                    SELECT header,world FROM gc.mission_batches b
+                    WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream=streams.stream
+                    ORDER BY b.revision DESC LIMIT 1
+                ) latest ORDER BY streams.priority LIMIT 1
             ) b ON true
             LEFT JOIN LATERAL (
                 SELECT header FROM gc.telemetry_batches t WHERE t.server_id=s.server_id AND t.mission_id=s.mission_id
@@ -35,7 +42,7 @@ internal static class MissionSessionLinks
                 upper(substring(world_resource,'^\{([0-9a-fA-F]{16})\}')) world_guid
             FROM headers h
         ), catalog AS MATERIALIZED (
-            SELECT id,listed,scenario_guid,world_guid,metadata->'data'->'worldAliases' aliases,
+            SELECT id,listed,world_guid,metadata->'data'->'worldAliases' aliases,
                 {{Path("scenario_path")}} scenario_key,{{Path("metadata->'data'->>'world'")}} world_key,
                 {{Path("metadata->'repositoryFacts'->>'resolvedWorld'")}} resolved_key
             FROM gc.catalog_missions
@@ -56,6 +63,7 @@ internal static class MissionSessionLinks
             SELECT max(last_received) last_received FROM (
                 SELECT max(received_at) last_received FROM gc.ingest_receipts
                 WHERE server_id=h.server_id AND stream IN ('history','stats','session') AND recording_id=h.mission_id
+                GROUP BY server_id,stream,recording_id
                 UNION ALL
                 -- Look up receipts by this mission's distinct recording IDs.
                 SELECT max(recent.received_at) FROM (
@@ -64,21 +72,28 @@ internal static class MissionSessionLinks
                 ) keys CROSS JOIN LATERAL (
                     SELECT max(r.received_at) AS received_at FROM gc.ingest_receipts r
                     WHERE r.server_id=h.server_id AND r.stream='telemetry' AND r.recording_id=keys.recording_id
+                    GROUP BY r.server_id,r.stream,r.recording_id
                 ) recent
             ) receipts
+            WHERE coalesce(h.metadata->>'status','') IN ('running','pregame','')
+              AND coalesce(h.metadata->>'connectedPlayers','')<>'0'
         ) activity ON true LEFT JOIN LATERAL (
             SELECT id,reason,count(*) OVER (PARTITION BY priority,listed) matches FROM (
+                -- An explicit scenario GUID takes precedence, even if unknown.
+                -- Defer path normalization and alias expansion to the fallback.
+                SELECT m.id,m.listed,1 AS priority,'scenario-guid' AS reason
+                FROM gc.catalog_missions m WHERE m.scenario_guid=h.scenario_guid
+                UNION ALL
                 SELECT m.id,m.listed,match.priority,match.reason
                 FROM catalog m CROSS JOIN LATERAL (
                     SELECT priority,reason FROM (VALUES
-                        (1,'scenario-guid',m.scenario_guid=h.scenario_guid),
-                        (2,'exact-scenario-path',h.scenario_guid IS NULL AND h.scenario_path = m.scenario_key),
-                        (3,'unique-world-guid',h.scenario_guid IS NULL AND m.world_guid=h.world_guid),
-                        (4,'exact-world-resource',h.scenario_guid IS NULL AND h.world_guid IS NULL AND
+                        (2,'exact-scenario-path',h.scenario_path = m.scenario_key),
+                        (3,'unique-world-guid',m.world_guid=h.world_guid),
+                        (4,'exact-world-resource',h.world_guid IS NULL AND
                             (m.aliases ? h.world_resource OR h.world_path IN
                                 (m.world_key,m.resolved_key)))
                     ) AS evidence(priority,reason,matched) WHERE matched ORDER BY priority LIMIT 1
-                ) match
+                ) match WHERE h.scenario_guid IS NULL
             ) candidates ORDER BY priority,listed DESC LIMIT 1
         ) c ON true
         """;

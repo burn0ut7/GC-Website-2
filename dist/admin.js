@@ -38,10 +38,19 @@ function overview(data){
   live.append(summary);
   if(online){
     const sample=host.sample && Date.now()-Date.parse(host.sample)<90000;
+    const recent=host.measured && Date.now()-Date.parse(host.measured)<90000;
     const liveStats=el('div','live-stats');
     const labels=[host.players==null?null:host.players+(host.limit?'/'+host.limit:'')+' players',
-      sample?num(host.fps,1)+' FPS':null,sample&&host.maxMs!=null?ms(host.maxMs)+' max':null,sample&&host.ai!=null?host.ai+' AI':null];
+      sample?num(host.fps,1)+' FPS':null,sample&&host.maxMs!=null?ms(host.maxMs)+' max':null,sample&&host.ai!=null?host.ai+' AI':null,
+      recent&&host.cpu!=null?num(host.cpu,1)+'% CPU':null,recent&&host.bytes!=null?num(host.bytes/1e9,2)+' GB RAM':null];
     for(const text of labels.filter(Boolean))liveStats.append(el('span','',text));
+    const sensor=host.sampling;
+    if(sensor&&!sample){
+      const status=!sensor.identified?'Server ID unavailable':!sensor.attached?'Engine log unavailable':
+        !sensor.caughtUp?'Reading engine log':sensor.logStats===false&&!sensor.candidates?'Frame logging off':
+        sensor.candidates&&!sensor.parsed?'Unreadable frame samples':'No recent frames';
+      liveStats.append(muted(status));
+    }
     live.append(liveStats);
   }
   if(host?.server)live.append(link('Server log',admin('server',{server:host.server}),'text-link','activity'));
@@ -232,7 +241,7 @@ async function load(force=false){
       const data=await get(root+'players?days='+days.value,signal);if(!signal.aborted)players(data,params);
     }else if(['session','server'].includes(view)){
       const {investigate}=await import('./admin-performance.mjs');
-      if(!signal.aborted)await investigate(view,params,work,signal);
+      if(!signal.aborted)await investigate(view,params,work,signal,navigate);
     }else if(['accounts','media','activity'].includes(view)){
       const {review}=await import('./admin-accounts.js');
       if(!signal.aborted)await review(view,params,work,signal,()=>load(true));

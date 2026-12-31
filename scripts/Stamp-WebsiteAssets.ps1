@@ -10,7 +10,7 @@ $assets = @{}
 foreach ($file in Get-ChildItem -LiteralPath $dist -File) {
     if ($file.Extension -in '.js','.mjs','.css') { $assets[$file.Name] = $true }
 }
-$pattern = [regex]'(?<quote>["''])(?<prefix>\./|/)?(?<name>[\w.-]+\.(?:m?js|css))(?:\?v=[\w.-]+)?\k<quote>'
+$pattern = [regex]'(?<quote>["''])(?<prefix>\./|/)?(?<name>[\w.-]+\.(?:m?js|css))(?:\?(?:v|rev)=[\w.-]+)?\k<quote>'
 foreach ($file in Get-ChildItem -LiteralPath $dist,(Join-Path $Package 'Pages') -File) {
     if ($file.Extension -notin '.html','.js','.mjs') { continue }
     $source = [IO.File]::ReadAllText($file.FullName)

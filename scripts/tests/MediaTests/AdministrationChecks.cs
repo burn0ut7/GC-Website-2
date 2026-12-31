@@ -49,12 +49,21 @@ internal static class AdministrationChecks
             INSERT INTO gc.server_performance VALUES
               ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),12,80,12,601,31000,20,32,4,2,1),
               (gen_random_uuid(),to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),1,80,12,905,31000,20,32,4,2,1);
+            INSERT INTO gc.server_resource_samples VALUES
+              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+8}}}),NULL,4250000000,19),
+              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),27.5,4380000000,20),
+              (gen_random_uuid(),to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),50,8000000000,60);
+            INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,sampling)
+              VALUES(now(),to_timestamp({{{start-60}}}),'{{{server}}}','{"identified":true}') ON CONFLICT(singleton)
+              DO UPDATE SET checked_at=now(),server_id=excluded.server_id,process_started_at=excluded.process_started_at,sampling=excluded.sampling;
             INSERT INTO gc.ingest_receipts(server_id,stream,recording_id,revision,sha256,byte_count,archive_name,status,error_code) VALUES
               ('{{{server}}}','session','{{{session}}}',0,'fixture',64,'fixture','failed','unavailable'),
               (gen_random_uuid(),'session','{{{session}}}',0,'fixture',64,'fixture','projected',NULL);
             """))
             await seed.ExecuteNonQueryAsync();
         var summary=await Get(overview);
+        Check(summary.GetProperty("host").GetProperty("cpu").GetDouble()==27.5 &&
+            summary.GetProperty("host").GetProperty("bytes").GetInt64()==4380000000L,"Wrong process on overview");
         Check(summary.GetProperty("intake").GetProperty("issues").GetInt32()==1 &&
             (await Get(Root+"issues?days=7")).GetProperty("rows")[0].GetProperty("code").GetString()=="unavailable" &&
             (await Get($"/api/admin/explorer?stream=session&server={server}&id={session}")).GetProperty("rows").GetArrayLength()==1,
@@ -65,6 +74,11 @@ internal static class AdministrationChecks
         var run=Root+$"sessions/{server}/{session}";
         var signal=await Get(run);
         var hour=await Get(Root+$"server/{server}?until={start+3600+10}");
+        Check(hour.GetProperty("resources").GetArrayLength()==1 &&
+            hour.GetProperty("resources")[0].GetProperty("at").GetDouble()==8 &&
+            signal.GetProperty("resources").GetArrayLength()==2 &&
+            signal.GetProperty("resources")[0].GetProperty("cpu").ValueKind==JsonValueKind.Null,
+            "Wrong host, time range or invented initial CPU");
         Check(hour.GetProperty("sessions")[0].GetProperty("session").GetString()==session &&
             hour.GetProperty("frames").GetArrayLength()==1,"Server hour did not link to a run already in progress");
         Check(signal.GetProperty("history")[1].GetProperty("fps").GetDouble()==20 &&
@@ -78,7 +92,8 @@ internal static class AdministrationChecks
         Check((await siteAdmin.GetAsync(run+"/log?from=0&until=310")).StatusCode==HttpStatusCode.BadRequest,"Unbounded log");
         var download=await Get(log+"&download=true");
         Check(download.GetProperty("window").GetProperty("items").GetArrayLength()==151 &&
-            download.GetProperty("frames").GetArrayLength()==1,"Incomplete log export");
+            download.GetProperty("frames").GetArrayLength()==1 && download.GetProperty("resources").GetArrayLength()==1 &&
+            download.GetProperty("resources")[0].GetProperty("at").GetDouble()==18,"Incomplete log export");
         const string withoutHistory="b2f55580-5ac4-4ab8-967d-d97727c77b8b";
         await using(var extra=owner.CreateCommand($$$"""
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records,last_seconds) VALUES

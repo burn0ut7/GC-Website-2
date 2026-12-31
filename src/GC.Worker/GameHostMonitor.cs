@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using GC.Infrastructure;
 using Npgsql;
@@ -22,15 +21,17 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         var nextPrune=DateTime.MinValue;
         var port=config.GetValue<int?>("GameHost:QueryPort");
         ServerSample? sample=null;
+        ServerResources? previous=null;
         try
         {
             do
             {
                 try
                 {
-                    var started = ServerStart();
+                    var (started,resources)=ServerResources.Read();
                     Guid? server = null;
                     string? live=null;
+                    int? count=null;
                     if (started!=sampledStart)
                     {
                         capacity=started is DateTime start ? ReadCapacity(profile,start) : null;
@@ -58,7 +59,7 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         { logger.LogWarning("Game log unavailable ({Cause})",e.GetType().Name); }
                         var query=await ServerSample.Query(port ?? sample.QueryPort ?? 17777,token);
-                        var count=query.Count ?? log.Count;
+                        count=query.Count ?? log.Count;
                         if (count!=null)
                             live=JsonSerializer.Serialize(new { mission=log.Mission ?? query.Map, phase=log.Phase,
                                 count, names=count==log.Count ? log.Names : null, capacity=query.Capacity ?? sample.Capacity,
@@ -72,9 +73,12 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                         nextScan=DateTime.UtcNow.AddSeconds(30);
                     }
                     await using var command = database.CreateCommand("""
-                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live,installed_mods,workshop_scenarios) VALUES(now(),$1,$2,$3,$4,$5,$6,$7)
+                        INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,max_players,launch_mods,live,installed_mods,workshop_scenarios,sampling)
+                        VALUES(now(),$1,$2,$3,$4,$5,$6,$7,$8)
                         ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,
-                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,launch_mods=excluded.launch_mods,live=excluded.live,installed_mods=excluded.installed_mods,workshop_scenarios=excluded.workshop_scenarios
+                            process_started_at=excluded.process_started_at,server_id=excluded.server_id,max_players=excluded.max_players,
+                            launch_mods=excluded.launch_mods,live=excluded.live,installed_mods=excluded.installed_mods,
+                            workshop_scenarios=excluded.workshop_scenarios,sampling=excluded.sampling
                         """);
                     command.Parameters.AddWithValue(NpgsqlDbType.TimestampTz,(object?)started ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)server ?? DBNull.Value);
@@ -83,14 +87,20 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)live ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)installed ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)scenarios ?? DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)sample?.Sampling(server.HasValue,resources!=null) ?? DBNull.Value);
                     await command.ExecuteNonQueryAsync(token);
+                    if(server is Guid host && resources!=null)
+                        await resources.Write(database,host,previous,count,token);
+                    previous=resources;
                     if (server is Guid active && sample?.Performance is {} performance)
                         await performance.Flush(database,active,token);
                     if (DateTime.UtcNow>=nextPrune)
                     {
                         await using var prune=database.CreateCommand("""
                             DELETE FROM gc.server_performance WHERE ctid IN
-                                (SELECT ctid FROM gc.server_performance WHERE measured_at<now()-interval '90 days' LIMIT 10000)
+                                (SELECT ctid FROM gc.server_performance WHERE measured_at<now()-interval '90 days' LIMIT 10000);
+                            DELETE FROM gc.server_resource_samples WHERE ctid IN
+                                (SELECT ctid FROM gc.server_resource_samples WHERE measured_at<now()-interval '90 days' LIMIT 10000)
                             """);
                         prune.CommandTimeout=5;
                         nextPrune=DateTime.UtcNow.AddMinutes(10);
@@ -225,14 +235,4 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    private static DateTime? ServerStart()
-    {
-        var servers = Process.GetProcessesByName("ArmaReforgerServer");
-        try
-        {
-            // Ambiguous hosts must not associate a different process with this profile.
-            return servers.SingleOrDefault()?.StartTime.ToUniversalTime();
-        }
-        finally { foreach (var process in servers) process.Dispose(); }
-    }
 }

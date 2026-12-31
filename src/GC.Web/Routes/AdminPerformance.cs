@@ -10,8 +10,9 @@ internal static class AdminPerformance
         double? NewMin,double? LongestGap);
     internal sealed record Frame(double At,float Fps,float AvgMs,float MinMs,float MaxMs,long? Memory,
         int? Players,int? Ai,int? Vehicles,int Warnings,int Errors);
+    internal sealed record Resource(double At,float? Cpu,long Bytes,int? Players,long ProcessStart);
     internal sealed record Phase(string Name,double At);
-    internal sealed record Report(JsonElement Session,List<Interval> History,List<Frame> Frames,List<Phase> Phases,
+    internal sealed record Report(JsonElement Session,List<Interval> History,List<Frame> Frames,List<Resource> Resources,List<Phase> Phases,
         bool Truncated,double? EventOffset,int? Dropped,bool? Closed,int[] MissingRevisions);
 
     private static double? Number(JsonElement data,string name) =>
@@ -78,6 +79,26 @@ internal static class AdminPerformance
         return frames;
     }
 
+    internal static async Task<List<Resource>> Resources(NpgsqlDataSource db,Guid server,long origin,long end,CancellationToken ct)
+    {
+        await using var query=db.CreateCommand("""
+            SELECT extract(epoch FROM measured_at)::float8-$2,cpu_percent,working_set_bytes,players,
+                floor(extract(epoch FROM process_started_at))::bigint
+            FROM gc.server_resource_samples WHERE server_id=$1
+                AND measured_at>=to_timestamp($2) AND measured_at<=to_timestamp($3)
+            ORDER BY measured_at LIMIT 20001
+            """);
+        query.Parameters.AddWithValue(server);
+        query.Parameters.AddWithValue(origin);
+        query.Parameters.AddWithValue(end);
+        await using var reader=await query.ExecuteReaderAsync(ct);
+        var rows=new List<Resource>();
+        while(await reader.ReadAsync(ct))
+            rows.Add(new(reader.GetDouble(0),reader.IsDBNull(1)?null:reader.GetFloat(1),reader.GetInt64(2),
+                reader.IsDBNull(3)?null:reader.GetInt32(3),reader.GetInt64(4)));
+        return rows;
+    }
+
     internal static async Task<Report?> Read(NpgsqlDataSource db,Guid server,Guid session,CancellationToken ct)
     {
         if(await AdminStatistics.Run(db,server,session,ct) is not {} run) return null;
@@ -139,10 +160,12 @@ internal static class AdminPerformance
         }
         var frames=await Frames(db,server,origin,end,ct);
         if(frames.Count>20000){frames.RemoveAt(20000);truncated=true;}
+        var resources=await Resources(db,server,origin,end,ct);
+        if(resources.Count>20000){resources.RemoveAt(20000);truncated=true;}
         var history=Intervals(snapshots);
         if(historyOffset!=0)
             for(int i=0;i<history.Count;i++)history[i]=history[i] with {From=history[i].From+historyOffset,At=history[i].At+historyOffset};
-        return new(run,history,frames,phases,truncated,eventOffset,dropped,closed,missing.ToArray());
+        return new(run,history,frames,resources,phases,truncated,eventOffset,dropped,closed,missing.ToArray());
     }
 
     // Session events and history can have different time origins. Align on the
@@ -212,6 +235,7 @@ internal static class AdminPerformance
         var excerpt=new {window,report.Session,report.Dropped,report.Closed,report.MissingRevisions,report.Truncated,
             phases=report.Phases.Where(p=>p.At<until),
             history=report.History.Where(p=>p.From<until && p.At>=from),
+            resources=report.Resources.Where(p=>p.At>=from && p.At<until),
             frames=report.Frames.Where(p=>p.At>=from && p.At<until)};
         return Results.File(JsonSerializer.SerializeToUtf8Bytes(excerpt,JsonSerializerOptions.Web),"application/json",
             $"session-{session:N}-{from}-{until}.json");

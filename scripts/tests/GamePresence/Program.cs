@@ -77,6 +77,20 @@ if(frames.Pending.Count!=2 || frames.Pending.First() is not {max:601.1,players:3
     || frames.Pending.First().at!=performanceStart.AddSeconds(5.125) || frames.Pending.Last() is not {players:null,warnings:0,errors:0}
     || System.Text.Json.JsonSerializer.Serialize(frames.Pending).Contains("private"))throw new Exception("Engine sample projection");
 var metricsServer=Guid.NewGuid();
+if(frames.Parsed!=2 || frames.Candidates!=3)throw new Exception("Engine diagnostic counts");
+var firstSample=new ServerResources(performanceStart,performanceStart,TimeSpan.Zero,3000000000L);
+var secondSample=firstSample with {Measured=performanceStart.AddSeconds(10),Cpu=TimeSpan.FromSeconds(20)};
+if(secondSample.CpuPercent(firstSample,8)!=25 || secondSample.CpuPercent(null,8)!=null ||
+    secondSample.CpuPercent(firstSample with {Started=performanceStart.AddMinutes(-2)},8)!=null ||
+    secondSample.CpuPercent(firstSample with {Measured=performanceStart.AddMinutes(-2)},8)!=null ||
+    firstSample.CpuPercent(secondSample,8)!=null)throw new Exception("Process deltas");
+await firstSample.Write(db,metricsServer,null,null,default);
+await secondSample.Write(db,metricsServer,firstSample,17,default);
+await secondSample.Write(db,metricsServer,firstSample,17,default);
+await using(var verify=db.CreateCommand("""
+    SELECT count(*)=2 AND count(cpu_percent)=1 AND max(working_set_bytes)=3000000000 AND max(players)=17
+    FROM gc.server_resource_samples
+    """))if(await verify.ExecuteScalarAsync() is not true)throw new Exception("Process sample persistence");
 await frames.Flush(db,metricsServer,default);
 frames.Observe("00:00:06.125 DEFAULT      : FPS: 61, frame time (avg: 16.3 ms, min: 9 ms, max: 29.6 ms)");
 await frames.Flush(db,metricsServer,default);
@@ -287,12 +301,15 @@ if (OperatingSystem.IsWindows())
     var log=Path.Combine(folder.CreateSubdirectory("logs_2").FullName,"console.log");
     var settings=Path.Combine(folder.FullName,"Test server.json");
     File.WriteAllText(settings,"""{"a2s":{"port":17800},"game":{"scenarioId":"{ABC}Missions/AnotherMission.conf","maxPlayers":80,"password":"private"}}""");
-    File.WriteAllText(log,$"21:09:52.100 ENGINE       : CLI Params: -config \"{settings}\" -maxFPS 60\n21:09:55.270 DEFAULT      : Entered online game state.\n");
+    File.WriteAllText(log,$"21:09:52.100 ENGINE       : CLI Params: -config \"{settings}\" -logStats 5000 -maxFPS 60\n21:09:55.270 DEFAULT      : Entered online game state.\n");
     using (var tracker=new ServerSample())
     {
         var result=tracker.Read(folder.FullName,File.GetCreationTimeUtc(log));
         if (result.Mission!="Another Mission" || tracker.QueryPort!=17800 || tracker.Capacity!=80)
             throw new Exception("Launch configuration fallback");
+        var safe=tracker.Sampling(true,true);
+        if(!tracker.CaughtUp || !safe.Contains("\"logStats\":true") || safe.Contains("Test server") || safe.Contains("private"))
+            throw new Exception("Only aggregate sampler diagnostics are allowed");
         File.AppendAllText(log,"21:10:00.222 WORLD        : Entities load 'Worlds/TTT_Everon.ent'\n");
         if (tracker.Read(folder.FullName,File.GetCreationTimeUtc(log)).Mission!="Trouble in Terrorist Town Everon")
             throw new Exception("World without a resource prefix");

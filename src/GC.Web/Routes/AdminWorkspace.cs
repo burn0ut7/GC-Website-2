@@ -53,8 +53,9 @@ internal static class AdminWorkspace
             var end=until??now;
             if(end<now-90*86400L || end>now+60)return Results.BadRequest();
             var frames=await AdminPerformance.Frames(db,server,end-3600,end,ct);
+            var resources=await AdminPerformance.Resources(db,server,end-3600,end,ct);
             var sessions=await AdminStatistics.Overlapping(db,server,end-3600,end,ct);
-            return Results.Ok(new {start=end-3600,end,server,frames,sessions});
+            return Results.Ok(new {start=end-3600,end,server,frames,resources,sessions});
         });
         routes.MapGet("/review/{section}",async Task<IResult> (string section,string? search,string? filter,Guid? id,int? offset,
             HttpContext http,NpgsqlDataSource db,CancellationToken ct)=>{

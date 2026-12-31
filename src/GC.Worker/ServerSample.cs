@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -11,7 +12,15 @@ internal sealed class ServerSample : IDisposable
 {
     private LobbyStartupActivity.Tail? tail;
     internal bool Attached => tail!=null;
+    internal bool CaughtUp { get; private set; }
+    private bool? logStats;
     internal EnginePerformance? Performance { get; private set; }
+    // This is also the complete allowlist for the release diagnostic. Configuration,
+    // command lines, log fragments and file names are never included.
+    internal string Sampling(bool identified,bool resources) => JsonSerializer.Serialize(new {
+        identified,resources,attached=Attached,caughtUp=CaughtUp,logStats,
+        candidates=Performance?.Candidates,parsed=Performance?.Parsed,invalidTime=Performance?.InvalidTime
+    });
     private readonly Dictionary<uint,string> players = new();
     private string? mission,phase;
     private int? count;
@@ -38,6 +47,7 @@ internal sealed class ServerSample : IDisposable
         if (text.StartsWith("FileSystem: Current working directory: '"))
             workingDirectory=text.Split('\'')[1];
         if (!text.StartsWith("CLI Params: ")) return;
+        logStats=Regex.IsMatch(text,@"(?:^|\s)-logStats(?:\s+|=)""?[1-9]\d*""?(?:\s|$)",RegexOptions.IgnoreCase);
         foreach (Match arg in launch.Matches(text))
         {
             var value=arg.Groups[2].Value.Trim().Trim('"');
@@ -132,7 +142,17 @@ internal sealed class ServerSample : IDisposable
                 tail=new(file.FullName);
             }
         }
-        if (tail?.ReadLines(Observe)!=true) return default;
+        if (tail==null) return default;
+        // Catch up after a website update without waiting ten seconds between
+        // each 512 KiB block of a long-running game. Bound CPU and pending writes.
+        var timer=Stopwatch.StartNew();
+        CaughtUp=false;
+        for(int pass=0;pass<16;pass++)
+        {
+            if(tail.ReadLines(Observe)){CaughtUp=true;break;}
+            if(timer.ElapsedMilliseconds>=150 || Performance!.Pending.Count>=2048)break;
+        }
+        if(!CaughtUp)return default;
         return (mission ?? scenario,phase,count,count==players.Count ? players.Values.ToArray() : null);
     }
 

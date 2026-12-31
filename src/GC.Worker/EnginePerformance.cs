@@ -21,6 +21,9 @@ internal sealed class EnginePerformance(DateTime started)
     private DateTime? lastTime;
     private bool utcLog;
     private int warnings,errors;
+    internal long Candidates { get; private set; }
+    internal long Parsed { get; private set; }
+    internal long InvalidTime { get; private set; }
     internal IReadOnlyCollection<Frame> Pending => pending;
 
     // Logs contain a clock, not a date. Match the first line to process start, then
@@ -45,7 +48,9 @@ internal sealed class EnginePerformance(DateTime started)
     internal void Observe(string line)
     {
         if (line.Length is <16 or >8192 || line[2]!=':' || line[5]!=':' || line[8]!='.') return;
-        var isStats=line.Contains("FPS:",StringComparison.OrdinalIgnoreCase);
+        var isStats=line.Contains("FPS:",StringComparison.OrdinalIgnoreCase)
+            && line.Contains("frame time",StringComparison.OrdinalIgnoreCase);
+        if(isStats)Candidates++;
         if (lastTime==null || isStats)
         {
             if(!TimeSpan.TryParseExact(line.AsSpan(0,12),@"hh\:mm\:ss\.fff",CultureInfo.InvariantCulture,out var clock)) return;
@@ -53,12 +58,14 @@ internal sealed class EnginePerformance(DateTime started)
             if (isStats)
             {
                 var match=stats.Match(line);
-                if (!match.Success || at<started.AddSeconds(-1) || at>DateTime.UtcNow.AddMinutes(1)) return;
+                if (!match.Success) return;
+                if (at<started.AddSeconds(-1) || at>DateTime.UtcNow.AddMinutes(1)) {InvalidTime++;return;}
                 double Metric(int i)=>double.Parse(match.Groups[i].Value,CultureInfo.InvariantCulture);
                 int? Count(int i)=>int.TryParse(match.Groups[i].Value,out var n) ? n : null;
                 var fps=Metric(1);var avg=Metric(2);var min=Metric(3);var max=Metric(4);
                 if (fps>100000 || avg>600000 || max>600000 || min>max) return;
                 if (pending.Count>=4096) pending.Dequeue();
+                Parsed++;
                 pending.Enqueue(new(at,fps,avg,min,max,long.TryParse(match.Groups[5].Value,out var kb)?kb:null,
                     Count(6),Count(7),Count(8),warnings,errors));
                 warnings=errors=0;

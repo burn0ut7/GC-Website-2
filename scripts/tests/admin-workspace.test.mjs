@@ -132,11 +132,56 @@ test('the server log links to the session at its own elapsed time and respects t
     if(url.pathname===base+'server/'+server)
       return Response.json({server,start,end:start+3600,frames:report.frames,sessions:[{...run,start:start-50,end:start+200}]});
   });
-  const related=()=>$('#workspace a[href*="view=session"]');
+  const related=()=>$('#workspace a.text-link[href*="view=session"]');
   assert.equal(new URL(related().href).searchParams.get('at'),'150');
   await set($('.chart-control'),'900');
   assert.equal(related(),null);
+  assert.match($('#workspace a.review-line').textContent,/Operation Aspen/);
   assert.equal(new URL(location.href).searchParams.get('end'),String(start+3600));
+});
+
+test('independent process samples fill the server log without inventing FPS or bridging restarts',async t=>{
+  const now=Math.floor(Date.now()/60000)*60;
+  const {$,calls,set,click}=await boot(t,'?view=server&server='+server,url=>{
+    if(url.pathname!==base+'server/'+server)return;
+    const end=Number(url.searchParams.get('until')||now);
+    const resources=[{at:3500,processStart:end-4000,bytes:4100000000,cpu:43.2,players:18},
+      {at:3510,processStart:end-100,bytes:4200000000,cpu:null,players:19},
+      {at:3520,processStart:end-100,bytes:4600000000,cpu:27.5,players:20}];
+    return Response.json({server,start:end-3600,end,frames:[],resources,sessions:[]});
+  });
+  const type=$('select[aria-label="Performance metric"]');
+  assert.equal(type.value,'cpu');
+  assert.doesNotMatch(type.textContent,/FPS/);
+  assert.match($('.chart-value').textContent,/27.5% CPU/);
+  assert.match($('table[aria-label="Server process"]').textContent,/4.6/);
+  await set($('.offset input'),new Date((now-300)*1000).toISOString().slice(11,19));
+  assert.equal($('.chart-control').value,'3300');
+  await set(type,'ram');
+  assert.equal($('.chart-line').getAttribute('d').match(/M/g).length,2);
+  await set($('.chart-control'),'40');
+  assert.doesNotMatch($('.chart-value').textContent,/GB/);
+  await set($('.hour-picker input'),new Date((now-7200)*1000).toISOString().slice(0,16));
+  await click($('.hour-picker button'));
+  assert.equal(calls.at(-1).url.searchParams.get('until'),String(now-7200));
+});
+
+test('a process sample between paginated events stays in the timeline exactly once',async t=>{
+  const {$,all,click}=await boot(t,'?view=session&server='+server+'&session='+session,url=>{
+    if(url.pathname===base+'sessions/'+server+'/'+session)return Response.json({...report,
+      resources:[{at:98,cpu:23,bytes:4200000000,players:4,processStart:start-100}]});
+    if(url.pathname.endsWith('/log')){
+      const later=url.searchParams.has('after');
+      return Response.json({...events,next:later?null:90,items:[{...events.items[0],sessionSeconds:later?96:91}]});
+    }
+  });
+  const body=()=>$('table[aria-label="Events"]').textContent;
+  const turn=title=>click(all('button').find(b=>b.textContent===title));
+  assert.doesNotMatch(body(),/GB RAM/);
+  await turn('Next events');
+  assert.equal(body().match(/GB RAM/g)?.length,1);
+  await turn('Previous events');
+  assert.doesNotMatch(body(),/GB RAM/);
 });
 
 test('section selector, data groups, mobile sort and typed filters keep their place',async t=>{
