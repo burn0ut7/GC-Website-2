@@ -302,3 +302,129 @@ test('mission edit shortcuts require the editor policy before creating fields',a
   assert.ok(form.classList.contains('editing'));
   assert.equal(form.elements.namedItem('name').value,run.name);
 });
+
+function weekData(){
+  const now=new Date();
+  const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()-2).getTime()/1000;
+  const otherDay=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1).getTime()/1000;
+  const when=day+5*3600;
+  const m1={name:'Birch',session,missionId:mission,start:day-900,end:day+300};
+  const m2={name:'<b>Aspen</b>',session:id,missionId:null,start:when,end:when+5200};
+  const report={observedUntil:otherDay,servers:[{id:server,name:'GC',missions:[m1,m2],segments:[
+    {from:day,until:day+300,players:7},{from:when+2,until:when+900,players:11},
+    {from:when+900,until:when+3300,players:4}
+  ]}]};
+  const players=[
+    {...player,platform:'steam',first_seen:day-900,periods:[[[server,day-900,day+300]],[[server,when+300,when+600]]]},
+    {...player,name:'Lark',platform:'psn',identity:'two',first_seen:when+900,periods:[[[server,when+900,when+1500]]]},
+    {...player,name:'Night',platform:'psn',identity:'three',first_seen:otherDay+100,periods:[[[server,otherDay+100,otherDay+300]]]}
+  ];
+  return {day,otherDay,when,report,players};
+}
+
+test('a day replaces the bars, filters the roster and opens the exact session clock',async t=>{
+  const {report,players,day,otherDay,when}=weekData();
+  const {$,all,w,calls,click,set}=await boot(t,'?view=players&stats=combat',url=>{
+    if(url.pathname===base+'players')return Response.json(players);
+    if(url.pathname===base+'players/timeline')return Response.json(report);
+  });
+  const reads=path=>calls.filter(c=>c.url.pathname===base+path);
+  assert.equal(all('.player-activity .weekday').length,7);
+  assert.equal(reads('players/timeline').length,0);
+  assert.equal(all('.player-activity .bucket')[4].querySelector('.bar-count').textContent,'2');
+  let scrolled=0;w.scrollTo=()=>scrolled++;
+  await click(all('.player-activity .bucket')[4]);
+  assert.equal(scrolled,0);
+  assert.equal(all('.bucket').length,0);
+  assert.equal(reads('players').length,1);
+  const clock=reads('players/timeline')[0].url.searchParams;
+  assert.equal(+clock.get('from'),day);
+  assert.equal(+clock.get('until'),otherDay);
+  assert.equal(all('table[aria-label=Players] tbody tr').length,2);
+  assert.equal($('.day-values strong').textContent,'11');
+  assert.equal($('.day-plot .chart-line').getAttribute('d').match(/M/g).length,2);
+  assert.match($('.day-plot .chart-line').getAttribute('d'),/C/);
+  await click($('.day-mode'));
+  assert.doesNotMatch($('.day-plot .chart-line').getAttribute('d'),/C/);
+  assert.equal($('.day-values strong').textContent,'11');
+  await click($('.day-mode'));
+  assert.match($('.day-plot .chart-line').getAttribute('d'),/C/);
+  assert.equal(all('.mission-band').length,2);
+  assert.equal($('.mission-band[aria-current]').title.endsWith('<b>Aspen</b>'),true);
+  assert.equal($('.mission-band b'),null);
+  const log=()=>new URL($('a[aria-label="Inspect session at selected time"]').href).searchParams;
+  assert.equal(log().get('session'),id);
+  assert.equal(log().get('at'),'2');
+  assert.equal($('a[aria-label="Open mission"]').hidden,true);
+  await click($('.mission-band'));
+  assert.ok($('a[href="/missions?id='+mission+'"]'));
+  assert.equal(log().get('session'),session);
+  assert.equal(log().get('at'),'900');
+  const slider=$('.chart-control');
+  slider.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert.equal(log().get('at'),'960');
+  await set(slider,400,'input');
+  assert.equal($('.day-values strong').textContent,'—');
+  assert.equal($('a[aria-label="Inspect session at selected time"]').hidden,true);
+  await set($('select[aria-label="Mission by load time"]'),'1');
+  assert.equal(+slider.value,when-day);
+  await set(slider,when-day+902);
+  assert.equal($('.day-values strong').textContent,'4');
+  assert.equal(new URLSearchParams(location.search).get('at'),String(when+902));
+  await set($('select[aria-label="Player statistics"]'),'team');
+  assert.equal($('.chart-control').value,String(when-day+902));
+  await click($('.platforms a[href*="platform=console"]'));
+  assert.equal(reads('players/timeline').length,1);
+  assert.equal($('.chart-control').value,String(when-day+902));
+  assert.equal($('.day-values strong').textContent,'1');
+  assert.equal($('table[aria-label=Players] .strong').textContent,'Lark');
+  assert.equal($('select[aria-label="Player statistics"]').value,'team');
+  await click($('a[aria-label="Back to unique players"]'));
+  assert.equal(all('.bucket').length,7);
+  assert.equal($('.day-plot'),null);
+  assert.equal(new URLSearchParams(location.search).has('bucket'),false);
+  assert.equal(new URLSearchParams(location.search).has('at'),false);
+  assert.match(location.search,/platform=console/);
+  assert.equal(reads('players').length,1);
+});
+
+test('direct links, empty days and failed timeline requests keep navigation and the player table usable',async t=>{
+  let attempts=0;
+  const {$,all,click,calls,set}=await boot(t,'?view=players&bucket=2&filter=new&q=Raven',url=>{
+    if(url.pathname===base+'players/timeline'){
+      if(!attempts++)return new Response(null,{status:503});
+      return Response.json({observedUntil:Number(url.searchParams.get('until')),servers:[]});
+    }
+  });
+  assert.ok($('.player-day'));
+  assert.match($('.player-timeline').textContent,/503/);
+  assert.ok($('table[aria-label=Players]'));
+  await click($('.player-timeline button'));
+  assert.match($('.day-empty').textContent,/No player counts/);
+  assert.equal($('.day-plot .chart-control'),null);
+  assert.equal($('.day-plot .chart-line').getAttribute('d'),'');
+  await click($('a[aria-label="Next day"]'));
+  assert.match(location.search,/bucket=3/);
+  assert.equal($('input[type=search]').value,'Raven');
+  assert.equal($('select[aria-label="Filter players"]').value,'new');
+  await click($('a[aria-label="Previous day"]'));
+  assert.equal(attempts,3);
+  await set($('#days'),'30');
+  assert.equal(all('.bucket').length,30);
+  assert.equal(calls.at(-1).url.searchParams.get('days'),'30');
+  assert.doesNotMatch(location.search,/bucket/);
+});
+
+test('a late chart response cannot replace the current section',async t=>{
+  let resolve;
+  const pending=new Promise(ok=>{resolve=ok;});
+  const {$,all,go,calls}=await boot(t,'?view=players',url=>{
+    if(url.pathname===base+'players/timeline')return pending;
+  });
+  all('.bucket')[1].click();await tick();
+  await go('tools');
+  resolve(Response.json(weekData().report));await tick();
+  assert.equal(calls.find(c=>c.url.pathname===base+'players/timeline').options.signal.aborted,true);
+  assert.equal($('.day-plot'),null);
+  assert.ok($('#storageStatus'));
+});

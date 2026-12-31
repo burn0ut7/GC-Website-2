@@ -27,6 +27,8 @@ const paths={
   download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   book:'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
   play:'M7 4v16l13-8z',back:'M20 12H4m7-7-7 7 7 7',next:'M4 12h16m-7-7 7 7-7 7',
+  earlier:'M15 5l-7 7 7 7',later:'M9 5l7 7-7 7',
+  curve:'M2 17c5 0 4-10 9-10s6 8 11-4',steps:'M2 18h5V9h5v5h5V5h5',
   edit:'M4 16 16 4l4 4L8 20H4zM13 7l4 4',
   close:'m6 6 12 12M6 18 18 6',search:'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 4 6 6',
   external:'M14 3h7v7m0-7L10 14M10 5H4v15h15v-6',

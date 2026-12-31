@@ -169,20 +169,59 @@ public static class AdminStatistics
         return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
     }
 
-    public static async Task<JsonElement> Players(NpgsqlDataSource db,int days,Guid? server,Guid? session,CancellationToken ct)
+    // Calendar reports include a previous day's session if it still has recorded players.
+    // Keep the latest stats clock separate from the world/session clock.
+    private const string PlayerPeriod = """
+        SELECT s.server_id,s.mission_id,s.started_at
+        FROM (
+            SELECT server_id,mission_id,min(started_at) started_at,max(revision) FILTER(WHERE stream='stats') stats
+            FROM gc.mission_batches WHERE started_at<=$2 GROUP BY server_id,mission_id
+        ) s LEFT JOIN gc.mission_batches b ON b.server_id=s.server_id AND b.mission_id=s.mission_id
+            AND b.stream='stats' AND b.revision=s.stats
+        WHERE (s.started_at>=$1 OR b.started_at+coalesce((b.header::jsonb->>'durationSeconds')::float8,0)>=$1)
+          AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=s.server_id AND x.mission_id=s.mission_id)
+        """;
+
+    public static async Task<JsonElement> Players(NpgsqlDataSource db,int days,Guid? server,Guid? session,CancellationToken ct,
+        long? since=null)
     {
-        if(days is not (1 or 7 or 30 or 90) || server.HasValue!=session.HasValue) throw new ArgumentException();
-        var source=server.HasValue ? Session : Period;
+        if(days is not (1 or 7 or 30 or 90) || server.HasValue!=session.HasValue || (server.HasValue && since.HasValue))
+            throw new ArgumentException();
+        var source=server.HasValue ? Session : since.HasValue ? PlayerPeriod : Period;
+        // A player may change roles many times without disconnecting. Merge touching
+        // ranges first. A legacy appearance has no duration and cannot imply concurrency.
+        const string presence = """
+            LEFT JOIN gc.mission_batches st ON st.server_id=s.server_id AND st.mission_id=s.mission_id
+                AND st.stream='stats' AND st.revision=p.revision
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(jsonb_build_array(s.server_id,lower(span),upper(span)) ORDER BY lower(span)) spans,
+                    min(lower(span)) first_at,max(upper(span)) last_at
+                FROM unnest((
+                    SELECT range_agg(int8range(st.started_at+floor(a)::bigint,st.started_at+ceil(b)::bigint,'[)'))
+                    FROM (
+                        SELECT (item->>'fromSeconds')::float8 a,(item->>'untilSeconds')::float8 b
+                        FROM jsonb_array_elements(nullif(p.details->'assignments','null')) AS items(item)
+                    ) periods WHERE st.started_at IS NOT NULL AND a>=0 AND b>a
+                )) span
+            ) activity ON true
+            """;
         await using var query=db.CreateCommand($"""
             WITH sessions AS ({source}), appearances AS MATERIALIZED (
                 SELECT s.server_id,s.mission_id,s.started_at,p.name,lower(p.identity) AS identity,p.platform,p.counters::jsonb c
+                    {(since.HasValue?",activity.spans,activity.first_at":"")}
                 FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
+                {(since.HasValue?presence:"")}
                 WHERE p.identity<>''
+                    {(since.HasValue?"AND (activity.last_at>$1 OR (activity.spans IS NULL AND s.started_at>=$1))":"")}
             ), totals AS (
                 SELECT identity,(array_agg(name ORDER BY started_at DESC,server_id,mission_id))[1] AS name,
                     (array_agg(platform ORDER BY started_at DESC,server_id,mission_id) FILTER(WHERE platform IS NOT NULL))[1] AS platform,
-                    count(*) AS sessions,max(started_at) AS last_seen,
+                    count(*) AS sessions,max({(since.HasValue?"coalesce(first_at,started_at)":"started_at")}) AS last_seen,
                     array_agg(DISTINCT started_at ORDER BY started_at) AS appearances,
+                    {(since.HasValue ? """
+                    jsonb_agg(coalesce(spans,jsonb_build_array(jsonb_build_array(server_id,started_at,started_at))) ORDER BY started_at) AS periods,
+                    min(coalesce(first_at,started_at)) AS first_at,
+                    """ : "")}
                     sum((c->>'playSeconds')::float8) AS seconds,sum((c->>'kills')::bigint) AS kills,
                     sum((c->>'aiKills')::bigint) AS ai,sum((c->>'teamKills')::bigint) AS friendly,
                     sum((c->>'deaths')::bigint) AS deaths,sum((c->>'shots')::bigint) AS shots,
@@ -192,8 +231,8 @@ public static class AdminStatistics
                     sum((c->>'pilotMetres')::float8) AS flown
                 FROM appearances GROUP BY identity
             )
-            SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('account',e.user_id,
-                'first_seen',first.first_seen,'until',$3::bigint,
+            SELECT coalesce(jsonb_agg((to_jsonb(t)-'first_at') || jsonb_build_object('account',e.user_id,
+                'first_seen',{(since.HasValue?"CASE WHEN first.first_seen=t.appearances[1] THEN t.first_at ELSE first.first_seen END":"first.first_seen")},'until',$3::bigint,
                 'platform',coalesce(t.platform,CASE WHEN EXISTS(SELECT FROM gc.game_identity_observations o
                     WHERE o.identity=g.identity AND o.steam_id=g.steam_id AND o.from_game_server)
                     THEN 'steam' ELSE 'unknown' END))
@@ -210,7 +249,7 @@ public static class AdminStatistics
         }
         else
         {
-            query.Parameters.AddWithValue(now-86400L*days);
+            query.Parameters.AddWithValue(since??(now-86400L*days));
             query.Parameters.AddWithValue(now);
         }
         query.Parameters.AddWithValue(now);

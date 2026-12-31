@@ -1,10 +1,10 @@
 import {$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
   metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
 
-import {playerTrends,platformBreakdown,platformNames} from './admin-player-trends.mjs';
+import {playerTrends,playerBuckets,bucketPlayers,platformBreakdown,platformNames} from './admin-player-trends.mjs';
 const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
 const tabs=[...$('adminNav').querySelectorAll('a')];
-let active,lastSummary;
+let active,lastSummary,lastPlayers;
 for(const a of tabs){
   $('adminView').add(new Option(a.textContent,a.dataset.view));
   a.prepend(icon(a.dataset.view));
@@ -186,14 +186,15 @@ function missions(data,catalog,p,canEdit,packSize){
       partial:m.bytes!=null&&!m.modpackSize.complete&&!m.modpackSize.estimated,estimate:m.modpackSize?.estimated}[v])
   });
 }
-function playerActivity(trend,category,bucket,platforms){
+function playerActivity(trend,category,bucket,platforms,context,p){
   const platform=platforms.current;
   const {rows,fresh,returning,repeat,bins,from,until}=trend;
-  const stats=category.value;
+  const stats=category.value,detail=bins[bucket];
+  const url=changes=>admin('players',{stats,platform,bucket:detail?bucket:null,q:p.get('q'),filter:p.get('filter'),...changes});
   const tabs=el('nav','platforms');
   tabs.setAttribute('aria-label','Player platform');
   for(const [key,label] of Object.entries(platforms.choices)){
-    const tab=link(label,admin('players',{stats,platform:key}),'',key==='console'?'gamepad':key==='steam'?'desktop':null);
+    const tab=link(label,url({platform:key}),'',key==='console'?'gamepad':key==='steam'?'desktop':null);
     tab.append(el('strong','',num(platforms.counts[key])));
     if(key===platform)tab.setAttribute('aria-current','true');
     if(key==='steam')tab.title='Steam reports PC without the operating system';
@@ -202,34 +203,66 @@ function playerActivity(trend,category,bucket,platforms){
     tabs.append(tab);
   }
   const scope=el('div','player-activity',tabs,metrics([
-    ['Unique players',num(rows.length),admin('players',{platform,stats})],
-    ['New players',num(fresh),admin('players',{platform,stats,filter:'new'})],
-    ['Returning',num(returning),admin('players',{platform,stats,filter:'returning'})],
-    ['Multiple sessions',num(repeat),admin('players',{platform,stats,filter:'repeat'})]
+    ['Unique players',num(rows.length),url({filter:null,q:null})],
+    ['New players',num(fresh),url({filter:'new',q:null})],
+    ['Returning',num(returning),url({filter:'returning',q:null})],
+    ['Multiple sessions',num(repeat),url({filter:'repeat',q:null})]
   ]));
-  if(!rows.length)return scope;
+  if(detail){
+    const period=days.value==='1'?'interval':days.value==='90'?'period':'day';
+    const jump=(label,symbol,index)=>{
+      const a=link('',url({bucket:index}),'admin-button day-icon',symbol);
+      a.title=label;a.setAttribute('aria-label',label);
+      return a;
+    };
+    const back=jump('Back to unique players','back',null);
+    const heading=el('h2','',context.label||time(detail.start));
+    const controls=actions(bucket>0?jump('Previous '+period,'earlier',bucket-1):null,
+      bucket<bins.length-1?jump('Next '+period,'later',bucket+1):null);
+    const chart=context.chart??=el('div','player-timeline',el('div','day-loading'));
+    const box=surface(el('div','section-title',actions(back,heading),controls),chart);
+    box.classList.add('player-day');
+    context.heading=heading;
+    scope.append(box);
+    return scope;
+  }
   const bars=el('div','activity-bars');
   const max=Math.max(...bins.map(b=>b.active),1);
   for(const [index,b] of bins.entries()){
-    const bar=link('',admin('players',{platform,stats,bucket:index===bucket?null:index}),'bucket');
+    const bar=link('',url({bucket:index}),'bucket');
     const caption=time(b.start)+' – '+time(b.end)+' · '+b.active+' unique · '+b.first+' new · '+(b.active-b.first)+' returning';
     bar.title=caption;bar.setAttribute('aria-label',caption);
-    if(index===bucket)bar.setAttribute('aria-current','true');
     const all=el('i','bar'),first=el('i','first');
     all.style.height=100*b.active/max+'%';
     first.style.height=(b.active?100*b.first/b.active:0)+'%';
     all.append(first);bar.append(el('span','bar-count',b.active||''),all);bars.append(bar);
+    if(days.value==='7'){
+      const day=new Date(b.start*1000);
+      bar.append(el('span','weekday',day.toLocaleDateString(undefined,{weekday:'short'})));
+    }
   }
   const legend=el('div','player-legend',el('span','first','New'),el('span','','Returning'));
-  const detail=bins[bucket];
-  const period=days.value==='1'?'2 hours':days.value==='90'?'6 days':'24 hours';
-  const range=detail?link(time(detail.start)+' – '+time(detail.end),admin('players',{platform,stats}),'text-link','close'):null;
-  scope.append(surface(title('Unique players',legend),bars,el('div','scale',el('span','',time(from)),range||el('span','',period),el('span','',time(until)))));
+  const period=days.value==='1'?'2 hours':days.value==='90'?'6 days':'Daily';
+  if(days.value==='7')bars.classList.add('weekdays');
+  const date=at=>new Date(at*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  const fmt=days.value==='1'?n=>time(n):date;
+  scope.append(surface(title('Unique players',legend),bars,days.value==='7'?null:
+    el('div','scale',el('span','',fmt(from)),el('span','',period),el('span','',fmt(until)))));
   return scope;
 }
-function players(rows,p){
+function players(rows,p,context){
+  const {bucket,bounds,until}=context;
+  const detail=bounds[bucket];
+  const periodLabel=detail?' · '+days.value+'d':'';
+  const duration=detail?'Recorded time':'Play time';
+  const seen=at=>{
+    if(!at)return dash;
+    if(!detail)return new Date(at*1000).toLocaleDateString();
+    if(detail.end-detail.start>26*3600)return time(at);
+    return at===detail.end&&days.value!=='1'?'24:00':time(at,true);
+  };
   const category=select('Player statistics',[['','Overview'],['combat','Combat'],['team','Teamwork'],['travel','Movement']],p.get('stats'));
-  category.onchange=()=>{updateAddress({stats:category.value});players(rows,new URLSearchParams(location.search));};
+  category.onchange=()=>{updateAddress({stats:category.value});players(rows,new URLSearchParams(location.search),context);};
   const groups={
     '':[],
     combat:[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills'],['shots','Shots']],
@@ -242,30 +275,64 @@ function players(rows,p){
       r.account?link('Account',accountUrl(r.account)):null)},
     {key:'platform',label:'Platform',asc:true,cell:r=>platformNames[r.platform],export:r=>platformNames[r.platform]},
     {key:'sessions',label:'Sessions',cls:'numeric'},
-    {key:'seconds',label:'Play time',exportLabel:'Play time (s)',cls:'numeric',cell:r=>r.seconds>=3600?hours(r.seconds):seconds(r.seconds)},
-    ...groups[category.value].map(([key,label])=>({key,label,cls:'numeric',
+    {key:'seconds',label:duration,exportLabel:duration+' (s)',cls:'numeric',cell:r=>r.seconds>=3600?hours(r.seconds):seconds(r.seconds)},
+    ...groups[category.value].map(([key,label])=>({key,label:label+periodLabel,cls:'numeric',
       export:r=>distance&&r[key]!=null?r[key]/1000:r[key],
       cell:r=>distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
     ...(!category.value?['first_seen','last_seen'].map(key=>({key,label:key==='first_seen'?'First seen':'Last seen',
-      cell:r=>r[key]?new Date(r[key]*1000).toLocaleDateString():dash,export:r=>r[key]?new Date(r[key]*1000).toISOString():''})):[]),
+      cell:r=>seen(r[key]),export:r=>r[key]?new Date(r[key]*1000).toISOString():''})):[]),
     {label:'',cls:'end',cell:r=>button('Add record',async()=>{
         const {manage}=await import('./admin-accounts.js');
         manage('players',r,action=>{notice.textContent=action==='note'?'Private note added.':'Warning recorded.';});
       },'small')}
   ];
-  const platforms=platformBreakdown(rows,p.get('platform'));
-  const trend=playerTrends(platforms.rows,Number(days.value));
-  const bucket=p.has('bucket')?Number(p.get('bucket')):-1;
-  const visible=trend.bins[bucket]?trend.rows.filter(r=>r.activity.includes(bucket)).map(r=>({...r,
-    isNew:r.isNew && r.first_seen>=trend.bins[bucket].start && (bucket===trend.bins.length-1 || r.first_seen<trend.bins[bucket].end)
-  })):trend.rows;
+  let platforms=platformBreakdown(rows,p.get('platform'));
+  const trend=playerTrends(detail?rows:platforms.rows,Number(days.value),until,bounds);
+  if(detail){
+    const selected=bucketPlayers(trend,bucket);
+    platforms=platformBreakdown(selected,p.get('platform'));
+    trend.rows=platforms.rows;
+    trend.fresh=trend.rows.filter(r=>r.isNew).length;
+    trend.returning=trend.rows.length-trend.fresh;
+    trend.repeat=trend.rows.filter(r=>r.multiple).length;
+  }
+  const visible=trend.rows;
   list('players',visible,p,actions(link('Player directory','/players','text-link','external')),cols,{
-    placeholder:'Search player or identity',heading:'Players',sort:'seconds',category,scope:playerActivity(trend,category,bucket,platforms),
+    placeholder:'Search player or identity',heading:'Players',sort:'seconds',category,scope:playerActivity(trend,category,bucket,platforms,context,p),
     filters:[['','All players'],['new','New players'],['returning','Returning players'],['repeat','Multiple sessions'],
-      ['linked','Linked account'],['unlinked','Unlinked'],['friendly','With team kills'],['leaders','Leaders']],
+      ['linked','Linked account'],['unlinked','Unlinked'],['friendly','With team kills'+periodLabel],['leaders','Leaders'+periodLabel]],
     label:r=>[r.name,r.identity,platformNames[r.platform]].join(' '),match:(r,v)=>!v||({new:r.isNew,returning:!r.isNew,repeat:r.multiple,
       linked:!!r.account,unlinked:!r.account,friendly:r.friendly>0,leaders:r.led>0}[v])
   });
+  return {platforms,visible};
+}
+
+async function playerView(params,signal,force){
+  const period=Number(days.value),now=Math.floor(Date.now()/1000);
+  const bounds=playerBuckets(period,now);
+  const reusable=!force&&lastPlayers?.period===period&&lastPlayers.at>Date.now()-60000&&
+    (period===1||lastPlayers.bounds[0].start===bounds[0].start);
+  if(!reusable){
+    const rows=await get(root+'players?'+query({days:period,since:bounds[0].start}),signal);
+    if(signal.aborted)return;
+    lastPlayers={period,bounds,rows,until:now,at:Date.now(),reports:new Map()};
+  }
+  const data=lastPlayers;
+  const bucket=/^\d{1,2}$/.test(params.get('bucket'))?Number(params.get('bucket')):-1;
+  const context={bounds:data.bounds,until:data.until,bucket};
+  const {platforms,visible}=players(data.rows,params,context);
+  const detail=data.bounds[bucket];
+  if(!detail)return;
+  try{
+    const [module,report]=await Promise.all([import('./admin-player-timeline.mjs'),data.reports.get(bucket)??
+      get(root+'players/timeline?'+query({from:detail.start,until:detail.end}),signal)]);
+    if(signal.aborted)return;
+    data.reports.set(bucket,report);
+    context.heading.textContent=context.label=module.rangeLabel(detail);
+    module.drawPlayerTimeline(context.chart,report,detail,platforms,visible);
+  }catch(error){
+    if(!signal.aborted)context.chart.replaceChildren(actions(muted(error.message),button('Retry',()=>load(true),'small','refresh')));
+  }
 }
 
 async function load(force=false){
@@ -281,7 +348,8 @@ async function load(force=false){
     if(a.dataset.view===pageName(view))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   }
   work.setAttribute('aria-busy','true');notice.textContent='';refresh.disabled=true;
-  if(!force)work.replaceChildren(el('div','skeleton'));
+  if(view!=='players')lastPlayers=null;
+  if(!force&&!lastPlayers)work.replaceChildren(el('div','skeleton'));
   document.title=($('adminNav').querySelector('[aria-current]')?.textContent||'Administration')+' — Administration · Global Conflicts';
   try{
     async function overviewData(){
@@ -299,7 +367,7 @@ async function load(force=false){
         import('./mission-browser.mjs?v=13')]);
       if(!signal.aborted)missions(stats,catalog,params,canEdit,packSize);
     }else if(view==='players'){
-      const data=await get(root+'players?days='+days.value,signal);if(!signal.aborted)players(data,params);
+      await playerView(params,signal,force);
     }else if(['session','server'].includes(view)){
       const {investigate}=await import('./admin-performance.mjs');
       if(!signal.aborted)await investigate(view,params,work,signal,navigate);
@@ -317,17 +385,39 @@ async function load(force=false){
     if(!signal.aborted){work.setAttribute('aria-busy','false');refresh.disabled=false;}
   }
 }
-function navigate(url){
-  history.pushState(null,'',url);load();window.scrollTo({top:0,behavior:'instant'});
+function navigate(url,inline=false){
+  history.pushState(null,'',url);
+  const ready=load();
+  if(!inline)window.scrollTo({top:0,behavior:'instant'});
+  return ready;
 }
 document.querySelector('main.admin').addEventListener('click',event=>{
   const a=event.target.closest('a');
   if(!a || a.origin!==location.origin || a.pathname!=='/admin' || event.defaultPrevented ||
     event.button!==0 || event.ctrlKey||event.metaKey||event.shiftKey||event.altKey || a.target)return;
-  event.preventDefault();if($('review').open)$('review').close();navigate(a.href);
+  event.preventDefault();if($('review').open)$('review').close();
+  const next=new URL(a.href);
+  if(!a.closest('.player-activity')||next.searchParams.get('view')!=='players')return navigate(a.href);
+  const current=new URLSearchParams(location.search);
+  const bucket=current.get('bucket');
+  // The search, filter and cursor can change without recreating these links.
+  if(!a.closest('.metrics'))for(const key of ['q','filter']){
+    if(current.has(key))next.searchParams.set(key,current.get(key));else next.searchParams.delete(key);
+  }
+  if(bucket&&bucket===next.searchParams.get('bucket')){
+    for(const key of ['at','host'])if(current.has(key))next.searchParams.set(key,current.get(key));
+  }
+  const ready=navigate(next.href,true);
+  if(!event.detail&&a.matches('.day-icon,.bucket'))ready.then(()=>{
+    if(location.href!==next.href||document.activeElement!==document.body)return;
+    const target=next.searchParams.has('bucket')?work.querySelector('.chart-control')
+      :work.querySelectorAll('.player-activity .bucket')[Number(bucket)];
+    (target??work.querySelector('.player-day .day-icon'))?.focus({preventScroll:true});
+  });
 });
 days.onchange=()=>{
   const p=new URLSearchParams(location.search);
+  if(p.get('view')==='players'){p.delete('at');p.delete('host');}
   for(const key of ['view','from','until','days','offset','bucket'])p.delete(key);
   navigate(admin(new URLSearchParams(location.search).get('view')||'overview',Object.fromEntries(p)));
 };

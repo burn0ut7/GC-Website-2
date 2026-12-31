@@ -130,6 +130,7 @@ internal static class AdministrationChecks
             appearances[0].GetProperty("appearances").GetArrayLength()==1,"Historical players, renames and duplicate names");
         Check(appearances[0].GetProperty("platform").GetString()=="psn" &&
             appearances[1].GetProperty("platform").GetString()=="xbox","Console families and per-identity attribution");
+        await PlayerTimelineChecks.Run(guest,member,siteAdmin,owner);
         var accounts=await Get(Root+"review/accounts?search=Test12");
         var account=accounts.GetProperty("rows")[0];
         var id=account.GetProperty("id").GetGuid();

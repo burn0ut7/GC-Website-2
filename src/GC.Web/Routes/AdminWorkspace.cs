@@ -38,9 +38,20 @@ internal static class AdminWorkspace
             }
             finally {summaryGate.Release();}
         });
-        routes.MapGet("/players",async Task<IResult> (int days,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
-            !Valid(days) || server.HasValue!=session.HasValue ? Results.BadRequest()
-                : Results.Ok(await AdminStatistics.Players(db,days,server,session,ct)));
+        routes.MapGet("/players",async Task<IResult> (int days,Guid? server,Guid? session,long? since,NpgsqlDataSource db,CancellationToken ct)=>{
+            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if(!Valid(days) || server.HasValue!=session.HasValue ||
+                (since.HasValue && (server.HasValue || since<now-days*86400L-7200 || since>now+300)))
+                return Results.BadRequest();
+            return Results.Ok(await AdminStatistics.Players(db,days,server,session,ct,since));
+        });
+        routes.MapGet("/players/timeline",async Task<IResult> (long from,long until,NpgsqlDataSource db,CancellationToken ct)=>{
+            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            // The largest bucket spans six local days. Allow daylight-saving transitions.
+            if(from<now-91*86400L || from>now+300 || until<=from || until>now+26*3600L || until-from>6*86400L+7200)
+                return Results.BadRequest();
+            return Results.Ok(await AdminPlayerTimeline.Read(db,from,until,ct));
+        });
         routes.MapGet("/issues",async Task<IResult> (int days,int? offset,NpgsqlDataSource db,CancellationToken ct)=>{
             if(!Valid(days)||offset is <0 or >100000)return Results.BadRequest();
             return Results.Ok(await Issues(db,days,offset??0,ct));

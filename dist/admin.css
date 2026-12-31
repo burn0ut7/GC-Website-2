@@ -262,6 +262,63 @@
   .admin .review-form footer .accent,.admin .review-form footer .danger {flex:1}
   .admin .offset input {width:94px}
 }
+.admin .player-activity .weekdays {margin-bottom:29px}
+.admin .weekday {position:absolute;top:calc(100% + 8px);font-size:13px;color:var(--muted)}
+.admin .bucket:is(:hover,:focus-visible) .weekday {color:var(--accent)}
+.admin .player-day>.section-title {margin-bottom:11px;gap:8px;flex-wrap:nowrap}
+.admin .player-day .actions {gap:8px;flex-wrap:nowrap}
+.admin .day-icon {padding:0;width:38px;min-height:38px;flex:none}
+.admin .day-key,.admin .day-values,.admin .day-reading {display:flex;align-items:center;gap:10px}
+.admin .day-key {flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--muted)}
+.admin .day-key .day-mode {padding:0;gap:7px;min-height:30px;background:none;border:0;font:inherit;color:inherit}
+.admin .day-key .day-mode .icon,.admin .day-key .day-mode:hover {color:var(--accent)}
+.admin .day-key strong {color:var(--ink);font-weight:550}
+.admin .day-key .muted {margin-left:auto;font-size:13px}
+.admin .day-key select {max-width:min(100%,18rem);min-height:32px;padding-block:4px}
+.admin .day-loading {height:249px;background:repeating-linear-gradient(to top,transparent 0,transparent 60px,var(--divider) 60px,var(--divider) 61px)}
+.admin .day-plot {height:160px;margin:13px 3px 67px 27px}
+.admin .day-plot .chart-line {stroke-width:2;stroke-linecap:round}
+.admin .day-plot .chart-control {appearance:none;direction:ltr}
+.admin .day-plot .chart-control::-webkit-slider-thumb {appearance:none;width:1px;height:1px}
+.admin .day-plot .chart-control::-moz-range-thumb {width:1px;height:1px;border:0}
+.admin .day-plot .cursor {bottom:-27px;opacity:.8}
+.admin .day-plot .day-probe {border-left-style:dashed;opacity:.6}
+.admin .day-dot {position:absolute;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--ink);transform:translate(-50%,-50%);pointer-events:none}
+.admin .day-plot .hover-text {max-width:100%;text-overflow:ellipsis;overflow:hidden;top:-10px;border:1px solid #525a49}
+.admin .day-empty {position:absolute;inset:0;margin:auto;width:fit-content;height:fit-content;text-align:center;color:var(--muted);background:var(--panel);padding:8px;pointer-events:none}
+.admin .day-future {position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(120deg,transparent 0 6px,#b8bba80c 6px 8px)}
+.admin .day-ticks,.admin .day-missions {position:absolute;left:0;right:0}
+.admin .day-missions {top:calc(100% + 5px);height:23px;overflow:hidden;border-radius:3px;background:#171d17}
+.admin .day-missions .mission-band {container-type:inline-size;display:block;position:absolute;top:0;bottom:0;min-height:0;min-width:3px;padding:0;border:0;border-right:1px solid #1b2119;color:#e0e8cf;font-size:12px;overflow:hidden;text-align:center;border-radius:0;background:#465440}
+.admin .day-missions .mission-band:nth-child(even) {background:#374332}
+.admin .mission-band span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+@container (width < 62px){.admin .mission-band span {display:none}}
+.admin .day-missions .mission-band[aria-current],.admin .day-missions .mission-band:hover {background:var(--accent);color:var(--bg)}
+.admin .day-missions .mission-band:focus-visible {outline:2px solid var(--ink);outline-offset:-2px;z-index:1}
+.admin .day-ticks {top:calc(100% + 35px);font-size:12px;color:var(--muted)}
+.admin .day-ticks span {position:absolute;white-space:nowrap;transform:translateX(-50%)}
+.admin .day-ticks span:first-child {transform:none}
+.admin .day-ticks span:last-child {transform:translateX(-100%)}
+.admin .day-reading {gap:8px}
+.admin .day-reading select {flex:1;width:0;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.admin .day-values {gap:7px;white-space:nowrap}
+.admin .day-values .clock {font-size:16px}
+.admin .day-values .icon {margin-left:7px;color:var(--muted)}
+.admin .day-values strong {min-width:3ch;color:var(--accent);font-size:17px;font-weight:550}
+@media(max-width:680px){
+  .admin .day-plot {margin-left:23px;margin-right:0;height:145px}
+  .admin .day-ticks span:nth-child(even){display:none}
+  .admin .day-reading {flex-wrap:wrap}
+  .admin .day-reading select {order:2;flex-basis:100%;width:100%;font-size:13px;padding-inline:8px}
+  .admin .day-values {margin-right:auto}
+  .admin .player-day .section-title h2 {font-size:17px}
+  .admin .day-key {font-size:13px;gap:6px 10px}
+  .admin .day-key select {width:100%;max-width:none}
+  .admin .day-plot .hover-text {white-space:normal;overflow-wrap:anywhere}
+  .admin .weekday {font-size:11px}
+  .admin .player-day .actions {gap:5px}
+  .admin .day-icon {width:35px;min-height:36px}
+}
 @media(max-width:360px){
   .admin .admin-title>.actions {grid-template-columns:minmax(0,1fr) auto}
   .admin .admin-title #refresh {grid-column:2;grid-row:1}

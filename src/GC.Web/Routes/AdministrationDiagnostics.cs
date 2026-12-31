@@ -43,6 +43,26 @@ internal static class AdministrationDiagnostics
         var guild=config["Discord:GuildId"]??"";
         var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
             .ToDictionary(group=>group.Key,group=>group.Count());
+        // Exercise one real day and the calendar roster through the same queries as
+        // Players. Export counts only, never identities, assignments or mission names.
+        var busiest=runs.MaxBy(s=>s.GetProperty("players").ValueKind==JsonValueKind.Number?s.GetProperty("players").GetInt32():0);
+        var today=DateTimeOffset.UtcNow.ToUnixTimeSeconds()/86400*86400;
+        var day=runs.Length==0?today:busiest.GetProperty("start").GetInt64()/86400*86400;
+        var calendar=await AdminStatistics.Players(db,7,null,null,ct,today-6*86400L);
+        Mark("playerCalendar");
+        var timeline=await AdminPlayerTimeline.Read(db,day,day+86400,ct);
+        var intervalsByHost=timeline.Servers.SelectMany(s=>s.Segments).ToArray();
+        var playerTimeline=new {
+            calendarPlayers=calendar.GetArrayLength(),servers=timeline.Servers.Count,
+            timedPlayers=calendar.EnumerateArray().Count(p=>p.GetProperty("periods").EnumerateArray()
+                .Any(r=>r.EnumerateArray().Any(a=>a[2].GetInt64()>a[1].GetInt64()))),
+            missions=timeline.Servers.Sum(s=>s.Missions.Count),
+            linked=timeline.Servers.Sum(s=>s.Missions.Count(m=>m.MissionId.HasValue)),
+            segments=intervalsByHost.Length,peak=intervalsByHost.Max(s=>(int?)s.Players),
+            ordered=timeline.Servers.All(s=>s.Segments.All(p=>p.From>=day && p.Until<=timeline.ObservedUntil &&
+                p.Until>p.From && p.Players>=0) && s.Segments.Zip(s.Segments.Skip(1)).All(p=>p.First.Until<=p.Second.From))
+        };
+        Mark("playerTimeline");
         var display=await RoleReconciliation.Catalog(db,guild,ct);
         await using var saved=db.CreateCommand("""
             SELECT count(*) FROM gc.discord_member_roles WHERE guild_id=$1 AND observed_at>now()-interval '1 day'
@@ -117,9 +137,9 @@ internal static class AdministrationDiagnostics
         var archive=admin.Contains("href=\"/missions/archive\"") && admin.Contains("id=\"workspace\"");
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
-        var verified=archive && add && packs>0 && (runs.Length==0 || inspected && log);
+        var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerTimeline,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),
