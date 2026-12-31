@@ -7,7 +7,7 @@ namespace GC.Web;
 internal static class DonationSummary
 {
     static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
-    static string Money(decimal cents) => (cents / 100m).ToString("C2", Us);
+    internal static string Money(decimal cents) => (cents / 100m).ToString("C2", Us);
     static string Icon(string path) =>
         $"""<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>""";
 
@@ -41,6 +41,20 @@ internal static class DonationSummary
             source = $"""Patreon estimate · <time datetime="{date:O}">{date.ToString("MMM d, HH:mm", Us)} UTC</time>""";
             if (estimate.Stale) source = "Last " + source;
         }
+        var upgrade = "";
+        if (data.UpgradeGoalCents is { } target)
+        {
+            var bar = estimate.EarningsCents is { } projected && estimate.CheckedAt is not null
+                ? FormattableString.Invariant($"""<progress value="{Math.Min(projected,target)}" max="{target}" aria-label="Estimated progress toward a server upgrade" aria-valuetext="{Money(projected)} of {Money(target)}"></progress>""")
+                : "";
+            upgrade = $"""
+                <section class="upgrade-goal" aria-labelledby="upgrade-title">
+                  <div><h2 id="upgrade-title">Potential server upgrade</h2><strong>{Money(target)} / month</strong></div>
+                  {bar}
+                  <p>At this level of ongoing support, we could explore a faster server. The target includes current costs.</p>
+                </section>
+                """;
+        }
         var supporters = "";
         if (data.Funding.SupporterCount is { } count)
         {
@@ -48,11 +62,14 @@ internal static class DonationSummary
             supporters = $"""<span class="funding-members">{people}{count:N0} anonymous {(count == 1 ? "supporter" : "supporters")}</span>""";
         }
         return $"""
+            <h2 class="base-goal">Monthly running costs · USD</h2>
             <div class="funding-totals">{amount}<strong class="funding-gap">{difference}</strong></div>
             {progress}
             <div class="funding-meta">{supporters}<span>{source}</span></div>
+            {upgrade}
+            <p class="funding-note">Both goals use Patreon’s monthly estimate. One-time PayPal gifts are separate and don’t appear in the bars.</p>
             <section class="funding-costs" aria-labelledby="costs-title">
-              <div><h2 id="costs-title">Monthly costs</h2><span>USD</span></div>
+              <div><h2 id="costs-title">Where it goes</h2><span>USD</span></div>
               <dl>{string.Concat(data.Costs.Select(CostLine))}</dl>
             </section>
             """;

@@ -6,6 +6,8 @@
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
   <link rel="stylesheet" href="/media.css">
+  <link rel="stylesheet" href="/paypal-reminder.css?v=1">
+  <script src="/paypal-reminder.js?v=1" defer></script>
 </head>
 
 <body class="field account-page">
@@ -55,6 +57,17 @@
 <button id="retrySettings" class="secondary-button" hidden>Try again</button>
 
 <div class="settings-actions"><button class="secondary-button" id="resetSettings" type="button" disabled>Restore defaults</button><p class="feedback error" id="saveStatus" role="alert" hidden></p></div>
+<section id="paypal-reminder" aria-labelledby="reminder-title">
+    <div><h3 id="reminder-title">PayPal reminder</h3>
+      <p>Get a private Discord reminder with a link to donate. No automatic payments.</p>
+    </div>
+    <div class="reminder-controls" hidden>
+      <select aria-label="Reminder frequency"><option value="30">Every 30 days</option><option value="60">Every 60 days</option><option value="90">Every 90 days</option></select>
+      <button type="button">Turn on reminders</button>
+    </div>
+    <a href="/auth/discord?returnUrl=%2Fdonations.html%23paypal-reminder" hidden>Sign in with Discord to set a reminder</a>
+    <p role="status" aria-live="polite"></p>
+  </section>
 </section>
 
 <section id="roles" class="account-section" aria-labelledby="rolesTitle" hidden><div class="section-heading"><h2 id="rolesTitle">Roles &amp; access</h2></div><p id="roleChange" class="field-help"></p><div id="roleList" aria-live="polite"></div><p id="roleError" class="feedback error" hidden></p><button id="retryRoles" class="connection-button" hidden>Try again</button></section>

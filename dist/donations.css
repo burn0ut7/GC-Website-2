@@ -85,3 +85,14 @@
 @media (forced-colors: active) {
   .funding-link, .donation-workspace progress {border: 1px solid currentColor}
 }
+.donation-workspace .base-goal,.upgrade-goal h2{margin:0;font-size:16px;font-weight:550}
+.donation-workspace .base-goal{color:var(--muted);margin-bottom:6px}
+.field .donation-workspace{margin-top:clamp(24px,5vh,60px);padding-bottom:44px}
+.upgrade-goal{margin-top:24px;border-top:1px solid var(--line);padding-top:20px}
+.upgrade-goal div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
+.upgrade-goal progress{height:6px;margin:12px 0}
+.upgrade-goal p,.donation-workspace .funding-note,.donation-thanks{color:var(--muted);font-size:14px;line-height:1.5;margin:8px 0 0}
+.donation-workspace .funding-costs{margin:24px 0 18px}
+.donation-workspace .donation-thanks{color:var(--ink);margin:0 0 14px}
+#paypal{scroll-margin-top:110px}
+#paypal:target .paypal{border-color:var(--accent)}

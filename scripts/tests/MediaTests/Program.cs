@@ -217,6 +217,7 @@ using var moderator=await SignIn("99");
 using var staff=await SignIn("77");
 using var other=await SignIn("14");
 await DonationChecks.Run(visitor,config,db,Sql);
+await Expect(owner.PutAsJsonAsync("/api/account/donations/paypal-reminder",new { enabled=true,days=30 }),HttpStatusCode.BadRequest);
 var me=await Me(owner);
 Check(me.GetProperty("creatorId").GetGuid()==creator && me.GetProperty("publish").GetBoolean() &&
     !(await Me(member)).GetProperty("publish").GetBoolean() && (await Me(moderator)).GetProperty("moderate").GetBoolean(),"Role separation");
@@ -245,6 +246,7 @@ await Expect(owner.DeleteAsync(path),HttpStatusCode.BadRequest);
 await Expect(owner.PostAsJsonAsync($"/api/catalog/{mission}/reviews",new { vote="up" }),HttpStatusCode.BadRequest);
 var token=await Csrf(owner);
 await Csrf(member);await Csrf(moderator);await Csrf(staff);await Csrf(other);
+await DonationChecks.Reminders(visitor,owner,member,app.Services,db,fixture,Sql);
 await ReviewChecks.Run(visitor,owner,member,mission,hidden,db,Sql,config["GameControl:ApiKey"]!);
 await Expect(other.PutAsJsonAsync(path+"/caption",new {caption="No"}),HttpStatusCode.NotFound);
 await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);

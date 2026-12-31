@@ -11,15 +11,18 @@
   <link rel="stylesheet" href="/styles.css?v=site-frame-2">
   <link rel="stylesheet" href="/site.css?v=site-frame-2">
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-  <link rel="stylesheet" href="/donations.css?v=community-1">
+  <link rel="stylesheet" href="/donations.css?v=community-2">
   <script src="/navigation.js?v=shared-header-2" defer></script>
+  <link rel="stylesheet" href="/paypal-reminder.css?v=1">
+  <script src="/paypal-reminder.js?v=1" defer></script>
 </head>
 <body class="field donation-page">
 <header class="quiet-header"></header>
 <main class="site-page donation-workspace">
   <h1>Community funding</h1>
   <!--donation-summary-->
-  <div class="funding-actions">
+  <p class="donation-thanks">Thank you for keeping Global Conflicts running. Every contribution helps.</p>
+  <div class="funding-actions" id="paypal">
     <a class="funding-link" href="<!--patreon-url-->" target="_blank" rel="noopener noreferrer">
       <img src="/patreon.svg" width="19" height="19" alt="">Monthly via Patreon
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>
@@ -30,6 +33,17 @@
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>
     </a>
   </div>
+  <section id="paypal-reminder" aria-labelledby="reminder-title">
+    <div><h3 id="reminder-title">PayPal reminder</h3>
+      <p>Get a private Discord reminder with a link to donate. No automatic payments.</p>
+    </div>
+    <div class="reminder-controls" hidden>
+      <select aria-label="Reminder frequency"><option value="30">Every 30 days</option><option value="60">Every 60 days</option><option value="90">Every 90 days</option></select>
+      <button type="button">Turn on reminders</button>
+    </div>
+    <a href="/auth/discord?returnUrl=%2Fdonations.html%23paypal-reminder" hidden>Sign in with Discord to set a reminder</a>
+    <p role="status" aria-live="polite"></p>
+  </section>
 </main>
 </body>
 </html>

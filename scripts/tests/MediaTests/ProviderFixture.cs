@@ -14,6 +14,8 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
     internal bool Live=true;
     internal bool Deleted,Failed,FailDelete,Throttle,Private;
     internal int Posts,Lookups;
+    internal List<string> ReminderMessages=[];
+    internal bool BlockDM;
     internal List<string> Deletes=[];
     internal HashSet<string> Nonces=[];
     internal string Message=Discord.SnowflakeUtils.ToSnowflake(DateTimeOffset.UtcNow.AddMinutes(-1)).ToString();
@@ -71,6 +73,18 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
                 });
             }
             if (request.Headers.Authorization?.Scheme!="Bot")throw new Exception("Missing bot token");
+            if (path=="/api/v10/users/@me/channels")
+            {
+                if ((await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("recipient_id").GetString()!="11")
+                    throw new Exception("Wrong DM recipient");
+                return Json(new {id="8123",type=1});
+            }
+            if (path=="/api/v10/channels/8123/messages")
+            {
+                if (BlockDM) return new(HttpStatusCode.Forbidden);
+                ReminderMessages.Add((await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("content").GetString()!);
+                return Json(new { id="8124" });
+            }
             if (request.Method==HttpMethod.Delete)
             {
                 if (FailDelete)return Json(new {error="unavailable"},HttpStatusCode.Forbidden);

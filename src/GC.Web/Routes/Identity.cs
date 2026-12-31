@@ -190,6 +190,7 @@ public static class Identity
         builder.Services.AddSingleton<DiscordDeveloperAccess>();
         builder.Services.AddSingleton<GameChat>();
         builder.Services.AddSingleton<AdminGameChat>();
+        builder.Services.AddHostedService<PayPalReminders>();
         builder.Services.AddSingleton<DiscordRoleGateway>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordRoleGateway>());
         builder.Services.AddSingleton<RoleReconciliation>();

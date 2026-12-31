@@ -13,18 +13,27 @@ public static class DonationRoutes
     internal sealed record Funding(int? SupporterCount);
     internal sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, Funding Funding, PatreonCampaignTotals.Totals Campaign)
     {
+        public decimal? UpgradeGoalCents => GoalCents < UpgradeTarget ? UpgradeTarget : null;
         public string PatreonUrl => DonationRoutes.PatreonUrl;
         public string PayPalUrl => DonationRoutes.PayPalUrl;
     }
+    internal const decimal UpgradeTarget = 17500;
     internal const string PatreonUrl = "https://www.patreon.com/c/globalconflicts/";
     internal const string PayPalUrl = "https://paypal.me/GlobalConflictsArmA";
 
-    private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
+    internal static Cost[]? Costs(IConfiguration config)
     {
         var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 9519, false), new("Cloudflare", 200, false)];
         if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0 ||
             c.MonthlyCents != decimal.Truncate(c.MonthlyCents)) || costs.Sum(c => c.MonthlyCents) <= 0) return null;
 
+        return costs;
+    }
+
+    private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
+    {
+        var costs = Costs(config);
+        if (costs is null) return null;
         var campaign = config["Patreon:CampaignId"];
         var totals = http.RequestServices.GetRequiredService<PatreonCampaignTotals>().Current(campaign);
         int? count = null;
@@ -83,6 +92,7 @@ public static class DonationRoutes
                 || await Accounts.DiscordIdentity(db, user, http.RequestAborted) is null) return Results.Unauthorized();
             return await next(context);
         });
+        PayPalReminders.Map(group);
         group.MapGet("", async Task<IResult> (HttpContext http) => Results.Ok(await ReadPrivacy(
             http.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(http), http.RequestAborted)));
         group.MapPut("", async (HttpContext http, IAntiforgery csrf) =>
@@ -109,7 +119,7 @@ public static class DonationRoutes
         });
     }
 
-    private static Guid User(HttpContext http) => Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    internal static Guid User(HttpContext http) => Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     public static async Task<Privacy> ReadPrivacy(NpgsqlDataSource db, Guid user, CancellationToken token)
     {
         await using var command = db.CreateCommand("SELECT anonymous,show_amount FROM gc.donation_preferences WHERE user_id=$1");
