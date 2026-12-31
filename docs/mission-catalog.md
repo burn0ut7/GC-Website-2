@@ -10,7 +10,7 @@ The web process saves validated public Workshop releases in `gc.workshop_addon_c
 
 While the first Workshop check runs, the site keeps serving the matching public snapshot until it reaches two minutes of age or the mission revision changes. A cold install can display sizes from installed projects immediately. The public snapshot is never used to authorize launches or verify installation.
 
-An exact total requires a complete dependency graph and known sizes. A lower bound is marked ≥. If both live and installed lookups fail, a previous Workshop observation up to 24 hours old can contribute to an estimate marked ≈. Estimates cannot verify dependency coverage. Missions without verified runtime roots have no total. Launch checks and server inventory still use their own authoritative sources.
+An exact total requires a complete dependency graph and known sizes. A lower bound is marked ≥. If live and installed lookups fail, a previous Workshop observation up to 24 hours old can contribute to an estimate marked ≈. A parent pack can also supply missing sizes when it reports a published, public, unblocked version for each gap and the sizes agree. Each dependency counts once. Neither estimate can verify installation or authorize a launch. Missions without verified runtime roots have no total.
 
 ## Configuration
 

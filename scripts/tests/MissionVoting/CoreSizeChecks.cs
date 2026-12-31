@@ -1,3 +1,4 @@
+#nullable enable
 using GC.Infrastructure;
 using GC.Web;
 using Microsoft.Extensions.Caching.Memory;
@@ -9,13 +10,16 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
     public HttpClient CreateClient(string name)=>new(this,false){BaseAddress=new Uri("https://example.invalid/")};
     private bool online;
     private int lookups;
+    private Func<string,object[]?>? graph;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
     {
         Interlocked.Increment(ref lookups);
         if(!online)return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
         var id=request.RequestUri!.AbsolutePath.Trim('/');
-        var asset=new {id,name=id,currentVersionSize=500,currentVersionNumber="1",dependencies=Array.Empty<object>(),
-            versions=new[]{new {published=true,version="1",dependenciesCount=0}}};
+        var dependencies=graph is null ? [] : graph(id);
+        if (dependencies is null) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        var asset=new {id,name=id,currentVersionSize=500,currentVersionNumber="1",dependencies,
+            versions=new[]{new {published=true,version="1",dependenciesCount=dependencies.Length}}};
         var json=System.Text.Json.JsonSerializer.Serialize(new {props=new {pageProps=new {asset}}});
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {Content=new StringContent($"<script id=\"__NEXT_DATA__\">{json}</script>")});
@@ -100,6 +104,35 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             await Age(25);
             await CheckRestart(null,false,false);
             Console.WriteLine("Workshop cache restart, outage, estimate and expiry checks passed.");
+
+            object Child(string id,object? totalFileSize, bool blocked=false, bool hidden=false, bool published=true, string version="1")
+                => new {asset=new {id,name="Reported child"},version,blocked,@private=hidden,published,totalFileSize};
+            async Task Published(object[] direct, long bytes, bool estimated=false, object[]? nested=null, bool childOnline=false)
+            {
+                await using var clear=db.CreateCommand("DELETE FROM gc.workshop_addon_cache");
+                await clear.ExecuteNonQueryAsync();
+                client.online=true;
+                client.graph=id=>id switch
+                {
+                    addon => direct,
+                    shared => childOnline ? [] : null,
+                    extra => nested,
+                    _ => []
+                };
+                await CheckRestart(bytes,childOnline,estimated);
+            }
+            await Published([Child(shared,200),Child(shared,200)],700,true);
+            client.online=false;
+            await CheckRestart(700,false,true);
+            await Published([Child(shared,200)],1000,childOnline:true);
+            await Published([Child(shared,200),Child(extra,50)],1200,true,[Child(shared,200)]);
+            await Published([Child(shared,200),Child(extra,50)],1000,false,[Child(shared,300)]);
+            await Published([Child(shared,200),Child(extra,null)],500);
+            foreach (var invalid in new[] {Child(shared,-1),Child(shared,0),Child(shared,"200"),Child(shared,200,blocked:true),
+                Child(shared,200,hidden:true),Child(shared,200,published:false),Child(shared,200,version:""),new {asset=new {id=shared,name=shared}}})
+                await Published([invalid],500);
+            client.graph=null;
+            Console.WriteLine("Published dependency estimates, restart, verification, conflicts and missing/private sizes passed.");
             var revision=await MissionCatalog.BrowseRevision(db,default);
             var now=DateTimeOffset.UtcNow;
             var media=new MissionCatalog.MediaMission[]{new(mission,"Test","Arland",null)};

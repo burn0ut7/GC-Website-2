@@ -106,7 +106,13 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         return packs.Core?.Complete!=true || packs.Packs.Values.Any(pack=>pack.Verified && !pack.Size.Complete);
     }
 
-    private sealed record Release(Mod[] Mods, bool Complete, DateTime? CheckedAt=null);
+    private sealed record Release(Mod[] Mods, bool Complete, DateTime? CheckedAt=null)
+    {
+        // Only the first row is the add-on's own measurement. Store the parent release's
+        // dependency sizes in the existing cache, but keep them out of verified inventory.
+        internal Mod[] Dependencies { get; } = Mods.Skip(1)
+            .Select(m => m.Bytes.HasValue ? m with { Bytes=null } : m).ToArray();
+    }
     private volatile Dictionary<string,Release> installedReleases=[];
     private sealed record Resolved(Dictionary<Guid,Pack> Packs, Pack? Core, Dictionary<string,Release> Releases);
 
@@ -341,7 +347,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
                     release=prior with {Complete=false};
                 if (release==null)continue;
                 releases.Add(ids[i], release);
-                foreach (var mod in release.Mods.Skip(1)) pending.Add(mod.Id);
+                foreach (var mod in release.Dependencies) pending.Add(mod.Id);
             }
             pending.ExceptWith(releases.Keys);
             pending.ExceptWith(Vanilla);
@@ -357,25 +363,60 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             while (queue.TryDequeue(out var id))
             {
                 if (!visited.Add(id) || Vanilla.Contains(id)) continue;
-                if (!releases.TryGetValue(id, out var release)) { complete = false; continue; }
+                if (!releases.TryGetValue(id, out var release))
+                {
+                    complete=false;
+                    mods.TryAdd(id, new(id,input.Labels.GetValueOrDefault(id,id)));
+                    continue;
+                }
                 complete &= release.Complete;
                 estimated |= !release.Complete && release.CheckedAt.HasValue;
                 var mod = release.Mods[0];
                 if (mod.Name != id || mod.Bytes.HasValue || !mods.ContainsKey(id))
                     mods[id] = mod.Name == id && input.Labels.TryGetValue(id, out var name) ? mod with { Name = name } : mod;
-                foreach (var dep in release.Mods.Skip(1))
+                foreach (var dep in release.Dependencies)
                 {
                     if (Vanilla.Contains(dep.Id)) continue;
                     mods.TryAdd(dep.Id, dep);
                     queue.Enqueue(dep.Id);
                 }
             }
-            var sizeComplete = complete && mods.Values.All(mod => mod.Bytes.HasValue);
+            var measured = mods.Values.All(mod => mod.Bytes.HasValue);
+            var sizeComplete = complete && measured;
             long? bytes = sizeComplete || mods.Values.Any(mod => mod.Bytes.HasValue) ? mods.Values.Sum(mod => mod.Bytes) : null;
+            if (!measured && EstimateMissing(mods,releases) is {} additional && additional <= long.MaxValue - (bytes ?? 0))
+            {
+                bytes=(bytes ?? 0)+additional;
+                estimated=true;
+            }
             return new(mods.Values.OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase).ToArray(), complete, new(bytes, sizeComplete,Estimated:estimated));
         }
         foreach (var (mission, input) in inputs) packs.Add(mission, BuildPack(input));
         return new(packs,missions==null ? BuildPack(([CorePackId],new())) : null,releases);
+    }
+
+    // Some published dependency pages return 404 even while their parent supplies
+    // a version and size. Only estimate a total when every gap has one agreed size.
+    private static long? EstimateMissing(Dictionary<string,Mod> mods, Dictionary<string,Release> releases)
+    {
+        var missing=mods.Values.Where(m=>m.Bytes is null).ToDictionary(m=>m.Id,_=>(long?)null);
+        foreach (var id in mods.Keys)
+        {
+            if (!releases.TryGetValue(id,out var parent)) continue;
+            foreach (var child in parent.Mods.Skip(1))
+            {
+                if (child.Bytes is not > 0 || !missing.TryGetValue(child.Id,out var previous)) continue;
+                if (previous.HasValue && previous != child.Bytes) return null;
+                missing[child.Id]=child.Bytes;
+            }
+        }
+        long total=0;
+        foreach (var size in missing.Values)
+        {
+            if (size is not {} amount || amount>long.MaxValue-total) return null;
+            total+=amount;
+        }
+        return total;
     }
 
     private async Task<Release> Resolve(string id,bool renew,CancellationToken ct)
@@ -456,15 +497,28 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var current = asset.GetProperty("currentVersionNumber").GetString();
         var release = asset.GetProperty("versions").EnumerateArray().Single(v => v.GetProperty("published").GetBoolean() && v.GetProperty("version").GetString() == current);
         if (deps.GetArrayLength() != release.GetProperty("dependenciesCount").GetInt32()) throw new InvalidDataException();
-        var names = new Dictionary<string,string>();
+        var children = new Dictionary<string,Mod>();
         foreach (var dep in deps.EnumerateArray())
         {
             var child = dep.GetProperty("asset");
             var guid = child.GetProperty("id").GetString()!;
             if (!ValidId(guid)) throw new InvalidDataException();
-            names[guid.ToUpperInvariant()] = child.GetProperty("name").GetString()!;
+            guid=guid.ToUpperInvariant();
+            var item=new Mod(guid,child.GetProperty("name").GetString()!,ReportedSize(dep));
+            if (children.TryGetValue(guid,out var previous) && previous.Bytes!=item.Bytes)
+                item=item with { Bytes=null };
+            children[guid]=item;
         }
-        result.AddRange(names.Select(d => new Mod(d.Key,d.Value)));
+        result.AddRange(children.Values);
         return result.ToArray();
     }
+
+    private static long? ReportedSize(JsonElement dep) =>
+        dep.TryGetProperty("published",out var published) && published.ValueKind==JsonValueKind.True &&
+        dep.TryGetProperty("private",out var hidden) && hidden.ValueKind==JsonValueKind.False &&
+        dep.TryGetProperty("blocked",out var blocked) && blocked.ValueKind==JsonValueKind.False &&
+        dep.TryGetProperty("version",out var version) && version.ValueKind==JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(version.GetString()) &&
+        dep.TryGetProperty("totalFileSize",out var size) && size.ValueKind==JsonValueKind.Number &&
+        size.TryGetInt64(out var bytes) && bytes>0 ? bytes : null;
 }
