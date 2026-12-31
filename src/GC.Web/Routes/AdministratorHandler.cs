@@ -82,7 +82,8 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         }
         if (requirement.RoleSetting is null)
         {
-            var refresh = context.Resource is HttpContext request && HttpMethods.IsPost(request.Request.Method);
+            var refresh = context.Resource is HttpContext request && !HttpMethods.IsGet(request.Request.Method)
+                && !HttpMethods.IsHead(request.Request.Method);
             var ids = await services.GetRequiredService<AccountRoles>().AdministratorIds(refresh, cancellation);
             if (await access.HasAnyRole(discord.Subject, ids, cancellation, refresh)) context.Succeed(requirement);
             return;

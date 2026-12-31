@@ -18,7 +18,7 @@ public static class AccountModeration
         return await query.ExecuteScalarAsync(context.RequestAborted) as long?;
     }
 
-    public sealed record Change(string Action, string ExpectedStatus);
+    public sealed record Change(string Action, string ExpectedStatus, string? Reason=null, string? Revision=null);
 
     public static void Map(RouteGroupBuilder routes) =>
         routes.MapPost("/accounts/{id:guid}/moderation", async Task<IResult> (
@@ -29,8 +29,14 @@ public static class AccountModeration
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
                 return Results.Unauthorized();
             if (id == actor) return Results.BadRequest(new { error = "self_moderation" });
+            if (change.Reason is {Length:>500} || change.Reason?.Contains('\0')==true ||
+                change.Revision is {Length:>32} || change.Revision?.Contains('\0')==true)
+                return Results.BadRequest();
             var status = change.Action switch {
-                "hide" => "hidden", "ban" => "banned", "remove" => "removed",
+                "hide" when change.ExpectedStatus=="active" => "hidden",
+                "ban" when change.ExpectedStatus is "active" or "hidden" => "banned",
+                "remove" when change.ExpectedStatus!="removed" => "removed",
+                "sign-out" when change.ExpectedStatus is "active" or "hidden" => change.ExpectedStatus,
                 "restore" => "active", "reset-name" => change.ExpectedStatus, _ => null
             };
             if (status is null || change.ExpectedStatus is not ("active" or "hidden" or "banned" or "removed"))
@@ -39,12 +45,14 @@ public static class AccountModeration
             await using var tx = await connection.BeginTransactionAsync(ct);
             await using var update = new NpgsqlCommand("""
                 UPDATE gc.users SET moderation_state=$2, session_version=session_version +
-                    CASE WHEN $2 IN ('banned','removed') AND moderation_state<>$2 THEN 1 ELSE 0 END
-                WHERE id=$1 AND moderation_state=$3
+                    CASE WHEN $4 OR ($2 IN ('banned','removed') AND moderation_state<>$2) THEN 1 ELSE 0 END
+                WHERE id=$1 AND moderation_state=$3 AND ($5='' OR xmin::text=$5)
                 """, connection, tx);
             update.Parameters.AddWithValue(id);
             update.Parameters.AddWithValue(status);
             update.Parameters.AddWithValue(change.ExpectedStatus);
+            update.Parameters.AddWithValue(change.Action=="sign-out");
+            update.Parameters.AddWithValue(change.Revision??"");
             if (await update.ExecuteNonQueryAsync(ct) != 1) return Results.Conflict();
             if (change.Action is "reset-name" or "remove" or "restore")
             {
@@ -56,11 +64,12 @@ public static class AccountModeration
                 await reset.ExecuteNonQueryAsync(ct);
             }
             await using var audit = new NpgsqlCommand("""
-                INSERT INTO gc.account_moderation_log(actor,target,action) VALUES ($1,$2,$3)
+                INSERT INTO gc.account_moderation_log(actor,target,action,reason) VALUES ($1,$2,$3,nullif($4,''))
                 """, connection, tx);
             audit.Parameters.AddWithValue(actor);
             audit.Parameters.AddWithValue(id);
             audit.Parameters.AddWithValue(change.Action);
+            audit.Parameters.AddWithValue(change.Reason?.Trim()??"");
             await audit.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);
             return Results.NoContent();

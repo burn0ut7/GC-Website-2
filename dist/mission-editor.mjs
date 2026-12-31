@@ -173,7 +173,10 @@ export async function enableEditor(id){
     start('name');
   };
   await load();
-  if(state)shortcuts();
+  if(state){
+    shortcuts();
+    if(new URLSearchParams(globalThis.location?.search).get('edit')==='1')start('name');
+  }
   form.onsubmit=async e=>{
     e.preventDefault();
     if(!read || saving)return;

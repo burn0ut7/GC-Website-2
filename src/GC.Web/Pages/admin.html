@@ -1,30 +1,80 @@
 <!doctype html>
-
-<html lang="en"><head><link rel="icon" href="/favicon.ico" type="image/x-icon"><meta charset="utf-8"><meta name="color-scheme" content="dark"><link rel="preload" href="/fonts/Lordcorps.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin><meta name="viewport" content="width=device-width,initial-scale=1"><title>Data inspector — Global Conflicts</title><link rel="stylesheet" href="/styles.css?v=site-frame-2"><link rel="stylesheet" href="/account.css">
-  <link rel="stylesheet" href="/site.css?v=site-frame-2">
-  <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
-<script src="/table-controls.js"></script>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Administration — Global Conflicts</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/navigation.css">
+<link rel="stylesheet" href="/admin.css">
+<link rel="modulepreload" href="/admin-ui.mjs">
 </head>
-
-<body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page account-panel">
-
-<h1>Administration</h1><section aria-labelledby="accountsHeading"><h2 id="accountsHeading">Accounts</h2>
-<form id="accountSearch"><label for="accountQuery">Find an account</label>
-<input id="accountQuery" type="search" maxlength="200" placeholder="Display name or Discord ID" required>
-<button type="submit">Search</button></form>
-<p id="accountFeedback" role="status"></p><ul id="accountMatches"></ul>
-<button id="moreAccounts" type="button" hidden>Show more</button></section>
-<section><h2>Database</h2><a class="btn" href="/admin/database">Browse tables →</a></section><section><h2>Server data</h2><a class="btn" href="/admin/data">Browse server data →</a></section>
-
-<section><h2>Missions</h2><a class="btn" href="/missions/archive">Mission archive →</a></section>
-<section><h2>Workshop releases</h2><a class="btn" href="/admin/workshop">Review and publish GC mods →</a></section>
-<section aria-labelledby="storageTitle"><h2 id="storageTitle">Storage and backups</h2>
-<p id="storageStatus" role="status">Checking database connection…</p><dl id="storageLocations"></dl>
-<p><a href="/api/admin/storage/download" download>Download backups (ZIP)</a></p>
-<p>Includes database dumps, snapshot manifests, and the shared replay archive.</p>
-<details><summary>How to back up and restore</summary><p>For a local launcher database, run <code>Backup-Database.cmd</code> on the website host. Copy the resulting dump, capture archive, uploaded maps, sign-in keys and private settings to protected off-host storage.</p>
-<a href="/api/admin/storage/guide">Setup, backup and restore instructions →</a></details></section>
-<section id="maps"><h2>Playback maps</h2><a href="/admin/maps">Manage map packages →</a></section>
-
-</main><script src="/admin-fetch.js"></script><script src="/admin-accounts.js"></script><script src="/admin-storage.js"></script></body></html>
+<body class="field">
+<header class="quiet-header"></header>
+<script src="/navigation.js"></script>
+<main class="site-page admin">
+  <header class="admin-title">
+    <h1>Administration</h1>
+    <div class="actions">
+      <select id="adminView" aria-label="Administration section"></select>
+      <label class="admin-range" id="period">Period
+        <select id="days">
+          <option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option>
+          <option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+        </select>
+      </label>
+      <button id="refresh" type="button" title="Refresh" aria-label="Refresh current view"></button>
+    </div>
+  </header>
+  <div class="admin-layout">
+    <nav id="adminNav" aria-label="Administration">
+      <a href="/admin" data-view="overview">Overview</a>
+      <a href="/admin?view=sessions" data-view="sessions">Sessions</a>
+      <a href="/admin?view=missions" data-view="missions">Missions</a>
+      <a href="/admin?view=players" data-view="players">Players</a>
+      <a href="/admin?view=accounts" data-view="accounts">Accounts</a>
+      <a href="/admin?view=media" data-view="media">Media</a>
+      <a href="/admin?view=activity" data-view="activity">Activity</a>
+      <a href="/admin?view=tools" data-view="tools">Tools</a>
+    </nav>
+    <div class="admin-work">
+      <p id="notice" role="status"></p>
+      <div id="workspace" aria-busy="true"></div>
+    </div>
+  </div>
+  <dialog id="review" aria-labelledby="reviewTitle"></dialog>
+  <template id="missionTools">
+    <div class="actions">
+      <a href="/missions/archive">Mission archive</a>
+      <a href="/missions" class="admin-button">Catalog</a>
+      <a href="/missions?add=manual" class="admin-button accent">+ Add</a>
+    </div>
+  </template>
+  <template id="systemTools">
+    <div class="section-title"><h2>Tools</h2></div>
+    <div class="tool-list">
+      <a href="/admin/data" data-icon="data">Server data</a>
+      <a href="/admin?view=issues" data-icon="warning" id="intakeIssues">Failed and rejected batches</a>
+      <a href="/admin/database" data-icon="database">Database</a>
+      <a href="/admin/workshop" data-icon="package">Workshop releases</a>
+      <a href="/admin/maps" data-icon="map">Playback maps</a>
+      <a href="/missions/archive" data-icon="archive">Mission archive</a>
+      <a href="/api/admin/storage/guide" data-icon="book">Backup and restore guide</a>
+    </div>
+    <section class="surface">
+      <div class="section-title"><h2>Storage</h2>
+        <a class="admin-button" href="/api/admin/storage/download" download data-icon="download">Download backups</a>
+      </div>
+      <p id="storageStatus" role="status"></p>
+      <dl id="storageLocations" class="facts"></dl>
+    </section>
+  </template>
+</main>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>
 

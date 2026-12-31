@@ -81,6 +81,16 @@ public static class Identity
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.ExpireTimeSpan = TimeSpan.FromDays(30);
             options.SlidingExpiration = false;
+            options.Events.OnSignedIn = context =>
+            {
+                SiteNavigation.SetMenuScope(context.HttpContext,true);
+                return Task.CompletedTask;
+            };
+            options.Events.OnSigningOut = context =>
+            {
+                SiteNavigation.SetMenuScope(context.HttpContext,false);
+                return Task.CompletedTask;
+            };
             options.Events.OnValidatePrincipal = async context =>
             {
                 // Static files do not use account state. Keep them available during a database outage.
@@ -189,6 +199,7 @@ public static class Identity
                 var id = await Accounts.SignInDiscord(database, subject, name, context.HttpContext.RequestAborted, avatar);
                 var roles = context.HttpContext.RequestServices.GetRequiredService<AccountRoles>();
                 var membership = await roles.Read(database, subject, context.HttpContext.RequestAborted);
+                SiteNavigation.PrepareMenu(context.HttpContext,membership);
                 var version = await AccountModeration.SessionVersion(context.HttpContext, id);
                 if (version is null) throw new AccountModeration.RestrictedAccountException();
                 context.Identity!.AddClaim(new Claim("gc_session_version", version.Value.ToString()));

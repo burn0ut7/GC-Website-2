@@ -4,6 +4,74 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const {JSDOM}=createRequire(import.meta.url)('jsdom');
 const source=readFileSync(new URL('../../dist/navigation.js',import.meta.url),'utf8');
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const adminPages=[{href:'/',label:'Home'},{href:'/admin',label:'Administration'},{href:'/diagnostics',label:'Diagnostics'}];
+
+test('first click after sign-in uses the matching temporary display hint and defers to the response',async t=>{
+  const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
+  t.after(()=>w.close());
+  let finish;
+  w.fetch=()=>new Promise(resolve=>{finish=()=>resolve({ok:true,json:()=>[{href:'/',label:'Home'}]});});
+  for(const key of ['Menu','FirstMenu'])w.document.cookie='__Host-GC.'+key+'='+'e'.repeat(32)+'; Secure; Path=/';
+  w.eval(source);w.document.querySelector('.pages-toggle').click();
+  assert.ok(w.document.querySelector('a[href="/admin"]'));
+  finish();await tick();
+  assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+  w.sessionStorage.clear();w.document.querySelector('header').replaceChildren();w.mountNavigation();
+  assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+  w.document.cookie='__Host-GC.Menu='+'b'.repeat(32)+'; Secure; Path=/';
+  w.document.querySelector('.pages-toggle').click();
+  assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+});
+
+test('Explore warms staff links before the first click, keeps them across opens and scopes them to sign-in',async t=>{
+  const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
+  t.after(()=>w.close());
+  const d=w.document;
+  const switchLogin=char=>d.cookie='__Host-GC.Menu='+char.repeat(32)+'; Secure; Path=/';
+  const admin=()=>d.querySelector('a[href="/admin"]');
+  const button=()=>d.querySelector('.pages-toggle');
+  switchLogin('a');
+  let requests=0,complete;
+  w.fetch=()=>{requests++;return new Promise(resolve=>{complete=pages=>resolve({ok:true,json:()=>pages});});};
+  w.eval(source);
+  assert.equal(requests,1);
+  button().click();button().click();
+  complete(adminPages);await tick();
+  const link=admin();
+  assert.ok(link);
+  button().click();button().click();button().click();
+  assert.equal(requests,1);
+  assert.equal(admin(),link);
+  d.querySelector('.quiet-header').replaceChildren();
+  w.mountNavigation();
+  button().click();assert.ok(admin());
+  assert.equal(requests,1);
+  button().click();switchLogin('b');button().click();
+  assert.equal(admin(),null);
+  assert.equal(requests,2);
+  complete(adminPages);await tick();
+  assert.ok(admin());
+  d.cookie='__Host-GC.Menu=; Secure; Path=/; Max-Age=0';
+  w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
+  assert.equal(admin(),null);
+  complete([{href:'/account.html',label:'Sign in'}]);await tick();
+  assert.equal(d.querySelector('a[href="/account.html"]').textContent,'Sign in');
+});
+
+test('a refreshed menu removes revoked links and never restores arbitrary cached URLs',async t=>{
+  const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
+  t.after(()=>w.close());
+  const marker='c'.repeat(32);
+  w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
+  w.sessionStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-25000,admin:true,href:'https://invalid.test/'}));
+  w.fetch=async()=>({ok:true,json:()=>[{href:'/',label:'Home'}]});
+  w.eval(source);
+  assert.ok(w.document.querySelector('a[href="/admin"]'));
+  assert.equal(w.document.querySelector('a[href="https://invalid.test/"]'),null);
+  await tick();
+  assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+});
 
 test('Missions is keyboard accessible before session lookup and remains focused after refresh',async()=>{
   const {window:w}=new JSDOM('<header class="quiet-header"></header>',{

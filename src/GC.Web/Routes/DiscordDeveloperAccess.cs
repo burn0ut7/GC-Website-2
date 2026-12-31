@@ -1,4 +1,5 @@
 using System.Net;
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -10,8 +11,19 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
 {
     private long retryAfterTicks;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly Dictionary<string, (bool Allowed, DateTimeOffset Until)> cache = new();
+    // Administration, Diagnostics and editor policies all inspect the same Discord member.
+    // Coalesce those reads without queuing unrelated visitors behind a Discord round trip.
+    private sealed class Snapshot
+    {
+        internal HashSet<string>? Roles;
+        internal DateTimeOffset Checked;
+    }
+    private readonly SemaphoreSlim[] gates = Enumerable.Range(0,64).Select(_=>new SemaphoreSlim(1,1)).ToArray();
+    private readonly ConcurrentDictionary<string, Snapshot> cache = new();
+    private string Key(string subject) => string.Join("|", configuration["Discord:GuildId"],
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
+
+    internal void Invalidate(string subject) => cache.TryRemove(Key(subject),out _);
 
     public Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false, bool exact = false)
     {
@@ -23,17 +35,26 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
     {
         var allowedRoles=roles.OfType<string>().Where(Snowflake).ToHashSet(StringComparer.Ordinal);
         if(allowedRoles.Count==0)return false;
-        var key = string.Join("|", configuration["Discord:GuildId"], string.Join(",",allowedRoles.Order(StringComparer.Ordinal)),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
+        var key = Key(subject);
+        var gate = gates[(uint)key.GetHashCode() % gates.Length];
         await gate.WaitAsync(token);
         try
         {
-            if (!fresh && cache.TryGetValue(key, out var entry) && entry.Until > time.GetUtcNow()) return entry.Allowed;
-            var allowed = (await ReadRoles(subject, token))?.Overlaps(allowedRoles) == true;
-            token.ThrowIfCancellationRequested();
+            if (!fresh && cache.TryGetValue(key, out var entry))
+            {
+                var matches = entry.Roles?.Overlaps(allowedRoles) == true;
+                if (entry.Checked.AddSeconds(matches ? 30 : 5) > time.GetUtcNow()) return matches;
+            }
             if (cache.Count >= 1024) cache.Clear();
-            cache[key] = (allowed, time.GetUtcNow().AddSeconds(allowed ? 30 : 5));
-            return allowed;
+            // Publish the empty slot before the read. A gateway update during the request
+            // can evict it without a late response resurrecting the old role set.
+            var current = new Snapshot();
+            cache[key] = current;
+            var assigned = await ReadRoles(subject, token);
+            token.ThrowIfCancellationRequested();
+            current.Roles = assigned;
+            current.Checked = time.GetUtcNow();
+            return assigned?.Overlaps(allowedRoles) == true;
         }
         finally { gate.Release(); }
     }

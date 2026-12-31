@@ -35,7 +35,7 @@ public static class DataExplorer
             while(await r.ReadAsync(h.RequestAborted)){var id=r.GetGuid(0);servers.TryAdd(id,"Server "+id.ToString()[..8]);}
             return Results.Ok(servers.Select(s=>new{id=s.Key,name=s.Value}));
         });
-        routes.MapGet("", async (HttpContext h, string stream, string? search, int? offset,string? sort,string? direction) =>
+        routes.MapGet("", async (HttpContext h, string stream, string? search, int? offset,string? sort,string? direction,Guid? server,Guid? id) =>
         {
             if (!Intake.ValidStream(stream) || search?.Length > 200 || offset is < 0 or > 1000000) return Results.BadRequest();
             var db=h.RequestServices.GetRequiredService<NpgsqlDataSource>();
@@ -49,12 +49,16 @@ public static class DataExplorer
                     count(*) FILTER(WHERE r.status IN ('failed','rejected')) problems,
                     coalesce((SELECT max(b.header::json->>'world') FROM gc.telemetry_batches b WHERE $1='telemetry' AND b.server_id=r.server_id AND b.recording_id=r.recording_id),
                       (SELECT max(b.world) FROM gc.mission_batches b WHERE b.stream=$1 AND b.server_id=r.server_id AND b.mission_id=r.recording_id),'') world
-                  FROM gc.ingest_receipts r WHERE stream=$1 GROUP BY r.server_id,r.recording_id
+                  FROM gc.ingest_receipts r WHERE stream=$1
+                    AND ($4::uuid IS NULL OR r.server_id=$4) AND ($5::uuid IS NULL OR r.recording_id=$5)
+                  GROUP BY r.server_id,r.recording_id
                 ) SELECT server_id,recording_id,batches,bytes,received,ready,pending,problems,world FROM datasets
                 WHERE $2='' OR strpos(lower(world),lower($2))>0 OR strpos(recording_id::text,$2)>0 OR strpos(server_id::text,$2)>0
                 ORDER BY {order} {(direction=="asc"?"ASC":"DESC")},server_id,recording_id LIMIT 51 OFFSET $3
                 """);
             q.CommandTimeout=10;q.Parameters.AddWithValue(stream);q.Parameters.AddWithValue(search??"");q.Parameters.AddWithValue(offset??0);
+            q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)server??DBNull.Value);
+            q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)id??DBNull.Value);
             var rows=new List<object>();bool more=false;
             await using var r=await q.ExecuteReaderAsync(h.RequestAborted);
             while(await r.ReadAsync(h.RequestAborted)) { if(rows.Count==50){more=true;break;} rows.Add(new {serverId=r.GetGuid(0),id=r.GetGuid(1),batches=r.GetInt64(2),bytes=r.GetInt64(3),received=r.GetDateTime(4),ready=r.GetInt64(5),pending=r.GetInt64(6),problems=r.GetInt64(7),world=r.GetString(8)}); }

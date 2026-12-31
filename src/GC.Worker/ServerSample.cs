@@ -6,12 +6,12 @@ using System.Text.RegularExpressions;
 
 namespace GC.Worker;
 
-// Follow one dedicated process. Only the public world label and display names
-// leave the worker. Never store log lines, account identifiers or launch arguments.
+// Follow one dedicated process. Never store log lines, account identifiers or launch arguments.
 internal sealed class ServerSample : IDisposable
 {
     private LobbyStartupActivity.Tail? tail;
     internal bool Attached => tail!=null;
+    internal EnginePerformance? Performance { get; private set; }
     private readonly Dictionary<uint,string> players = new();
     private string? mission,phase;
     private int? count;
@@ -78,6 +78,7 @@ internal sealed class ServerSample : IDisposable
     internal void Observe(string line)
     {
         if (line.Length>8192) return;
+        Performance?.Observe(line);
         var entry=record.Match(line);
         if (!entry.Success) return;
         var text=entry.Groups[2].Value;
@@ -125,7 +126,11 @@ internal sealed class ServerSample : IDisposable
                 .Select(d=>new FileInfo(Path.Combine(d.FullName,"console.log")))
                 .Where(f=>f.Exists && f.CreationTimeUtc>=start.AddSeconds(-1) && f.CreationTimeUtc<start.AddMinutes(1))
                 .OrderBy(f=>Math.Abs((f.CreationTimeUtc-start).TotalSeconds)).FirstOrDefault();
-            if (file!=null) tail=new(file.FullName);
+            if (file!=null)
+            {
+                Performance=new(start);
+                tail=new(file.FullName);
+            }
         }
         if (tail?.ReadLines(Observe)!=true) return default;
         return (mission ?? scenario,phase,count,count==players.Count ? players.Values.ToArray() : null);

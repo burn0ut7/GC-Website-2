@@ -1,0 +1,183 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace GC.Infrastructure;
+
+// Read-only, scoped to the administrator workspace. Public catalog counts use their
+// own definition of a play. Here interrupted and unmatched runs matter, too.
+public static class AdminStatistics
+{
+    private const string Period = """
+        SELECT b.server_id,b.mission_id,min(b.started_at) started_at
+        FROM gc.mission_batches b
+        WHERE b.started_at >= $1 AND b.started_at <= $2
+          AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=b.server_id AND x.mission_id=b.mission_id)
+        GROUP BY b.server_id,b.mission_id
+        """;
+
+    private const string Session = """
+        SELECT b.server_id,b.mission_id,min(b.started_at) started_at
+        FROM gc.mission_batches b
+        WHERE b.server_id=$1 AND b.mission_id=$2
+          AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=b.server_id AND x.mission_id=b.mission_id)
+        GROUP BY b.server_id,b.mission_id
+        """;
+
+    // Cumulative snapshots are never summed across revisions. The game phase avoids
+    // attributing startup/loading costs to gameplay when phase-specific samples exist.
+    private static string Runs(string source) => $"""
+        WITH linked AS ({MissionSessionLinks.WithSessions(source)}), runs AS (
+            SELECT s.*, clocks.origin,coalesce(clocks.history,clocks.origin)-clocks.origin AS history_offset,
+                coalesce(clocks.has_session,false) AS has_session,clocks.history IS NOT NULL AS has_history,
+                CASE WHEN (s.metadata->'gamePerformance'->>'samples')::int>0 THEN 'gamePerformance'
+                     ELSE 'sessionPerformance' END AS perf,
+                greatest(clocks.origin,clocks.last_event,nullif(s.metadata->>'endedAt','0')::bigint,
+                    coalesce(clocks.history,clocks.origin) +
+                    ceil(coalesce((s.metadata->>'observedSeconds')::float8,
+                        (s.metadata->>'durationSeconds')::float8,0))::bigint) AS ended
+            FROM linked s CROSS JOIN LATERAL (
+                SELECT min(started_at) origin,min(started_at) FILTER(WHERE stream='history') history,
+                    bool_or(stream='session') has_session,max(started_at+ceil(last_seconds)::bigint) last_event
+                FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id
+            ) clocks
+        )
+        SELECT s.server_id,s.mission_id,s.origin,s.ended,s.catalog_id,
+            jsonb_build_object(
+                'server',s.server_id,'session',s.mission_id,'start',s.origin,'end',s.ended,
+                'historyOffset',s.history_offset,'source',CASE WHEN s.has_session THEN 'session'
+                    WHEN s.has_history THEN 'history' ELSE 'stats' END,
+                'mission',m.id,'name',coalesce(nullif(s.metadata->>'missionName',''),m.name,nullif(s.world_resource,''),'Unnamed session'),
+                'map',coalesce(nullif(m.metadata->'data'->>'map',''),nullif(regexp_replace(s.world_resource,'^.*[/\\]',''),'')),
+                'link',s.link_status,'status',coalesce(s.play_status,'incomplete'),'outcome',s.metadata->>'outcome',
+                'players',p.players,'seconds',p.seconds,'deaths',p.deaths,'kills',p.kills,
+                'peak',s.metadata->'sessionPerformance'->'peakSampledPlayers','ai',s.metadata->'sessionPerformance'->'peakSampledActiveAI',
+                'game',s.perf='gamePerformance','samples',f.stats->'samples',
+                'fps',CASE WHEN (f.stats->>'samples')::int>0 THEN f.stats->'meanSampleFps' END,
+                'min',CASE WHEN (f.stats->>'samples')::int>0 THEN f.stats->'minimumSampleFps' END,
+                'low',f.stats->'samplesBelow15Fps','gap',f.stats->'largestSampleGapSeconds',
+                'frame',engine.slowest,'spikes',engine.spikes,'errors',engine.errors,
+                'recording',replay.recording_id) AS detail
+        FROM runs s LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
+        CROSS JOIN LATERAL(SELECT s.metadata->s.perf AS stats) f
+        LEFT JOIN LATERAL (
+            SELECT nullif(count(*),0) players,sum((c->>'playSeconds')::float8) seconds,
+                   sum((c->>'deaths')::bigint) deaths,sum((c->>'kills')::bigint) kills
+            FROM (SELECT counters::jsonb c FROM gc.mission_players WHERE server_id=s.server_id AND mission_id=s.mission_id) rows
+        ) p ON true
+        LEFT JOIN LATERAL (
+            SELECT max(maximum_ms) slowest,nullif(count(*) FILTER(WHERE maximum_ms>=100),0) spikes,sum(errors) errors
+            FROM gc.server_performance g WHERE g.server_id=s.server_id
+                AND measured_at>=to_timestamp(s.origin) AND measured_at<=to_timestamp(s.ended)
+        ) engine ON true
+        LEFT JOIN LATERAL (
+            SELECT t.recording_id FROM gc.telemetry_batches t WHERE t.server_id=s.server_id AND t.mission_id=s.mission_id
+            AND t.record_count>0 ORDER BY t.recording_id,t.revision LIMIT 1
+        ) replay ON true
+        """;
+
+    private static readonly string SummarySql = $"""
+        WITH sessions AS MATERIALIZED ({Runs(Period)})
+        SELECT jsonb_build_object('from',$1::bigint,'until',$2::bigint,
+            'sessions',coalesce((SELECT jsonb_agg(detail ORDER BY origin DESC,server_id,mission_id) FROM sessions),'[]'::jsonb),
+            'uniquePlayers',(SELECT count(DISTINCT p.identity) FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)),
+            'listedMissions',(SELECT count(*) FROM gc.catalog_missions WHERE listed),
+            'intake',(SELECT jsonb_build_object('issues',count(*) FILTER (WHERE status IN ('failed','rejected')),
+                'pending',count(*) FILTER (WHERE status='received_unvalidated'),'latest',max(received_at))
+                FROM gc.ingest_receipts WHERE received_at>=to_timestamp($1)),
+            'host',(SELECT jsonb_build_object('at',h.checked_at,'started',h.process_started_at,'server',
+                coalesce(h.server_id,(SELECT server_id FROM gc.server_performance ORDER BY measured_at DESC LIMIT 1)),
+                'mission',h.live->>'mission','phase',h.live->>'phase','players',h.live->'count','limit',coalesce(h.live->'capacity',to_jsonb(h.max_players)),
+                'sample',g.measured_at,'fps',g.fps,'maxMs',g.maximum_ms,'memory',g.memory_kb,'ai',g.ai,'errors',g.errors,'warnings',g.warnings)
+                FROM gc.game_host_status h LEFT JOIN LATERAL (
+                    SELECT * FROM gc.server_performance f WHERE f.server_id=h.server_id AND f.process_started_at=h.process_started_at
+                    ORDER BY measured_at DESC LIMIT 1
+                ) g ON true)
+        )::text
+        """;
+
+    public static async Task<JsonElement> Summary(NpgsqlDataSource db,int days,CancellationToken ct)
+    {
+        if(days is not (1 or 7 or 30 or 90)) throw new ArgumentOutOfRangeException(nameof(days));
+        var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await using var query=db.CreateCommand(SummarySql);
+        query.CommandTimeout=12;
+        query.Parameters.AddWithValue(now-86400L*days);
+        query.Parameters.AddWithValue(now);
+        return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
+    }
+
+    public static async Task<JsonElement?> Run(NpgsqlDataSource db,Guid server,Guid mission,CancellationToken ct)
+    {
+        await using var query=db.CreateCommand($"SELECT detail::text FROM ({Runs(Session)}) one");
+        query.Parameters.AddWithValue(server);
+        query.Parameters.AddWithValue(mission);
+        return await query.ExecuteScalarAsync(ct) is string json ? JsonSerializer.Deserialize<JsonElement>(json) : null;
+    }
+
+    public static async Task<JsonElement> Overlapping(NpgsqlDataSource db,Guid server,long from,long until,CancellationToken ct)
+    {
+        // Include runs already in progress when the hour starts. Only the latest
+        // history revision or a session batch with overlapping events is needed.
+        const string candidates="""
+            SELECT b.server_id,b.mission_id,min(b.started_at) started_at
+            FROM gc.mission_batches b
+            WHERE b.server_id=$1 AND b.started_at<=$3
+              AND (b.started_at>=$2 OR b.started_at+ceil(b.last_seconds)::bigint>=$2 OR
+                b.stream='history' AND b.revision=(SELECT max(h.revision) FROM gc.mission_batches h
+                  WHERE h.server_id=b.server_id AND h.mission_id=b.mission_id AND h.stream='history')
+                AND greatest((b.header::jsonb->>'endedAt')::bigint,
+                  b.started_at+ceil((b.header::jsonb->>'observedSeconds')::float8)::bigint)>=$2)
+              AND NOT EXISTS(SELECT FROM gc.deleted_sessions x WHERE x.server_id=b.server_id AND x.mission_id=b.mission_id)
+            GROUP BY b.server_id,b.mission_id
+            """;
+        await using var query=db.CreateCommand($"""
+            SELECT coalesce(jsonb_agg(jsonb_build_object('server',server_id,'session',mission_id,'start',origin,
+                'end',ended,'name',detail->>'name') ORDER BY origin),'[]')::text
+            FROM ({Runs(candidates)}) t WHERE origin<=$3 AND ended>=$2
+            """);
+        query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(from);query.Parameters.AddWithValue(until);
+        query.CommandTimeout=8;
+        return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
+    }
+
+    public static async Task<JsonElement> Players(NpgsqlDataSource db,int days,Guid? server,Guid? session,CancellationToken ct)
+    {
+        if(days is not (1 or 7 or 30 or 90) || server.HasValue!=session.HasValue) throw new ArgumentException();
+        var source=server.HasValue ? Session : Period;
+        await using var query=db.CreateCommand($"""
+            WITH sessions AS ({source}), appearances AS MATERIALIZED (
+                SELECT s.server_id,s.mission_id,s.started_at,p.name,p.identity,p.counters::jsonb c
+                FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
+            ), totals AS (
+                SELECT identity,(array_agg(name ORDER BY started_at DESC,server_id,mission_id))[1] AS name,
+                    count(*) AS sessions,max(started_at) AS last_seen,
+                    sum((c->>'playSeconds')::float8) AS seconds,sum((c->>'kills')::bigint) AS kills,
+                    sum((c->>'aiKills')::bigint) AS ai,sum((c->>'teamKills')::bigint) AS friendly,
+                    sum((c->>'deaths')::bigint) AS deaths,sum((c->>'shots')::bigint) AS shots,
+                    sum((c->>'bandagesOthers')::bigint) AS aid,sum((c->>'leaderMissions')::bigint) AS led,
+                    sum((c->>'commanderMissions')::bigint) AS commanded,
+                    sum((c->>'walkMetres')::float8) AS walked,sum((c->>'driveMetres')::float8) AS driven,
+                    sum((c->>'pilotMetres')::float8) AS flown
+                FROM appearances GROUP BY identity
+            )
+            SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('account',e.user_id)
+                ORDER BY seconds DESC NULLS LAST,t.identity),'[]')::text
+            FROM totals t LEFT JOIN gc.verified_game_identities g ON g.identity::text=lower(t.identity)
+            LEFT JOIN gc.external_identities e ON e.provider='steam' AND e.subject=g.steam_id
+            """);
+        var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if(server.HasValue)
+        {
+            query.Parameters.AddWithValue(server.Value);
+            query.Parameters.AddWithValue(session!.Value);
+        }
+        else
+        {
+            query.Parameters.AddWithValue(now-86400L*days);
+            query.Parameters.AddWithValue(now);
+        }
+        query.CommandTimeout=12;
+        return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
+    }
+}

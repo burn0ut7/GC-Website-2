@@ -25,6 +25,6 @@ antiforgery and request limits; schedule tests cover clock formats and DST. Brow
 checks use a separate loopback-only test fixture with a demo account, not an auth
 bypass in the application.
 
-Navigation uses a shared server-side page registry and current authorization checks. New pages are registered in SiteNavigation; restricted routes must use the matching policy. The Administration page uses the existing Developer-only inspector, and every data endpoint remains independently protected. Menu results are uncached and refreshed on opening.
+Navigation uses the shared SiteNavigation registry. Explore loads the user's links when the page starts. A random sign-in marker keeps the saved display hints separate between accounts. A new tab can reuse 30 seconds of hints. The current tab can display the last menu for up to five minutes while rechecking it after 20 seconds. Every protected endpoint independently authorizes access.
 
-The Developer-only Administration page includes a paginated account directory with identities and preferences, plus a read-only browser for the ten application tables. Rows over 16 KiB are explicitly truncated. Scheduler internals and archive file contents remain outside this view. No arbitrary SQL or editing is offered.
+The [administration workspace](administration.md) is available to community Admins and Developers. Its paged directory links accounts with verified players, media and activity. Database browsing stays read-only. Changes go through permission-checked actions.

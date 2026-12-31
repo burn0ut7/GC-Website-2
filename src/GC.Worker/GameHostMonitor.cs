@@ -19,6 +19,7 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
         var addons=config["GameHost:AddonsPath"] ?? Path.GetFullPath(Path.Combine(profile,"..","addons"));
         string? installed=null,scenarios=null;
         var nextScan=DateTime.MinValue;
+        var nextPrune=DateTime.MinValue;
         var port=config.GetValue<int?>("GameHost:QueryPort");
         ServerSample? sample=null;
         try
@@ -83,6 +84,18 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)installed ?? DBNull.Value);
                     command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,(object?)scenarios ?? DBNull.Value);
                     await command.ExecuteNonQueryAsync(token);
+                    if (server is Guid active && sample?.Performance is {} performance)
+                        await performance.Flush(database,active,token);
+                    if (DateTime.UtcNow>=nextPrune)
+                    {
+                        await using var prune=database.CreateCommand("""
+                            DELETE FROM gc.server_performance WHERE ctid IN
+                                (SELECT ctid FROM gc.server_performance WHERE measured_at<now()-interval '90 days' LIMIT 10000)
+                            """);
+                        prune.CommandTimeout=5;
+                        nextPrune=DateTime.UtcNow.AddMinutes(10);
+                        await prune.ExecuteNonQueryAsync(token);
+                    }
                 }
                 catch (Exception e) when (!token.IsCancellationRequested)
                 {

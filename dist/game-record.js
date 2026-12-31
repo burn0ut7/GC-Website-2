@@ -651,6 +651,14 @@ async function showSession(server,id){
     }
   }else actions.append(el('span','Playback unavailable'));
   if(s.catalogId)actions.append(link('View mission',missionUrl(s.catalogId)));
+  const performanceLink=link('Performance','/admin?'+new URLSearchParams({view:'session',server,session:id}));
+  function syncPerformance(){
+    if(document.querySelector('.pages-panel a[href="/admin"]')){
+      if(!performanceLink.isConnected)actions.append(performanceLink);
+    }else performanceLink.remove();
+  }
+  document.addEventListener('gc-navigation',syncPerformance);
+  syncPerformance();
   if(s.aarThreadUrl)actions.append(link('Open Discord AAR thread',s.aarThreadUrl));
 
   cards(record,[sessionOutcome(meta,s.status),['Players',number(s.recordedPlayers)],['Duration',duration(meta.observedSeconds)]]);

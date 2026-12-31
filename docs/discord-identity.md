@@ -30,10 +30,9 @@ Every privileged request resolves the website account's verified Discord link,
 then uses Discord's HTTPS Get Guild Member endpoint using the server-held bot
 credential. Access requires the member to hold either privileged role. A configured role ID survives renames. For each unset ID, the website resolves a unique whole-role name (Developer or Admin) in the configured guild, ignoring case.
 
-Results are cached only in server memory: positive checks for 30 seconds, denials
-for 5 seconds, at most 1,024 entries. Concurrent checks share a serialized lookup;
-canceled requests are not cached. Keys include guild, role, credential hash and
-Discord identity. This prevents recording pagination from rate-limiting Discord.
+Server memory retains up to 1,024 membership snapshots, valid for 30 seconds for a matching role and 5 seconds for a denial.
+Concurrent policy checks share a lookup per guild, credential and Discord identity.
+Member updates invalidate the corresponding entry. Administrative writes request a fresh check.
 No grants are cached in cookies or the database. Role removal takes effect after
 at most 30 seconds; expired grants never survive lookup failures. Missing configuration, missing membership,
 invalid responses, timeouts, rate limits and provider errors deny privileged access.

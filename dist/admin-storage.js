@@ -1,16 +1,45 @@
-(async () => {
-  const status=document.getElementById('storageStatus'), locations=document.getElementById('storageLocations');
-  try {
-    const data=await get('/api/admin/storage');
-    status.textContent=data.status+(data.host?' · '+data.host+':'+data.port+' / '+data.database:'');
-    for (const [label,value] of [
-      ['Database files',data.directory || 'Ask the database host administrator or managed provider.'],
-      ['Database backups',data.backups || 'Choose a protected destination when running the backup.'],
-      ['Capture archive',data.archive],['Uploaded maps',data.maps],['Sign-in keys',data.keys]
-    ]) {
-      const term=document.createElement('dt'),description=document.createElement('dd');
-      term.textContent=label;description.textContent=value || 'Unconfigured';
-      locations.append(term,description);
-    }
-  } catch {status.textContent='Storage information unavailable.';}
-})();
+import {$,el,icon,facts,get,link,admin,actions,root,surface,title,table,note,query,time,num,stack} from './admin-ui.mjs';
+
+export async function tools(work,signal){
+  work.replaceChildren($('systemTools').content.cloneNode(true));
+  const list=work.querySelector('.tool-list');
+  $('intakeIssues').href=admin('issues');
+  if(document.querySelector('.pages-panel a[href="/diagnostics"]')){
+    const diagnostics=link('Diagnostics','/diagnostics');
+    diagnostics.dataset.icon='sessions';list.append(diagnostics);
+  }
+  for(const anchor of work.querySelectorAll('[data-icon]')){
+    anchor.prepend(icon(anchor.dataset.icon));
+    if(list.contains(anchor))anchor.append(icon('next'));
+  }
+  const status=$('storageStatus');
+  try{
+    const data=await get('/api/admin/storage',signal);
+    if(signal.aborted)return;
+    status.textContent=[data.status,data.host&&[data.host,data.port].filter(Boolean).join(':'),data.database].filter(Boolean).join(' · ');
+    const rows=[['Database',data.directory],['Backups',data.backups],['Capture archive',data.archive],
+      ['Playback maps',data.maps],['Sign-in keys',data.keys]];
+    $('storageLocations').replaceChildren(...facts(rows).children);
+  }catch(error){if(!signal.aborted)status.textContent=error.message;}
+}
+
+export async function issues(work,signal,params){
+  const days=$('days').value,offset=Number(params.get('offset'))||0;
+  const data=await get(root+'issues?'+query({days,offset}),signal);
+  if(signal.aborted)return;
+  const section=surface(table('Failed and rejected batches',[
+    {label:'Received',cell:r=>time(r.received)},
+    {label:'Dataset',cell:r=>stack(link(r.stream+' · revision '+r.revision,'/admin/data?'+query({stream:r.stream,server:r.server,id:r.id}),'strong'),r.id)},
+    {label:'Status',cell:r=>note(r.status,'bad')},
+    {label:'Error',cell:r=>r.code},
+    {label:'Size',cls:'numeric',cell:r=>num(r.bytes/1024,1)+' KB'},
+    {label:'',cell:r=>{
+      const download=link('File','/api/admin/explorer/'+r.server+'/'+r.stream+'/'+r.id+'/batches/'+r.revision,'text-link','download');
+      download.download='';return download;
+    }}
+  ],data.rows,{noRows:'No failed or rejected batches in this period.'}));
+  if(data.next!=null||offset)section.append(actions(
+    offset?link('Previous',admin('issues',{offset:Math.max(0,offset-40)}),'admin-button'):null,
+    data.next!=null?link('Next',admin('issues',{offset:data.next}),'admin-button'):null));
+  work.replaceChildren(title('Failed and rejected batches',link('Server data','/admin/data','text-link','data')),section);
+}

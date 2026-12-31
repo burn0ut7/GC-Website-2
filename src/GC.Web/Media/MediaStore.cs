@@ -183,17 +183,24 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
 
     // Message commands affect every attachment in that post. Signed-in edits and
     // Discord commands go through the same ownership and mission checks.
-    internal async Task<int> Tag(Guid? item, string? message, Guid? mission, string discord, bool moderate, CancellationToken ct)
+    internal async Task<int> Tag(Guid? item, string? message, Guid? mission, string discord, bool moderate, CancellationToken ct, Guid? actor=null)
     {
         await using var q = db.CreateCommand("""
             WITH chosen AS (
                 SELECT id,message_id FROM gc.media_gallery
                 WHERE guild_id=$1 AND (discord_id=$2 OR $3)
                     AND (id=$4::uuid OR message_id=$5::text) LIMIT 1
+            ), changed AS (
+                UPDATE gc.media_posts p SET mission_id=$6 FROM chosen
+                WHERE (p.id=chosen.id OR p.message_id=chosen.message_id) AND p.removed_at IS NULL
+                    AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM gc.catalog_missions WHERE id=$6 AND listed))
+                RETURNING p.id
+            ), audit AS (
+                INSERT INTO gc.media_actions(actor,target,action)
+                SELECT $7,$4,CASE WHEN $6 IS NULL THEN 'unlink mission' ELSE 'link mission' END
+                WHERE $7::uuid IS NOT NULL AND $4 IS NOT NULL AND EXISTS(SELECT FROM changed)
             )
-            UPDATE gc.media_posts p SET mission_id=$6 FROM chosen
-            WHERE (p.id=chosen.id OR p.message_id=chosen.message_id) AND p.removed_at IS NULL
-                AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM gc.catalog_missions WHERE id=$6 AND listed))
+            SELECT count(*)::int FROM changed
             """);
         q.Parameters.AddWithValue(Guild);
         q.Parameters.AddWithValue(discord);
@@ -201,7 +208,8 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
         q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)item ?? DBNull.Value);
         q.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)message ?? DBNull.Value);
         q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)mission ?? DBNull.Value);
-        return await q.ExecuteNonQueryAsync(ct);
+        q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)actor ?? DBNull.Value);
+        return (int)(await q.ExecuteScalarAsync(ct))!;
     }
 
     internal async Task<string?> MissionName(Guid mission,CancellationToken ct)
@@ -242,12 +250,20 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
         return await q.ExecuteNonQueryAsync(ct)==1;
     }
 
-    internal async Task<bool> Remove(Guid post, MediaActor actor, CancellationToken ct)
+    internal async Task<bool> Remove(Guid post, MediaActor actor, CancellationToken ct,
+        string? revision=null, string? reason=null, int? expectedFiles=null)
     {
         await using var q = db.CreateCommand("""
             WITH chosen AS (
-                SELECT id,message_id FROM gc.media_gallery
-                WHERE id=$1 AND (guild_id=$2 OR provider='site') AND ($3 OR discord_id=$4)
+                SELECT source.id,source.message_id FROM gc.media_posts source
+                LEFT JOIN gc.media_gallery g ON source.id=g.id
+                LEFT JOIN gc.media_creators c ON c.id=source.creator_id
+                WHERE source.id=$1 AND source.removed_at IS NULL AND (c.guild_id=$2 OR source.provider='site')
+                    AND ((g.id IS NOT NULL AND ($3 OR g.discord_id=$4))
+                      OR ($3 AND $6<>'' AND source.hidden_at IS NOT NULL))
+                  AND ($6='' OR (source.xmin::text=$6 AND $8=(
+                      SELECT count(*) FROM gc.media_posts p WHERE (p.id=source.id OR p.message_id=source.message_id) AND p.removed_at IS NULL)))
+                FOR UPDATE OF source
             ), hidden AS (
                 UPDATE gc.media_posts p SET removed_at=now(),announce_at=NULL,title='',caption=NULL
                 FROM chosen WHERE (p.id=chosen.id OR p.message_id=chosen.message_id) AND p.removed_at IS NULL
@@ -259,13 +275,16 @@ internal sealed partial class MediaStore(NpgsqlDataSource db, IConfiguration con
                 FROM hidden h JOIN gc.media_spaces s ON s.guild_id=$2
                 WHERE h.message_id IS NOT NULL OR h.alert_id IS NOT NULL ON CONFLICT DO NOTHING
             )
-            INSERT INTO gc.media_actions(actor,target,action) SELECT $5,$1,'remove' WHERE EXISTS(SELECT FROM hidden)
+            INSERT INTO gc.media_actions(actor,target,action,reason) SELECT $5,$1,'remove',nullif($7,'') WHERE EXISTS(SELECT FROM hidden)
             """);
         q.Parameters.AddWithValue(post);
         q.Parameters.AddWithValue(Guild);
         q.Parameters.AddWithValue(actor.Moderate);
         q.Parameters.AddWithValue(actor.Discord);
         q.Parameters.AddWithValue(actor.User);
+        q.Parameters.AddWithValue(revision??"");
+        q.Parameters.AddWithValue(reason?.Trim()??"");
+        q.Parameters.AddWithValue(expectedFiles??0);
         return await q.ExecuteNonQueryAsync(ct)==1;
     }
 

@@ -6,7 +6,7 @@
   const nav=document.createElement('nav');nav.className='site-navigation';nav.setAttribute('aria-label','Website pages');
   nav.innerHTML='<button type="button" class="pages-toggle" aria-expanded="false" aria-controls="sitePages">Explore <span aria-hidden="true">☰</span></button><div id="sitePages" class="pages-panel" hidden></div>';
   const brand=document.createElement('a');brand.className='quiet-brand';brand.href='/';brand.textContent='Global Conflicts';
-  header.replaceChildren(brand,nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let request=0,pinned=false,opened=false;
+  header.replaceChildren(brand,nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let pinned=false,opened=false;
   // These public destinations ship with the header, so opening Explore needs no network round trip.
   const publicPages=[
     {label:'Home',href:'/'}, {label:'Account',href:'/account.html'},
@@ -46,23 +46,69 @@
       existing.delete(page.href);
     });
     for(const link of existing.values())link.remove();
+    document.dispatchEvent(new CustomEvent('gc-navigation'));
   }
-  let pending;
-  async function refresh(){
-    const version=++request;
+  // Reuse a tab's last menu across page loads. The cookie only partitions display
+  // hints between sign-ins. No endpoint uses it to authorize a request.
+  const cacheKey='gc.menu.2';
+  function displayCookie(key){
+    try{return document.cookie.split(';').map(c=>c.trim()).find(c=>c.startsWith(key+'='))?.slice(key.length+1)||'';}
+    catch{return '';}
+  }
+  function scope(){
+    const id=displayCookie('__Host-GC.Menu');
+    return /^[a-f0-9]{32}$/.test(id)?id:'';
+  }
+  let marker=scope(),checked=0,pending,version=0;
+  function show(hints){
+    const pages=publicPages.map(p=>p.href==='/account.html' && hints?.guest?{...p,label:'Sign in'}:p);
+    if(hints?.admin)pages.push({label:'Administration',href:'/admin'});
+    if(hints?.diagnostics)pages.push({label:'Diagnostics',href:'/diagnostics'});
+    render(pages);
+  }
+  function restore(){
+    marker=scope();checked=0;version++;pending=null;
+    let recent;
+    if(marker)for(const key of ['sessionStorage','localStorage']){
+      try{
+        const saved=JSON.parse(window[key].getItem(cacheKey));
+        const age=key==='localStorage'?30000:300000;
+        if(saved?.marker===marker && saved.at<=Date.now() && saved.at>Date.now()-age && (!recent||saved.at>recent.at))
+          recent=saved;
+      }catch{ /* Storage may be disabled. */ }
+    }
+    if(recent){checked=recent.at;show(recent);return;}
+    show({admin:!!marker && displayCookie('__Host-GC.FirstMenu')===marker});
+  }
+  async function refresh(force=false){
+    if(marker!==scope())restore();
+    if(pending || (!force && checked && Date.now()-checked<20000))return;
+    const id=++version;
     try{
-      pending ||= fetch('/api/navigation',{cache:'no-store',signal})
-        .then(response=>{if(!response.ok)throw Error();return response.json();})
-        .finally(()=>{pending=null;});
-      const pages=await pending;
-      if(version===request && !signal.aborted)render(pages);
-    }catch{ /* Public links already work if the session check is unavailable. */ }
+      pending=fetch('/api/navigation',{cache:'no-store',signal});
+      const response=await pending;
+      if(!response.ok)throw Error();
+      const pages=await response.json();
+      if(id!==version || signal.aborted)return;
+      if(marker && marker!==scope()){restore();return;}
+      checked=Date.now();marker=scope();
+      render(pages);
+      const hints={at:checked,marker,admin:pages.some(p=>p.href==='/admin'),diagnostics:pages.some(p=>p.href==='/diagnostics')};
+      for(const key of ['sessionStorage','localStorage']){
+        try{
+          if(marker)window[key].setItem(cacheKey,JSON.stringify(hints));
+          else window[key].removeItem(cacheKey);
+        }catch{ /* The current page can still use the server response. */ }
+      }
+    }catch{
+      if(id===version && !signal.aborted && Date.now()-checked>=300000)show();
+    }finally{if(id===version)pending=null;}
   }
   function open(){
     if(opened)return;
-    opened=true;render(publicPages);panel.hidden=false;button.setAttribute('aria-expanded','true');refresh();
+    opened=true;refresh();panel.hidden=false;button.setAttribute('aria-expanded','true');
   }
-  function close(){opened=false;++request;pinned=false;panel.hidden=true;button.setAttribute('aria-expanded','false');}
+  function close(){opened=false;pinned=false;panel.hidden=true;button.setAttribute('aria-expanded','false');}
   button.addEventListener('click',()=>{if(pinned)close();else{open();pinned=true;}});
   nav.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')open();});nav.addEventListener('pointerleave',()=>{if(!nav.contains(document.activeElement))close();});
   nav.addEventListener('focusout',event=>{if(!nav.contains(event.relatedTarget))close();});
@@ -75,7 +121,9 @@
     links[next%links.length]?.focus();
   });
   document.addEventListener('click',event=>{if(!nav.contains(event.target))close();},{signal});
-  window.addEventListener('pageshow',event=>{if(event.persisted){close();panel.replaceChildren();}},{signal});
+  window.addEventListener('pageshow',event=>{if(event.persisted){close();restore();refresh(true);}},{signal});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();},{signal});
+  restore();refresh();
  };
  window.mountNavigation();
 })();

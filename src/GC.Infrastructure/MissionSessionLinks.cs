@@ -6,14 +6,19 @@ internal static class MissionSessionLinks
     private static string Path(string field) =>
         $$"""nullif(lower(regexp_replace(replace({{field}},chr(92),'/'), '^(\{[0-9A-Fa-f]{16}\}|\$[^/:]+:)?/*', '')), '')""";
 
-    internal static readonly string Query = $$"""
-        WITH sessions AS (
+    internal static readonly string Query = WithSessions("""
             SELECT server_id,mission_id,min(started_at) started_at FROM gc.mission_batches GROUP BY server_id,mission_id
             UNION ALL
             SELECT t.server_id,t.mission_id,min((t.header::jsonb->>'startedAt')::bigint)
             FROM gc.telemetry_batches t WHERE t.mission_id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM gc.mission_batches b WHERE b.server_id=t.server_id AND b.mission_id=t.mission_id)
             GROUP BY t.server_id,t.mission_id
+            """);
+
+    // Keep resource matching and ambiguity handling identical for date-scoped reports.
+    internal static string WithSessions(string source) => $$"""
+        WITH sessions AS (
+            {{source}}
         ), headers AS (
             SELECT s.*,CASE WHEN e.fields IS NULL THEN b.header::jsonb ELSE coalesce(b.header::jsonb,'{}'::jsonb) || e.fields END metadata, coalesce(nullif(b.world,''),t.header::jsonb->>'world') world_resource,
                 coalesce(nullif(b.header::jsonb->>'scenarioResource',''),b.header::jsonb->>'scenarioPath') scenario

@@ -125,7 +125,7 @@ internal sealed partial class MediaStore
                 ORDER BY announce_at LIMIT 1
             )
             UPDATE gc.media_posts p SET announce_at=now()+interval '1 minute' FROM due d
-            WHERE p.id=d.id AND p.announce_at<=now() AND p.removed_at IS NULL
+            WHERE p.id=d.id AND p.announce_at<=now() AND p.removed_at IS NULL AND p.hidden_at IS NULL
             RETURNING p.id,d.discord_id,d.creator,p.title,p.kind,p.provider,p.remote_id,d.channel
             """);
         q.Parameters.AddWithValue(Guild);
@@ -140,11 +140,11 @@ internal sealed partial class MediaStore
         await using var q=db.CreateCommand("""
             WITH sent AS (
                 UPDATE gc.media_posts SET alert_id=nullif($2,''),announce_at=NULL WHERE id=$1
-                RETURNING removed_at,ended_at,alert_id
+                RETURNING removed_at,ended_at,hidden_at,alert_id
             )
             INSERT INTO gc.media_deletions(channel_id,message_id)
             SELECT s.alerts_id,p.alert_id FROM sent p JOIN gc.media_spaces s ON s.guild_id=$3
-            WHERE p.alert_id IS NOT NULL AND (p.removed_at IS NOT NULL OR p.ended_at IS NOT NULL)
+            WHERE p.alert_id IS NOT NULL AND (p.removed_at IS NOT NULL OR p.ended_at IS NOT NULL OR p.hidden_at IS NOT NULL)
             ON CONFLICT DO NOTHING
             """);
         q.Parameters.AddWithValue(id);

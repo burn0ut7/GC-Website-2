@@ -171,7 +171,7 @@ internal static class MediaRoutes
     static async Task<IResult> Tag(Guid id,Guid? mission,MediaActor actor,MediaStore store,CancellationToken ct)
     {
         if (!actor.Publish && !actor.Moderate) return Results.Forbid();
-        if (await store.Tag(id,null,mission,actor.Discord,actor.Moderate,ct)==0) return Results.NotFound();
+        if (await store.Tag(id,null,mission,actor.Discord,actor.Moderate,ct,actor.User)==0) return Results.NotFound();
         return Results.NoContent();
     }
 }

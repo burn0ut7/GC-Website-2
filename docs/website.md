@@ -154,8 +154,8 @@ has been performed. Retention and maintenance jobs come in later small changes.
 See [Discord identity, old-site review and local setup](discord-identity.md).
 `/account.html` shows your linked Discord identity; `/admin` and `/api/admin/*`
 require the Developer or Admin role in the community Discord server.
-Membership is checked server-side on every request, not cached in the session.
-Open **Administration → Database → Browse tables** to search a table, sort its columns, and inspect 20 rows at a time. Open a record to filter by a field value or follow related records, such as a mission’s plays and a play’s players. Browser Back restores the previous table and filters.
+The server authorizes each protected request. See the [administration guide](administration.md) for reports, performance logs and moderation.
+Open **Administration → Tools → Database** to search a table, sort its columns, and inspect 20 rows at a time. Open a record to filter by a field value or follow related records, such as a mission’s plays and a play’s players. Browser Back restores the previous table and filters.
 
 Environment settings required to enable it:
 
@@ -170,9 +170,9 @@ Discord. Visit `/auth/discord` to begin. Successful login returns to the landing
 account page. `/api/me` reads the current GC identity. `/api/auth/csrf` returns the token
 for cookie-authenticated writes; send it as `X-CSRF-TOKEN` to `POST /auth/logout`.
 
-Sessions expire after eight hours without sliding renewal. Logout removes the
-browser cookie; central session revocation and account administration are future
-work. See [account settings](account-settings.md) and [Patreon integration](patreon.md) for current account features.
+Sessions expire after 30 days without sliding renewal. Logout removes the browser cookie.
+An administrator can end a member's website sessions from Accounts.
+See [account settings](account-settings.md) and [Patreon integration](patreon.md) for current account features.
 
 Secure cookies require HTTPS. Explicitly configure trusted proxy forwarding at
 deployment, never trust arbitrary forwarded headers. Key files must be restricted

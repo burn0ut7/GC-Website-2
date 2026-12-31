@@ -49,6 +49,7 @@ builder.Configuration.Sources.Clear();
 builder.Configuration.AddInMemoryCollection();
 var config=builder.Configuration;
 config["Discord:GuildId"]="1";
+config["Discord:AdminRoleId"]="93";
 config["Discord:ClientId"]="3";
 config["Discord:ClientSecret"]="mock";
 config["Discord:BotToken"]="fixture";
@@ -79,6 +80,9 @@ app.UseAuthorization();
 MediaRoutes.Map(app);
 Identity.Map(app);
 PlayerProfileRoutes.Map(app,app.MapGroup("/api/admin/game").RequireAuthorization(SiteNavigation.AdminPolicy));
+AdminWorkspace.Map(app);
+DataExplorer.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
+AccountModeration.Map(app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
 await app.StartAsync();
 HttpClient Client()=>new(new HttpClientHandler{AllowAutoRedirect=false,
     ServerCertificateCustomValidationCallback=(_,current,_,_)=>current?.Equals(cert)==true}){BaseAddress=new Uri(app.Urls.Single())};
@@ -110,6 +114,13 @@ async Task<string> Consent(HttpClient client,string subject,HttpResponseMessage 
     var uri=QueryHelpers.AddQueryString("/auth/discord/callback","state",parameters["state"].ToString())+"&code=fixture";
     using var callback=await client.GetAsync(uri);
     Check(callback.StatusCode==HttpStatusCode.Redirect,"Callback failed "+await callback.Content.ReadAsStringAsync());
+    if(!media && subject is "88" or "12")
+    {
+        var set=callback.Headers.GetValues("Set-Cookie").ToList();
+        var scope=set.Single(h=>h.StartsWith("__Host-GC.Menu=")).Split(';')[0].Split('=')[1];
+        Check(scope.Length==32 && set.Any(h=>h.StartsWith("__Host-GC.FirstMenu="+scope+";") &&
+            h.Contains("max-age=30",StringComparison.OrdinalIgnoreCase))==(subject=="88"),"Sign-in navigation hint scope");
+    }
     return callback.Headers.Location!.ToString();
 }
 async Task<HttpClient> SignIn(string subject)
@@ -369,4 +380,10 @@ await bot.Receive(historic,active,default);
 await bot.Receive(historic with {Message="812"},space,default);
 Check((await Page()).Items.Count==3,"An old or unpinned upload was imported");
 Console.WriteLine("PASS staff editing, game-profile permissions, preserved Discord access, channel handover, no backfill");
+using var siteAdmin=await SignIn("88");
+await AdministrationChecks.Run(visitor,member,siteAdmin,admin,db,fixture,access);
+var smoke=await AdministrationDiagnostics.Check(db,config,default);
+Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
+    !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic");
+Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");
 await app.StopAsync();

@@ -65,6 +65,23 @@ async Task Check(GamePresence expected,Guid? active=null)
 }
 await Sql("CREATE SCHEMA gc");
 await Database.Migrate(db);
+var performanceStart=new DateTime(2026,2,1,23,59,56,DateTimeKind.Utc);
+var frames=new EnginePerformance(performanceStart);
+frames.Observe("23:59:56.100 ENGINE       : CLI Params: -password private -port 2001");
+frames.Observe("23:59:57.101 SCRIPT    (W): warning with private fields");
+frames.Observe("23:59:59.102 SCRIPT    (E): private error");
+frames.Observe("23:59:59.110 SCRIPT       : text FPS: 1.2, frame time (avg: 1 ms, min: 1 ms, max: 1 ms)");
+frames.Observe("00:00:01.125 DEFAULT      : FPS: 53.2, frame time (avg: 18.8 ms, min: 8.1 ms, max: 601.1 ms), Mem: 2223404 kB, Player: 32, AI: 85, Veh: 4 (61), unrelated private fields");
+frames.Observe("00:00:06.125 DEFAULT      : FPS: 61, frame time (avg: 16.3 ms, min: 9 ms, max: 29.6 ms)");
+if(frames.Pending.Count!=2 || frames.Pending.First() is not {max:601.1,players:32,ai:85,vehicles:4,warnings:1,errors:1}
+    || frames.Pending.First().at!=performanceStart.AddSeconds(5.125) || frames.Pending.Last() is not {players:null,warnings:0,errors:0}
+    || System.Text.Json.JsonSerializer.Serialize(frames.Pending).Contains("private"))throw new Exception("Engine sample projection");
+var metricsServer=Guid.NewGuid();
+await frames.Flush(db,metricsServer,default);
+frames.Observe("00:00:06.125 DEFAULT      : FPS: 61, frame time (avg: 16.3 ms, min: 9 ms, max: 29.6 ms)");
+await frames.Flush(db,metricsServer,default);
+await using(var verify=db.CreateCommand("SELECT count(*)=2 AND sum(warnings)=1 AND max(players)=32 FROM gc.server_performance"))
+    if(await verify.ExecuteScalarAsync() is not true)throw new Exception("Stats replay must be idempotent");
 await Check(GamePresence.Unknown);
 await Sql("INSERT INTO gc.game_host_status(checked_at) VALUES(now())");
 await Check(new(UserStatus.DoNotDisturb,"Server offline"));

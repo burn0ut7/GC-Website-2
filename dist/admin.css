@@ -1,0 +1,236 @@
+/* Administration uses the shared site frame, colors and type. */
+.admin {--danger:#ffb59e;--success:#afcf9c;--divider:#373f32;--soft:#20271e;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+.admin [hidden],.admin #notice:empty,.admin .pager:empty,.admin .error:empty,.admin .consequence:empty {display:none!important}
+.admin .icon {width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.admin a {color:var(--accent)}
+.admin a:is(:hover,:focus-visible) {color:#f6da94}
+.admin a.strong {font-weight:600;color:var(--ink)}
+.admin a.strong:hover,.admin a.subtle:hover {color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.admin a.subtle {color:var(--muted);white-space:nowrap}
+.admin :is(.muted,small) {color:var(--muted);font-size:14px}
+.admin .hot {color:var(--danger)!important}
+.admin .admin-title,.admin .section-title,.admin .actions,.admin .breadcrumb,.admin .pager,.admin .toolbar,
+.admin .admin-range,.admin .live-row,.admin .live-label,.admin .live-stats,.admin .text-link,.admin .chart-key,
+.admin button,.admin .admin-button,.admin .tool-list a,#adminNav a {display:flex;gap:9px;align-items:center}
+.admin .admin-title,.admin .section-title,.admin .pager,.admin .breadcrumb {justify-content:space-between;gap:14px;flex-wrap:wrap}
+.admin .admin-title {margin-bottom:28px}
+.admin .admin-title h1,.admin .section-title h2,.admin .section-title h3,.admin .facts {margin:0}
+.admin .section-title h2,.admin .section-title h3 {font-size:23px;letter-spacing:-.025em;font-weight:550;overflow-wrap:anywhere}
+.admin .section-title h3 {font-size:18px}
+.admin .actions,.admin .toolbar,.admin .live-row,.admin .live-stats,.admin .chart-key {flex-wrap:wrap}
+.admin .actions {gap:12px}
+.admin .text-link {display:inline-flex;font-weight:550;font-size:14px;gap:7px;white-space:nowrap}
+.admin .text-link .icon {width:16px;height:16px}
+.admin :is(button,select,input,textarea,.admin-button) {min-width:0;max-width:100%;font:inherit;color:var(--ink);background:var(--soft);border:1px solid #535945;border-radius:5px;min-height:40px;padding:8px 12px}
+.admin :is(button,.admin-button) {justify-content:center;gap:7px;line-height:1.3;font-weight:550;white-space:nowrap}
+.admin select:not(:disabled) {cursor:pointer}
+.admin :is(button:not(:disabled),.admin-button):hover {border-color:var(--accent);color:var(--accent);background:#2a3024}
+.admin :is(button,.admin-button).accent {background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.admin :is(button,.admin-button).accent:hover {background:#edd08b;color:#171b15}
+.admin button.danger {color:var(--danger);border-color:#a26c5c}
+.admin button.danger:enabled:hover {background:var(--danger);color:#251612}
+.admin :disabled {opacity:.5}
+.admin button.compact,.admin #refresh {width:40px;padding:0}
+.admin button.small {min-height:34px;padding:6px 11px;font-size:14px}
+.admin .admin-range {color:var(--muted);font-size:14px}
+.admin .admin-range select {font-size:15px}
+.admin #adminView,.admin .mobile-sort {display:none}
+.admin .admin-layout {display:grid;grid-template-columns:188px minmax(0,1fr);gap:clamp(20px,2.4vw,40px);align-items:start}
+#adminNav {display:grid;gap:4px;position:sticky;top:16px}
+#adminNav a {position:relative;color:#c0c5b7;min-height:45px;padding:10px 13px;gap:13px;border-radius:5px;font-weight:550}
+#adminNav a:hover {color:var(--ink);background:var(--panel)}
+#adminNav a[aria-current] {background:#363c2a;color:#efd08a;box-shadow:inset 3px 0 #d4b874}
+#adminNav a:is([data-view=accounts],[data-view=tools]) {margin-top:24px}
+#adminNav a:is([data-view=accounts],[data-view=tools])::before {position:absolute;content:'';top:-14px;left:8px;right:8px;height:1px;background:var(--line)}
+.admin .admin-work,.admin #workspace,.admin .surface,.admin .results,.admin .grid-wrap,.admin .overview-split>* {min-width:0}
+.admin #workspace {display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.admin .surface,.admin .metrics,.admin .tool-list {background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.admin .surface {padding:18px 20px}
+.admin .surface>.section-title,.admin .toolbar {margin-bottom:16px}
+.admin .surface>.section-title h2 {font-size:19px}
+.admin .empty,.admin td.empty {text-align:center;padding:38px 14px;color:var(--muted);margin:0}
+.admin #notice,.admin .feedback {color:var(--accent);margin:0 0 14px}
+.admin .feedback {margin:0;font-size:14px;color:var(--danger)}
+.admin .skeleton {height:130px;background:var(--panel);border:1px solid var(--line);border-radius:7px}
+.admin .live-row {gap:12px 24px;min-height:40px}
+.admin .live-row .text-link {margin-left:auto}
+.admin .live-label {gap:12px}
+.admin .live-label i {height:9px;width:9px;border-radius:50%;background:#84877b;flex:none}
+.admin .live-label i.on {background:#acd38a;box-shadow:0 0 0 4px #acd38a17}
+.admin .live-label strong {font-size:18px;font-weight:550;overflow-wrap:anywhere}
+.admin .live-stats {color:#bfc6b3;gap:16px;font-size:14px}
+.admin .tag {display:inline-flex;align-items:center;font-size:13px;line-height:1.4;color:#c3cbb9;background:#343d30;border-radius:4px;padding:3px 8px;white-space:nowrap}
+.admin .tag::first-letter {text-transform:uppercase}
+.admin .tag.ok {color:#c0e0ab;background:#35462e}
+.admin .tag.bad {color:var(--danger);background:#48352b}
+.admin .metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
+.admin .metrics>* {display:grid;gap:6px;padding:17px clamp(12px,1.8vw,26px);color:var(--ink)}
+.admin .metrics>*+* {border-left:1px solid var(--line)}
+.admin .metrics a:hover {background:#2c3527}
+.admin .metrics span {color:#b3bca8;font-size:14px}
+.admin .metrics strong {font-size:clamp(24px,2.2vw,34px);line-height:1.15;font-weight:550;letter-spacing:-.035em}
+.admin .overview-split {display:grid;gap:20px;grid-template-columns:minmax(0,1.65fr) minmax(305px,1fr)}
+.admin .overview-split .surface {display:flex;flex-direction:column}
+.admin .review-line {display:grid;grid-template-columns:minmax(0,1fr) auto 16px;gap:14px;align-items:center;flex:1;padding:10px 0;color:var(--ink);font-size:14px}
+.admin .review-line+.review-line {border-top:1px solid var(--line)}
+.admin .review-line .icon {color:var(--muted);width:15px}
+.admin .activity-bars {display:flex;flex:1;min-height:155px;gap:clamp(4px,.85vw,14px);padding:23px 3% 0;align-items:end;border-bottom:1px solid #525c47;background:repeating-linear-gradient(to top,transparent 0,transparent 32.4%,#353d2f 32.4%,#353d2f 33%)}
+.admin .bucket {position:relative;display:flex;flex:1;height:100%;align-items:center;justify-content:end;flex-direction:column}
+.admin .bar {display:block;position:relative;width:100%;max-width:58px;background:#aebf87;border-radius:3px 3px 0 0;flex:none}
+.admin .bucket:hover .bar {background:#e5d69b}
+.admin .bar .flag {position:absolute;inset:auto 0 0;background:#d69774}
+.admin .bar-count {font-size:13px;color:var(--ink);padding:0 0 4px}
+.admin .scale,.admin .chart-ticks {display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px;padding-top:10px}
+.admin .toolbar {gap:10px}
+.admin .toolbar>.muted {margin-left:auto}
+.admin .search-input {position:relative;flex:1;min-width:min(225px,100%);max-width:32rem}
+.admin .search-input input {width:100%;padding-left:38px}
+.admin .search-input .icon {position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.admin input::placeholder,.admin textarea::placeholder {color:#a9ae9b;opacity:1}
+.admin .grid-scroll {overflow:auto;max-width:100%}
+.admin table {width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+.admin :is(td,th) {padding:13px 12px;vertical-align:middle;border-bottom:1px solid var(--line)}
+.admin th {color:#b3bca8;font-weight:500;white-space:nowrap;font-size:13px;padding-block:8px}
+.admin td {overflow-wrap:anywhere;min-width:68px;max-width:36rem}
+.admin td .actions {flex-wrap:nowrap}
+.admin :is(th,td):first-child {padding-left:0}
+.admin :is(th,td):last-child {padding-right:0}
+.admin tbody tr:last-child td {border-bottom:0}
+.admin tbody tr:hover {background:#ffffff04}
+.admin .numeric,.admin .end {text-align:right;white-space:nowrap}
+.admin .numeric {min-width:52px}
+.admin .end button {margin-left:auto}
+.admin .stack {display:grid;gap:3px;min-width:150px;max-width:38rem;overflow-wrap:anywhere}
+.admin .stack small {font-size:13px}
+.admin .stack a {font-size:15px}
+.admin button.order,.admin button.inline {display:inline-flex;padding:4px 0;min-height:0;background:none;border:0;font:inherit;color:inherit;gap:5px}
+.admin button.inline,.admin [aria-sort] button {color:var(--accent)}
+.admin button.order::after {font-size:11px;content:'↕';opacity:.6}
+.admin [aria-sort=ascending] button.order::after {content:'↑';opacity:1}
+.admin [aria-sort=descending] button.order::after {content:'↓';opacity:1}
+.admin .pager {margin-top:14px}
+.admin .pager .actions {margin-left:auto}
+.admin .tool-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden;gap:1px;background:var(--line)}
+.admin .tool-list a {color:var(--ink);font-weight:550;gap:16px;background:var(--panel);padding:20px}
+.admin .tool-list a:hover {background:#313a29}
+.admin .tool-list .icon {color:var(--accent)}
+.admin .tool-list .icon:last-child {margin-left:auto}
+.admin .facts {display:grid;grid-template-columns:minmax(100px,max-content) 1fr;gap:10px 16px}
+.admin .facts dt {color:var(--muted)}
+.admin .facts dd {min-width:0;margin:0;overflow-wrap:anywhere}
+.admin #review {max-height:90dvh;overscroll-behavior:contain;width:min(520px,94vw);border:1px solid #62694e;border-radius:9px;color:var(--ink);background:var(--panel);padding:0}
+.admin #review::backdrop {background:#090e09ab}
+.admin .review-form,.admin .field-label {display:grid;grid-template-columns:minmax(0,1fr);gap:15px;padding:22px}
+.admin .review-form .section-title {display:grid;grid-template-columns:minmax(0,1fr) auto}
+.admin .field-label {gap:6px;color:#c1c7b6;padding:0}
+.admin .review-form textarea {min-height:96px;resize:vertical}
+.admin .review-fields:empty {display:none}
+.admin .review-form p {margin:0;line-height:1.5}
+.admin .review-form footer {justify-content:flex-end;border-top:1px solid var(--line);padding:16px 0 0;margin:0;width:100%;font-size:15px}
+.admin .review-form .error {color:var(--danger)}
+.admin .review-photo {width:100%;height:auto;max-height:220px;object-fit:contain;background:var(--bg);border-radius:4px}
+.admin .timeline .section-title {margin:0}
+.admin .chart-value {font-size:14px;color:var(--ink)}
+.admin .plot {position:relative;margin:44px 12px 36px 42px;height:185px}
+.admin .plot>svg,.admin .chart-control {position:absolute;inset:0;width:100%;height:100%}
+.admin .plot path,.admin .plot line {vector-effect:non-scaling-stroke;fill:none}
+.admin .plot .chart-line {stroke:#d6c081;stroke-width:1.8;stroke-linejoin:round}
+.admin .plot .chart-fill {fill:#d6c08115}
+.admin .plot .chart-hot {stroke:#ffA181;stroke-width:7;stroke-linecap:round}
+.admin .plot .chart-grid {stroke:#414937}
+.admin .plot .phase-line {stroke:#606a52;stroke-dasharray:3 6}
+.admin .plot .threshold {stroke:#b57d61;stroke-dasharray:5 4}
+.admin .phase-labels,.admin .chart-ticks {position:absolute;left:0;right:0;top:100%}
+.admin .phase-labels {top:-22px}
+.admin .phase-labels span,.admin .chart-axis span,.admin .cursor,.admin .hover-text {position:absolute}
+.admin .phase-labels span,.admin .chart-axis span {color:var(--muted);font-size:12px}
+.admin .chart-axis span {right:calc(100% + 9px);transform:translateY(-50%)}
+.admin .chart-control {margin:0;cursor:crosshair;opacity:0;padding:0;border:0}
+.admin .plot:has(input:focus-visible) {outline:2px solid var(--accent);outline-offset:6px}
+.admin .cursor {top:0;bottom:0;border-left:1px solid var(--ink);pointer-events:none}
+.admin .hover-text {top:0;background:#151914;color:var(--ink);padding:7px 10px;white-space:nowrap;font-size:13px;pointer-events:none;border-radius:4px}
+.admin .chart-key {gap:12px;font-size:13px}
+.admin .chart-key .muted {font-size:13px}
+.admin .offset {display:inline-flex;gap:6px;align-items:center}
+.admin .offset input {width:95px}
+.admin .clock {font-weight:600;font-size:17px}
+.admin :is(.log-results,.sample-pane):not(:empty) {margin-top:15px}
+.admin .roster summary,.admin .event-detail summary {color:var(--accent);cursor:pointer}
+.admin .event-detail[open] {min-width:220px}
+.admin .event-detail .facts {margin-top:8px;grid-template-columns:max-content 1fr}
+@media(max-width:1150px){
+  .admin .admin-layout {grid-template-columns:minmax(0,1fr);gap:19px}
+  #adminNav {position:static;display:flex;overflow:auto;gap:3px;padding:0 0 6px}
+  #adminNav a {white-space:nowrap;gap:7px;min-height:41px;padding:8px 12px}
+  #adminNav a[aria-current] {box-shadow:inset 0 -2px var(--accent)}
+  #adminNav a:is([data-view=accounts],[data-view=tools]) {margin-top:0}
+  #adminNav a::before {display:none}
+  .admin .admin-title {margin-bottom:18px}
+}
+@media(max-width:980px){
+  #adminNav {display:none}
+  .admin #adminView {display:block;min-width:125px}
+  .admin .admin-layout {gap:0}
+  .admin .admin-title>.actions {max-width:100%}
+}
+@media(max-width:860px){
+  .admin .mobile-sort {display:block;min-height:34px;padding:5px 10px;font-size:14px;margin:12px 0 0 auto}
+  .admin .grid-scroll {overflow:visible}
+  .admin :is(table,tbody) {display:block}
+  .admin thead {display:none}
+  .admin tbody tr {display:grid;gap:10px 14px;grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr));align-items:start;border-bottom:1px solid var(--line);padding:16px 0}
+  .admin tbody tr:last-child {border:0;padding-bottom:0}
+  .admin tbody td {display:block;border:0;max-width:none;min-width:0;padding:0;text-align:left;white-space:normal}
+  .admin td[data-label]::before {content:attr(data-label);display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
+  .admin td:has(.stack),.admin td:has(.actions),.admin td:has(details[open]),.admin td.empty,.admin td[data-label="Details"],.admin td[data-label="Target"] {grid-column:1/-1}
+  .admin td .actions {flex-wrap:wrap}
+  .admin td.end {align-self:end}
+  .admin td.end button {margin-left:0;min-height:40px}
+  .admin td .stack {min-width:0}
+  .admin td .inline {min-height:28px}
+  .admin .sample-pane tbody tr {grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .admin .sample-pane td:first-child {grid-column:span 2}
+}
+@media(max-width:790px){
+  .admin .overview-split,.admin .tool-list {grid-template-columns:minmax(0,1fr)}
+  .admin .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .admin .metrics>*:nth-child(n+3) {border-top:1px solid var(--line)}
+  .admin .metrics>*:nth-child(3) {border-left:0}
+  .admin .live-row {gap:10px 16px}
+  .admin .surface {padding:15px}
+  .admin .actions {gap:9px}
+  .admin .scale span:nth-child(2) {display:none}
+  .admin .chart-ticks :is(:nth-child(2),:nth-child(4)) {display:none}
+  .admin .phase-labels {display:none}
+  .admin .plot {height:150px;margin-top:22px}
+  .admin .admin-range {font-size:0;gap:0}
+}
+@media(max-width:530px){
+  .admin .admin-title {gap:10px}
+  .admin .admin-title h1 {font-size:29px}
+  .admin .admin-title>.actions {width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px}
+  .admin .admin-title #refresh {grid-column:3}
+  .admin #adminView {min-width:0;width:100%}
+  .admin .admin-title select {padding-inline:8px;font-size:14px}
+  .admin #workspace {gap:14px}
+  .admin .search-input {flex-basis:100%}
+  .admin .live-label {width:100%}
+  .admin .live-stats {gap:8px 12px}
+  .admin .live-row .text-link {margin-left:0}
+  .admin .bar-count {font-size:11px}
+  .admin .metrics>* {padding:14px}
+  .admin .grid-scroll {margin:0 -6px;padding:0 6px}
+  #adminNav a {padding:8px 10px}
+  .admin .section-title h2 {font-size:20px}
+  .admin .review-form {padding:16px}
+  .admin .review-form button {white-space:normal}
+  .admin .review-form footer .accent,.admin .review-form footer .danger {flex:1}
+  .admin .offset input {width:94px}
+}
+@media(max-width:360px){
+  .admin .admin-title>.actions {grid-template-columns:minmax(0,1fr) auto}
+  .admin .admin-title #refresh {grid-column:2;grid-row:1}
+  .admin .admin-range {grid-row:2}
+  .admin .admin-range select {width:100%}
+  .admin tbody tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

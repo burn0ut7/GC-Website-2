@@ -1,49 +1,267 @@
-const status=document.querySelector('#status');
-let selected=null, cursor=0, activeRange=null;
-async function get(path){
- const response=await fetch(path,{cache:'no-store'});
- if(response.status===401)throw new Error('Your session has ended. Sign in from Your account.');
- if(response.status===403)throw new Error('Your account does not have access to this inspector.');
- if(!response.ok)throw new Error(`Data is unavailable (${response.status}).`);
- return response.json();
+import {$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
+  metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
+
+const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
+const tabs=[...$('adminNav').querySelectorAll('a')];
+let active,lastSummary;
+for(const a of tabs){
+  $('adminView').add(new Option(a.textContent,a.dataset.view));
+  a.prepend(icon(a.dataset.view));
 }
-function cell(row,value){const td=document.createElement('td');td.textContent=value??'—';row.append(td);return td;}
-async function refresh(){
- try{
-  const data=await get('/api/admin/data');
-  document.querySelector('#scope').textContent=data.scope;
-  const streams=document.querySelector('#streams');streams.replaceChildren();
-  for(const item of data.streams){const row=document.createElement('tr');cell(row,item.stream);cell(row,item.status);cell(row,item.batches);cell(row,new Date(item.lastReceived).toLocaleString());streams.append(row);}
-  const batches=document.querySelector('#batches');batches.replaceChildren();
-  for(const item of data.recent){
-   const row=document.createElement('tr');cell(row,new Date(item.receivedAt).toLocaleString());cell(row,`${item.stream} / ${item.recordingId}`);cell(row,item.revision);cell(row,item.error?`${item.status}: ${item.error}`:item.status);
-   const action=cell(row,'');if(item.stream==='telemetry'){const button=document.createElement('button');button.textContent='Open';button.addEventListener('click',()=>openRecording(item));action.append(button);}else action.textContent=item.status==='projected'?'Mission API available':'Awaiting processing';batches.append(row);
+$('adminView').onchange=()=>navigate(admin($('adminView').value));
+refresh.append(icon('refresh'));
+
+function pageName(view){
+  return ({session:'sessions',server:'overview',issues:'tools'})[view]||view;
+}
+function sessionName(s){
+  return stack(link(s.name,runUrl(s),'strong'),s.map);
+}
+const ms=n=>n==null?dash:num(n,1)+' ms';
+const sessionColumns=[
+  {key:'start',label:'Started',cell:s=>link(time(s.start),runUrl(s),'subtle'),export:s=>new Date(s.start*1000).toISOString()},
+  {key:'name',label:'Session',asc:true,cell:sessionName},
+  {key:'status',label:'Status',cell:s=>note(s.status,['crashed','incomplete','interrupted'].includes(s.status)?'bad':s.status==='running'?'ok':'')},
+  {key:'players',label:'Players',cls:'numeric',cell:s=>num(s.players)},
+  {key:'fps',label:'Mean FPS',cls:'numeric',cell:s=>num(s.fps,1)},
+  {key:'min',label:'Min FPS',cls:'numeric',cell:s=>el('span',s.min!=null&&s.min<15?'hot':'',num(s.min,1))},
+  {key:'frame',label:'Max frame',exportLabel:'Max frame (ms)',cls:'numeric',cell:s=>el('span',s.frame>=100?'hot':'',ms(s.frame))},
+  {label:'',cls:'end',cell:s=>link('Inspect',runUrl(s),'text-link','sessions')}
+];
+function overview(data){
+  const runs=data.sessions,host=data.host;
+  const online=host?.started && Date.now()-Date.parse(host.at)<90000;
+  const live=el('div','live-row');
+  const status=online?host.mission||'Server online':host && Date.now()-Date.parse(host.at)<90000?'Server offline':'Server status unavailable';
+  const summary=el('div','live-label',el('i',online?'on':''),el('strong','',status));
+  if(online&&host.phase)summary.append(note(host.phase.toLowerCase(),'ok'));
+  live.append(summary);
+  if(online){
+    const sample=host.sample && Date.now()-Date.parse(host.sample)<90000;
+    const liveStats=el('div','live-stats');
+    const labels=[host.players==null?null:host.players+(host.limit?'/'+host.limit:'')+' players',
+      sample?num(host.fps,1)+' FPS':null,sample&&host.maxMs!=null?ms(host.maxMs)+' max':null,sample&&host.ai!=null?host.ai+' AI':null];
+    for(const text of labels.filter(Boolean))liveStats.append(el('span','',text));
+    live.append(liveStats);
   }
-  status.textContent=data.recent.length?'Updated. No data is changed by this page.':'No batches have been received by this website database yet.';
- }catch(error){status.textContent=error.message;document.querySelector('#streams').replaceChildren();document.querySelector('#batches').replaceChildren();document.querySelector('#recording').hidden=true;}
+  if(host?.server)live.append(link('Server log',admin('server',{server:host.server}),'text-link','activity'));
+  else if(host?.at)live.append(muted(time(host.at)));
+  const flagged=runs.filter(issue);
+  const played=runs.filter(s=>s.seconds!=null);
+  const hoursPlayed=played.length?num(played.reduce((sum,s)=>sum+s.seconds,0)/3600,1):dash;
+  const strip=metrics([
+    ['Sessions',num(runs.length),admin('sessions')],['Players',num(data.uniquePlayers),admin('players')],
+    ['Player hours',hoursPlayed,admin('players')],['Review',num(flagged.length),admin('sessions',{filter:'review'}),flagged.length>0]
+  ]);
+  const group=el('div','overview-split');
+  const activity=surface(title('Session activity',link('All sessions',admin('sessions'),'text-link','next')));
+  const n=Number(days.value),slices=n===1?12:n>30?15:n;
+  const span=(data.until-data.from)/slices;
+  const periods=Array.from({length:slices},(_,i)=>({start:data.from+i*span,end:data.from+(i+1)*span,total:0,review:0}));
+  for(const s of runs){
+    const bucket=periods[Math.min(slices-1,Math.max(0,Math.floor((s.start-data.from)/span)))];
+    bucket.total++;if(issue(s))bucket.review++;
+  }
+  if(runs.length){
+    const bars=el('div','activity-bars');
+    const max=Math.max(...periods.map(b=>b.total),1);
+    for(const b of periods){
+      const name=time(b.start,n===1)+' – '+time(b.end,n===1)+' · '+b.total+' sessions · '+b.review+' for review';
+      const bar=link('',admin('sessions',{from:b.start,until:b.end}),'bucket');
+      bar.setAttribute('aria-label',name);bar.title=name;
+      const level=el('i','bar');level.style.height=100*b.total/max+'%';
+      const red=el('i','flag');red.style.height=(b.total?100*b.review/b.total:0)+'%';level.append(red);
+      bar.append(el('span','bar-count',b.total||''),level);bars.append(bar);
+    }
+    activity.append(bars,el('div','scale',el('span','',time(data.from,n===1)),
+      el('span','',n===1?'2-hour intervals':n===90?'6-day intervals':'24-hour intervals'),el('span','',time(data.until,n===1))));
+  }else activity.append(empty('No sessions in this period.'));
+  const review=surface(title('Review'));
+  const signals=[
+    ['Sessions with frames ≥ 100 ms','frame',runs.filter(s=>s.frame>=100).length],
+    ['Sessions below 15 FPS','low',runs.filter(s=>s.low>0).length],
+    ['Interrupted or incomplete','stopped',runs.filter(s=>['interrupted','crashed','incomplete'].includes(s.status)).length]
+  ];
+  for(const [label,filter,count] of signals){
+    const row=link(label,admin('sessions',{filter}),'review-line');
+    row.append(el('strong',count?'hot':'',num(count)),icon('next'));review.append(row);
+  }
+  const issues=link('Rejected or failed batches',admin('issues'),'review-line');
+  issues.append(el('strong',data.intake.issues?'hot':'',num(data.intake.issues)),icon('next'));review.append(issues);
+  group.append(activity,review);
+  const recent=surface(title('Recent sessions',link('View all',admin('sessions'),'text-link','next')),
+    table('Recent sessions',sessionColumns,runs.slice(0,6),{sort:'start',noRows:'No sessions in this period.'}));
+  work.replaceChildren(live,strip,group,recent);
 }
-async function openRecording(item){
- try{
-  const route=`/api/admin/recordings/${item.serverId}/${item.recordingId}`;
-  const summary=await get(route);selected=route;cursor=0;activeRange=null;
-  document.querySelector('#summary').textContent=JSON.stringify(summary,null,2);
-  document.querySelector('#from').value=summary.fromMs??0;
-  document.querySelector('#until').value=Math.min(summary.untilMs??1000,(summary.fromMs??0)+1000);
-  document.querySelector('#records').textContent='Choose a window to inspect its records.';
-  document.querySelector('#next').hidden=true;document.querySelector('#recording').hidden=false;
-  document.querySelector('#recording').scrollIntoView({block:'start'});
- }catch(error){status.textContent=error.message;}
+
+function list(view,rows,p,controls,columns,options){
+  const {wrap,input}=search(options.placeholder,p.get('q')||'');
+  const filter=select('Filter '+view,options.filters,p.get('filter'));
+  const count=muted(''),output=el('div','results');
+  const header=title(options.heading,controls);
+  const toolbar=el('div','toolbar',wrap,filter,options.category,count);
+  const section=surface(toolbar,output);
+  const download=button('CSV',()=>{
+    const keys=columns.filter(c=>c.key);
+    const quote=v=>{
+      const text=String(v??'').replaceAll('"','""');
+      return '"'+(typeof v==='string' && /^[\s\u0000-\u001f]*[=+@-]/.test(v)?"'":"")+text+'"';
+    };
+    const rows=[keys.map(c=>c.exportLabel||c.label),...visible.map(r=>keys.map(c=>c.export?c.export(r):r[c.key]))];
+    const blob=new Blob(['\ufeff',rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(blob),a=link('',url);
+    a.download=view+'-'+days.value+'d.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  },'small','download');
+  toolbar.append(download);
+  let visible=[];
+  function render(){
+    const key=input.value.trim().toLowerCase();
+    const found=rows.filter(r=>(!key||options.label(r).toLowerCase().includes(key))&&options.match(r,filter.value));
+    visible=found;download.disabled=!visible.length;
+    count.textContent=num(found.length)+' of '+num(rows.length);
+    output.replaceChildren(table(options.heading,columns,found,{sort:options.sort,ascending:options.asc,noRows:options.none||'No results.'}));
+  }
+  input.oninput=filter.onchange=()=>{updateAddress({q:input.value.trim(),filter:filter.value});render();};
+  work.replaceChildren(header);
+  if(options.scope)work.append(options.scope);
+  work.append(section);render();
 }
-async function readRecords(){
- document.querySelector('#next').disabled=true;
- try{
-  const result=await get(`${selected}/records?fromMs=${encodeURIComponent(activeRange.from)}&untilMs=${encodeURIComponent(activeRange.until)}&afterSequence=${cursor}`);
-  document.querySelector('#records').textContent=JSON.stringify(result,null,2);
-  cursor=result.nextAfterSequence??0;document.querySelector('#next').hidden=!cursor;
- }catch(error){status.textContent=error.message;document.querySelector('#records').textContent='';document.querySelector('#next').hidden=true;}
- finally{document.querySelector('#next').disabled=false;}
+function sessions(data,p){
+  const mission=p.get('mission'),from=Number(p.get('from')),until=Number(p.get('until'));
+  let runs=data.sessions;
+  if(mission)runs=runs.filter(r=>r.mission===mission);
+  if(from&&until)runs=runs.filter(r=>r.start>=from && r.start<until);
+  const scope=mission||from?actions(muted(mission?runs[0]?.name||'Selected mission':time(from)+' – '+time(until)),link('Clear',admin('sessions'))):null;
+  list('sessions',runs,p,actions(link('Play records','/sessions','text-link','external')),sessionColumns,{
+    placeholder:'Search session, map or ID',heading:'Sessions',sort:'start',scope,
+    filters:[['','All sessions'],['review','For review'],['frame','Frames ≥ 100 ms'],['low','Below 15 FPS'],
+      ['stopped','Interrupted or incomplete'],['unmatched','No mission link'],['running','Running'],['completed','Completed'],['replay','With replay']],
+    label:r=>[r.name,r.map,r.status,r.session,r.server,r.outcome].join(' '),
+    match:(r,v)=>!v||({review:issue(r),frame:r.frame>=100,low:r.low>0,stopped:['interrupted','incomplete','crashed'].includes(r.status),
+      unmatched:!r.mission,replay:!!r.recording}[v]??r.status===v)
+  });
 }
-document.querySelector('#refresh').addEventListener('click',refresh);
-document.querySelector('#range').addEventListener('submit',event=>{event.preventDefault();cursor=0;activeRange={from:Number(document.querySelector('#from').value),until:Number(document.querySelector('#until').value)};readRecords();});
-document.querySelector('#next').addEventListener('click',readRecords);
-refresh();
+function missions(data,catalog,p,canEdit){
+  const index=new Map();
+  for(const m of catalog.missions)index.set(m.id,{...m,name:m.displayName,sessions:0,review:0,players:0,known:0,total:0,samples:0,last:null});
+  for(const s of data.sessions){
+    const m=index.get(s.mission);if(!m)continue;
+    m.sessions++;m.last=Math.max(m.last||0,s.start);
+    if(issue(s))m.review++;
+    if(s.players!=null){m.players+=s.players;m.known++;}
+    if(s.fps!=null && s.samples>0){m.total+=s.fps*s.samples;m.samples+=s.samples;}
+  }
+  const rows=[...index.values()].map(m=>({...m,fps:m.samples?m.total/m.samples:null,avg:m.known?m.players/m.known:null}));
+  const sorted=[
+    {label:'Mission',key:'name',asc:true,cell:m=>stack(link(m.name,missionUrl(m.id),'strong'),m.author)},
+    {label:'Map',key:'map',asc:true},{label:'Sessions',key:'sessions',cls:'numeric',cell:m=>m.sessions?link(num(m.sessions),admin('sessions',{mission:m.id})):0},
+    {label:'Avg players',key:'avg',cls:'numeric',cell:m=>num(m.avg,1)},
+    {label:'Mean FPS',key:'fps',cls:'numeric',cell:m=>num(m.fps,1)},
+    {label:'Review',key:'review',cls:'numeric',cell:m=>m.review?link(num(m.review),admin('sessions',{mission:m.id,filter:'review'}),'hot'):0},
+    {label:'Last session',key:'last',cell:m=>time(m.last),export:m=>m.last?new Date(m.last*1000).toISOString():null},
+    {label:'',cls:'end',cell:m=>canEdit?link('Edit',missionUrl(m.id)+'&edit=1','text-link','edit'):link('Open',missionUrl(m.id),'text-link','next')}
+  ];
+  list('missions',rows,p,$('missionTools').content.cloneNode(true),sorted,{
+    placeholder:'Search mission, author or map',heading:'Missions',sort:'sessions',
+    filters:[['','All missions'],['played','Played'],['none','No sessions'],['review','For review'],['unknown','Unknown pack size']],
+    label:m=>[m.name,m.author,m.map,m.type,m.id].join(' '),
+    match:(m,v)=>!v||({played:m.sessions>0,none:!m.sessions,review:m.review>0,unknown:m.modpackSize?.bytes==null}[v])
+  });
+}
+function players(rows,p){
+  const category=select('Player statistics',[['','Overview'],['combat','Combat'],['team','Teamwork'],['travel','Movement']],p.get('stats'));
+  category.onchange=()=>{updateAddress({stats:category.value});players(rows,new URLSearchParams(location.search));};
+  const groups={
+    '':[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills']],
+    combat:[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills'],['shots','Shots']],
+    team:[['aid','Bandages'],['led','Leadership'],['commanded','CO'],['friendly','Team kills']],
+    travel:[['walked','Walked (km)'],['driven','Driven (km)'],['flown','Flown (km)']]
+  };
+  const distance=category.value==='travel';
+  const cols=[
+    {key:'name',label:'Player',asc:true,cell:r=>stack(link(r.name||r.identity,playerUrl(r.identity),'strong'),
+      r.account?link('Account',accountUrl(r.account)):null)},
+    {key:'sessions',label:'Sessions',cls:'numeric'},
+    {key:'seconds',label:'Play time',exportLabel:'Play time (s)',cls:'numeric',cell:r=>r.seconds>=3600?hours(r.seconds):seconds(r.seconds)},
+    ...groups[category.value].map(([key,label])=>({key,label,cls:'numeric',
+      export:r=>distance&&r[key]!=null?r[key]/1000:r[key],
+      cell:r=>distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
+    ...(!category.value?[{key:'last_seen',label:'Last seen',cell:r=>time(r.last_seen),export:r=>new Date(r.last_seen*1000).toISOString()}]:[]),
+    {label:'',cls:'end',cell:r=>button('Add record',async()=>{
+        const {manage}=await import('./admin-accounts.js');
+        manage('players',r,action=>{notice.textContent=action==='note'?'Private note added.':'Warning recorded.';});
+      },'small')}
+  ];
+  list('players',rows,p,actions(link('Player directory','/players','text-link','external')),cols,{
+    placeholder:'Search player or identity',heading:'Players',sort:'seconds',category,
+    filters:[['','All players'],['linked','Linked account'],['unlinked','Unlinked'],['friendly','With team kills'],['leaders','Leaders']],
+    label:r=>[r.name,r.identity].join(' '),match:(r,v)=>!v||({linked:!!r.account,unlinked:!r.account,friendly:r.friendly>0,leaders:r.led>0}[v])
+  });
+}
+
+async function load(force=false){
+  active?.abort();
+  const controller=new AbortController(),signal=controller.signal;active=controller;
+  const params=new URLSearchParams(location.search);
+  const view=params.get('view')||'overview';
+  $('adminView').value=pageName(view);
+  days.value=['1','7','30','90'].includes(params.get('days'))?params.get('days'):'7';
+  $('period').hidden=!['overview','missions','sessions','players','issues'].includes(view);
+  for(const a of tabs){
+    a.href=admin(a.dataset.view);
+    if(a.dataset.view===pageName(view))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  }
+  work.setAttribute('aria-busy','true');notice.textContent='';refresh.disabled=true;
+  if(!force)work.replaceChildren(el('div','skeleton'));
+  document.title=($('adminNav').querySelector('[aria-current]')?.textContent||'Administration')+' — Administration · Global Conflicts';
+  try{
+    async function overviewData(){
+      if(!force && lastSummary?.days===days.value && lastSummary.at>Date.now()-15000)return lastSummary.data;
+      const data=await get(root+'overview?days='+days.value,signal);
+      if(!signal.aborted)lastSummary={days:days.value,data,at:Date.now()};
+      return data;
+    }
+    if(view==='overview'||view==='sessions'){
+      const data=await overviewData();
+      if(!signal.aborted)(view==='overview'?overview:sessions)(data,params);
+    }else if(view==='missions'){
+      const [stats,catalog,canEdit]=await Promise.all([overviewData(),get('/api/catalog/browse',signal),
+        fetch('/api/mission-editor/access',{cache:'no-store',signal}).then(r=>r.ok).catch(()=>false)]);
+      if(!signal.aborted)missions(stats,catalog,params,canEdit);
+    }else if(view==='players'){
+      const data=await get(root+'players?days='+days.value,signal);if(!signal.aborted)players(data,params);
+    }else if(['session','server'].includes(view)){
+      const {investigate}=await import('./admin-performance.mjs');
+      if(!signal.aborted)await investigate(view,params,work,signal);
+    }else if(['accounts','media','activity'].includes(view)){
+      const {review}=await import('./admin-accounts.js');
+      if(!signal.aborted)await review(view,params,work,signal,()=>load(true));
+    }else if(view==='tools'||view==='issues'){
+      const storage=await import('./admin-storage.js');
+      if(!signal.aborted)await storage[view](work,signal,params);
+    }else throw Error('View not found.');
+  }catch(e){
+    if(signal.aborted)return;
+    work.replaceChildren(surface(empty(e.message),actions(button('Try again',()=>load(true)),link('Overview',admin('overview')))));
+  }finally{
+    if(!signal.aborted){work.setAttribute('aria-busy','false');refresh.disabled=false;}
+  }
+}
+function navigate(url){
+  history.pushState(null,'',url);load();window.scrollTo({top:0,behavior:'instant'});
+}
+document.querySelector('main.admin').addEventListener('click',event=>{
+  const a=event.target.closest('a');
+  if(!a || a.origin!==location.origin || a.pathname!=='/admin' || event.defaultPrevented ||
+    event.button!==0 || event.ctrlKey||event.metaKey||event.shiftKey||event.altKey || a.target)return;
+  event.preventDefault();if($('review').open)$('review').close();navigate(a.href);
+});
+days.onchange=()=>{
+  const p=new URLSearchParams(location.search);
+  for(const key of ['view','from','until','days','offset'])p.delete(key);
+  navigate(admin(new URLSearchParams(location.search).get('view')||'overview',Object.fromEntries(p)));
+};
+refresh.onclick=()=>load(true);
+window.addEventListener('popstate',()=>{if($('review').open)$('review').close();load();});
+window.addEventListener('pageshow',e=>{if(e.persisted)load(true);});
+load();

@@ -8,6 +8,8 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
     internal const string Video="o0123456789";
     internal string Subject="11";
     internal bool CanPublish=true;
+    internal bool CanAdmin=true;
+    internal int AdminReads;
     internal bool Live=true;
     internal bool Deleted,Failed,FailDelete,Throttle,Private;
     internal int Posts,Lookups;
@@ -80,12 +82,13 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
             {
                 if(Failed)return Json(new {},HttpStatusCode.ServiceUnavailable);
                 var subject=path.Split('/').Last();
-                var roles=subject switch {"11" when CanPublish=>new[]{"22"},"99"=>["97"],"77"=>["96"],"14"=>["22"],_=>[]};
+                if(subject=="88")AdminReads++;
+                var roles=subject switch {"11" when CanPublish=>new[]{"22"},"99"=>["97"],"77"=>["96"],"14"=>["22"],"88" when CanAdmin=>["93"],_=>[]};
                 return Json(new {user=new {id=subject,username="Test"+subject},roles});
             }
             if (path=="/api/v10/guilds/1/roles")return Json(new[]{
                 new {id="22",name="Media",color=0,position=1},new {id="97",name="PR",color=0,position=3},
-                new {id="96",name="Staff",color=0,position=2}
+                new {id="96",name="Staff",color=0,position=2},new {id="93",name="Admin",color=0,position=4}
             });
             if (path=="/api/v10/channels/33")
             {

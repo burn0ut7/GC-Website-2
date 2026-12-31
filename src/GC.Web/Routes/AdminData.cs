@@ -7,9 +7,8 @@ public static class AdminData
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/admin", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "admin.html"), "text/html"))
-            .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
         var routes = app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("intake");
+        AdminWorkspace.Map(app);
         var member=app.MapGroup("/api/session-data").RequireAuthorization(SessionReadRequirement.Policy);
         member.AddEndpointFilter(async (context,next)=>{
             context.HttpContext.Response.Headers.CacheControl="private, no-store";

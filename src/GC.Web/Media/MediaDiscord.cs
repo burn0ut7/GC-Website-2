@@ -78,9 +78,10 @@ internal sealed class MediaDiscord(MediaStore store, NpgsqlDataSource db, IConfi
         var assigned = await access.ReadRoles(upload.Author,ct) ?? throw new HttpRequestException("Discord role check failed");
         if (!assigned.Contains(space.Role) || await store.Creator(upload.Author,upload.Name,ct) is not Guid creator) return;
         await using var q = db.CreateCommand("""
-            INSERT INTO gc.media_posts(creator_id,provider,remote_id,message_id,kind,title,published_at,mission_id)
+            INSERT INTO gc.media_posts(creator_id,provider,remote_id,message_id,kind,title,published_at,mission_id,hidden_at)
             SELECT $1,'discord',f.id,$2,f.kind,f.title,$3,
-                (SELECT mission_id FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NULL LIMIT 1)
+                (SELECT mission_id FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NULL LIMIT 1),
+                (SELECT max(hidden_at) FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NULL)
             FROM unnest($4::text[],$5::text[],$6::text[]) f(id,kind,title)
             WHERE NOT EXISTS(SELECT FROM gc.media_posts WHERE message_id=$2 AND removed_at IS NOT NULL)
               AND EXISTS(SELECT FROM gc.media_spaces WHERE guild_id=$7 AND channel_id=$8

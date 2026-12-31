@@ -1,0 +1,90 @@
+using System.Security.Claims;
+using System.Text.Json;
+using GC.Infrastructure;
+using Microsoft.Extensions.Caching.Memory;
+using Npgsql;
+
+namespace GC.Web;
+
+internal static class AdminWorkspace
+{
+    private static readonly SemaphoreSlim summaryGate=new(1,1);
+    private static bool Valid(int days)=>days is 1 or 7 or 30 or 90;
+
+    internal static void Map(WebApplication app)
+    {
+        app.MapGet("/admin", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "admin.html"), "text/html"))
+            .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
+        if(app.Services.GetService<NpgsqlDataSource>() is null)return;
+        var routes=app.MapGroup("/api/admin/workspace")
+            .RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("admin-workspace");
+        routes.AddEndpointFilter(async (context,next)=>{
+            var http=context.HttpContext;
+            http.Response.Headers.CacheControl="private, no-store";
+            if(http.RequestServices.GetService<NpgsqlDataSource>() is null)return Results.StatusCode(503);
+            return await next(context);
+        });
+
+        routes.MapGet("/overview",async Task<IResult> (int days,IMemoryCache cache,NpgsqlDataSource db,CancellationToken ct)=>{
+            if(!Valid(days))return Results.BadRequest();
+            var key=("admin-overview",days);
+            if(cache.TryGetValue(key,out JsonElement hit))return Results.Ok(hit);
+            await summaryGate.WaitAsync(ct);
+            try
+            {
+                if(cache.TryGetValue(key,out hit))return Results.Ok(hit);
+                var report=await AdminStatistics.Summary(db,days,ct);
+                return Results.Ok(cache.Set(key,report,TimeSpan.FromSeconds(15)));
+            }
+            finally {summaryGate.Release();}
+        });
+        routes.MapGet("/players",async Task<IResult> (int days,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
+            !Valid(days) || server.HasValue!=session.HasValue ? Results.BadRequest()
+                : Results.Ok(await AdminStatistics.Players(db,days,server,session,ct)));
+        routes.MapGet("/issues",async Task<IResult> (int days,int? offset,NpgsqlDataSource db,CancellationToken ct)=>{
+            if(!Valid(days)||offset is <0 or >100000)return Results.BadRequest();
+            return Results.Ok(await Issues(db,days,offset??0,ct));
+        });
+        routes.MapGet("/sessions/{server:guid}/{session:guid}",async Task<IResult> (Guid server,Guid session,NpgsqlDataSource db,CancellationToken ct)=>
+            await AdminPerformance.Read(db,server,session,ct) is {} data ? Results.Ok(data) : Results.NotFound());
+        routes.MapGet("/sessions/{server:guid}/{session:guid}/log", AdminPerformance.Window);
+        routes.MapGet("/server/{server:guid}",async Task<IResult> (Guid server,long? until,NpgsqlDataSource db,CancellationToken ct)=>{
+            var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var end=until??now;
+            if(end<now-90*86400L || end>now+60)return Results.BadRequest();
+            var frames=await AdminPerformance.Frames(db,server,end-3600,end,ct);
+            var sessions=await AdminStatistics.Overlapping(db,server,end-3600,end,ct);
+            return Results.Ok(new {start=end-3600,end,server,frames,sessions});
+        });
+        routes.MapGet("/review/{section}",async Task<IResult> (string section,string? search,string? filter,Guid? id,int? offset,
+            HttpContext http,NpgsqlDataSource db,CancellationToken ct)=>{
+            if(section is not ("accounts" or "media" or "activity") || offset is <0 or >100000 ||
+                search is {Length:>200} || filter is {Length:>32} || search?.Contains('\0')==true || filter?.Contains('\0')==true)
+                return Results.BadRequest();
+            var page=await AdminModeration.List(db,app.Configuration["Discord:GuildId"]??"",section,search,filter,id,offset??0,ct);
+            return Results.Ok(new {page.Rows,page.Next,self=http.User.FindFirstValue(ClaimTypes.NameIdentifier)});
+        });
+        routes.MapPost("/media/{id:guid}",AdminModeration.Moderate);
+    }
+
+    internal static async Task<AdminModeration.Page> Issues(NpgsqlDataSource db,int days,int offset,CancellationToken ct)
+    {
+        await using var q=db.CreateCommand("""
+            SELECT jsonb_build_object('server',r.server_id,'id',r.recording_id,'stream',r.stream,
+                'revision',r.revision,'received',r.received_at,'status',r.status,'code',r.error_code,'bytes',r.byte_count)::text
+            FROM gc.ingest_receipts r WHERE r.received_at>=to_timestamp($1) AND r.status IN ('failed','rejected')
+            ORDER BY r.received_at DESC,r.server_id,r.recording_id,r.stream,r.revision
+            LIMIT 41 OFFSET $2
+            """);
+        q.Parameters.AddWithValue(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-days*86400L);
+        q.Parameters.AddWithValue(offset);
+        var rows=new List<JsonElement>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct))
+        {
+            if(rows.Count==40)return new(rows,offset+40);
+            rows.Add(JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)));
+        }
+        return new(rows,null);
+    }
+}

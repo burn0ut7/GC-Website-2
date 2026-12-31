@@ -3,6 +3,12 @@ import {leadershipStatLabels} from './mission-presentation.mjs?v=metadata-7';
 const $=id=>document.getElementById(id);
 const categories={telemetry:['Telemetry','Movement, units, vehicles and combat samples.'],stats:['Player statistics','Latest cumulative player totals. Revisions are not added together.'],session:['Session events','Joins, departures and recorded mission events.'],history:['Mission & server','Mission outcome, phases and sampled server performance.']};
 let stream='telemetry',offset=0,nextOffset=null,selected=null,summary=null,pane='records',cursor=null,generation=0,listGeneration=0,recordGeneration=0;
+const params=new URLSearchParams(location.search);
+const validId=s=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
+if(Object.hasOwn(categories,params.get('stream')))stream=params.get('stream');
+const linkedId=params.get('id')?.toLowerCase(),linkedServer=params.get('server')?.toLowerCase();
+let followLink=validId(linkedId)&&validId(linkedServer);
+if(followLink)$('dataSearch').value=linkedId;
 const human=s=>Object.hasOwn(leadershipStatLabels,s)?leadershipStatLabels[s]:s.replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 async function get(url,options={}){const r=await fetch(url,{cache:'no-store',...options});if(!r.ok){let text=`Request failed (${r.status}).`;try{text=(await r.json()).error||text;}catch{}throw Error(text);}return r.json();}
@@ -19,13 +25,13 @@ async function overview(){try{const d=await get('/api/admin/data');for(const [ke
 const datasets=table(['Map / dataset','Received','Batches','Size','Processing',''],[]);
 $('datasets').append(datasets);
 const datasetOrder=GCTables.controls(datasets,{input:$('dataSearch'),keys:['world','received','batches','bytes','processing',null],
-  state:{sort:'received',direction:'desc'},change:()=>{offset=0;list();}});
+  state:{sort:'received',direction:'desc'},change:()=>{followLink=false;offset=0;list();}});
 async function list(){
   const version=++listGeneration;
   $('listStatus').textContent='Loading…';
   datasets.tBodies[0].replaceChildren();$('nextData').disabled=$('prevData').disabled=true;
   try{
-    const d=await get('/api/admin/explorer?'+new URLSearchParams({stream,offset,...datasetOrder}));
+    const d=await get('/api/admin/explorer?'+new URLSearchParams({stream,offset,...datasetOrder,...(followLink?{server:linkedServer,id:linkedId}:{})}));
     if(version!==listGeneration)return;
     nextOffset=d.nextOffset;
     for(const r of d.rows){
@@ -37,9 +43,14 @@ async function list(){
     }
     $('listStatus').textContent=d.rows.length? (offset+1)+'–'+(offset+d.rows.length)+' datasets':'No datasets found.';
     $('nextData').disabled=nextOffset===null;$('prevData').disabled=offset===0;
+    if(followLink){
+      followLink=false;
+      const row=d.rows.find(r=>r.id===linkedId&&r.serverId===linkedServer);
+      if(row)await open(row,'files');
+    }
   }catch(e){if(version===listGeneration)$('listStatus').textContent=e.message;}
 }
-async function open(row){selected=row;summary=null;const version=++generation;++recordGeneration;pane='records';cursor=null;$('datasetDetail').hidden=false;$('detailTitle').textContent=categories[stream][0];$('detailIdentity').textContent=`${row.world||'World not processed'} · ${row.id} · Server ${row.serverId}`;if(stream!=='telemetry'){const session=node('a','View mission report');session.href='/sessions/'+encodeURIComponent(row.serverId)+'/'+encodeURIComponent(row.id);$('detailIdentity').append(' · ',session)};$('detailStatus').textContent='Loading coverage…';$('recordStatus').textContent='Loading…';$('recordContent').replaceChildren();$('coverageCards').replaceChildren();$('moreData').hidden=true;$('recordTools').hidden=true;$('importServer').value=row.serverId;
+async function open(row,initial='records'){selected=row;summary=null;const version=++generation;++recordGeneration;pane=initial;cursor=null;$('datasetDetail').hidden=false;$('detailTitle').textContent=categories[stream][0];$('detailIdentity').textContent=`${row.world||'World not processed'} · ${row.id} · Server ${row.serverId}`;if(stream!=='telemetry'){const session=node('a','View mission report');session.href='/sessions/'+encodeURIComponent(row.serverId)+'/'+encodeURIComponent(row.id);const inspect=node('a','Performance');inspect.href='/admin?'+new URLSearchParams({view:'session',server:row.serverId,session:row.id});$('detailIdentity').append(' · ',session,' · ',inspect)};$('detailStatus').textContent='Loading coverage…';$('recordStatus').textContent='Loading…';$('recordContent').replaceChildren();$('coverageCards').replaceChildren();$('moreData').hidden=true;$('recordTools').hidden=true;$('importServer').value=row.serverId;
  try{const url=stream==='telemetry'?`/api/admin/recordings/${row.serverId}/${row.id}`:missionRoute();const loaded=await get(url);if(version!==generation)return;summary=loaded;
  const s=stream==='telemetry'?summary:summary.streams[stream];
  $('detailStatus').textContent=stream==='telemetry'?human(summary.status):!s?.available?'No processed data yet':s.droppedRecords||s.sourceComplete===false||!s.allBatchesPresent||row.problems||row.pending||(stream==='session'&&summary.eventSequenceContiguous===false)?'Partial data — inspect Coverage':s.closed?'Closed dataset':'Still open';
@@ -97,8 +108,9 @@ async function renderPane(reset=true){if(!selected)return;if(reset)cursor=null;c
 
  }catch(e){if(version===recordGeneration&&current===generation)$('recordStatus').textContent=e.message;}
 }
-for(const [key,[title,description]]of Object.entries(categories)){const b=button('',()=>{stream=key;offset=0;selected=null;++generation;++recordGeneration;$('datasetDetail').hidden=true;$('categoryTitle').textContent=title;$('categoryDescription').textContent=description;document.querySelectorAll('[data-stream]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));list();});b.dataset.stream=key;b.setAttribute('aria-pressed',String(key===stream));const count=node('small','Loading…');count.id=`count-${key}`;b.append(node('strong',title),count);$('categories').append(b);}
-$('categoryDescription').textContent=categories.telemetry[1];
+for(const [key,[title,description]]of Object.entries(categories)){const b=button('',()=>{stream=key;followLink=false;offset=0;selected=null;++generation;++recordGeneration;$('datasetDetail').hidden=true;$('categoryTitle').textContent=title;$('categoryDescription').textContent=description;document.querySelectorAll('[data-stream]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));list();});b.dataset.stream=key;b.setAttribute('aria-pressed',String(key===stream));const count=node('small','Loading…');count.id=`count-${key}`;b.append(node('strong',title),count);$('categories').append(b);}
+$('categoryTitle').textContent=categories[stream][0];
+$('categoryDescription').textContent=categories[stream][1];
 document.querySelectorAll('[data-pane]').forEach(b=>b.onclick=()=>{pane=b.dataset.pane;renderPane();});
 $('readData').onclick=()=>renderPane();$('moreData').onclick=()=>renderPane(false);
 $('nextData').onclick=()=>{offset=nextOffset;list();};$('prevData').onclick=()=>{offset=Math.max(0,offset-50);list();};

@@ -1,0 +1,34 @@
+# Administration
+
+Open [Administration](https://new.globalconflicts.net/admin) from Explore. Access requires the community Discord Admin or Developer role. Mission editing, map management, launch controls and diagnostics retain their own permission checks.
+
+## Investigate a hitch
+
+1. In Overview, choose a period and select a review count. Open a session or pick **Server log** to examine the most recent hour.
+2. Select a point in the chart or use Previous and Next to jump between flagged samples. The clock in the log shows UTC. The chart shows elapsed time. Copy the page address to share the selected time with another administrator.
+3. Choose a window of 30 seconds to five minutes. Timeline shows samples alongside recorded events. Engine samples and History intervals show the underlying measurements.
+4. Use **Download JSON** to save the window. Very active sessions may need multiple files. Download the next part until the continuation notice clears. Each file includes its time bounds, filter, event cursor and coverage details.
+5. **Source data** leads to the original batches. **Play record** opens the existing report and authorized correction controls.
+
+A maximum frame time of at least 100 ms or a sample below 15 FPS flags the observation for review. An engine reading describes an interval ending at its timestamp. A spike and an event in that interval can be related without establishing a cause. A history interval uses the difference between consecutive cumulative totals. It cannot pinpoint an individual frame.
+
+The worker reads numeric engine measurements and counts of warnings and errors from the active server log. It retains samples for 90 days. A missing host identity, missing log or absent engine statistics leaves gaps. Raw console text stays on the host. Earlier mission history and recorded events remain available independently.
+
+## Interpret the reports
+
+- The 1, 7, 30 and 90 day periods are rolling windows. Overview caches each period for 15 seconds. A session is counted once per server and mission identifier. Player hours sum the latest counters for each participant in each session.
+- Gameplay FPS takes precedence when the game phase has samples. Mission means are weighted by sample count. A dash indicates an unavailable measurement.
+- Mission links require an unambiguous catalog match. Player links to accounts require a verified identity. Display names alone never establish a match.
+- Use the search, filters and CSV control on Sessions, Missions and Players for a filtered export. The player view switches between Overview, Combat, Teamwork and Movement.
+
+## Moderate
+
+**Accounts** supports hiding public listings, resetting a name, ending current website sessions, blocking sign-in, removing an account from public use and restoring access. Removal retains the underlying records. Website access changes do not impose a game ban. Private notes are visible to administrators. Warnings are also visible to the affected player.
+
+**Media** can hide or restore posts, edit supported captions and change mission links. Hiding a Discord post affects the entire message on the website. Permanent removal also queues deletion of the original Discord message. Removing a linked external video leaves the source video on its channel. Review the number of attachments before confirming. Refresh if another moderator changes the record.
+
+**Activity** combines moderation history, player records, game actions, session changes, latest mission edits and launches. **Tools** contains server data, failed batches, database browsing, maps, Workshop releases, the mission archive and [backups](database.md).
+
+## Release checks
+
+The GitHub site operations workflow offers `check-administration`. It reads the production reports, inspects a recent session when present and returns aggregate counts, timing and template checks. It neither creates a website session nor changes any account, post, mission or game. Check the protected interface with an authorized administrator session separately.

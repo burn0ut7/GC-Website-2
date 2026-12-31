@@ -79,6 +79,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         {
             if (guild != guildId) return;
             var assigned = roles.Select(id => id.ToString()).ToHashSet(StringComparer.Ordinal);
+            services.GetService<DiscordDeveloperAccess>()?.Invalidate(user.ToString());
             Changes.MemberChanged(user.ToString(), assigned);
             try
             {

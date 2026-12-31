@@ -16,6 +16,7 @@ on:
           - check-playback
           - check-playback-viewer
           - check-mission-playback
+          - check-administration
           - check-mission-voting
           - check-player-status
           - check-playback-voice
@@ -94,7 +95,7 @@ jobs:
             restart) previous=$(curl -fsS --max-time 10 "$ORIGIN/api/health?before=$GITHUB_RUN_ID" | jq -er '.instance') ;;
             refresh-missions) requested=$(date -u +%s) ;;
             check-player-status) [[ "$PLAYER_HASH" == arma-gm || "$PLAYER_HASH" == voter-time || "$PLAYER_HASH" =~ ^[a-f0-9]{64}$ ]] ;;
-            diagnostics|check-postgres|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|probe-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-server-viewer|setup-server-viewer|check-polls|setup-polls|check-developer-permissions|update-developer-permissions|check-developer-mentions|update-developer-mentions|check-developer-messages|update-developer-messages) ;;
+            diagnostics|check-postgres|check-administration|check-mission-voting|check-capture|check-admin-audit|check-aar-replay|admin-action-channel|check-admin-game-chat|setup-admin-game-chat|probe-admin-game-chat|check-game-chat|setup-game-chat|probe-game-chat|check-server-viewer|setup-server-viewer|check-polls|setup-polls|check-developer-permissions|update-developer-permissions|check-developer-mentions|update-developer-mentions|check-developer-messages|update-developer-messages) ;;
             check-playback|check-playback-viewer|check-mission-playback|check-playback-voice|check-session)
               uuid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
               [[ "$SERVER" =~ $uuid && "$RECORDING" =~ $uuid ]] ;;
@@ -117,6 +118,11 @@ jobs:
           fi
           if [[ "$OPERATION" == check-player-status ]]; then
             curl -fsS --max-time 45 -H "Authorization: Bearer $token" "$audience/diagnostics/player-status/$PLAYER_HASH" |
+              jq -e '., .verified'
+            exit 0
+          fi
+          if [[ "$OPERATION" == check-administration ]]; then
+            curl -fsS --max-time 70 -H "Authorization: Bearer $token" "$audience/diagnostics/administration" |
               jq -e '., .verified'
             exit 0
           fi
