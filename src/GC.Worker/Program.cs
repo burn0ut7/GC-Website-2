@@ -2,6 +2,15 @@ using GC.Infrastructure;
 using GC.Worker;
 using Quartz;
 
+if (args is ["--workshop", "test" or "publish", var workbench, var addons])
+{
+    await using var db = Database.Open(Environment.GetEnvironmentVariable("ConnectionStrings__Gc")
+        ?? throw new InvalidOperationException("Use Start-Workshop.cmd on the website host."));
+    Environment.SetEnvironmentVariable("ConnectionStrings__Gc",null);
+    await DesktopPublisher.Run(db,workbench,addons,args[1]=="publish");
+    return;
+}
+
 if (args is ["--prepare-lobby-launcher"])
 {
     if (!OperatingSystem.IsWindows() || !LobbyLauncherInstall.IsGameHost) return;
@@ -97,6 +106,7 @@ builder.Services.AddQuartz("GC", options =>
 });
 builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 builder.Services.AddHostedService<CatalogRefreshListener>();
+builder.Services.AddHostedService<ReleaseQueue>();
 if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLauncher>();
 if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost && deliveryEnabled)
     builder.Services.AddHostedService<GameHostMonitor>();

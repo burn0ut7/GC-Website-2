@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Worker;
+
+internal static class DesktopPublisher
+{
+    record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test);
+    public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled)
+    {
+        if(!OperatingSystem.IsWindows() || !Environment.UserInteractive || Process.GetCurrentProcess().SessionId==0 ||
+           !File.Exists(wb) || Path.GetFileName(wb)!="ArmaReforgerWorkbenchSteamDiag.exe" || addons.Split(',').Any(dir=>!Directory.Exists(dir)))
+            throw new InvalidOperationException("Start from an interactive Windows session with stable Tools and downloaded addons.");
+        Directory.CreateDirectory(ReleaseSource.Root);
+        using var exclusive=File.Open(Path.Combine(ReleaseSource.Root,"publisher.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
+        var session=Guid.NewGuid();
+        using var stop=new CancellationTokenSource();
+        Console.CancelKeyPress+=(_,e)=>{e.Cancel=true;stop.Cancel();};
+        var ct=stop.Token;
+        Console.WriteLine(enabled?"Publishing enabled for new website approvals.":"Test only. Uploads disabled.");
+        Console.WriteLine("Leave this window open. Ctrl+C disconnects the publisher.");
+        await using var lease=await db.OpenConnectionAsync(ct);
+        await using var acquire=new NpgsqlCommand("SELECT pg_try_advisory_lock(583104031)",lease);
+        if(await acquire.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Another publisher is online.");
+        if(WorkbenchOpen())throw new InvalidOperationException("Close Workbench before starting the publisher.");
+        await using var recover=db.CreateCommand("""
+            UPDATE gc.workshop_releases SET state='failed',detail='Packing was interrupted. Prepare again.' WHERE state='packing';
+            UPDATE gc.workshop_releases SET state='verify',detail='Interrupted during upload. Verify Workshop before retrying.' WHERE state='uploading';
+            UPDATE gc.workshop_releases SET state='draft',detail='New publisher session. Review again.' WHERE state='queued'
+            """);
+        await recover.ExecuteNonQueryAsync(ct);
+        try
+        {
+            while(!ct.IsCancellationRequested)
+            {
+                await using var beat=new NpgsqlCommand("""
+                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled) VALUES($1,now(),$2)
+                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2
+                    """,lease);
+                beat.Parameters.AddWithValue(session);
+                beat.Parameters.AddWithValue(enabled);
+                await beat.ExecuteNonQueryAsync(ct);
+                await using var take=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET state='packing',updated_at=now(),detail='Checking revision and building package…'
+                    WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='queued' AND session_id=$1 AND (dry_run OR $2)
+                      AND updated_at>now()-interval '30 minutes' ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    RETURNING id,mod,revision,version,notes,dry_run
+                    """);
+                take.Parameters.AddWithValue(session);
+                take.Parameters.AddWithValue(enabled);
+                Job? job=null;
+                await using(var r=await take.ExecuteReaderAsync(ct))
+                    if(await r.ReadAsync(ct))job=new(r.GetGuid(0),WorkshopMod.All.Single(m=>m.Key==r.GetString(1)),
+                        r.GetString(2),r.GetString(3),r.GetString(4),r.GetBoolean(5));
+                if(job!=null)
+                {
+                    // Advertise no new work while this session owns a release.
+                    await using var busy=db.CreateCommand("UPDATE gc.workshop_publisher SET seen_at='-infinity' WHERE session_id=$1");
+                    busy.Parameters.AddWithValue(session);
+                    await busy.ExecuteNonQueryAsync(ct);
+                    await Execute(db,job,wb,addons,ct);
+                }
+                else await Task.Delay(3000,ct);
+            }
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        finally
+        {
+            await using var offline=db.CreateCommand("UPDATE gc.workshop_publisher SET seen_at='-infinity' WHERE session_id=$1");
+            offline.Parameters.AddWithValue(session);
+            await offline.ExecuteNonQueryAsync();
+        }
+    }
+
+    static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
+
+    static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token)
+    {
+        var upload=false;
+        var phase="checking the GitHub revision";
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(60));
+        var ct=timeout.Token;
+        var root=Path.Combine(ReleaseSource.Root,job.Mod.Key,Guid.NewGuid().ToString("N"));
+        Console.WriteLine($"{job.Mod.Key} {job.Sha} | {root}");
+        try
+        {
+            var source=ReleaseSource.For(job.Mod);
+            if(await source.Fetch(job.Mod,ct)!=job.Sha)throw new InvalidOperationException("GitHub changed. Prepare again.");
+            phase="staging the approved files";
+            var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
+            var packed=Path.Combine(root,"packed");
+            var notes=Path.Combine(root,"changes.txt");
+            var marker=ReleaseQueue.Marker(job.Id,job.Sha);
+            await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+marker,ct);
+            async Task Workbench(params string[] args)
+            {
+                if(WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
+                var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
+                    WindowStyle=ProcessWindowStyle.Minimized};
+                foreach(var arg in new[]{"-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
+                // Keep test and pack logs isolated. Only the upload uses the linked operator profile.
+                var profile=Path.Combine(root,args.Contains("-validate")?"validation":"packing");
+                if(!upload)
+                {
+                    Directory.CreateDirectory(profile);
+                    foreach(var arg in new[]{"-profile",profile,"-forceSettings",Path.Combine(root,"settings.ini")})p.ArgumentList.Add(arg);
+                }
+                foreach(var arg in args)p.ArgumentList.Add(arg);
+                ct.ThrowIfCancellationRequested();
+                using var child=Process.Start(p)??throw new IOException("Could not start Workbench.");
+                await child.WaitForExitAsync(ct);
+                if(child.ExitCode!=0)throw new IOException("Workbench exit "+child.ExitCode);
+                if(!upload)
+                {
+                    var log=await File.ReadAllTextAsync(Directory.GetFiles(profile,"console.log",SearchOption.AllDirectories).Single(),ct);
+                    if((args.Contains("-validate") && !log.Contains("Script validation successful.")) ||
+                        System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
+                        throw new InvalidDataException("Workbench validation failed. See "+profile);
+                }
+            }
+            phase="validating scripts";
+            await Workbench("-exitAfterInit","-wbModule=ScriptEditor","-run","-validate","PC");
+            phase="packing the addon";
+            await Workbench("-wbModule=ResourceManager","-packAddon","-packAddonDir",packed);
+            phase="checking packed files";
+            ReleasePackage.Check(packed,job.Mod);
+            if(job.Test)
+            {
+                await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
+                return;
+            }
+            phase="checking for intervening releases or active players";
+            var live=await WorkshopVersion.Read(job.Mod,ct);
+            if(live.Version!=job.Version || await source.Fetch(job.Mod,ct)!=job.Sha)
+                throw new InvalidOperationException("Workshop or GitHub changed. Prepare again.");
+            await using var active=db.CreateCommand("""
+                SELECT EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds'
+                    AND (process_started_at IS NULL OR (live->>'count')::int=0))
+                """);
+            if(await active.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Players online or server status unavailable.");
+            await ReleaseQueue.Set(db,job.Id,"uploading","Waiting for Workshop confirmation…",ct);
+            upload=true;
+            await Workbench("-wbModule=ResourceManager","-publishAddon","-publishAddonDir",packed,"-publishAddonChangeNoteFile",notes);
+            for(int attempt=0;attempt<20;attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15),ct);
+                if(await Verify(db,job.Id,job.Mod,job.Sha,job.Version,ct))return;
+            }
+            throw new IOException("Workshop has not confirmed this update.");
+        }
+        catch(Exception e)
+        {
+            Console.Error.WriteLine(e);
+            await ReleaseQueue.Set(db,job.Id,upload?"verify":"failed",upload?
+                "Upload outcome unknown. Recheck Workshop before any retry.":$"Stopped while {phase}. See publisher console.",CancellationToken.None);
+        }
+    }
+
+    internal static async Task<bool> Verify(NpgsqlDataSource db,Guid id,WorkshopMod mod,string sha,string prior,CancellationToken ct)
+    {
+        var live=await WorkshopVersion.Read(mod,ct);
+        if(live.Version==prior || !live.Notes.Contains(ReleaseQueue.Marker(id,sha),StringComparison.Ordinal))return false;
+        await ReleaseQueue.Set(db,id,"published","Verified on Workshop.",ct,live.Version);
+        return true;
+    }
+}

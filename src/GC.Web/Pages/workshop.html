@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workshop releases — Global Conflicts</title>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/workshop.css">
+</head>
+<body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
+<main class="site-page" id="workshop">
+<a href="/admin">← Administration</a>
+<h1>Workshop releases</h1>
+<div class="bar"><strong id="agent">Checking publisher…</strong><button type="button" id="reload">Refresh</button></div>
+<details><summary>Connect the server box</summary>
+<p>On the website host, sign in to Steam, open stable Reforger Tools and use Workbench → Link. Accept contributor invitations for the mods you publish, then close Workbench. Keep the collection downloaded.</p>
+<p>Run <code>Start-Workshop.cmd</code> in the website checkout. Choose Test for packing only or Publish to accept website approvals. Leave that console open. Closing it disconnects publishing.</p>
+<p>Prepare compares GitHub with Workshop. Review the commit and edit the player-facing notes before approving. A release reference is appended for verification. Use a test build before the first upload.</p>
+</details>
+<p role="status" id="notice"></p>
+<div id="mods"></div>
+<h2>Release history</h2><div id="history"></div>
+</main><script src="/workshop.js"></script></body></html>

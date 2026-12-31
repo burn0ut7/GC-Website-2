@@ -1,0 +1,101 @@
+(() => {
+  const byId = id => document.getElementById(id);
+  const endpoint = '/api/admin/workshop';
+  const edits = new Map();
+  let busy = false, last = '';
+  function add(parent, tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (cls) el.className = cls;
+    parent.append(el);
+    return el;
+  }
+  function link(parent, text, href) {
+    const a = add(parent, 'a', text);
+    a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  }
+  async function send(mod, action, job, notes) {
+    if (busy) return;
+    if (action === 'publish' && job.baseline === job.revision && !confirm('No commits since the last Workshop update. This may replace newer content with an older build. Continue?')) return;
+    if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
+    if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
+    busy = true;
+    try {
+      const csrf = await fetch('/api/auth/csrf',{cache:'no-store'});
+      const {token} = await csrf.json();
+      const response = await fetch(endpoint,{method:'POST', headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},
+        body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes})});
+      if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
+      edits.delete(job?.id);
+      byId('notice').textContent = '';
+      last = '';
+    } catch (e) { byId('notice').textContent = e.message; }
+    finally { busy = false; }
+    await refresh();
+  }
+  function draw({mods, status}) {
+    const {agent,jobs} = status;
+    byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
+      agent === 'test' ? 'Test mode · uploads disabled' : 'Publisher offline or busy · drafts available';
+    byId('mods').replaceChildren(); byId('history').replaceChildren();
+    for (const mod of mods) {
+      const job = jobs.find(j => j.mod === mod.key);
+      const card = add(byId('mods'),'section');
+      const bar = add(card,'div',null,'bar');
+      add(bar,'h2','GC ' + mod.key);
+      link(bar,'Workshop ↗','https://reforger.armaplatform.com/workshop/' + mod.id + '/changelog');
+      const repo = 'https://github.com/' + mod.repository;
+      const source = add(card,'p');
+      link(source, mod.repository + ' · ' + mod.branch, repo + '/tree/' + mod.branch);
+      if (job?.revision) link(source, ' / ' + job.revision.slice(0,12), repo + '/commit/' + job.revision);
+      if (job?.baseline) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '..' + job.revision);
+      if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
+        (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
+      let field;
+      if (job?.state === 'draft') {
+        if(job.estimated) add(card,'small','First comparison is approximate. Confirm the changes against the previous Workshop release.');
+        field = add(card,'textarea');
+        field.setAttribute('aria-label',mod.key + ' change notes');
+        field.maxLength = 1800;
+        field.value = edits.get(job.id) ?? job.notes;
+        field.oninput = () => edits.set(job.id,field.value);
+      }
+      const actions = add(card,'div',null,'actions');
+      function button(text,action,disabled=false,primary=false) {
+        const b = add(actions,'button',text,primary?'primary':'');
+        b.disabled = disabled;
+        b.onclick = () => send(mod,action,job,field?.value);
+      }
+      if (field) {
+        button('Test package','test',!agent);
+        button('Publish update','publish',agent!=='publish',true);
+      }
+      if (['draft','requested','queued'].includes(job?.state)) button('Discard','cancel');
+      if (job?.state === 'verify') {
+        button('Recheck Workshop','recheck');
+        button('Confirm upload failed','abandon');
+      }
+      if (!job || ['published','current','cancelled','failed'].includes(job.state)) button('Prepare draft','prepare');
+    }
+    for (const job of jobs.filter(j=>['published','failed','verify'].includes(j.state))) {
+      const d = add(byId('history'),'details');
+      add(d,'summary',[new Date(job.created_at).toLocaleString(),'GC '+job.mod,job.state,job.version,job.revision?.slice(0,12)].filter(Boolean).join(' · '));
+      add(d,'p',job.detail); add(d,'pre',job.notes);
+    }
+    if (!byId('history').children.length) add(byId('history'),'p','No completed releases yet.');
+  }
+  async function refresh() {
+    if (busy || document.activeElement?.tagName === 'TEXTAREA') return;
+    busy = true;
+    try {
+      const r = await fetch(endpoint,{cache:'no-store'});
+      if (!r.ok) throw Error('Could not load releases (' + r.status + ').');
+      const text = await r.text();
+      if (last !== text && document.activeElement?.tagName !== 'TEXTAREA') { draw(JSON.parse(text)); last = text; }
+    } catch(e) { byId('notice').textContent = e.message; }
+    finally { busy = false; }
+  }
+  byId('reload').onclick = refresh;
+  refresh();
+  setInterval(()=>{ if (!document.hidden) refresh(); },6000);
+})();

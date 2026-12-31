@@ -1,0 +1,107 @@
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Worker;
+
+internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log) : BackgroundService
+{
+    internal static string Marker(Guid id,string sha)=>$"GC {sha[..12]} / {id:N}";
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(10));
+        while(await timer.WaitForNextTickAsync(ct))
+        {
+            try { await Tick(db,ct); }
+            catch(Exception e) when(!ct.IsCancellationRequested){log.LogWarning(e,"Workshop comparison unavailable");}
+        }
+    }
+
+    internal static async Task Tick(NpgsqlDataSource db,CancellationToken ct)
+    {
+        await using var check=db.CreateCommand("""
+            SELECT id,mod,revision,version FROM gc.workshop_releases
+            WHERE state='verify' AND detail='Checking Workshop…' LIMIT 1
+            """);
+        await using(var row=await check.ExecuteReaderAsync(ct))
+        {
+            if(await row.ReadAsync(ct))
+            {
+                var key=row.GetGuid(0);
+                try
+                {
+                    if(!await DesktopPublisher.Verify(db,key,WorkshopMod.All.Single(m=>m.Key==row.GetString(1)),row.GetString(2),row.GetString(3),ct))
+                        await Set(db,key,"verify","No matching release yet. Check Workshop before retrying.",ct);
+                }
+                catch(Exception) when(!ct.IsCancellationRequested)
+                {
+                    await Set(db,key,"verify","Workshop unavailable. Recheck later.",ct);
+                }
+                return;
+            }
+        }
+        await using var claim=db.CreateCommand("""
+            UPDATE gc.workshop_releases SET state='failed',detail='Comparison timed out. Prepare a fresh draft.',updated_at=now()
+              WHERE state='comparing' AND updated_at<now()-interval '35 minutes';
+            UPDATE gc.workshop_releases SET state='draft',detail='Publisher disconnected before starting. Review again.',updated_at=now()
+              WHERE state='queued' AND (updated_at<now()-interval '30 minutes' OR NOT EXISTS
+              (SELECT 1 FROM gc.workshop_publisher p WHERE p.session_id=workshop_releases.session_id AND seen_at>now()-interval '1 minute'));
+            UPDATE gc.workshop_releases SET state='comparing',updated_at=now(),detail='Comparing GitHub with Workshop…'
+              WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='requested' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+              RETURNING id,mod
+            """);
+        Guid id;
+        WorkshopMod mod;
+        await using(var r=await claim.ExecuteReaderAsync(ct))
+        {
+            if(!await r.ReadAsync(ct))return;
+            id=r.GetGuid(0);
+            mod=WorkshopMod.All.Single(m=>m.Key==r.GetString(1));
+        }
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromMinutes(30));
+            var token=timeout.Token;
+            var source=ReleaseSource.For(mod);
+            var live=await WorkshopVersion.Read(mod,token);
+            var sha=await source.Fetch(mod,token);
+            await using var previous=db.CreateCommand("""
+                SELECT revision FROM gc.workshop_releases WHERE mod=$1 AND state='published' AND version=$2
+                ORDER BY updated_at DESC LIMIT 1
+                """);
+            previous.Parameters.AddWithValue(mod.Key);
+            previous.Parameters.AddWithValue(live.Version);
+            var known=await previous.ExecuteScalarAsync(token) as string;
+            var baseline=known??await source.Git(token,"rev-list","--first-parent","-1","--before="+live.Created.ToString("O"),sha);
+            var same=known==sha;
+            var notes=same?"":baseline==sha?$"GC {mod.Key} update":await source.Notes(mod,baseline,sha,token);
+            await using var save=db.CreateCommand("""
+                UPDATE gc.workshop_releases SET state=$2,revision=$3,baseline=nullif($4,''),estimated=$5,
+                    version=$6,notes=$7,detail=$8,updated_at=now() WHERE id=$1 AND state='comparing'
+                """);
+            foreach(var v in new object[]{id,same?"current":"draft",sha,baseline,known==null,live.Version,notes,
+                same?"Already published.":baseline==sha?"No commits since Workshop updated. This branch may be older than the live mod.":
+                known==null?"Estimated from Workshop date. Check the notes before publishing.":"Compared with the last verified release."})
+                save.Parameters.AddWithValue(v);
+            await save.ExecuteNonQueryAsync(token);
+        }
+        catch(Exception e)
+        {
+            await Set(db,id,"failed","Could not compare GitHub and Workshop. Check worker logs and retry.",CancellationToken.None);
+            throw new InvalidOperationException("Failed to prepare "+mod.Key,e);
+        }
+    }
+
+    public static async Task Set(NpgsqlDataSource db,Guid id,string state,string detail,CancellationToken ct,string? version=null)
+    {
+        await using var cmd=db.CreateCommand("""
+            UPDATE gc.workshop_releases SET state=$2,detail=$3,version=coalesce(nullif($4,''),version),updated_at=now() WHERE id=$1
+            """);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(state);
+        cmd.Parameters.AddWithValue(detail);
+        cmd.Parameters.AddWithValue(version??"");
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+}

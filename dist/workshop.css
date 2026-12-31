@@ -1,0 +1,16 @@
+#workshop{max-width:960px;margin:auto;padding:36px 20px 80px}
+#workshop .bar,#workshop .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#workshop .bar{justify-content:space-between}
+#workshop section,#workshop details{margin:14px 0;padding:18px 22px;background:#131b22;border:1px solid #37434c;border-radius:8px}
+#workshop h2{margin:0;font-size:1.35rem}
+#workshop p,#workshop pre{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5}
+#workshop small{color:#b6c3cd}
+#workshop summary{cursor:pointer}
+#workshop textarea{display:block;width:100%;background:#0b1117;border:1px solid #687784;color:inherit;padding:12px;min-height:9em;font:inherit;line-height:1.5;resize:vertical;margin:12px 0}
+#workshop button{background:#2d3c46;color:#fff;border:1px solid #53616a;border-radius:5px;padding:9px 15px;font:inherit;cursor:pointer}
+#workshop button.primary{background:#acc875;color:#0e1907;font-weight:bold}
+#workshop button:hover{border-color:#fff}
+#workshop button:disabled{opacity:.5;cursor:default}
+#workshop a,#workshop #agent{color:#bddc91}
+#workshop #notice,#workshop .warning{color:#ffcb84}
+#workshop a:focus-visible,#workshop button:focus-visible,#workshop summary:focus-visible{outline:2px solid white}
