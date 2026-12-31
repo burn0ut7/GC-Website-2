@@ -1,6 +1,6 @@
 # Donations
 
-The public page is `/donations.html`, available in Explore Pages. Its order is monthly goal, supporters, costs. The default budget is a **$100/month USD game-server estimate**, not a confirmed bill. Patreon link: https://www.patreon.com/c/globalconflicts/.
+The public page is `/donations.html`, available in Explore Pages. Its order is monthly goal, supporters, costs. The default budget is a **$97.19 USD per month** for the game server ($95.19) and Cloudflare ($2.00). Patreon link: https://www.patreon.com/c/globalconflicts/.
 
 ## Configuration
 
@@ -8,10 +8,10 @@ Apply database migrations through `020_patreon_public_earnings.sql` as schema ow
 
 Set `Patreon:CampaignId` and the server-only `Patreon:CreatorAccessToken` using private local settings or environment variables. The creator token requires `campaigns` and `campaigns.members` scopes. Keep it out of source control and the browser. Replace expired/revoked credentials server-side; failures retain the last complete snapshot and become visibly stale after one hour. Individual account linking still needs the existing OAuth client configuration documented in `patreon.md`.
 
-Configure actual monthly USD costs with a `Donations:Costs` array of objects with `Name`, `MonthlyCents`, and `Estimated`. The goal is the sum, so costs and the progress target cannot drift. Omit the array to use the $100 server estimate. Example:
+Configure actual monthly USD costs with a `Donations:Costs` array of objects with `Name`, `MonthlyCents`, and `Estimated`. The goal is the sum, so costs and the progress target cannot drift. Omit the array to use the default budget. Example:
 
 ```json
-{"Donations":{"Costs":[{"Name":"Game server","MonthlyCents":10000,"Estimated":true}]}}
+{"Donations":{"Costs":[{"Name":"Game server","MonthlyCents":9519,"Estimated":false},{"Name":"Cloudflare","MonthlyCents":200,"Estimated":false}]}}
 ```
 
 No credentials are checked in. When campaign sync is unconfigured, the page shows unavailable totals and no fabricated donors, while the Patreon support link remains usable.

@@ -17,7 +17,7 @@ public static class DonationRoutes
     private sealed record DonationPage(string Currency, decimal GoalCents, Cost[] Costs, string PatreonUrl, Snapshot Funding, PatreonCampaignTotals.Totals Campaign);
     private static async Task<DonationPage?> PageData(HttpContext http, IConfiguration config)
     {
-        var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 10000, true)];
+        var costs = config.GetSection("Donations:Costs").Get<Cost[]>() ?? [new("Game server", 9519, false), new("Cloudflare", 200, false)];
         if (costs.Length == 0 || costs.Any(c => string.IsNullOrWhiteSpace(c.Name) || c.MonthlyCents < 0) || costs.Sum(c => c.MonthlyCents) <= 0)
             return null;
         var publicTotals = await http.RequestServices.GetRequiredService<PatreonCampaignTotals>().Read(config["Patreon:CampaignId"], http.RequestAborted);

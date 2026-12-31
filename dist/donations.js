@@ -6,14 +6,16 @@
  if(initial){data=JSON.parse(initial.textContent);if(!data)throw Error();}
  else{const response=await fetch('/api/donations',{cache:'no-store'});if(!response.ok)throw Error();data=await response.json();}
  const f=data.funding;
+ $('#costEstimate').hidden=!data.costs.some(cost=>cost.estimated);
  $('#goalAmount').textContent=money(data.goalCents);$('#costTotal').textContent=money(data.goalCents);$('#fundingProgress').max=data.goalCents;
  const campaign=data.campaign,earnings=campaign.earningsCents,available=earnings!=null;$('#fundingAmount').hidden=!available;$('#goalPrefix').hidden=!available;$('#patreonFigure').hidden=available;$('#fundingAmount').textContent=available?money(earnings):'';$('#fundingAmount').classList.toggle('unavailable',!available);
  $('#fundingProgress').value=available?Math.min(earnings,data.goalCents):0;$('#fundingProgress').setAttribute('aria-valuetext',available?money(earnings)+' of '+money(data.goalCents):'Funding data unavailable');
  $('#fundingProgress').hidden=!available;
+ $('.funding-line h2').textContent=available?'Estimated monthly funding (USD)':'Monthly costs (USD)';
  $('#fundingMessage').textContent=!available?'':campaign.stale?'Last reported by Patreon.':earnings>=data.goalCents?'Monthly goal covered.':money(data.goalCents-earnings)+' to go';
  $('#updatedAt').textContent=campaign.checkedAt?'Patreon - '+new Date(campaign.checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
  $('#supporterCount').textContent=String(campaign.paidMembers??(f.checkedAt?f.supporterCount:''));const list=$('#donorList');list.replaceChildren();
- const body=(f.donors.length||f.anonymousCount) && GCTables.collection(list,['Supporter','History','Monthly pledges (gross)'],'supporters',{searchable:false});
+ const body=(f.donors.length||f.anonymousCount) && GCTables.collection(list,['Supporter','History','Upcoming pledges (USD / month)'],'supporters',{searchable:false});
  for(const donor of f.donors)body.append(donorRow(donor));if(f.anonymousCount)body.append(donorRow({name:f.anonymousCount===1?'Anonymous supporter':f.anonymousCount+' anonymous supporters',history:'Thank you for your support.',monthlyCents:f.anonymousMonthlyCents}));
  if(!list.children.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent=f.checkedAt?'No active paid supporters to show yet.':'Supporter details are temporarily unavailable.';list.append(empty);}
  const rows=$('#costRows');rows.replaceChildren();for(const cost of data.costs){const row=document.createElement('tr'),name=document.createElement('th'),amount=document.createElement('td');name.scope='row';name.textContent=cost.name;amount.textContent=money(cost.monthlyCents);row.append(name,amount);rows.append(row);}
