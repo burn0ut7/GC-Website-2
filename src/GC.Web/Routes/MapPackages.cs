@@ -367,7 +367,7 @@ public sealed class MapPackages(string root)
             context.RequestServices.GetService<NpgsqlDataSource>(), context.RequestAborted);
         app.MapGet("/api/playback/maps", async Task<IResult> (HttpContext context) => Results.Json(await AvailableMaps(context))).RequireAuthorization(MapReadRequirement.Policy);
         // Public catalogue needs map identities, never protected replay assets.
-        app.MapGet("/api/catalog/maps", async Task<IResult> (HttpContext context) => Results.Json((await AvailableMaps(context)).Select(map => new {
+        app.MapGet("/api/catalog/maps", async Task<IResult> (HttpContext context) => await CatalogRoutes.PublicData(context,"maps",async () => (await AvailableMaps(context)).Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
         })));
         app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(MapReadRequirement.Policy);

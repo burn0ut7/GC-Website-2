@@ -1,12 +1,7 @@
-.aar .intro { max-width: 52ch; font-size: 1.12rem; line-height: 1.5; }
 .aar nav { margin-top: 2rem; border-bottom: 1px solid #545842; }
 .aar nav a { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; padding: 1.2rem; color: inherit; border-top: 1px solid #545842; text-decoration: none; }
 .aar nav .featured { background: #293024; border-left: 3px solid #d4bb77; }
 .aar nav a:hover, .aar nav a:focus-visible { background: #32392b; }
 .aar nav a:focus-visible { outline: 2px solid #d4bb77; }
-.aar nav strong, .aar nav small { display: block; }
 .aar nav strong { font-size: 1.35rem; }
-.aar nav small, .aar .access { color: #c2c4ae; line-height: 1.5; }
-.aar nav small { margin-top: .2rem; font-size: .95rem; }
 .aar nav b { color: #d4bb77; font-size: 1.4rem; }
-.aar .access { font-size: .85rem; margin-top: 1.25rem; }

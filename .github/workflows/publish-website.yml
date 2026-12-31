@@ -38,6 +38,7 @@ jobs:
           }
           dotnet publish GC.Web.csproj -c Release --no-restore -o "$env:RUNNER_TEMP/website" "-p:GCDeploymentDiscordGuildId=$parsed"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/Stamp-WebsiteAssets.ps1 -Package "$env:RUNNER_TEMP/website" -Revision $env:GITHUB_SHA
       - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
       - run: dotnet build src/GC.Worker/GC.Worker.csproj -c Release --no-restore
       - name: Publish the package for this commit

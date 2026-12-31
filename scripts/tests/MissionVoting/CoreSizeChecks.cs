@@ -7,8 +7,19 @@ using Npgsql;
 internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
 {
     public HttpClient CreateClient(string name)=>new(this,false){BaseAddress=new Uri("https://example.invalid/")};
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>
-        Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+    private bool online;
+    private int lookups;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        Interlocked.Increment(ref lookups);
+        if(!online)return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+        var id=request.RequestUri!.AbsolutePath.Trim('/');
+        var asset=new {id,name=id,currentVersionSize=500,currentVersionNumber="1",dependencies=Array.Empty<object>(),
+            versions=new[]{new {published=true,version="1",dependenciesCount=0}}};
+        var json=System.Text.Json.JsonSerializer.Serialize(new {props=new {pageProps=new {asset}}});
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {Content=new StringContent($"<script id=\"__NEXT_DATA__\">{json}</script>")});
+    }
 
     public static async Task Run(NpgsqlDataSource db, Guid mission)
     {
@@ -47,6 +58,34 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             if(mods.CatalogSizes[mission].BeyondCore!=expected)
                 throw new Exception("Removing a core dependency did not restore the download estimate");
             Console.WriteLine("Beyond Core offline sizes, additions, removals and incomplete refresh passed.");
+            async Task CheckRestart(long? bytes,bool complete,bool estimated)
+            {
+                using var empty=new MemoryCache(new MemoryCacheOptions());
+                using var instance=new MissionMods(client,empty,services,NullLogger<MissionMods>.Instance);
+                await instance.Refresh(db,null,false,default);
+                var size=instance.CatalogSizes[mission];
+                if(size.Bytes!=bytes || size.Complete!=complete || size.Estimated!=estimated ||
+                    (instance.VerifiedDependencies(mission)!=null)!=complete)
+                    throw new Exception($"Unexpected restored size or verification: {size}");
+                if(!await instance.WaitForSizes(TimeSpan.Zero,default))
+                    throw new Exception("No catalog rebuild notification");
+            }
+            client.online=true;
+            await CheckRestart(500,true,false);
+            client.online=false;
+            client.lookups=0;
+            await CheckRestart(500,true,false);
+            if(client.lookups!=0)throw new Exception("Recent Workshop lookups repeated after restart");
+            async Task Age(int hours)
+            {
+                await using var query=db.CreateCommand($"UPDATE gc.workshop_addon_cache SET checked_at=now()-interval '{hours} hours'");
+                await query.ExecuteNonQueryAsync();
+            }
+            await Age(1);
+            await CheckRestart(500,false,true);
+            await Age(25);
+            await CheckRestart(null,false,false);
+            Console.WriteLine("Workshop cache restart, outage, estimate and expiry checks passed.");
         }
         finally {folder.Delete(true);}
     }

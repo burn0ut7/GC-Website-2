@@ -35,6 +35,13 @@
   line-height: 1.2;
   letter-spacing: -.025em;
 }
+.site-page :where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent, #d4b874);
+  outline-offset: 3px;
+}
+.field :where(button:enabled, .btn, .pages-panel a, .aar nav a):active {filter: brightness(1.18);}
+.field :where(button:disabled, select:disabled) {cursor: not-allowed;}
+.field :where(button, [role="button"])[aria-busy="true"] {cursor: progress;}
 .site-page.account-panel section + section,
 .site-page .supporters, .site-page .costs {margin-top: var(--section-gap);}
 .site-page .mission-heading {align-items: flex-start;}

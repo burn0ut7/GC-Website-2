@@ -1,11 +1,8 @@
 import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission,updatedMission} from './mission-history.mjs?v=5';
-import {launchEditor} from './launch-mods.mjs?v=5';
-import {modeEditor} from './game-modes.mjs?v=3';
-import {workshopIds,readMissionConfig} from './manual-mission.mjs?v=1';
 import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=12';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
-let mapNames=[],isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
+let isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
 const $=id=>document.getElementById(id);
 
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -31,7 +28,7 @@ function syncHistoryFilters(){
   }
   window.history.replaceState(window.history.state,'',url.href);
 }
-let installation=new Map(),packInfo=null,checkingPack=false;
+let installation=new Map(),packInfo=null,checkingPack=false,packTag=null;
 function historyHelp(history,server){
   const hints=[];
   if(history==='new')hints.push('Unplayed missions first seen on GitHub by this site in the last 30 days.');
@@ -60,8 +57,16 @@ function historyHelp(history,server){
 async function refreshInstallations(){
   if(checkingPack)return;
   checkingPack=true;
-  try{packInfo=await get('/api/catalog/installations');}
-  catch{packInfo={available:false};}
+  try{
+    const response=await fetch('/api/catalog/installations',{cache:'no-cache',headers:packTag?{'If-None-Match':packTag}:undefined});
+    if(response.status===304)return;
+    if(!response.ok)throw Error();
+    const tag=response.headers.get('ETag');
+    if(tag && tag===packTag)return;
+    packInfo=await response.json();
+    packTag=tag;
+  }
+  catch{packTag=null;packInfo={available:false};}
   finally{checkingPack=false;}
   installation=new Map(packInfo.available && !packInfo.stale?packInfo.missions.map(x=>[x.id,x]):[]);
   if(!missionId){
@@ -163,10 +168,11 @@ function displayPackSize(element,size) {
     return;
   }
   const gb=size.bytes/1e9;
-  const amount=size.complete ? gb : Math.floor(gb*100)/100;
+  const amount=size.complete || size.estimated ? gb : Math.floor(gb*100)/100;
   const label=amount>0 && amount<0.01 ? '<0.01' : amount.toLocaleString(undefined,{maximumFractionDigits:2});
-  element.textContent=(size.complete?'':'≥ ')+label+' GB';
-  element.title=size.complete?'Workshop download size including dependencies':'Known download size. Some Workshop dependencies could not be verified.';
+  element.textContent=(size.complete?'':size.estimated?'≈ ':'≥ ')+label+' GB';
+  element.title=size.complete?'Workshop download size including dependencies':size.estimated?
+    'Estimate from the last Workshop check':'Known download size. Some Workshop dependencies could not be verified.';
 }
 
 function renderCatalogPage() {
@@ -344,7 +350,7 @@ async function showCatalogIssues() {
   }
 }
 
-async function enableManualMissions() {
+async function enableManualMissions(detail) {
   const endpoint='/api/mission-launch/manual';
   const access=await fetch(endpoint,{cache:'no-store'}).catch(()=>null);
   const entry=new URLSearchParams(location.search).get('add');
@@ -358,6 +364,7 @@ async function enableManualMissions() {
     }
     return;
   }
+  const [{modeEditor},{readMissionConfig}]=await Promise.all([import('./game-modes.mjs?v=3'),import('./manual-mission.mjs?v=1')]);
   const dialog=$('manualDialog'),form=$('manualForm'),error=$('manualError');
   const add=$(missionId?'addFromDetail':'addMission');
   add.hidden=false;
@@ -375,7 +382,7 @@ async function enableManualMissions() {
     $('addMode').onclick=()=>{editor.reset();editor.startMode();dialog.showModal();};
   }
   if(missionId){
-    const mission=await get('/api/catalog/'+encodeURIComponent(missionId)).catch(()=>null);
+    const mission=await detail.catch(()=>null);
     if(mission?.repository==='local/manual' && mission.metadata?.profile){
       const edit=node('button','Edit game mode');edit.type='button';add.after(edit);
       edit.onclick=async()=>{
@@ -442,7 +449,11 @@ async function enableManualMissions() {
 }
 
 async function start() {
-  void enableManualMissions();
+  const detail=missionId?get('/api/catalog/'+encodeURIComponent(missionId)):null;
+  void enableManualMissions(detail).catch(()=>{
+    $('manualAccess').hidden=false;
+    $('manualAccess').textContent='Mission editor unavailable.';
+  });
   void refreshInstallations();
   if(!missionId) {
     const bootstrap=$('catalogBootstrap');
@@ -458,27 +469,39 @@ async function start() {
     }
     if(!missionBrowser)await loadCatalog();
     void showCatalogIssues();
+    // A newly started server can answer before its first inventory scan.
+    // Recheck briefly while warming, then use the normal background interval.
+    let retries=0;
+    const warmup=setInterval(()=>{
+      const pending=!catalogData || (catalogData.missions.length && !catalogData.missions.some(m=>m.modpackSize?.bytes!=null));
+      if(!document.hidden && pending)void loadCatalog();
+      if(!document.hidden && !packInfo?.available)void refreshInstallations();
+      if((!pending && packInfo?.available) || ++retries>=5)clearInterval(warmup);
+    },2000);
     setInterval(checkForCatalogUpdates,30000);
     document.addEventListener('visibilitychange',checkForCatalogUpdates);
     return;
   }
   $('catalog').hidden=true;
   try {
-    const [mission,maps,addons,presentation]=await Promise.all([
-      get('/api/catalog/'+encodeURIComponent(missionId)),
-      get('/api/catalog/maps').catch(()=>[]),
+    const launchAccess=get('/api/mission-launch/access').catch(()=>({}));
+    const [mission,addons,presentation]=await Promise.all([
+      detail,
       import('./mission-addons.mjs?v=mod-api-2'),
       import('./mission-presentation.mjs?v=manual-detail-header-1')
     ]);
     ({isMissionSpecificMod}=addons);
     ({mapName,missionFactions,missionFactionName,missionLabels}=presentation);
-    mapNames=maps;
+    if(mission.metadata?.world && !mapName(mission.metadata,[]))
+      void get('/api/catalog/maps','default').then(names=>{
+        $('missionMap').textContent=mapName(mission.metadata,names)||'';
+      }).catch(()=>{});
     $('detail').hidden=false;
     void import('./media-gallery.mjs').then(({preview})=>preview($('missionMedia'),{mission:missionId}));
     void import('./mission-event-access.js').then(module => module.showMissionEvents(missionId));
     isProfile=mission.repository==='local/manual' && !!mission.metadata?.profile;
     void import('./mission-editor.mjs?v=2').then(module=>module.enableEditor(missionId));
-    await showMission(mission);
+    await showMission(mission,launchAccess);
   } catch(e) {
     $('status').textContent=e.message;
   }
@@ -553,7 +576,7 @@ async function showMods(m,refresh=false) {
   }
 }
 
-async function showMission(m) {
+async function showMission(m,launchAccess) {
   const meta = m.metadata || {};
   const title=m.displayName;
   const capacity=playerRange(m);
@@ -561,7 +584,7 @@ async function showMission(m) {
   $('missionName').textContent = title;
   $('missionAuthor').textContent = m.author ? 'by '+m.author : '';
   $('missionType').textContent=missionTypes[meta.missionType] || meta.missionType || '';
-  $('missionMap').textContent=mapName(meta,mapNames)||'';
+  $('missionMap').textContent=mapName(meta,[])||'';
   $('missionCapacity').textContent=capacity==='—'?'':capacity+' players';
   $('missionAvailability').textContent=m.available?'':meta.missingScenarioIdentity?'Missing scenario ID':'Archived';
   $('description').textContent = m.description;
@@ -590,8 +613,8 @@ async function showMission(m) {
   void refreshMods(false);
   window.setInterval(refreshMods,60000);
   document.addEventListener('visibilitychange',()=>refreshMods());
-  access = await get('/api/mission-launch/access').catch(()=>({}));
   const summary=showSummary();
+  access = await launchAccess;
   $('loadMission').hidden = !access.allowed;
   const missingRuntime = m.repository?.toLowerCase() === 'global-conflicts-arma/gc-reforger-missions'
     && meta.addonCoverage !== 'runtime';
@@ -839,7 +862,7 @@ $('loadMission').onclick=async()=>{
   $('loadDialog').returnValue=''; $('loadDialog').showModal();
   if(offline)return;
   try{
-    const options=await get(api+'/mods');
+    const [options,{launchEditor}]=await Promise.all([get(api+'/mods'),import('./launch-mods.mjs?v=5')]);
     if(generation!==loadGeneration)return;
     for(const mod of options.mods)launchNames.set(mod.id,mod.name);
     readMods=launchEditor(panel,options);

@@ -291,6 +291,30 @@ test('old catalog links, retired scenarios and separate Arma 3 history',async()=
   w.close();
 });
 
+test('a cold catalog fills in Workshop estimates automatically without losing the search',async()=>{
+  let warm=false,check;
+  const {w,$}=setup('/missions',u=>{
+    if(u.pathname==='/api/catalog/browse')return {modNames:[],missions:[
+      {...fresh,modpackSize:warm?{estimated:true,complete:false,bytes:12000000000}:null},old]};
+    if(u.pathname==='/api/catalog/installations')return warm?pack:{available:false};
+    if(u.pathname==='/api/catalog/status')return {sources:[]};
+  });
+  Object.defineProperty(w.document,'hidden',{value:false});
+  const original=globalThis.setInterval;
+  try{
+    globalThis.setInterval=(fn,ms)=>{if(ms===2000)check=fn;return 0;};
+    await import('../../dist/missions.js?test=restart');
+    await until(()=>check && $('missions').rows.length===2);
+    const input=$('filters').elements.namedItem('name');
+    input.value='zero';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+    assert.equal($('missions').rows[0].cells[8].textContent,'—');
+    warm=true;check();
+    await until(()=>$('missions').rows[0].cells[8].textContent==='≈ 12 GB');
+    assert.equal($('missions').rows.length,1);
+    assert.equal(input.value,'zero');
+  }finally{globalThis.setInterval=original;w.close();}
+});
+
 test('Beyond core renders and sorts from catalog sizes without fresh server inventory',async()=>{
   const missions=[{...fresh,modpackSize:{beyondCore:{count:2,bytes:2300000000}}},
     {...old,modpackSize:{beyondCore:{count:0,bytes:0}}},review];

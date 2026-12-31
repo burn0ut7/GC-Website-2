@@ -1,4 +1,7 @@
 using GC.Infrastructure;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Net.Http.Headers;
 using Npgsql;
 
 namespace GC.Web;
@@ -10,10 +13,33 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
         List<ScenarioInventory.Observation> Missions, HashSet<string> Addons, HashSet<string> Recent);
     private volatile Snapshot? current;
     private volatile bool failed;
-    public object Report()
+    private sealed record ReportCache(Snapshot Source, object Sizes, MissionMods.Baseline Baseline,
+        bool Stale, byte[] Bytes, EntityTagHeaderValue Tag);
+    private readonly object gate=new();
+    private ReportCache? cached;
+    public IResult Report()
     {
         var snapshot=current;
-        if (snapshot is null) return new { available=false };
+        if (snapshot is null) return Results.Ok(new { available=false });
+        var stale=failed || snapshot.CheckedAt<DateTime.UtcNow.AddMinutes(-3);
+        // Compute the dependency intersections and encode the report once per scan.
+        lock(gate)
+        {
+            var sizes=mods.CatalogSizes;
+            var shared=mods.Shared;
+            if(cached is null || cached.Source!=snapshot || cached.Sizes!=sizes ||
+                cached.Baseline!=shared || cached.Stale!=stale)
+            {
+                var bytes=JsonSerializer.SerializeToUtf8Bytes(Build(snapshot,shared,stale),JsonSerializerOptions.Web);
+                var tag=new EntityTagHeaderValue("\"" + Convert.ToHexString(SHA256.HashData(bytes)) + "\"",isWeak:true);
+                cached=new(snapshot,sizes,shared,stale,bytes,tag);
+            }
+            return Results.File(cached.Bytes,"application/json; charset=utf-8",entityTag:cached.Tag);
+        }
+    }
+
+    private object Build(Snapshot snapshot,MissionMods.Baseline shared,bool stale)
+    {
         // Share one name table across missions, including transitive Workshop dependencies.
         var names=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         int Index(MissionMods.Mod mod)
@@ -21,7 +47,6 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
             if (!names.TryGetValue(mod.Name,out var index)) names.Add(mod.Name,index=names.Count);
             return index;
         }
-        var shared=mods.Shared;
         var missions=snapshot.Missions.Select(m=>{
             var dependencies=mods.VerifiedDependencies(m.CatalogId);
             var missing=dependencies?.Where(mod=>!snapshot.Addons.Contains(mod.Id)).ToArray();
@@ -35,7 +60,7 @@ internal sealed class MissionInventory(IServiceProvider services, IConfiguration
             };
         }).ToArray();
         return new {
-            available=true, stale=failed || snapshot.CheckedAt<DateTime.UtcNow.AddMinutes(-3),
+            available=true, stale,
             snapshot.CheckedAt,snapshot.Version, missions, modNames=names.OrderBy(pair=>pair.Value).Select(pair=>pair.Key).ToArray()
         };
     }

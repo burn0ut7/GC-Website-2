@@ -39,7 +39,8 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
         var lastSizes = mods.CatalogSizes;
         string? lastRevision = null;
         var rebuiltAt = DateTimeOffset.MinValue;
-        using var timer = new PeriodicTimer(PollInterval);
+        // Give the local database/disk pass a head start, never wait for Workshop.
+        if(lastSizes.Count==0)await mods.WaitForSizes(TimeSpan.FromMilliseconds(600),stoppingToken);
         do
         {
             try
@@ -66,7 +67,8 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
             {
                 initial.TrySetResult();
             }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+            await mods.WaitForSizes(Current is null ? TimeSpan.FromSeconds(3) : PollInterval,stoppingToken);
+        } while (!stoppingToken.IsCancellationRequested);
     }
 }
 

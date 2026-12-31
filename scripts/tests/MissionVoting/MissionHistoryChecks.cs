@@ -167,6 +167,9 @@ internal static class MissionHistoryChecks
         if (initial.Any(x=>x.AddedAt!=null || x.ReturnedAt!=null) || initial.Count(x=>!x.Installed)!=1)
             throw new Exception("First scan treated existing headers as new");
         var id=initial.Single(x=>!x.Installed).CatalogId;
+        var detail=JsonSerializer.SerializeToElement(await MissionCatalog.Detail(db,id,default));
+        if(detail.GetProperty("metadata").GetProperty("addonCoverage").GetString()!="unverified")
+            throw new Exception("Missing metadata must remain readable and unverified");
         index[key]=path;
         var arrived=(await Scan()).Single(x=>x.CatalogId==id);
         if (!arrived.Installed || arrived.AddedAt==null || arrived.ReturnedAt!=null ||

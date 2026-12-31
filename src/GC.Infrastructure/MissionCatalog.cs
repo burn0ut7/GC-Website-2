@@ -9,7 +9,7 @@ public sealed record CatalogMission(string ScenarioGuid, string WorldGuid, strin
     string Name, string Author, string Description, string[] Tags, int? MaxPlayers, JsonElement Metadata, string SourceHash, RepositoryMissionFacts? RepositoryFacts=null, JsonArray? BriefingLayers=null, string? BriefingHash=null);
 
 public sealed record MissionDownload(int Count, long? Bytes);
-public sealed record MissionModpackSize(long? Bytes, bool Complete, MissionDownload? BeyondCore = null);
+public sealed record MissionModpackSize(long? Bytes, bool Complete, MissionDownload? BeyondCore = null, bool Estimated = false);
 
 public sealed record SessionMapIdentity(string Name, string WorldSuffix);
 
@@ -300,7 +300,7 @@ public static class MissionCatalog
     {
         await using var q=db.CreateCommand($"""
             SELECT repository,coalesce(scenario_guid,''),world_guid,scenario_path,m.name,author,description,tags,m.max_players,
-                ((metadata->'data') - 'capturedAddonIds')
+                (coalesce(nullif(meta.data,'null'),jsonb_build_object()) - 'capturedAddonIds')
                 || jsonb_build_object('repositoryFacts',meta.facts,'requiredAddonIds',launch_addons.ids,'mods',mods.names)
                 || CASE WHEN lower(repository)='global-conflicts-arma/gc-reforger-missions' THEN
                     jsonb_build_object('addonCoverage',CASE WHEN {VerifiedRuntimeSql} THEN 'runtime' ELSE 'unverified' END)

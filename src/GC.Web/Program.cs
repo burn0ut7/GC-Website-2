@@ -183,13 +183,27 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
-// Only these routes return the same public content to every visitor.
-app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) &&
-    (context.Request.Path.Equals("/missions", StringComparison.OrdinalIgnoreCase) ||
-     context.Request.Path.Equals("/api/catalog/browse", StringComparison.OrdinalIgnoreCase)),
+// Compress only public data and static assets. Never mix reflected input or
+// account data into compressed HTTPS responses.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Value is {} path &&
+    (path is "/missions" or "/api/catalog/browse" or "/api/catalog/installations" or "/api/catalog/archive" or "/api/catalog/maps" or "/aar" ||
+     (path.StartsWith("/api/catalog/",StringComparison.Ordinal) && Guid.TryParseExact(path.AsSpan(13),"D",out _)) ||
+     (context.GetEndpoint() is null && Path.GetExtension(path) is ".js" or ".mjs" or ".css" or ".svg" or ".json")),
     branch => branch.UseResponseCompression());
+var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+var revision = version?.Split('+').Last();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        // Old tabs can request a previous revision after a switch. Never cache
+        // today's bytes indefinitely under yesterday's URL.
+        if (revision?.Length==40 && Path.GetExtension(file.File.Name) is ".js" or ".mjs" or ".css" &&
+            file.Context.Request.Query["rev"]==revision)
+            file.Context.Response.Headers.CacheControl="public, max-age=31536000, immutable";
+    }
+});
 Identity.Map(app);
 CommunityEvents.Map(app);
 AdminData.Map(app);
@@ -202,7 +216,6 @@ CatalogRoutes.Map(app);
 MediaRoutes.Map(app);
 
 // Liveness only: database and external services are not part of this slice.
-var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 var instance = Guid.NewGuid();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version, instance }));
 app.MapGet("/api/ready", async (HttpContext context) =>

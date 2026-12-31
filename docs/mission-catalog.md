@@ -2,6 +2,12 @@
 
 Open `/missions`. Definitions come from the configured GitHub repositories; a played session remains a separate identity. The catalogue currently polls each source on worker startup and every ten minutes. This is bounded eventual consistency, not an instant webhook. `Launch.cmd` starts both the website and the worker when the private worker config exists.
 
+## Startup and download sizes
+
+The web process saves validated public Workshop releases in `gc.workshop_addon_cache`. It rebuilds packs from the current catalogue roots on startup. A restart preserves each release’s original ten-minute freshness window. The site also checks installed projects and refreshes Workshop metadata in the background. The catalogue updates when sizes arrive.
+
+An exact total requires a complete dependency graph and known sizes. A lower bound is marked ≥. If both live and installed lookups fail, a previous Workshop observation up to 24 hours old can contribute to an estimate marked ≈. Estimates cannot verify dependency coverage. Missions without verified runtime roots have no total. Launch checks and server inventory still use their own authoritative sources.
+
 ## Configuration
 
 Copy `docs/examples/appsettings.Worker.example.json` to `appsettings.Worker.Local.json` in the website root. Set its database connection using a worker account. The file is gitignored and must stay private. The worker's working directory must be this root (including when installed as a Windows service). Environment variables override the file. Apply migrations with the schema-owner account, then `scripts/Grant-Runtime-Access.sql` using the correct runtime role names.

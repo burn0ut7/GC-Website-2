@@ -3,9 +3,14 @@
   <link rel="stylesheet" href="/navigation.css?v=content-aligned-1">
   <link rel="stylesheet" href="/media.css">
 <link rel="modulepreload" href="/missions.js?v=core-size-1">
-<script src="/table-controls.js?v=mission-player-sort-1"></script>
+<link rel="modulepreload" href="/mission-browser.mjs?v=12">
+<link rel="modulepreload" href="/mission-history.mjs?v=5">
+<link rel="modulepreload" href="/mission-addons.mjs?v=mod-api-2">
+<link rel="modulepreload" href="/mission-filter.mjs?v=6">
+<link rel="modulepreload" href="/mission-types.mjs?v=manual-1">
+<script defer src="/table-controls.js?v=mission-player-sort-1"></script>
 </head>
-<body class="field"><header class="quiet-header"></header><script src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
+<body class="field"><header class="quiet-header"></header><script defer src="/navigation.js?v=shared-header-2"></script><main class="site-page mission-library">
   <dialog id="manualDialog" aria-labelledby="manualTitle">
     <form id="manualForm">
       <h2 id="manualTitle">Add manual mission</h2>
@@ -23,7 +28,7 @@
       <label id="templateRow" hidden>Or start from a template<select id="modeTemplate"><option value="">Blank profile</option></select></label>
       <details id="importMission">
         <summary>Import ServerData.json, a Reforger config or a profile</summary>
-        <small>Paste JSON or choose a file. Only the scenario ID, mod IDs, player limit and supported game mode settings are copied. The original config stays on this device.</small>
+        <small>Only scenario, mod, player limit and game mode settings are imported. Your file stays on this device.</small>
         <input id="missionFile" type="file" accept=".json,application/json" aria-label="Choose server JSON">
         <textarea id="missionJson" rows="4" autocomplete="off" spellcheck="false" aria-label="Server configuration JSON" placeholder="Paste the full config or its game section"></textarea>
         <button type="button" id="applyMission">Fill mission fields</button>
@@ -32,7 +37,7 @@
       <label>Mission name<input name="name" required maxlength="200" placeholder="Prop Hunt" autofocus></label>
       <label>Scenario ID (mission header)<input name="scenarioId" required maxlength="512" spellcheck="false" placeholder="{0123456789ABCDEF}Missions/Example.conf"></label>
       <label>Workshop mods<textarea name="mods" rows="4" maxlength="24000" spellcheck="false" placeholder="One mod ID per line, comma-separated IDs or a JSON mods array"></textarea>
-        <small>Include the mod that provides the scenario. Leave blank for vanilla. Reforger resolves dependencies and downloads current releases.</small></label>
+        <small>Include the scenario mod. Leave blank for vanilla.</small></label>
       <details id="requiredPicker"><summary>Choose mods from the server</summary></details>
       <div class="manual-options">
         <label>Mission type (optional)<input name="missionType" maxlength="60" placeholder="Hide and seek"></label>
@@ -60,7 +65,7 @@
         </details>
         <button type="button" id="exportMode">Export profile JSON</button>
       </section>
-      <small>Saving adds a public catalog entry. Launch it separately from the mission page.</small>
+      <small>Saved missions are public. Launch separately.</small>
       <div role="alert" id="manualError"></div>
       <footer><button type="button" id="cancelManual">Cancel</button><button type="submit">Save mission</button></footer>
     </form>
@@ -71,7 +76,7 @@
   <div class="mission-catalog-panel">
     <form id="filters" role="search" aria-label="Mission catalog">
       <div class="mission-search">
-        <label>Mission name<input name="name" type="search" placeholder="Search by mission name" maxlength="200"></label>
+        <label>Mission name<input name="name" type="search" placeholder="Search" maxlength="200"></label>
         <label>Play history<select id="filter-history" name="history">
           <option value="">All history</option><option value="new">New missions</option><option value="updated">Recently updated</option><option value="first">First picks</option>
           <option value="none">No recorded plays</option><option value="played">Played</option>
@@ -112,7 +117,7 @@
       </div>
     </form>
     <p id="historyHint" class="muted" role="status" hidden></p>
-    <p id="catalogStale" class="muted" role="status" hidden>Showing the last available catalog. Updates are temporarily unavailable.</p>
+    <p id="catalogStale" class="muted" role="status" hidden>Updates paused · Showing saved missions</p>
     <div class="catalog-feedback">
       <p id="catalogStatus" role="status">Loading missions…</p>
       <button id="retryCatalog" type="button" hidden>Retry</button>
