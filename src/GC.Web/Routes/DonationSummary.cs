@@ -61,7 +61,6 @@ internal static class DonationSummary
             supporters = $"""<span class="funding-members">{people}{count:N0} anonymous {(count == 1 ? "supporter" : "supporters")}</span>""";
         }
         return $"""
-            <h2 class="base-goal">Monthly running costs · USD</h2>
             <div class="funding-totals">{amount}<strong class="funding-gap">{difference}</strong></div>
             {progress}
             <div class="funding-meta">{supporters}<span>{source}</span></div>

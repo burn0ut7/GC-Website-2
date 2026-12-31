@@ -67,7 +67,8 @@ static class DonationChecks
         Check(page.Contains("$175.00") && page.Contains("paypal-reminder") && page.Split("<progress").Length==3, "Upgrade progress or reminder missing");
         var dialog = page.Split("<dialog id=\"paypal-dialog\"")[1].Split("</dialog>")[0];
         Check(dialog.Contains("id=\"paypal-reminder\"") && dialog.Contains("Continue to PayPal") &&
-            !page.Contains("At this level of ongoing support") && !page.Contains("Both goals use"),
+            !page.Contains("At this level of ongoing support") && !page.Contains("Both goals use") &&
+            !page.Contains("Monthly running costs") && page.Contains("<span>USD</span>"),
             "PayPal reminder must be in the dialog and extra goal copy omitted");
         var response = await visitor.GetAsync("/api/donations");
         var json = await response.Content.ReadAsStringAsync();
