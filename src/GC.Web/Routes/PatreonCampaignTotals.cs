@@ -12,6 +12,23 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
     private Totals cached = new(null, null, null);
     private DateTimeOffset retryAt;
 
+    private sealed record Estimate(string Campaign, string Currency, long? EarningsCents, DateTimeOffset CheckedAt);
+
+    private async Task<Totals> PublishedEstimate(string campaign, CancellationToken ct)
+    {
+        // Separate client for GitHub's release redirect. No Patreon credentials are sent.
+        using var client = clients.CreateClient("public-estimate");
+        client.Timeout = TimeSpan.FromSeconds(5);
+        client.MaxResponseContentBufferSize = 4096;
+        const string url = "https://github.com/burn0ut7/GC-Website-2/releases/download/patreon-public-estimate/estimate.json";
+        var estimate = JsonSerializer.Deserialize<Estimate>(await client.GetByteArrayAsync(url, ct), JsonSerializerOptions.Web);
+        var now = DateTimeOffset.UtcNow;
+        if (estimate is null || estimate.Campaign != campaign || estimate.Currency != "USD"
+            || estimate.EarningsCents is not >= 0 || estimate.CheckedAt > now || estimate.CheckedAt < now.AddHours(-24))
+            return new(null, null, null, Lookup: "estimate_unavailable");
+        return new(estimate.EarningsCents, null, estimate.CheckedAt, estimate.CheckedAt < now.AddHours(-6), "published_estimate");
+    }
+
     public async Task<Totals> Read(string? campaign, CancellationToken ct)
     {
         if (!PatreonClient.ValidId(campaign)) return new(null, null, null, Lookup: "campaign_not_configured");
@@ -28,6 +45,12 @@ public sealed class PatreonCampaignTotals(IHttpClientFactory clients)
             if (now < retryAt) return cached;
             using var client = clients.CreateClient("patreon");
             using var response = await client.GetAsync($"https://www.patreon.com/api/campaigns/{campaign}?fields%5Bcampaign%5D=pledge_sum,pledge_sum_currency,earnings_visibility,paid_member_count", ct);
+            if ((int)response.StatusCode == 403 && campaign == "5074062")
+            {
+                cached = await PublishedEstimate(campaign, ct);
+                retryAt = now.AddMinutes(15);
+                return cached;
+            }
             if ((int)response.StatusCode is 403 or 404) cached = new(null, null, null);
             response.EnsureSuccessStatusCode();
             using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));

@@ -14,4 +14,8 @@
 .funding-line h2{font-size:1rem;font-weight:500;margin:0}
 .funding-figures{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
 .funding-figures strong{font-size:1.65rem;line-height:1.2;color:var(--ink)}
-#fundingProgress[hidden]{display:none}
+#fundingProgress{height:16px;border-radius:8px;background:var(--line)}
+#fundingProgress::-webkit-progress-bar{background:var(--line)}
+#fundingProgress.unknown{background:repeating-linear-gradient(135deg,var(--line) 0 6px,var(--panel) 6px 12px)}
+#fundingProgress.unknown::-webkit-progress-bar{background:transparent}
+#fundingMessage{font-weight:500;color:var(--ink)}
