@@ -26,12 +26,19 @@ internal static class MissionMapLayers
 
     internal static void Append(JsonArray output, string text)
     {
-        if (!text.Contains("924D4B5FA0B24B22",StringComparison.OrdinalIgnoreCase) &&
+        if (!text.Contains("m_aBriefings",StringComparison.Ordinal) &&
+            !text.Contains("924D4B5FA0B24B22",StringComparison.OrdinalIgnoreCase) &&
             !text.Contains("8F470B543A20D944",StringComparison.OrdinalIgnoreCase) &&
             !text.Contains("8F470B543A20D963",StringComparison.OrdinalIgnoreCase)) return;
-        foreach (var entry in MissionConfig.Read("Layer {\n"+text+"\n}").Entries)
+        foreach (var entry in MissionConfig.Read("Layer {\n"+text+"\n}",layer:true).Entries)
         {
             if (entry.Body is not {} entity || entry.Values.LastOrDefault() is not {} prefab) continue;
+            if(entry.Values[0]=="GC_LobbyGameMode" && prefab.StartsWith("{A79C4E0A43DEB821}",StringComparison.OrdinalIgnoreCase))
+            {
+                var pages=entity.Object("components")?.Object("GC_LobbyManager")?.Object("m_aBriefings");
+                if(pages!=null) AppendOrders(output,pages);
+                continue;
+            }
             var pos=Vector(entity,"coords");
             if (pos.Length!=3 || pos.Any(v=>!double.IsFinite(v))) continue;
             var angles=Vector(entity,"angles");
@@ -79,5 +86,44 @@ internal static class MissionMapLayers
         }
         void Add(string kind,string[] factions,object item,string? sourceName=null,uint? textColor=null,bool? alignText=null) =>
             output.Add(System.Text.Json.JsonSerializer.SerializeToNode(new {kind,factions,item,sourceName,textColor,alignText}));
+    }
+
+    // Mirror GC_Briefing's assigned-player audience. Never import unassigned-only,
+    // hidden, scripted or later-phase material into the pre-event planning room.
+    private static void AppendOrders(JsonArray output,MissionConfig pages)
+    {
+        foreach(var entry in pages.Entries)
+        {
+            if(entry.Values.FirstOrDefault()!="GC_Briefing" || entry.Body is not {} page ||
+                page.Text("m_eShowAtGameModeState") is not ("" or "0" or "PREGAME") ||
+                page.Text("m_bInvertGameModeState") is not ("" or "0") ||
+                page.Text("m_bVisible") is not ("" or "1")) continue;
+            if(page.Find("m_aFactionKeys") is { Body:null } or { Values.Length:>1 }) continue;
+            var audience=page.Text("m_eAudience");
+            var keys=page.Array("m_aFactionKeys").Where(k=>k.Length>0).Distinct().ToArray();
+            switch(audience)
+            {
+                case "1" or "LISTED_AND_UNASSIGNED" when keys.Length!=0: break;
+                case "2" or "ASSIGNED": keys=[]; break;
+                case "" or "0" or "DEFAULT": break;
+                default: continue;
+            }
+            int order=0;
+            if(page.Find("m_iOrder")!=null && (!int.TryParse(page.Text("m_iOrder"),out order) || order is <0 or >32)) continue;
+            var title=Plain(page.Text("m_sTitle"));
+            var content=Plain(page.Text("m_sContent"));
+            if(title.Length==0) title="Briefing";
+            if(content.Length==0 || System.Text.Encoding.UTF8.GetByteCount(content)>16384 ||
+                System.Text.Encoding.UTF8.GetByteCount(title)>128) continue;
+            output.Add(System.Text.Json.JsonSerializer.SerializeToNode(new {kind="page",factions=keys,item=new {order,title,content}}));
+        }
+
+        static string Plain(string text)
+        {
+            // Author markup never becomes web HTML. Preserve paragraph boundaries and marker labels.
+            var lines=System.Text.RegularExpressions.Regex.Replace(text,@"(?i)<(?:br\s*/?|/p|/h[1-6]|/li)>","\n");
+            return System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(lines,@"<[^<>]{1,1024}>",""))
+                .Replace("\r","").Trim();
+        }
     }
 }

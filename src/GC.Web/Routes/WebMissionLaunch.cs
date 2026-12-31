@@ -94,7 +94,7 @@ public static class WebMissionLaunch
                 if(input.ModSelection!=null && !managedLauncher) return Results.BadRequest(new {error="This host does not support mod selection."});
                 var request = new MissionSelection.Launch(input.RequestId, id, "website:" + user);
                 return Results.Ok(new { status = await MissionSelection.QueueStatus(db, server, request, ct, managedLauncher, postToDiscord:input.PostToDiscord,eventId:input.EventId,
-                    modSelection:input.ModSelection,eventSnapshot:input.EventId is {} eventId ? (conn,tx)=>EventBriefings.LaunchSnapshot(http,eventId,id,input.RequestId,conn,tx):null) });
+                    modSelection:input.ModSelection,eventSnapshot:input.EventId is {} eventId ? (conn,tx)=>EventLaunch.Snapshot(http,eventId,id,input.RequestId,conn,tx):null) });
             }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException) { return Results.Conflict(); }

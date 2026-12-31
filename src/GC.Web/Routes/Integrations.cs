@@ -118,20 +118,7 @@ public static class Integrations
         var launchServer=WebMissionLaunch.Server(app.Configuration);
         var workerKey=app.Configuration["MissionLaunch:WorkerKey"];
         var gameServer = GameServer(app.Configuration);
-        app.MapGet("/api/game/launch/{launchId:guid}/briefing",async (Guid launchId,HttpContext http,CancellationToken ct)=>{
-            http.Response.Headers.CacheControl="private, no-store";
-            if(AuthorizeGameControl(http) is {} denial) return denial;
-            if(http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
-            await using var cmd=db.CreateCommand("SELECT briefing_snapshot::text FROM gc.mission_launch_requests WHERE request_id=$1 AND server_id=$2 AND status IN ('running','completed')");
-            cmd.Parameters.AddWithValue(launchId);cmd.Parameters.AddWithValue(gameServer);
-            if(await cmd.ExecuteScalarAsync(ct) is not string json) return Results.NoContent();
-            var snapshot=JsonNode.Parse(json)!;
-            // Previously queued launches may still contain overrides for mission-owned markers.
-            if(snapshot["factions"] is JsonArray factions)
-                foreach(var faction in factions.OfType<JsonObject>())
-                    if(faction["markerEdits"] is JsonArray edits) edits.Clear();
-            return Results.Text(snapshot.ToJsonString(),"application/json");
-        });
+        EventLaunch.Map(app,AuthorizeGameControl,gameServer);
         app.MapPost("/api/game/chat", async (HttpContext http,GameChat chat,DiscordRoleGateway gateway)=>{
             if(AuthorizeGameControl(http) is {} denial) return denial;
             return await chat.Handle(http,gateway);

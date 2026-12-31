@@ -17,7 +17,7 @@ internal sealed class MissionConfig
     public MissionConfig? Object(string key) => Find(key)?.Body;
     public string[] Array(string key) => Object(key)?.Entries.SelectMany(e => e.Values).ToArray() ?? [];
 
-    public static MissionConfig Read(string text)
+    public static MissionConfig Read(string text,bool layer=false)
     {
         if (text.Length > 8 * 1024 * 1024) throw new InvalidDataException("Mission header too large");
         var tokens = new List<string>();
@@ -72,7 +72,9 @@ internal sealed class MissionConfig
                 if (token == "}") { Flush(); if (!nested) throw new InvalidDataException("Unexpected config end"); return result; }
                 if (token == "{")
                 {
-                    if (values.Count == 0) throw new InvalidDataException("Unnamed config object");
+                    // World layers use an anonymous child-entity block after coords.
+                    // Keep it nested and never treat its children as top-level entities.
+                    if (values.Count == 0 && (!layer || depth<2)) throw new InvalidDataException("Unnamed config object");
                     var names = values.ToArray(); values.Clear(); result.Entries.Add(new(names, Body(depth + 1, true)));
                 }
                 else values.Add(token.StartsWith('\0') ? token[1..] : token);

@@ -1,19 +1,29 @@
 <dialog id="editor" aria-labelledby="editor-title"><form id="event-form">
-<h2 id="editor-title">Create event</h2>
-<div class="editor-fields">
-<label>Title<input name="title" required maxlength="120"></label>
-<label>Event type<input name="kind" required maxlength="48" list="kinds"></label>
+<header class="event-heading"><h2 id="editor-title">Create event</h2>
+<button type="button" id="cancel" class="quiet" data-icon="close" aria-label="Cancel editing"></button></header>
+<div class="editor-body">
+<div class="editor-fields main-fields">
+<label>Title<input name="title" required maxlength="120" autofocus></label>
+<label>Type<input name="kind" required maxlength="48" list="kinds"></label>
 </div>
 <datalist id="kinds"><option>Operation</option><option>Training</option><option>Community</option></datalist>
-<label>Description<textarea name="description" rows="5" maxlength="4000"></textarea></label>
 <fieldset><legend id="zone"></legend>
 <div class="editor-fields">
 <label>Starts<input name="startsAt" type="datetime-local" required></label>
 <label>Ends<input name="endsAt" type="datetime-local" required></label></div></fieldset>
+<label>Description<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+<fieldset class="photo-editor"><legend>Photos</legend>
+<div id="photo-strip"></div>
+<input type="file" accept="image/jpeg,image/png,image/webp" id="event-upload" multiple hidden>
+<p id="photo-status" role="status"></p></fieldset>
+<div class="editor-fields mission-fields">
 <label>Mission<select id="roster-mission" required><option value="">Loading missions…</option></select></label>
-<fieldset id="roster-access" hidden><legend>Slot reservations</legend>
-<label>Status<select id="slot-gate"><option value="locked">Locked</option><option value="open">Open</option><option value="scheduled">Scheduled unlock</option></select></label>
+<fieldset id="roster-access" hidden>
+<label>Slot reservations<select id="slot-gate"><option value="locked">Locked</option><option value="open">Open</option><option value="scheduled">Scheduled</option></select></label>
 <label id="unlock-field" hidden>Unlock at<input id="unlock-at" type="datetime-local"></label>
 </fieldset>
-<p id="error" role="alert"></p><div class="actions"><button type="button" id="remove" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button type="submit">Save</button></div>
+</div>
+</div>
+<footer class="actions"><button type="button" id="remove" class="danger" data-icon="trash" aria-label="Delete event" hidden></button>
+<p id="error" role="alert"></p><button type="submit" id="save-event" class="primary" data-icon="save" aria-label="Save event"></button></footer>
 </form></dialog>

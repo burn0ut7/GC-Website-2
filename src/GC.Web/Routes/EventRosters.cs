@@ -80,10 +80,13 @@ internal static class EventRosters
         EventRosterGroups.Map(app);
         app.MapGet("/api/events/roster-missions", async ([FromServices] NpgsqlDataSource db,CancellationToken ct) =>
         {
-            await using var cmd=db.CreateCommand($"SELECT m.id,m.name,jsonb_array_length({CatalogSlots}) FROM gc.catalog_missions m WHERE {Eligible} ORDER BY lower(m.name),m.id");
+            await using var cmd=db.CreateCommand($$"""
+                SELECT m.id,m.name,jsonb_array_length({{CatalogSlots}}),coalesce(m.metadata #>> '{repositoryFacts,terrain,name}','')
+                FROM gc.catalog_missions m WHERE {{Eligible}} ORDER BY lower(m.name),m.id
+                """);
             var missions=new List<object>();
             await using var rows=await cmd.ExecuteReaderAsync(ct);
-            while(await rows.ReadAsync(ct)) missions.Add(new {id=rows.GetGuid(0),name=rows.GetString(1),slots=rows.GetInt32(2)});
+            while(await rows.ReadAsync(ct)) missions.Add(new {id=rows.GetGuid(0),name=rows.GetString(1),slots=rows.GetInt32(2),terrain=rows.GetString(3)});
             return Results.Ok(missions);
         }).RequireAuthorization(EventManagementRequirement.Policy);
         app.MapGet("/api/events/{id:guid}/roster", Read);
@@ -91,10 +94,10 @@ internal static class EventRosters
             Results.ServerSentEvents(EventRosterChanges.Subscribe(id,ct)));
         app.MapPut("/api/events/{id:guid}/roster/{slot:int}/lock", SetLock)
             .RequireAuthorization(EventManagementRequirement.Policy);
-        app.MapPost("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,
-            [FromServices] NpgsqlDataSource db, IAuthorizationService auth, IAntiforgery csrf) => Change(http,id,slot,revision,false,db,auth,csrf)).RequireAuthorization();
-        app.MapDelete("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,
-            [FromServices] NpgsqlDataSource db, IAuthorizationService auth, IAntiforgery csrf) => Change(http,id,slot,revision,true,db,auth,csrf)).RequireAuthorization();
+        app.MapPost("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,Guid? replace,
+            [FromServices] NpgsqlDataSource db, IAuthorizationService auth, IAntiforgery csrf) => Change(http,id,slot,revision,false,db,auth,csrf,replace)).RequireAuthorization();
+        app.MapDelete("/api/events/{id:guid}/roster/{slot:int}", (HttpContext http, Guid id, int slot, int revision,Guid? remove,
+            [FromServices] NpgsqlDataSource db, IAuthorizationService auth, IAntiforgery csrf) => Change(http,id,slot,revision,true,db,auth,csrf,remove)).RequireAuthorization();
     }
 
     private static async Task<bool> MayJoin(HttpContext http, IAuthorizationService auth) =>
@@ -111,10 +114,11 @@ internal static class EventRosters
         Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user);
         await using var cmd=db.CreateCommand($$"""
             SELECT roster_mission,roster_title,roster::text,slot_gate,unlock_at,e.revision,{{GateOpen}},ends_at<=clock_timestamp(),
-                   (SELECT coalesce(jsonb_object_agg(r.slot_no,jsonb_build_object('name',coalesce(p.display_name,gc.member_name(r.user_id)),'mine',r.user_id=$2)),jsonb_build_object())::text
+                   (SELECT coalesce(jsonb_object_agg(r.slot_no,jsonb_build_object('name',coalesce(p.display_name,gc.member_name(r.user_id)),'mine',r.user_id=$2,'claimId',r.claim_id,
+                        'linked',EXISTS(SELECT FROM gc.external_identities s WHERE s.user_id=r.user_id AND s.provider='steam'))),jsonb_build_object())::text
                     FROM gc.event_reservations r LEFT JOIN gc.account_preferences p ON p.user_id=r.user_id WHERE r.event_id=e.id),
                    coalesce(m.world_guid,''),coalesce(m.metadata #> '{data,factionNames}', '{}')::text,coalesce(m.metadata #> '{data,factionColors}','{}')::text,({{CatalogSlots}})::text,
-                   (SELECT coalesce(jsonb_object_agg(key,jsonb_build_object('commander',value->'commander','grants',value->'grants')),'{}')::text
+                   (SELECT coalesce(jsonb_object_agg(key,jsonb_build_object('commander',value->'commander','grants',value->'grants','invitations',value->'invitations')),'{}')::text
                     FROM jsonb_each(e.briefings) WHERE $3 OR EXISTS(SELECT FROM gc.event_reservations mine WHERE mine.event_id=e.id AND mine.user_id=$2)),e.roster_groups::text
             FROM gc.community_events e LEFT JOIN gc.catalog_missions m ON m.id=e.roster_mission WHERE e.id=$1
             """);
@@ -125,12 +129,15 @@ internal static class EventRosters
         if(!await rows.ReadAsync(ct)) return Results.NotFound();
         if(rows.IsDBNull(0)) return Results.NoContent();
         var roster=RosterMetadata.Resolve(rows.GetString(2), rows.GetString(9), rows.GetString(10),rows.GetString(11), rows.IsDBNull(12) ? null : rows.GetString(12));
+        var holders=JsonSerializer.Deserialize<Dictionary<int,EventBriefings.Holder>>(rows.GetString(8),JsonSerializerOptions.Web)!;
         using var claims=JsonDocument.Parse(rows.GetString(8));
         var mine=claims.RootElement.EnumerateObject().Where(p=>p.Value.GetProperty("mine").GetBoolean()).Select(p=>int.Parse(p.Name)).FirstOrDefault(-1);
-        var (briefingFactions,editBriefingFaction,briefingGrants)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage);
+        var (briefingFactions,editBriefingFaction,briefingGrants)=EventBriefings.Access(roster,rows.GetString(13),mine,canManage,holders);
         return Results.Ok(new {formations=EventRosterGroups.Read(rows.GetString(14),roster),briefingFactions,editBriefingFaction,briefingGrants,missionId=rows.GetGuid(0),mission=rows.GetString(1),slots=roster,
             gate=rows.GetString(3), unlockAt=rows.IsDBNull(4)?(DateTime?)null:rows.GetDateTime(4), revision=rows.GetInt32(5),
-            open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=claims.RootElement.Clone(),mayJoin,canManage,signedIn=user!=Guid.Empty});
+            open=rows.GetBoolean(6),ended=rows.GetBoolean(7),claims=holders.ToDictionary(p=>p.Key,p=>new {p.Value.Name,mine=p.Key==mine,
+                claimId=canManage || p.Key==mine ? (Guid?)p.Value.ClaimId : null,
+                linked=canManage || p.Key==mine ? (bool?)p.Value.Linked : null}),mayJoin,canManage,signedIn=user!=Guid.Empty});
     }
 
     private static async Task<IResult> SetLock(HttpContext http, Guid id, int slot, string scope, bool locked, int revision,
@@ -167,12 +174,14 @@ internal static class EventRosters
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Change(HttpContext http, Guid id,int slot,int revision,bool leave,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf)
+    private static async Task<IResult> Change(HttpContext http, Guid id,int slot,int revision,bool leave,NpgsqlDataSource db,IAuthorizationService auth,IAntiforgery csrf,Guid? expected)
     {
         try { await csrf.ValidateRequestAsync(http); }
         catch(AntiforgeryValidationException) { return Results.BadRequest(new {error="Refresh the page and try again."}); }
         if(!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
         if(!leave && !await MayJoin(http,auth)) return Results.Forbid();
+        if(leave && expected.HasValue && !(await auth.AuthorizeAsync(http.User,http,EventManagementRequirement.Policy)).Succeeded)
+            return Results.Forbid();
         var ct=http.RequestAborted;
         await using var conn=await db.OpenConnectionAsync(ct);
         await using var tx=await conn.BeginTransactionAsync(ct);
@@ -186,14 +195,26 @@ internal static class EventRosters
         if(!leave && !row.GetBoolean(2)) return Results.Conflict(new {error="Reservations are closed."});
         if(!leave && row.GetBoolean(3)) return Results.Conflict(new {error="This slot is locked."});
         await row.CloseAsync();
+        // A failed swap rolls back the release as well. The opaque claim ID prevents
+        // a stale admin tab from clearing a different player or a newer reservation.
+        if(!leave && expected.HasValue)
+        {
+            await using var swap=new NpgsqlCommand("DELETE FROM gc.event_reservations WHERE event_id=$1 AND claim_id=$2 AND user_id=$3 AND slot_no<>$4",conn,tx);
+            swap.Parameters.AddWithValue(id);
+            swap.Parameters.AddWithValue(expected.Value);
+            swap.Parameters.AddWithValue(user);
+            swap.Parameters.AddWithValue(slot);
+            if(await swap.ExecuteNonQueryAsync(ct)!=1) return Results.Conflict(new {error="Your reservation changed."});
+        }
         await using var change=new NpgsqlCommand(leave
-            ? "DELETE FROM gc.event_reservations WHERE event_id=$1 AND slot_no=$2 AND user_id=$3"
+            ? expected.HasValue ? "DELETE FROM gc.event_reservations WHERE event_id=$1 AND slot_no=$2 AND claim_id=$3"
+                                : "DELETE FROM gc.event_reservations WHERE event_id=$1 AND slot_no=$2 AND user_id=$3"
             : "INSERT INTO gc.event_reservations(event_id,slot_no,user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",conn,tx);
         change.Parameters.AddWithValue(id);
         change.Parameters.AddWithValue(slot);
-        change.Parameters.AddWithValue(user);
-        if(await change.ExecuteNonQueryAsync(ct)==0 && !leave)
-            return Results.Conflict(new {error="That slot is taken or you already hold a slot in this event."});
+        change.Parameters.AddWithValue(leave ? expected??user : user);
+        if(await change.ExecuteNonQueryAsync(ct)==0 && (!leave || expected.HasValue))
+            return Results.Conflict(new {error=leave?"That reservation changed.":"That slot is taken or you already hold a slot in this event."});
         await tx.CommitAsync(ct);
         EventRosterChanges.Publish(id);
         return Results.NoContent();

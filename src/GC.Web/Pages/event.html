@@ -3,19 +3,26 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>{{title}} — Global Conflicts</title><link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/events.css">
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/events.css"><link rel="stylesheet" href="/event-controls.css">
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
-<main class="site-page">
-<div class="event-label">{{kind}}</div><div class="event-heading"><h1>{{title}}</h1><div class="actions">{{actions}}</div></div>
-<section class="event-timing" data-start="{{start}}" data-end="{{end}}">
-<div><h2 id="event-phase">Official time</h2><time datetime="{{start}}">{{schedule}}</time></div>
+<main class="site-page events-page">
+<div class="event-heading event-navigation"><a href="/events" class="event-return"><span data-icon="back" aria-label="Back"></span>Events</a>
+<div class="actions"><span id="share-state" role="status"></span>
+<button type="button" id="share-event" aria-label="Copy event link" data-icon="link"></button>
+<button type="button" id="calendar-event" aria-label="Add to calendar" data-icon="calendar"></button>{{actions}}</div></div>
+<section class="event-timing event-hero" data-start="{{start}}" data-end="{{end}}">
+{{cover}}
+<div class="event-copy"><div class="event-label">{{kind}} <span id="event-phase"></span></div>
+<h1>{{title}}</h1><time datetime="{{start}}">{{schedule}}</time></div>
 <div id="event-timer" hidden>{{clock}}</div>
+<div id="event-gallery" hidden></div>
 </section>
+<script type="application/json" id="event-photos">{{gallery}}</script>
 <p class="event-description">{{description}}</p>
-<section class="event-slots" id="event-roster" data-event="{{id}}"><h2>Slots</h2>
+<section class="event-slots" id="event-roster" data-event="{{id}}" data-mission="{{mission}}"><h2 class="roster-title">Slots</h2>
 <div id="roster-content">{{slots}}</div><p id="roster-message" role="status"></p></section>
-<script type="module" src="/event-roster.js"></script>
+<script type="module" src="/event-page.mjs"></script><script type="module" src="/event-roster.js"></script>
 <script src="/schedule.js"></script><script src="/event-timing.js" defer></script>
 <p id="status" role="status" hidden></p>{{editor}}</main>
 </body></html>

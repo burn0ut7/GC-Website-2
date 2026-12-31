@@ -82,6 +82,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 MediaRoutes.Map(app);
 Identity.Map(app);
+CommunityEvents.Map(app);
 MissionReviewRoutes.Map(app);
 Integrations.Map(app);
 PlayerProfileRoutes.Map(app,app.MapGroup("/api/admin/game").RequireAuthorization(SiteNavigation.AdminPolicy));
@@ -247,6 +248,9 @@ await Expect(owner.PostAsJsonAsync($"/api/catalog/{mission}/reviews",new { vote=
 var token=await Csrf(owner);
 await Csrf(member);await Csrf(moderator);await Csrf(staff);await Csrf(other);
 await DonationChecks.Reminders(visitor,owner,member,app.Services,db,fixture,Sql);
+config["Discord:MemberRoleId"]="22";
+await EventChecks.Run(visitor,owner,other,moderator,db,Sql,config);
+config["Discord:MemberRoleId"]=null;
 await ReviewChecks.Run(visitor,owner,member,mission,hidden,db,Sql,config["GameControl:ApiKey"]!);
 await Expect(other.PutAsJsonAsync(path+"/caption",new {caption="No"}),HttpStatusCode.NotFound);
 await Expect(staff.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);

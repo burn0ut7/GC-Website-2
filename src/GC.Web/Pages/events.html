@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>Events — Global Conflicts</title><link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/events.css">
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/events.css"><link rel="stylesheet" href="/event-controls.css">
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
-<main class="site-page">
-<div class="event-heading"><h1>Events</h1><button class="btn" id="create" hidden>Add event</button></div>
-<section id="next" hidden aria-labelledby="next-title">
-<div><span class="event-label">Next event</span><h2 id="next-title"><a id="next-link"></a></h2><time id="next-start"></time></div>
-{{clock}}</section>
+<main class="site-page events-page">
+<div class="event-heading"><h1>Events</h1><button class="primary" id="create" type="button" data-icon="add" aria-label="Create event" hidden></button></div>
+<section id="next" class="event-hero" hidden aria-labelledby="next-title">
+<img id="next-cover" class="event-cover" alt="" hidden fetchpriority="high">
+<div class="event-copy"><span class="event-label" id="next-label">Next event</span>
+<h2 id="next-title"><a id="next-link"></a></h2><time id="next-start"></time>
+<div id="next-slots" class="event-capacity" hidden></div></div>
+{{clock}}<button type="button" id="edit-next" data-icon="edit" aria-label="Edit next event" hidden></button></section>
 <p id="status" role="status">Loading schedule…</p>
 <section id="live" hidden><h2>Happening now</h2><div></div></section>
 <section id="upcoming" hidden><h2>Upcoming</h2><div></div></section>

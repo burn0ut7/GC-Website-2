@@ -10,14 +10,10 @@
 :is(#briefingTools,.briefing-popup) [hidden],.briefing-popup[hidden] {display:none;}
 #authorTools,#markerOptions,#strokeOptions {display:grid;gap:.55rem;}
 #briefingTools #placedItems {width:100%;max-width:none;}
-#briefingTools #saveBriefing {background:#58653f;}
+
 @media(max-width:650px){.briefing-page .workspace {display:flex;flex-direction:column;} .briefing-page #filterPanel{max-height:38dvh;} .briefing-page .map-panel{min-height:45dvh;flex:1;}}
 
 .briefing-popup {box-sizing:border-box;position:absolute;right:.5rem;top:calc(var(--playback-header-height,0px) + .5rem);z-index:100;display:grid;gap:.5rem;width:min(17rem,calc(100vw - 8px));max-height:calc(100% - var(--playback-header-height,0px) - 1rem);overscroll-behavior:contain;overflow:auto;padding:.8rem;background:#20281d;color:#eee8d1;border:1px solid #697453;border-radius:6px;box-shadow:0 5px 20px #0007;}
-
-.touch-gestures {display:none;}
-@media(any-pointer:coarse){.touch-gestures {display:block;}}
-@media(pointer:coarse) and (any-hover:none){.desktop-gestures {display:none;}}
 
 .briefing-popup header,.briefing-popup summary {display:flex;align-items:center;gap:.6rem;}
 .briefing-popup header {justify-content:space-between;}
@@ -41,3 +37,53 @@
   background:linear-gradient(rgb(0 0 0 / var(--shade)),rgb(0 0 0 / var(--shade))),radial-gradient(circle closest-side,white,transparent),conic-gradient(red,yellow,lime,cyan,blue,magenta,red);}
 .color-wheel span {position:absolute;left:var(--x);top:var(--y);width:.65rem;height:.65rem;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px black;pointer-events:none;}
 #colorPicker[open] label {margin-top:.4rem;}
+
+.briefing-page{--bg:#191e18;--ink:#f0e9d5;--muted:#a9b09b;--line:#49523e;--accent:#d4b874;--panel:#242b20;font-family:'DM Sans',system-ui,sans-serif}
+#briefingTools .brief-tools,.brief-dialog header,.brief-dialog footer,.access-tools,#accessList>div{
+  display:flex;align-items:center;gap:.45rem
+}
+#briefingTools .brief-tools{flex-wrap:wrap}
+#briefingTools .brief-tools .event-icon{width:2.45rem;height:2.45rem}
+#briefingTools .brief-tools .event-icon:last-child{margin-left:auto}
+#briefingTools #briefingMission{font-size:1.03rem;line-height:1.35;overflow-wrap:anywhere}
+#briefingFaction,.co-badge{color:var(--accent)}
+#briefingTools .brief-dialog,#mapHelp{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:1.35rem;max-width:96vw;max-height:90dvh;overscroll-behavior:contain}
+#mapHelp{padding:1rem 1.4rem}
+#mapHelp dl{display:grid;grid-template-columns:auto 1fr;gap:.45rem 1rem;margin:0 0 1rem}
+#mapHelp dd{margin:0;color:var(--muted)}
+#mapHelp small{color:var(--accent)}
+.brief-dialog::backdrop{background:#080c09bb}
+#briefingTools .brief-dialog h2{font-size:1.26rem;font-weight:600}
+#briefingTools .brief-dialog header{justify-content:space-between;padding-bottom:.9rem;margin-bottom:1rem;border-bottom:1px solid var(--line)}
+#briefingTools .brief-dialog footer{padding-top:1rem}
+#briefingTools .brief-dialog footer span{color:var(--muted);margin-right:auto}
+#accessDialog{width:35rem}
+#orderDialog{width:60rem}
+.order-grid{display:grid;grid-template-columns:minmax(10rem,13rem) minmax(0,1fr);gap:1.25rem}
+#orderPages{display:grid;gap:.3rem;margin-bottom:.5rem}
+#orderPages button{background:transparent;text-align:left;overflow-wrap:anywhere;border-color:transparent}
+#orderPages button:hover{background:var(--bg)}
+#orderPages [aria-pressed=true]{color:var(--accent);background:var(--bg);border-left:2px solid var(--accent)}
+#orderFields{min-width:0}
+#orderFields label{display:grid;justify-content:stretch;gap:.4rem;margin:0 0 .8rem;color:var(--muted)}
+#briefingTools .brief-dialog :is(input:not([type="checkbox"]),textarea){font:inherit;display:block;min-width:0;width:100%;max-width:none;margin:0;padding:.65rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#briefingTools textarea{resize:vertical;line-height:1.6;min-height:8rem}
+#briefingTools textarea:focus-visible{outline:2px solid var(--accent)}
+#accessList{overflow-y:auto;max-height:54dvh;overscroll-behavior:contain}
+#accessList>div{padding:.4rem .35rem .4rem 0;border-top:1px solid var(--line);min-height:3.5rem}
+#accessList>div>div{min-width:0;flex:1;overflow-wrap:anywhere}
+#accessList strong,#accessList small{display:block}
+#accessList small{color:var(--muted)}
+#accessList .co-badge{padding-right:.5rem}
+#briefingTools #accessNote{margin:.9rem 0;color:var(--muted)}
+#toolHint:empty{display:none}
+@media(max-width:650px){
+  #briefingTools .brief-dialog{padding:1rem}
+  .order-grid{grid-template-columns:minmax(0,1fr);gap:.7rem}
+  #orderPages{display:flex;flex-wrap:wrap}
+  #orderPages button{padding:.35rem}
+  #briefingTools textarea{height:30dvh}
+  .briefing-page .filters .workspace-title{display:none}
+  #briefingTools{gap:.4rem}
+  .briefing-page #filterPanel{max-height:42dvh}
+}

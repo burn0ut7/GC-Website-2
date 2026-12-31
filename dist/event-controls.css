@@ -1,0 +1,16 @@
+.field :is(button,a,summary).event-icon{
+  box-sizing:border-box;display:inline-grid;place-items:center;flex:none;
+  width:2.5rem;height:2.5rem;min-height:0;padding:0;border-radius:4px;border:1px solid var(--line);
+  background:transparent;color:var(--ink);cursor:pointer;vertical-align:middle;text-decoration:none
+}
+.field .event-icon svg{width:1.23rem;height:1.23rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.field :is(a,button,summary).event-icon:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.field .event-icon:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.field .event-icon:disabled{opacity:.43;cursor:default}
+.field .event-icon[aria-pressed=true],.field .event-icon.primary:not(:disabled){color:var(--bg);background:var(--accent);border-color:var(--accent)}
+.field .event-icon.danger{color:#ffb5a6}
+.field .event-icon.danger:hover:not(:disabled){color:#ffc1af;border-color:currentColor;background:#cf59481a}
+.field .event-icon.quiet{color:var(--muted);border-color:transparent}
+.field summary.event-icon{list-style:none}
+.field summary.event-icon::-webkit-details-marker{display:none}
+@media(pointer:coarse){.field :is(button,a,summary).event-icon{width:2.75rem;height:2.75rem}}

@@ -1,11 +1,42 @@
 <div id="briefingTools">
-<a id="eventBack" href="/events">← Event roster</a>
+<div class="brief-tools">
+<a id="eventBack" href="/events" aria-label="Event roster" data-icon="back"></a>
+<button id="openOrders" type="button" aria-label="Briefing pages" data-icon="text" hidden></button>
+<button id="openAccess" type="button" aria-label="Briefing access" data-icon="users" hidden></button>
+<button id="saveBriefing" class="primary" type="button" aria-label="Save briefing" data-icon="save" hidden disabled></button>
+</div>
 <h2 id="briefingMission"></h2>
-<p>Faction · <strong id="briefingFaction"></strong></p>
+<strong id="briefingFaction"></strong>
 <p id="briefingStatus" role="status">Loading briefing…</p>
+<dialog id="orderDialog" class="brief-dialog" aria-labelledby="ordersTitle">
+<header><h2 id="ordersTitle">Briefing</h2><button type="button" data-close data-icon="close" aria-label="Back to map"></button></header>
+<div class="order-grid">
+<div><div id="orderPages" aria-label="Pages"></div><button type="button" id="addPage" data-icon="add" aria-label="Add page" hidden></button></div>
+<section id="orderFields" hidden>
+<label>Title<input id="orderTitle" maxlength="128" required></label>
+<label>Orders<textarea id="orderContent" rows="12" maxlength="16384" required></textarea></label>
+</section>
+</div>
+<footer><span id="orderNote" role="status"></span>
+<button id="resetPage" type="button" data-icon="undo" aria-label="Restore mission page" hidden></button>
+<button id="saveOrders" type="button" class="primary" data-icon="save" aria-label="Save briefing" hidden disabled></button>
+</footer></dialog>
+<dialog id="accessDialog" class="brief-dialog" aria-labelledby="accessTitle">
+<header><h2 id="accessTitle">Briefing access</h2><button type="button" data-close data-icon="close" aria-label="Back to map"></button></header>
+<div class="access-tools"><input type="search" id="accessSearch" placeholder="Player, role or squad" aria-label="Search players, roles and squads">
+<button type="button" data-icon="command" id="resetCommand" aria-label="Restore mission commander" hidden></button></div>
+<p id="accessNote" role="status"></p><div id="accessList"></div></dialog>
 <div id="authorTools" hidden>
-<p class="desktop-gestures">Drag a briefing item to move it. Drag empty ground to pan. Click a briefing item to edit. Drag any marker edge or corner to resize proportionally, or the round handle to rotate. Mission markers are read-only. Right-click to place one. Hold Shift for a line or Ctrl for an area, then release to finish.</p>
-<p class="touch-gestures">Drag a briefing item to move it. Drag empty ground to pan. Tap a briefing item to edit, or tap empty ground to place one. Mission markers are read-only.</p>
+<div class="brief-tools" role="group" aria-label="Map tools">
+<button type="button" data-tool="marker" data-icon="pin" aria-label="Place marker"></button>
+<button type="button" data-tool="line" data-icon="line" aria-label="Draw line"></button>
+<button type="button" data-tool="area" data-icon="area" aria-label="Draw area"></button>
+<button type="button" data-icon="help" aria-label="Map shortcuts" popovertarget="mapHelp"></button></div>
+<div id="mapHelp" popover="auto"><dl>
+<dt>Pan</dt><dd>Drag empty ground</dd><dt>Marker</dt><dd>Right-click or tap</dd>
+<dt>Line</dt><dd>Shift + drag</dd><dt>Area</dt><dd>Ctrl + drag</dd>
+<dt>Edit</dt><dd>Select a placed item</dd><dt>Finish</dt><dd>Enter</dd><dt>Cancel</dt><dd>Esc</dd></dl>
+<small>Mission markers are read-only.</small></div>
 <div id="mapOptions" class="briefing-popup" role="region" aria-labelledby="popupTitle" hidden>
 <header><strong id="popupTitle"></strong><button type="button" id="closeOptions" aria-label="Close properties">×</button></header>
 <div id="markerOptions">
@@ -19,7 +50,7 @@
 <div id="strokeOptions" hidden>
 <label id="strokeWidthField">Line width <input type="range" id="strokeWidth" min="0.1" max="112.5" step="0.1" value="4.5"><output id="widthValue" for="strokeWidth"></output></label>
 <label id="strokeScaleField"><input type="checkbox" id="strokeWorld" checked> Scale width with world</label>
-<div id="drawingActions"><button id="undoPoint" type="button">Undo point</button> <button id="finishStroke" type="button">Finish drawing</button></div>
+<div id="drawingActions"><button id="undoPoint" type="button" aria-label="Undo point" data-icon="undo"></button> <button id="finishStroke" type="button" aria-label="Finish drawing" data-icon="save"></button></div>
 </div>
 <label id="geometrySizeField" hidden>Span (m) <input id="geometrySize" type="range" min="0.01" max="2000000" step="any"><output id="spanValue" for="geometrySize"></output></label>
 <label id="rotationOptions">Rotation <input id="markerRotation" type="range" min="-180" max="180" step="0.1"><output id="angleValue" for="markerRotation"></output></label>
@@ -30,12 +61,10 @@
 <label>Hex <input id="briefingColor" type="text" value="#e34432" maxlength="7" spellcheck="false" autocomplete="off"></label>
 </details>
 <label>Opacity <input id="alpha" type="range" min="0" max="100" value="100"><output id="alphaValue" for="alpha">100%</output></label>
-<button id="deleteSelection" type="button" hidden>Delete marker</button>
-<div id="touchDrawing" hidden><button id="touchLine" type="button">Start line here</button> <button id="touchShape" type="button">Start shape here</button></div>
+<button id="deleteSelection" type="button" aria-label="Delete marker" hidden data-icon="trash"></button>
+<div id="touchDrawing" hidden><button id="touchLine" type="button" aria-label="Start line here" data-icon="line"></button> <button id="touchShape" type="button" aria-label="Start shape here" data-icon="area"></button></div>
 </div>
 <p id="toolHint" role="status"></p>
-<details><summary>Placed items</summary><select id="placedItems" size="4" aria-label="Placed items"></select><button id="removeItem" type="button">Remove item</button></details>
-<button id="saveBriefing" type="button" disabled>Save briefing</button>
+<details><summary>Placed items</summary><select id="placedItems" size="4" aria-label="Placed items"></select><button id="removeItem" type="button" aria-label="Remove item" data-icon="trash"></button></details>
 </div>
-<details id="commandTools" hidden><summary>Command slot</summary><label>Faction CO <select id="commandSlot"></select></label><button id="setCommander" type="button">Assign CO</button></details>
 </div>

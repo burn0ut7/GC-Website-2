@@ -1,7 +1,11 @@
+import {photoEditor} from './event-photo-editor.mjs';
+import {hydrate} from './event-controls.mjs';
 export function eventEditor(afterSave) {
   const byId = id => document.getElementById(id);
   const form = byId('event-form');
   const editor = byId('editor');
+  hydrate(editor);
+  const gallery=photoEditor(form);
   const mission = byId('roster-mission');
   const gate = byId('slot-gate');
   const unlock = byId('unlock-at');
@@ -21,7 +25,7 @@ export function eventEditor(afterSave) {
   async function loadMissions(event) {
     const request = ++generation;
     const current = event?.slotSettings;
-    mission.replaceChildren(new Option('No mission slots', 'none'));
+    mission.replaceChildren(new Option('No mission', 'none'));
     if (current?.missionId) mission.add(new Option(current.missionName, current.missionId));
     else if (event?.reservedSlots?.length) mission.add(new Option('Keep existing slots', 'legacy'));
     mission.value = current?.missionId || (event?.reservedSlots?.length ? 'legacy' : 'none');
@@ -35,7 +39,7 @@ export function eventEditor(afterSave) {
       const rows = await response.json();
       if (request !== generation) return;
       for (const row of rows) {
-        if (row.id !== current?.missionId) mission.add(new Option(row.name + ' (' + row.slots + ' slots)', row.id));
+        if (row.id !== current?.missionId) mission.add(new Option([row.name,row.terrain,row.slots+' slots'].filter(Boolean).join(' · '), row.id));
       }
       if (!rows.length) byId('error').textContent = 'No published missions with slot metadata are available.';
     } catch {
@@ -51,24 +55,33 @@ export function eventEditor(afterSave) {
   function openEditor(event = null) {
     edited = event;
     form.reset();
+    gallery.reset(event?.photos);
     byId('error').textContent = '';
     byId('editor-title').textContent = event ? 'Edit event' : 'Create event';
     byId('remove').hidden = !event;
-    byId('zone').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    byId('zone').textContent = 'Time · '+Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_',' ');
     if (event) {
       for (const key of ['title','kind','description']) form.elements[key].value = event[key] ?? '';
       for (const key of ['startsAt','endsAt']) form.elements[key].value = localInput(event[key]);
+    }
+    else {
+      const start=Math.ceil((Date.now()+3600000)/1800000)*1800000;
+      form.elements.kind.value='Operation';
+      form.elements.startsAt.value=localInput(start);form.elements.endsAt.value=localInput(start+7200000);
     }
     loadMissions(event);
     editor.showModal();
   }
   async function submit(method) {
-    if (busy) return;
+    if (busy || gallery.processing) return;
     const payload = Object.fromEntries(new FormData(form));
     if (method !== 'DELETE') {
+      payload.photos=gallery.photos;
       const rosterChanged = rosterSelection().some((value, i) => value !== initialRoster[i]);
       if (mission.value !== 'legacy' && (!edited || rosterChanged)) {
         const missionId = mission.value === 'none' ? null : mission.value;
+        if(edited?.slotSettings?.missionId && edited.slotSettings.missionId!==missionId &&
+            !confirm('Changing the mission removes its briefing and roster edits. Continue?')) return;
         const scheduled = missionId && gate.value === 'scheduled';
         if (scheduled && (!unlock.value || localInput(new Date(unlock.value)) !== unlock.value)) {
           byId('error').textContent = 'Choose a valid local unlock time.';
@@ -116,6 +129,7 @@ export function eventEditor(afterSave) {
       for (const button of form.querySelectorAll('button')) button.disabled = false;
     }
   }
+  editor.addEventListener('close',()=>{generation++;gallery.reset([]);});
   editor.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   byId('cancel').onclick = () => editor.close();
   function deleteEvent(event) {

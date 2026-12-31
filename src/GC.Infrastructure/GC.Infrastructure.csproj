@@ -7,6 +7,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MediaTests" />
     <PackageReference Include="Lobby2.Contracts" Version="1.1.8" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <EmbeddedResource Include="../../dist/faction-names.en.json" LogicalName="FactionNames.en.json" WithCulture="false" />

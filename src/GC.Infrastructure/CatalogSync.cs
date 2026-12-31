@@ -85,7 +85,7 @@ public sealed class CatalogSync(HttpClient http)
             WHERE repository=$1 AND branch=$2 AND NOT EXISTS (
                 SELECT 1 FROM gc.catalog_missions m WHERE m.repository=s.repository AND (
                     (m.listed AND NOT m.available AND m.scenario_guid IS NOT NULL) OR
-                    (m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '4'
+                    (m.available AND (NOT m.listed OR m.metadata->>'indexVersion' IS DISTINCT FROM '5'
                         OR m.metadata->'data'->>'parserVersion' IS DISTINCT FROM $3))))
             """,connection)) {
             prior.Parameters.AddWithValue(source.Repository);prior.Parameters.AddWithValue(source.Branch);
@@ -157,7 +157,7 @@ public sealed class CatalogSync(HttpClient http)
                 await promote.ExecuteNonQueryAsync(ct);
             }
             var conflict=m.ScenarioGuid.Length==0 ? "(repository,scenario_path) WHERE scenario_guid IS NULL" : "(repository,scenario_guid)";
-            var metadata=JsonSerializer.Serialize(new { indexVersion=4,repositoryFacts=m.RepositoryFacts,data=m.Metadata,snapshot=m },Json);
+            var metadata=JsonSerializer.Serialize(new { indexVersion=5,repositoryFacts=m.RepositoryFacts,data=m.Metadata,snapshot=m },Json);
             await using var save=new NpgsqlCommand($"""
                 INSERT INTO gc.catalog_missions(id,repository,scenario_guid,world_guid,scenario_path,name,author,description,tags,max_players,metadata,source_hash,available)
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
@@ -167,7 +167,9 @@ public sealed class CatalogSync(HttpClient http)
                     mission_changed_at=CASE WHEN
                         (gc.catalog_missions.source_hash<>excluded.source_hash AND
                          gc.catalog_missions.metadata->'data'->>'parserVersion' = excluded.metadata->'data'->>'parserVersion')
-                        OR gc.catalog_missions.metadata->'snapshot'->>'briefingHash' IS DISTINCT FROM excluded.metadata->'snapshot'->>'briefingHash'
+                        -- An extractor upgrade alone does not make every mission recently updated.
+                        OR (gc.catalog_missions.metadata->>'indexVersion'=excluded.metadata->>'indexVersion' AND
+                            gc.catalog_missions.metadata->'snapshot'->>'briefingHash' IS DISTINCT FROM excluded.metadata->'snapshot'->>'briefingHash')
                         THEN now() ELSE gc.catalog_missions.mission_changed_at END,
                     updated_at=CASE WHEN gc.catalog_missions.source_hash<>excluded.source_hash THEN now() ELSE gc.catalog_missions.updated_at END
                 """,connection,transaction);

@@ -1,3 +1,5 @@
+import {planning} from './event-planning.mjs';
+import {icon,hydrate} from './event-controls.mjs';
 import {briefingColorPicker} from './briefing-color.mjs';
 import {nativeMarkers, woodyMarkers, groupMarkers, markerIcon} from './playback-marker-icons.mjs';
 
@@ -34,6 +36,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   const status=byId('briefingStatus');
   const tools=byId('authorTools');
   const save=byId('saveBriefing');
+  hydrate(byId('briefingTools'));
   byId('eventBack').href=eventPath;
   canvas.setAttribute('aria-label','Faction briefing map. Drag to pan or draw. Scroll to zoom.');
   let data;
@@ -49,8 +52,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   byId('briefingMission').textContent=data.title;
   byId('briefingFaction').textContent=data.factionName || data.faction;
   const initialText=data.initialAvailable
-    ? data.initialMarkers.length+' mission markers · '+data.initialShapes.length+' mission areas'
-    : 'Mission marker metadata unavailable';
+    ? data.initialMarkers.length+' markers · '+data.initialShapes.length+' areas'
+    : 'Mission layers unavailable';
   status.textContent=initialText+(data.canEdit?'':' · View only');
   function preview() {
     setState({markers:[...data.initialMarkers,...data.markers],
@@ -76,28 +79,64 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   async function write(suffix,body) {
     const token=await fetch('/api/auth/csrf',{cache:'no-store'});
     if(!token.ok) throw Error('Sign in again to save.');
-    const response=await fetch(api+suffix,{method:'PUT',headers:{'Content-Type':'application/json',
-      'X-CSRF-TOKEN':(await token.json()).token},body:JSON.stringify({...key(),...body})});
+    const target=body===null?'/api'+eventPath+suffix:api+suffix;
+    const response=await fetch(target,{method:'PUT',headers:{'Content-Type':'application/json',
+      'X-CSRF-TOKEN':(await token.json()).token},body:body===null?undefined:JSON.stringify({...key(),...body})});
     if(!response.ok) throw Error(response.status===403?'Your slot no longer has edit access.':
       (await response.json().catch(()=>({}))).error || 'Could not save the briefing.');
-    data.revision=(await response.json()).revision;
+    if(body!==null)data.revision=(await response.json()).revision;
   }
+  let revoked=false,watch,checking=false,rerun=false,refreshTimer;
+  const plan=planning(data,{change:()=>changed(false),write,save:()=>save.onclick(),
+    canAct:()=>!busy && !dirty && !draft,refresh:refreshAccess});
   function lock(value) {
-    busy=value; tools.inert=value; byId('commandTools').inert=value; popup.inert=value;
+    busy=value;tools.inert=value;plan.busy(value);popup.inert=value;save.disabled=value || !dirty || Boolean(draft);
   }
-  if(data.canAssign) {
-    const commander=byId('commandSlot');
-    commander.add(new Option('Select a slot',''));
-    for(const slot of data.slots) commander.add(new Option(slotTitle(slot),slot.index,false,slot.index===data.commander));
-    byId('commandTools').hidden=false;
-    byId('setCommander').onclick=async()=>{
-      if(!commander.value || busy || dirty || draft) {status.textContent='Select a command slot and save any edits first.';return;}
-      lock(true);
-      try {await write('/commander',{slot:Number(commander.value)});location.reload();}
-      catch(error) {status.textContent=error.message;lock(false);}
-    };
+  function leave() {
+    revoked=true;dirty=false;draft=null;
+    watch?.close();clearTimeout(refreshTimer);
+    plan.close();popup.replaceChildren();
+    byId('briefingTools').replaceChildren();
+    setState({markers:[],shapes:[],markersAvailable:false,drawingsAvailable:false});
+    location.replace(eventPath);
   }
-  function slotTitle(slot) {return [slot.callsign,slot.name,'#'+(slot.index+1)].filter(Boolean).join(' · ');}
+  async function refreshAccess() {
+    if(revoked || document.hidden)return;
+    if(checking){rerun=true;return;}
+    checking=true;clearTimeout(refreshTimer);
+    try{
+      const response=await fetch(api+'?faction='+encodeURIComponent(data.faction)+'&accessOnly=true',{cache:'no-store'});
+      if([401,403,404].includes(response.status) || response.redirected){leave();return;}
+      if(!response.ok) throw Error();
+      const permissions=await response.json();
+      if(permissions.missionId!==data.missionId || permissions.canEdit!==data.canEdit ||
+          permissions.canGrant!==data.canGrant || permissions.canAssign!==data.canAssign){
+        leave();return;
+      }
+      data.slots=permissions.slots;data.commander=permissions.commander;
+      plan.update();
+      if(!busy && (permissions.revision!==data.revision || permissions.eventRevision!==data.eventRevision)){
+        if(!dirty && !draft) location.reload();
+        else status.textContent='Briefing changed elsewhere. Reload before saving.';
+      }
+    }catch{
+      // A disconnected server is not evidence of a changed permission. Retry the read.
+      if(!dirty)status.textContent='Reconnecting…';
+    }finally{
+      checking=false;
+      if(!revoked){
+        refreshTimer=setTimeout(refreshAccess,rerun?100:watch?.readyState===1?60000:8000);
+        rerun=false;
+      }
+    }
+  }
+  if(typeof EventSource==='function') {
+    watch=new EventSource('/api'+eventPath+'/roster/changes');
+    watch.onmessage=refreshAccess;
+  }
+  refreshTimer=setTimeout(refreshAccess,30000);
+  document.addEventListener('visibilitychange',refreshAccess);
+  window.addEventListener('pageshow',e=>{if(e.persisted)refreshAccess();});
   const annotations=byId('annotations');
   if(annotations) annotations.checked=true;
   for(const id of ['mapMarkers','mapShapes']) if(byId(id)) byId(id).checked=true;
@@ -145,14 +184,16 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     changed();
   };
   save.onclick=async()=>{
-    if(busy || draft) return;
+    if(busy || draft || revoked) return false;
+    const issue=plan.error();
+    if(issue){status.textContent=issue;return false;}
     if(selected && (!byId('markerSize').reportValidity() || !byId('markerRotation').reportValidity())) return;
     if(stroke && (!byId('geometrySize').reportValidity() || !byId('markerRotation').reportValidity() ||
       (!stroke.closed && !byId('strokeWidth').reportValidity()))) return;
     lock(true);
     try {
-      await write('',{markers:data.markers,shapes:data.shapes});
-      dirty=false;save.disabled=true;status.textContent='Briefing saved';
+      await write('',{markers:data.markers,shapes:data.shapes,pages:data.pages});
+      dirty=false;save.disabled=true;byId('saveOrders').disabled=true;status.textContent='Briefing saved';return true;
     } catch(error) {status.textContent=error.message;}
     finally {lock(false);}
   };
@@ -174,7 +215,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   function draftControls() {
     field('undoPoint').disabled=!draft?.points.length;
     field('finishStroke').disabled=!draft || draft.points.length<(draft.closed?6:4);
-    save.disabled=!dirty || Boolean(draft);
+    save.disabled=field('saveOrders').disabled=!dirty || Boolean(draft);
   }
   function closePanel() {
     drag=null;
@@ -185,7 +226,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     field('popupTitle').textContent=title;popup.hidden=false;
     field('markerOptions').hidden=!marker;field('strokeOptions').hidden=marker;
     field('deleteSelection').hidden=!selected && !stroke;
-    field('deleteSelection').textContent=stroke?(stroke.closed?'Delete shape':'Delete line'):'Delete marker';
+    icon(field('deleteSelection'),'trash',stroke?(stroke.closed?'Delete shape':'Delete line'):'Delete marker');
     field('touchDrawing').hidden=true;
     field('drawingActions').hidden=!draft;
     field('rotationOptions').hidden=Boolean(draft);
@@ -325,6 +366,8 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   window.addEventListener('keyup',e=>{if(modifier && e.key===modifier) finish();});
   window.addEventListener('blur',()=>{if(modifier) closePanel();});
   document.addEventListener('keydown',e=>{
+    if(e.target.closest?.('dialog'))return;
+    if(e.key==='Escape' && activeTool){setTool(null);return;}
     if(e.key==='Escape' && !popup.hidden) closePanel();
     else if(e.key==='Delete' && (selected || stroke) && !busy && !e.repeat && !e.isComposing &&
       (e.target===canvas || e.target===list || e.target===document.body || e.target===field('deleteSelection'))) deleteSelection();
@@ -415,11 +458,23 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     if(selected) markerProperty('position',[drag.origin[0]+dx,drag.origin[1],drag.origin[2]+dz]);
     else if(stroke) styleStroke('points',drag.origin.map((value,i)=>value+(i%2===0?dx:dz)));
   }
+  const buttons=Array.from(tools.querySelectorAll('[data-tool]'));
+  let activeTool=null;
+  function setTool(tool) {
+    closePanel();activeTool=tool;
+    for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.tool===activeTool));
+    hint.textContent=tool?'Select a position on the map.':'';
+  }
+  for(const button of buttons)button.onclick=()=>setTool(activeTool===button.dataset.tool?null:button.dataset.tool);
   function mapClick(e) {
     if(busy) return true;
     if(e.button===2) {startMarker(e);canvas.focus({preventScroll:true});return true;}
     if(e.button!==0) return false;
-    if(draft) addVertex(e);
+    if(activeTool) {
+      const tool=activeTool;setTool(null);
+      if(tool==='marker')startMarker(e);
+      else startStroke(locationAt(e),tool==='area');
+    } else if(draft) addVertex(e);
     else if(!popup.hidden) closePanel();
     else if(e.pointerType==='touch' && !markerHit(e.offsetX,e.offsetY,data.initialMarkers)) startMarker(e);
     else return false;
@@ -427,7 +482,7 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
     return true;
   }
   canvas.addEventListener('pointerdown',e=>{
-    if(busy || e.isPrimary===false || e.button!==0) return;
+    if(busy || activeTool || e.isPrimary===false || e.button!==0) return;
     const key=e.ctrlKey?'Control':e.shiftKey?'Shift':null;
     transform=!key && handleAt(e.offsetX,e.offsetY);
     drewWithPointer=false;

@@ -1,3 +1,4 @@
+import {action,icon as glyph} from './event-controls.mjs';
 import {factionColor} from './playback-model.mjs';
 import {actorIcon} from './playback-icons.mjs';
 const section = document.getElementById('event-roster');
@@ -10,7 +11,7 @@ function node(tag, text) {
   el.textContent = text;
   return el;
 }
-let selectedFaction, managingAccess=false;
+let selectedFaction;
 const drafts=new Map();
 let editing=null,saving=false,organizing=false;
 let drag=null;
@@ -164,7 +165,7 @@ function choosePosition(unit,trigger) {
     if(n.kind!=='squad') option('Inside '+n.name,n.id);
   }
   option('End of faction',null);
-  const apply=node('button','Place here'),cancel=node('button','Cancel');
+  const apply=action('save','Place here'),cancel=action('close','Cancel');
   const faction=selectedFaction,version=tree().version;
   apply.onclick=()=>{
     const dest=options[select.selectedIndex];
@@ -194,7 +195,7 @@ function renderFormation(unit,children,mine) {
     actions.append(trigger,items);
     actions.onkeydown=e=>{if(e.key==='Escape'){actions.open=false;trigger.focus();}};
     actions.onfocusout=e=>{if(!actions.contains(e.relatedTarget)) actions.open=false;};
-    const move=node('button','Move…');
+    const move=action('move','Move '+unit.name);
     move.type='button';
     move.onclick=()=>{actions.open=false;choosePosition(unit,trigger);};
     heading.draggable=true;
@@ -217,22 +218,22 @@ function renderFormation(unit,children,mine) {
       input.oninput=()=>{editing.value=input.value;};
       input.onkeydown=e=>{if(e.key==='Escape'){editing=null;if(!drafts.get(selectedFaction)?.operations.length) drafts.delete(selectedFaction);render();}};
       form.onsubmit=e=>{e.preventDefault();if(finishName()) render();};
-      form.append(input,node('button','Done'));
+      form.append(input,glyph(node('button','Done'),'save'));
       if(isDescriptor) {
         form.className='descriptor-editor';
         heading.append(form);
       } else title.replaceWith(form);
       heading.draggable=false;
     } else {
-      const rename=node('button',unit.kind==='squad'?'Edit callsign':'Rename');rename.type='button';
+      const rename=action('edit',unit.kind==='squad'?'Edit callsign':'Rename');rename.type='button';
       rename.onclick=()=>editName(unit);items.append(rename);
       if(unit.kind==='squad') {
-        const edit=node('button','Edit descriptor');edit.type='button';
+        const edit=action('text','Edit descriptor');edit.type='button';
         edit.onclick=()=>editName(unit,'descriptor');items.append(edit);
       }
     }
     if(unit.kind!=='squad' && !unit.slots.length && !children.has(unit.id)) {
-      const remove=node('button','Delete group');remove.type='button';
+      const remove=action('trash','Delete group');remove.type='button';
       remove.onclick=()=>{
         if(editing?.id===unit.id) editing=null;
         if(finishName()){stage({action:'remove',source:unit.id});render();}
@@ -252,6 +253,9 @@ function renderFormation(unit,children,mine) {
     if(description && !(editing?.id===unit.id && editing.field==='descriptor')) card.append(node('p',description));
   }
   if(unit.slots.length) {
+    const total=node('small',unit.slots.filter(i=>state.claims[i]).length+' / '+unit.slots.length);
+    total.className='squad-count';
+    heading.append(total);
     const list=node('ul','');list.className='mission-roster';
     for(const index of unit.slots) list.append(slotRow(state.slots[index],index,mine));
     card.append(list);
@@ -266,7 +270,7 @@ function renderFormation(unit,children,mine) {
 function groupControls() {
   const controls=node('div','');
   controls.className='group-controls';
-  const create=node('button','Create group');
+  const create=action('add','Create group');
   create.type='button';create.disabled=saving;
   create.onclick=()=>{
     if(!finishName()) return;
@@ -277,10 +281,10 @@ function groupControls() {
     stage({action:'create',source:id,name});
     editName(tree().nodes.find(n=>n.id===id));
   };
-  controls.append(create,node('small','Drag headings to reorder.'));
+  controls.append(create,node('small',''));
   const draft=drafts.get(selectedFaction);
   const stale=draft && (draft.tree.version!==state.formations[selectedFaction].version || draft.revision!==state.revision);
-  const save=node('button',saving?'Saving…':'Save changes');
+  const save=action('save',saving?'Saving…':'Save changes');
   save.type='button';save.disabled=saving || stale || (!draft && !editing);
   save.onclick=async()=>{
     if(pending || saving || !finishName()) return;
@@ -296,7 +300,7 @@ function groupControls() {
   };
 
   if(draft || editing) {
-    const discard=node('button','Discard changes');discard.type='button';discard.disabled=saving;
+    const discard=action('undo','Discard changes');discard.type='button';discard.disabled=saving;
     discard.onclick=()=>{drafts.delete(selectedFaction);editing=null;endDrag();render();};
     controls.lastElementChild.remove();
     controls.append(node('small',stale?'Someone changed the roster. Discard this draft to load the current version.':'Unsaved group changes'),discard,save);
@@ -307,7 +311,7 @@ function briefingLink(faction,name) {
   const link=node('a',name+' briefing');
   link.className='briefing-action';
   link.href='/events/'+section.dataset.event+'/briefing?faction='+encodeURIComponent(faction);
-  return link;
+  return glyph(link,'map','Open '+name+' briefing');
 }
 const loadoutSet = 'UI/Textures/DeployMenu/LoadoutIcons/LoadoutIcons.imageset';
 const roleSymbols = {
@@ -329,7 +333,7 @@ function lockButton(scope,index,locked,label) {
   button.type = 'button';
   button.setAttribute('aria-label',button.textContent + ' · ' + label);
   button.onclick = () => change(index,'PUT','/lock','&scope='+scope+'&locked='+!locked);
-  return button;
+  return glyph(button,locked?'unlock':'lock');
 }
 
 function slotRow(slot, index, mine) {
@@ -354,7 +358,17 @@ function slotRow(slot, index, mine) {
   identity.append(detail);
   row.append(identity);
   const claim = state.claims[index];
-  if (claim) detail.append(node('small',claim.name));
+  if (claim) {
+    const member=node('small',claim.name);
+    member.className='reservation-name';
+    detail.append(member);
+    if(claim.mine)row.classList.add('my-slot');
+    if(claim.linked===false) {
+      const hint=node(claim.mine?'a':'small',claim.mine?'Link Steam for auto-slot':'Steam unlinked');
+      if(claim.mine) hint.href='/account.html';
+      hint.className='unlinked';detail.append(hint);
+    }
+  }
   if (!state.open || slot.slotLocked || slot.squadLocked) {
     const lock = document.createElement('span');
     lock.className = 'roster-lock';
@@ -363,24 +377,25 @@ function slotRow(slot, index, mine) {
     lock.setAttribute('role','img');
     identity.append(lock);
   }
-  if (claim?.mine || (state.open && !slot.slotLocked && !slot.squadLocked && !claim && !mine && state.mayJoin)) {
-    const button = node('button',claim?.mine ? 'Release slot' : 'Join slot');
-    button.type = 'button';
-    button.setAttribute('aria-label',button.textContent + ' · ' + slot.name);
-    button.onclick = () => change(index, claim?.mine ? 'DELETE' : 'POST');
-    actions.append(button);
-  }
-  if (managingAccess && !claim?.mine && selectedFaction===state.editBriefingFaction) {
-    const granted=state.briefingGrants.includes(index);
-    const button=node('button',granted?'Revoke briefing access':'Grant briefing access');
-    button.type='button';
-    button.dataset.accessSlot=index;
-    button.setAttribute('aria-label',[button.textContent,slot.name,slot.callsign].filter(Boolean).join(' · '));
+  if (!organizing && !state.ended && (claim?.mine || (state.open && !slot.slotLocked && !slot.squadLocked && !claim && state.mayJoin))) {
+    const verb=claim?.mine?'Release':mine?'Switch to':'Join';
+    const button=action(claim?.mine?'leave':mine?'move':'join',verb+' '+slot.name+' · '+(slot.callsign||slot.factionName));
+    button.classList.add(claim?.mine?'danger':'join-slot');
     button.onclick=async()=>{
-      await change(index,'PUT','/briefing-access','&granted='+!granted);
-      content.querySelector('[data-access-slot="'+index+'"]')?.focus({preventScroll:true});
+      if(pending) return;
+      if(!claim && mine && !confirm('Move your reservation to '+slot.name+'?')) return;
+      const replace=!claim && mine?'&replace='+encodeURIComponent(mine.claimId):'';
+      if(await change(index,claim?.mine?'DELETE':'POST','',replace))
+        message.textContent=claim?.mine?'Slot released.':'Reserved · '+slot.name;
     };
     actions.append(button);
+  }
+  if (editableGroups() && state.canManage && claim) {
+    const remove=action('leave','Remove '+claim.name+' from '+slot.name,async()=>{
+      if(!pending && confirm('Release '+claim.name+'’s slot?'))
+        await change(index,'DELETE','','&remove='+encodeURIComponent(claim.claimId));
+    });
+    remove.classList.add('danger');actions.append(remove);
   }
   if (editableGroups() && state.canManage) actions.append(lockButton('slot',index,slot.slotLocked,slot.name));
   if (actions.childElementCount) row.append(actions);
@@ -388,7 +403,6 @@ function slotRow(slot, index, mine) {
 }
 
 function render() {
-  if (!state.editBriefingFaction) managingAccess=false;
   const factions = new Map();
   state.slots.forEach(slot => {
     const key = slot.faction || slot.loadoutFaction || '';
@@ -406,12 +420,15 @@ function render() {
   choices.setAttribute('role','group');
   choices.setAttribute('aria-label','Select faction');
   for (const [key,faction] of factions) {
+    const indices=state.slots.flatMap((s,i)=>(s.faction||s.loadoutFaction||'')===key?[i]:[]);
     const button = node('button', faction.name);
+    const count=node('small',indices.filter(i=>state.claims[i]).length+' / '+indices.length);
+    button.append(count);
     button.type = 'button';
     button.setAttribute('aria-pressed', String(selectedFaction === key));
     button.onclick = () => {
       if(saving) return;
-      if(key!==selectedFaction){if(!finishName()) return;endDrag();managingAccess=false;organizing=drafts.has(key);}
+      if(key!==selectedFaction){if(!finishName()) return;endDrag();organizing=drafts.has(key);}
       selectedFaction = key;
       render();
       content.querySelector('.roster-factions [aria-pressed="true"]')?.focus();
@@ -430,7 +447,7 @@ function render() {
   cards.className = 'roster-platoons';
   const selectedColor = factions.get(selectedFaction)?.color;
   if (selectedColor) cards.style.setProperty('--faction-accent',selectedColor);
-  const mine = Object.values(state.claims).some(claim => claim.mine);
+  const mine = Object.values(state.claims).find(claim => claim.mine);
   const children=new Map();
   for(const unit of tree()?.nodes || []) {
     if(!children.has(unit.parent)) children.set(unit.parent,[]);
@@ -441,31 +458,40 @@ function render() {
   cards.append(roots);
   if(editableGroups()) dropSurface(cards,()=>({parent:null,before:null,edge:'bottom'}));
   const header = document.createElement('div');
-  header.className = 'event-heading';
+  header.className = 'event-heading roster-heading';
   const mission = node('a',state.mission);
   mission.href = '/missions?id=' + encodeURIComponent(state.missionId)+'&event='+encodeURIComponent(section.dataset.event);
   let label = state.ended ? 'Event ended' : state.open ? 'Reservations open' : 'Reservations locked';
   if (!state.ended && !state.open && state.gate === 'scheduled')
     label = 'Opens ' + new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long'}).format(new Date(state.unlockAt));
-  header.append(mission, node('span',label));
+  const summary=node('span',Object.keys(state.claims).length+' / '+state.slots.length+' · '+label);
+  header.append(mission,summary);
   if (state.open && !state.signedIn) {
     const login=node('a','Sign in to reserve');
     login.href='/login?returnUrl='+encodeURIComponent(location.pathname);
     header.append(login);
   }
   const visible=state.briefingFactions || [];
-  const target=visible.includes(selectedFaction)?selectedFaction:(state.editBriefingFaction || visible[0]);
+  const target=visible.includes(selectedFaction)?selectedFaction:null;
   const toolbar=node('div','');toolbar.className='roster-toolbar';
   toolbar.append(choices);
-  if(target) toolbar.append(briefingLink(target,factions.get(target)?.name || target));
+  if(target) {
+    const link=briefingLink(target,factions.get(target)?.name || target);
+    toolbar.append(link);
+    if(state.canManage || target===state.editBriefingFaction) {
+      const access=target && node('a','');
+      access.href=link.href+'#access';
+      toolbar.append(glyph(access,'users','Briefing access'));
+    }
+  }
   if(mayOrganize) {
     const edit=node('button',organizing?'Done editing':'Edit roster');
     edit.type='button';edit.className='roster-edit';
+    glyph(edit,organizing?'save':'edit');
     edit.setAttribute('aria-expanded',String(organizing));
     edit.disabled=saving || !!editing || drafts.has(selectedFaction);
     edit.onclick=()=>{
       organizing=!organizing;
-      managingAccess=false;
       render();
       content.querySelector('.roster-edit').focus();
     };
@@ -474,17 +500,6 @@ function render() {
   const panels=[header,toolbar];
   if(organizing && mayOrganize) {
     const controls=groupControls();
-    if(selectedFaction===state.editBriefingFaction) {
-      const manage=node('button','Manage briefing access');
-      manage.type='button';manage.className='briefing-access-toggle';
-      manage.setAttribute('aria-pressed',String(managingAccess));
-      manage.onclick=()=>{
-        if(!finishName()) return;
-        managingAccess=!managingAccess;render();
-        content.querySelector('.briefing-access-toggle').focus();
-      };
-      controls.firstElementChild.after(manage);
-    }
     panels.push(controls);
   }
   content.replaceChildren(...panels,cards);
@@ -496,7 +511,7 @@ async function refresh() {
   clearTimeout(refreshTimer);
   try {
     const response = await fetch(endpoint,{cache:'no-store'});
-    if (response.status === 204) { if (state) location.reload(); return; }
+    if (response.status === 204) { if (state) location.reload(); else { live?.close();live=null; } return; }
     if (!response.ok) throw Error();
     const latest = await response.json();
     const json = JSON.stringify(latest);
@@ -516,7 +531,7 @@ async function refresh() {
     let delay=live?.readyState===1 ? 30000 : 4000;
     if (state?.gate === 'scheduled' && !state.ended && !state.open && Date.parse(state.unlockAt)>Date.now())
       delay=Math.min(delay,Date.parse(state.unlockAt)-Date.now()+100);
-    refreshTimer=setTimeout(refresh,followup?0:delay);
+    if(state || message.dataset.retry) refreshTimer=setTimeout(refresh,followup?0:delay);
   }
 }
 async function change(slot, method, suffix='', params='', body=null) {
@@ -536,9 +551,11 @@ async function change(slot, method, suffix='', params='', body=null) {
   } catch (error) {message.textContent=error.message;return false;}
   finally {await refresh(); pending=false;}
 }
-if (typeof EventSource==='function') {
+if (typeof EventSource==='function' && section.dataset.mission) {
   live=new EventSource(endpoint+'/changes');
   live.onmessage=refresh;
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh();});
-refresh();
+if(section.dataset.mission) {
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh();});
+  refresh();
+}

@@ -96,6 +96,22 @@ internal static class AdministrationDiagnostics
         var samples=reader.GetInt64(0);
         var longFrames=reader.GetInt64(1);
         var serverOnline=reader.GetBoolean(2);
+        await reader.CloseAsync();
+        await using var eventProbe=db.CreateCommand("""
+            SELECT (SELECT count(*) FROM gc.community_events WHERE roster_mission IS NOT NULL),
+                (SELECT count(*) FROM gc.event_photos),(SELECT count(claim_id) FROM gc.event_reservations),
+                count(*) FILTER(WHERE metadata->>'indexVersion'='5'),
+                count(*) FILTER(WHERE jsonb_path_exists(metadata,'$.snapshot.briefingLayers[*] ? (@.kind == "page")')),
+                count(*) FILTER(WHERE jsonb_path_exists(metadata,'$.snapshot.briefingLayers[*] ? (@.kind == "marker")')),
+                count(*) FILTER(WHERE jsonb_array_length(coalesce(nullif(metadata#>'{data,generated,playerSlots}','null'),'[]'))>0)
+            FROM gc.catalog_missions WHERE listed AND available AND repository NOT LIKE 'local/%'
+            """);
+        await using var counts=await eventProbe.ExecuteReaderAsync(ct);
+        await counts.ReadAsync(ct);
+        var events=new {scheduledRosters=counts.GetInt64(0),photos=counts.GetInt64(1),reservations=counts.GetInt64(2),
+            indexed=counts.GetInt64(3),withOrders=counts.GetInt64(4),withMarkers=counts.GetInt64(5),withSlots=counts.GetInt64(6)};
+        await counts.CloseAsync();
+        Mark("events");
         var admin=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),ct);
         var missions=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"dist","missions.html"),ct);
         var archive=admin.Contains("href=\"/missions/archive\"") && admin.Contains("id=\"workspace\"");
@@ -103,7 +119,7 @@ internal static class AdministrationDiagnostics
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && (runs.Length==0 || inspected && log);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

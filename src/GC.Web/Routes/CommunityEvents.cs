@@ -9,13 +9,15 @@ namespace GC.Web;
 
 internal static class CommunityEvents
 {
-    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision, string? Description = null, string[]? ReservedSlots = null, EventRosters.Settings? SlotSettings = null);
+    internal sealed record Entry(string Title, string Kind, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Revision, string? Description = null, string[]? ReservedSlots = null, EventRosters.Settings? SlotSettings = null,EventPhotos.Input[]? Photos = null);
 
     public static void Map(WebApplication app)
     {
         EventRosters.Map(app);
         EventBriefings.Map(app);
+        EventPhotos.Map(app);
         string Page(string name) => Path.Combine(AppContext.BaseDirectory, "Pages", name);
+        var template = File.ReadAllText(Page("event.html"));
         var editor = File.ReadAllText(Page("event-editor.html"));
         var clock = File.ReadAllText(Page("event-clock.html"));
         var schedulePage = File.ReadAllText(Page("events.html")).Replace("{{editor}}", editor).Replace("{{clock}}", clock);
@@ -24,7 +26,7 @@ internal static class CommunityEvents
             : Results.Content(schedulePage, "text/html"));
         app.MapGet("/events/{id:guid}", async (Guid id, HttpContext http, [FromServices] NpgsqlDataSource db, IAuthorizationService auth, CancellationToken ct) =>
         {
-            await using var cmd = db.CreateCommand("SELECT title, kind, starts_at, ends_at, revision, description, reserved_slots, roster_mission, roster_title, slot_gate, unlock_at FROM gc.community_events WHERE id=$1");
+            await using var cmd = db.CreateCommand($"SELECT title, kind, starts_at, ends_at, revision, description, reserved_slots, roster_mission, roster_title, slot_gate, unlock_at, {EventPhotos.References} FROM gc.community_events e WHERE id=$1");
             cmd.Parameters.AddWithValue(id);
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             if (!await rows.ReadAsync(ct)) return Results.NotFound();
@@ -35,28 +37,28 @@ internal static class CommunityEvents
             var description = rows.GetString(5);
             var slots = rows.GetFieldValue<string[]>(6);
             var data = new { id, title = rows.GetString(0), kind = rows.GetString(1), startsAt = start,
-                endsAt = end, revision = rows.GetInt32(4), description, reservedSlots = slots, slotSettings = EventRosters.ReadSettings(rows, 7) };
+                endsAt = end, revision = rows.GetInt32(4), description, reservedSlots = slots, slotSettings = EventRosters.ReadSettings(rows, 7),photos=EventPhotos.Read(rows,11) };
             await rows.CloseAsync();
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
             http.Response.Headers.CacheControl = "private, no-store";
             var endFormat = start.Date == end.Date ? "HH:mm" : "ddd, dd MMM yyyy HH:mm";
             var schedule = $"{start:ddd, dd MMM yyyy HH:mm} – {end.ToString(endFormat)} UTC";
             var actions = canManage
-                ? """<div class="actions"><button type="button" id="edit-event">Edit event</button></div>"""
-                : http.User.Identity?.IsAuthenticated == true
-                    ? ""
-                    : $"<a href=\"/login?returnUrl=/events/{id}\">Sign in to manage event</a>";
+                ? """<button type="button" id="edit-event" data-icon="edit" aria-label="Edit event"></button>"""
+                : "";
+            var gallery=JsonSerializer.Serialize(data.photos,JsonSerializerOptions.Web);
+            var cover=data.photos.FirstOrDefault() is {} photo
+                ? $"<img id=\"event-cover\" class=\"event-cover\" alt=\"{WebUtility.HtmlEncode(photo.Alt)}\" src=\"/api/events/photos/{photo.Id}\" fetchpriority=\"high\">" : "";
             var detailEditor = canManage
                 ? editor + $"<script type=\"application/json\" id=\"event-data\">{JsonSerializer.Serialize(data, JsonSerializerOptions.Web)}</script><script type=\"module\" src=\"/event-detail.js\"></script>"
                 : "";
-            var template = await File.ReadAllTextAsync(Page("event.html"), ct);
-            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|actions|editor|start|end|clock|slots|id)\}\}", match =>
+            var html = System.Text.RegularExpressions.Regex.Replace(template, @"\{\{(title|kind|schedule|description|cover|gallery|actions|editor|start|end|clock|slots|id|mission)\}\}", match =>
                 match.Groups[1].Value switch {
-                    "title" => title, "kind" => kind, "schedule" => schedule, "actions" => actions, "editor" => detailEditor,
-                    "start" => start.ToString("O"), "end" => end.ToString("O"), "clock" => clock, "id" => id.ToString(),
+                    "title" => title, "kind" => kind, "cover"=>cover, "gallery"=>gallery, "schedule" => schedule, "actions" => actions, "editor" => detailEditor,
+                    "start" => start.ToString("O"), "end" => end.ToString("O"), "clock" => clock, "id" => id.ToString(), "mission"=>data.slotSettings.MissionId?.ToString()??"",
                     "slots" => data.slotSettings.MissionId != null ? "<p>Loading roster…</p>" : slots.Length == 0 ? "<p>No reserved slots.</p>" :
                         "<ol>" + string.Concat(slots.Select(name => $"<li>{WebUtility.HtmlEncode(name)}</li>")) + "</ol>",
-                    _ => description.Length == 0 ? "Event details coming soon." : WebUtility.HtmlEncode(description)
+                    _ => WebUtility.HtmlEncode(description)
                 });
             return Results.Content(html, "text/html");
         });
@@ -64,15 +66,18 @@ internal static class CommunityEvents
         {
             http.Response.Headers.CacheControl = "no-store";
             var canManage = (await auth.AuthorizeAsync(http.User, http, EventManagementRequirement.Policy)).Succeeded;
-            await using var cmd = db.CreateCommand("""
-                SELECT id,title,kind,starts_at,ends_at,revision,description,reserved_slots,roster_mission,roster_title,slot_gate,unlock_at FROM gc.community_events
+            await using var cmd = db.CreateCommand($"""
+                SELECT id,title,kind,starts_at,ends_at,revision,description,reserved_slots,roster_mission,roster_title,slot_gate,unlock_at,
+                    {EventPhotos.References},jsonb_array_length(roster),(SELECT count(*)::int FROM gc.event_reservations WHERE event_id=e.id)
+                FROM gc.community_events e
                 ORDER BY starts_at,id
                 """);
             var events = new List<object>();
             await using var rows = await cmd.ExecuteReaderAsync(ct);
             while (await rows.ReadAsync(ct))
                 events.Add(new { id = rows.GetGuid(0), title = rows.GetString(1), kind = rows.GetString(2),
-                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5), description = rows.GetString(6), reservedSlots = rows.GetFieldValue<string[]>(7), slotSettings = EventRosters.ReadSettings(rows, 8) });
+                    startsAt = rows.GetDateTime(3), endsAt = rows.GetDateTime(4), revision = rows.GetInt32(5), description = rows.GetString(6), reservedSlots = rows.GetFieldValue<string[]>(7), slotSettings = EventRosters.ReadSettings(rows, 8),
+                    photos=EventPhotos.Read(rows,12),slots=rows.GetInt32(13),reserved=rows.GetInt32(14) });
             return Results.Ok(new { events, canManage });
         });
 
@@ -84,14 +89,16 @@ internal static class CommunityEvents
             catch (AntiforgeryValidationException) { return Results.BadRequest(new { error = "Refresh the page and try again." }); }
             return await next(context);
         });
-        manage.MapPost("", (Entry entry, [FromServices] NpgsqlDataSource db, CancellationToken ct) => Save(null, entry, db, ct));
-        manage.MapPut("/{id:guid}", (Guid id, Entry entry, [FromServices] NpgsqlDataSource db, CancellationToken ct) => Save(id, entry, db, ct));
+        manage.MapPost("", (Entry entry, [FromServices] NpgsqlDataSource db, CancellationToken ct) => Save(null, entry, db, ct)).WithMetadata(new RequestSizeLimitAttribute(EventPhotos.UploadLimit));
+        manage.MapPut("/{id:guid}", (Guid id, Entry entry, [FromServices] NpgsqlDataSource db, CancellationToken ct) => Save(id, entry, db, ct)).WithMetadata(new RequestSizeLimitAttribute(EventPhotos.UploadLimit));
         manage.MapDelete("/{id:guid}", async (Guid id, int revision, [FromServices] NpgsqlDataSource db, CancellationToken ct) =>
         {
             await using var cmd = db.CreateCommand("DELETE FROM gc.community_events WHERE id=$1 AND revision=$2");
             cmd.Parameters.AddWithValue(id);
             cmd.Parameters.AddWithValue(revision);
-            return await cmd.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Conflict();
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1) return Conflict();
+            EventRosterChanges.Publish(id);
+            return Results.NoContent();
         });
     }
 
@@ -127,7 +134,9 @@ internal static class CommunityEvents
         if (await cmd.ExecuteNonQueryAsync(ct) != 1) return Conflict();
         if (entry.SlotSettings is {} settings &&
             await EventRosters.Configure(conn, tx, eventId, settings, ct) is {} error) return error;
+        if(entry.Photos is {} photos && await EventPhotos.Save(eventId,photos,conn,tx,ct) is {} photoError) return photoError;
         await tx.CommitAsync(ct);
+        EventRosterChanges.Publish(eventId);
         return Results.NoContent();
     }
 }
