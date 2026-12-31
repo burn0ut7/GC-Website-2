@@ -114,6 +114,38 @@ export function readingAt({segments,missions},at){
   return {players:p&&at<p.until?p.players:null,mission:m&&(at<m.end||at===m.start)?m:null};
 }
 
+// Keep a linear clock. Group brief mission changes together but leave long
+// quiet stretches in the overview, where they can still be explored.
+export function playerWindow(range,segments,missions,peak){
+  if(!peak?.players||range.end-range.start<23*3600||range.end-range.start>26*3600)return range;
+  const threshold=Math.ceil(peak.players/5);
+  const groups=[];
+  for(const s of segments){
+    if(s.players<threshold)continue;
+    const last=groups.at(-1);
+    if(last&&s.from-last.end<=45*60)last.end=s.until;
+    else groups.push({start:s.from,end:s.until});
+  }
+  const group=groups.find(g=>g.start<=peak.from&&peak.from<g.end);
+  let {start,end}=group;
+  for(const m of missions){
+    if(m.start>=group.end||m.end<=group.start)continue;
+    start=Math.min(start,Math.max(group.start-900,m.start));
+    end=Math.max(end,Math.min(group.end+900,m.end));
+  }
+  const pad=Math.max(300,Math.round((end-start)*0.06));
+  // Round outward to quarter hours so the first view has readable boundaries.
+  const lo=Math.floor((start-pad)/900)*900,hi=Math.ceil((end+pad)/900)*900;
+  const width=Math.max(3600,Math.ceil((hi-lo)/1200)*1200);
+  return fitWindow(range,Math.floor(((lo+hi-width)/2)/60)*60,width,0);
+}
+
+export function fitWindow(range,anchor,width,fraction=.5){
+  const span=clamp(Math.round(width),600,range.end-range.start);
+  const start=clamp(Math.round(anchor-span*fraction),range.start,range.end-span);
+  return {start,end:start+span};
+}
+
 function jump(symbol,label){
   const a=link('','#','admin-button day-icon',symbol);
   a.title=label;a.setAttribute('aria-label',label);
@@ -122,7 +154,7 @@ function jump(symbol,label){
 
 export function drawPlayerTimeline(container,report,range,platforms,rows){
   const {start,end}=range,span=end-start,multi=span>26*3600;
-  const scale=at=>clamp((at-start)/span,0,1)*100+'%';
+  const percent=f=>clamp(f,0,1)*100+'%';
   const short=at=>multi?time(at):time(at,true);
   const transition=zone(start)!==zone(end-1);
   const clock=at=>(multi?shortDate(at)+' ':'')+isoClock(at)+(transition?' '+zone(at):'');
@@ -147,11 +179,14 @@ export function drawPlayerTimeline(container,report,range,platforms,rows){
     const host=hostRows[Number(picker?.value||0)]??{missions:[],segments:[]};
     const {segments,missions}=host;
     const peak=segments.reduce((best,s)=>!best||s.players>best.players?s:best,null);
+    const focus=playerWindow(range,segments,missions,peak);
+    let view=focus,at;
+    const scale=t=>percent((t-view.start)/(view.end-view.start));
     const mode=el('button','day-mode');
     mode.type='button';
     const legend=filtered?platforms.choices[platforms.current]+' · Recorded players':'Players online';
     const heading=el('div','day-key',segments.length?mode:el('span','',legend),
-      peak?el('strong','','Peak '+num(peak.players)):null,muted(tz),picker);
+      muted(tz),picker);
     const scaleStep=peak?.players>40?10:peak?.players>12?5:1;
     const ceiling=Math.max(2,Math.ceil((peak?.players||1)/(scaleStep*2))*scaleStep*2);
     const plot=el('div','plot day-plot');
@@ -162,35 +197,28 @@ export function drawPlayerTimeline(container,report,range,platforms,rows){
       graph.append(svg('line',{x1:0,x2:1000,y1:y,y2:y,class:'chart-grid'}));
       const label=el('span','',num(level));label.style.top=y/1.8+'%';axis.append(label);
     }
-    for(const tick of ticks(range)){
-      const label=el('span','',tick.label);label.style.left=scale(tick.at);labels.append(label);
-    }
     const options=[['','No mission recorded']];
     const missionBands=new Map();
     for(const [i,m] of missions.entries()){
-      const from=Math.max(m.start,start),until=Math.min(m.end,end);
-      const left=scale(from),width=100*(until-from)/span;
       const caption=(m.start<start?time(m.start):short(m.start))+(m.end>m.start?' – '+short(m.end):'')+' · '+m.name;
-      const marker=svg('line',{x1:left,x2:left,y1:0,y2:180,class:'phase-line'});
-      if(m.start>=start)graph.append(marker);
+      const marker=svg('line',{y1:0,y2:180,class:'phase-line'});
+      graph.append(marker);
       const band=el('button','mission-band',el('span','',m.name));
       band.type='button';band.title=caption;band.setAttribute('aria-label',caption);
-      band.style.left=left;band.style.width=width+'%';
-      band.onclick=()=>choose(from,true);
+      band.onclick=()=>choose(m.start,true);
       options.push([String(i),caption]);
-      bands.append(band);missionBands.set(m,{band,index:String(i)});
+      bands.append(band);missionBands.set(m,{band,marker,index:String(i)});
     }
     const area=svg('path',{class:'chart-fill'}),stroke=svg('path',{class:'chart-line'});
     graph.append(area,stroke);
     function trace(){
-      const {line,fill}=playerPath(segments,start,end,ceiling,smooth);
+      const {line,fill}=playerPath(segments,view.start,view.end,ceiling,smooth);
       area.setAttribute('d',fill);stroke.setAttribute('d',line);
       mode.replaceChildren(icon(smooth?'curve':'steps'),legend);
       mode.title=smooth?'Smoothed trend · Show exact steps':'Recorded counts · Show smooth trend';
       mode.setAttribute('aria-label',legend+' · '+mode.title);
     }
     mode.onclick=()=>{smooth=!smooth;trace();};
-    trace();
     const cursor=el('span','cursor'),dot=el('span','day-dot'),preview=el('div','hover-text'),probe=el('span','cursor day-probe');
     preview.hidden=probe.hidden=true;
     preview.setAttribute('aria-hidden','true');
@@ -205,8 +233,9 @@ export function drawPlayerTimeline(container,report,range,platforms,rows){
     const description=({players,mission},at)=>[clock(at),players==null?'No reading':num(players)+(players===1?' player':' players'),mission?.name]
       .filter(Boolean).join(' · ');
     let selected;
-    function choose(at,remember=false){
-      at=clamp(Math.floor(at),start,end-1);
+    function choose(timestamp,remember=false){
+      at=clamp(Math.floor(timestamp),start,end-1);
+      if(at<view.start||at>=view.end)paint(fitWindow(range,at,view.end-view.start));
       if(remember)updateAddress({at,host:picker?host.id:null});
       const detail=readingAt(host,at),{players,mission}=detail;
       slider.value=at-start;slider.setAttribute('aria-valuetext',description(detail,at));
@@ -230,7 +259,7 @@ export function drawPlayerTimeline(container,report,range,platforms,rows){
       if(e.pointerType==='touch'||e.buttons)return;
       const rect=slider.getBoundingClientRect();
       if(!rect.width)return;
-      const f=clamp((e.clientX-rect.left)/rect.width,0,1),at=start+Math.round(f*(span-1));
+      const f=clamp((e.clientX-rect.left)/rect.width,0,1),at=view.start+Math.round(f*(view.end-view.start-1));
       preview.hidden=probe.hidden=false;preview.textContent=description(readingAt(host,at),at);
       probe.style.left=preview.style.left=f*100+'%';preview.style.transform='translateX(-'+f*100+'%)';
     };
@@ -243,16 +272,98 @@ export function drawPlayerTimeline(container,report,range,platforms,rows){
         choose(start+Number(slider.value)+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?3600:60),true);
       }
     };
-    if(report.observedUntil<end){
-      const future=el('i','day-future');future.style.left=scale(report.observedUntil);plot.append(future);
+    const future=el('i','day-future');
+    if(report.observedUntil<end)plot.append(future);
+    const strip=el('div','day-overview'),windowBox=el('span','day-window');
+    const mini=svg('svg',{viewBox:'0 0 1000 180',preserveAspectRatio:'none','aria-hidden':true});
+    const overview=playerPath(segments,start,end,ceiling);
+    mini.append(svg('path',{d:overview.fill}),svg('path',{d:overview.line,class:'outline'}));
+    strip.append(mini,windowBox);
+    function control(symbol,label,fn){
+      const b=el('button','day-tool',icon(symbol));
+      b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;
+      return b;
     }
+    const less=control('minus','Zoom out',()=>zoom(2,at));
+    const more=control('plus','Zoom in',()=>zoom(.5,at));
+    const full=control('expand',multi?'Show full period':span<23*3600?'Show full interval':'Show full day',()=>move(range));
+    if(peak?.players){
+      const reset=control('focusPeak','Focus peak activity',()=>{paint(focus);choose(peak.from,true);});
+      reset.classList.add('day-peak');reset.append('Peak '+num(peak.players));
+      heading.insertBefore(reset,mode.nextSibling);
+    }
+    const nav=el('div','day-zoom',strip,less,more,full);
+    function paint(next){
+      view=next;
+      const width=view.end-view.start;
+      slider.min=view.start-start;slider.max=view.end-start-1;
+      less.disabled=full.disabled=width===span;more.disabled=width<=600;
+      windowBox.style.left=percent((view.start-start)/span);
+      windowBox.style.width=percent(width/span);
+      future.style.left=scale(report.observedUntil);
+      preview.hidden=probe.hidden=true;
+      labels.replaceChildren();
+      const marks=width===span?ticks(range):Array.from({length:5},(_,i)=>{
+        const t=view.start+width*i/4;
+        return {at:t,label:multi&&width>86400?shortDate(t):t===end&&span>=23*3600&&!multi?'24:00':time(t,true)};
+      });
+      for(const tick of marks){
+        const label=el('span','',tick.label);label.style.left=scale(tick.at);labels.append(label);
+      }
+      for(const [m,{marker,band}] of missionBands){
+        const left=scale(m.start);
+        marker.style.display=m.start>=view.start&&m.start<view.end?'':'none';
+        marker.setAttribute('x1',left);marker.setAttribute('x2',left);
+        band.hidden=m.end<=view.start||m.start>=view.end;
+        band.style.left=left;
+        band.style.width=percent((Math.min(m.end,view.end)-Math.max(m.start,view.start))/width);
+      }
+      trace();
+    }
+    function move(next,remember=true){
+      paint(next);
+      const t=at>=view.start&&at<view.end?at:(view.start+view.end)/2;
+      choose(t,remember&&t!==at);
+    }
+    function zoom(factor,anchor,fraction=.5){
+      move(fitWindow(range,anchor,(view.end-view.start)*factor,fraction));
+    }
+    plot.addEventListener('wheel',e=>{
+      if(e.ctrlKey||e.metaKey||!e.deltaY||!segments.length)return;
+      const rect=plot.getBoundingClientRect();
+      if(!rect.width)return;
+      const f=clamp((e.clientX-rect.left)/rect.width,0,1);
+      const delta=clamp(e.deltaY*(e.deltaMode?32:1),-160,160);
+      const width=view.end-view.start;
+      if(delta>0&&width===span||delta<0&&width===600)return;
+      e.preventDefault();
+      zoom(2**(delta/200),view.start+width*f,f);
+    },{passive:false});
+    const position=e=>{
+      const rect=strip.getBoundingClientRect();
+      return start+span*(e.clientX-rect.left)/rect.width;
+    };
+    let offset=0;
+    strip.onpointerdown=e=>{
+      if(e.button!==0)return;
+      strip.setPointerCapture(e.pointerId);
+      const t=position(e);
+      offset=t>=view.start&&t<view.end?t-(view.start+view.end)/2:0;
+      move(fitWindow(range,t-offset,view.end-view.start),false);
+    };
+    strip.onpointermove=e=>{
+      if(strip.hasPointerCapture(e.pointerId))move(fitWindow(range,position(e)-offset,view.end-view.start),false);
+    };
+    strip.onlostpointercapture=()=>choose(at,true);
+    paint(focus);
     plot.append(graph,axis,bands,labels);
     if(!segments.length)plot.append(el('span','day-empty',filtered?'No timed player records':'No player counts recorded'));
     container.replaceChildren(heading,plot);
     if(segments.length||missions.length){
       plot.append(cursor,dot,slider,probe,preview);
-      const at=Number(new URLSearchParams(location.search).get('at'));
-      choose(at>=start&&at<end?at:peak?.from??missions[0]?.start??start);
+      const saved=Number(new URLSearchParams(location.search).get('at'));
+      if(segments.length)container.append(nav);
+      choose(saved>=start&&saved<end?saved:peak?.from??missions[0]?.start??start);
       container.append(readout);
     }
   }

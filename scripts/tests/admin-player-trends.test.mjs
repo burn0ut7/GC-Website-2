@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {playerTrends,playerBuckets,bucketPlayers,platformBreakdown,platformSegments} from '../../dist/admin-player-trends.mjs';
-import {playerPath,readingAt,ticks} from '../../dist/admin-player-timeline.mjs';
+import {playerPath,readingAt,ticks,playerWindow,fitWindow} from '../../dist/admin-player-timeline.mjs';
 const day=86400,until=2000000000;
 const weekStart=playerBuckets(7,until)[0].start;
 
@@ -128,4 +128,17 @@ test('smooth curves pin the real peak, never overshoot and never join gaps or ch
   }
   const split=[{from:0,until:40,players:2},{from:40,until:89,players:2},...segments.slice(1)];
   assert.equal(playerPath(split,0,1000,8).line,line);
+});
+
+test('peak focus keeps the evening games together and leaves isolated tests in the overview',()=>{
+  const range={start:0,end:86400},peak={from:59000,until:60300,players:22};
+  const segments=[{from:400,until:7000,players:2},{from:38500,until:38700,players:1},
+    {from:54500,until:58800,players:14},peak,{from:61500,until:69000,players:12}];
+  const focused=playerWindow(range,segments,[{start:54400,end:59000},{start:61000,end:69300}],peak);
+  assert.ok(focused.start>50000&&focused.start<54400);
+  assert.ok(focused.end>69300&&focused.end<73000);
+  assert.deepEqual(playerWindow(range,[],[],null),range);
+  assert.deepEqual(fitWindow(range,60000,2400,.25),{start:59400,end:61800});
+  assert.deepEqual(fitWindow(range,2,5),{start:0,end:600});
+  assert.deepEqual(fitWindow(range,86400,90000),range);
 });
