@@ -212,7 +212,7 @@ AdminData.Map(app);
 Diagnostics.Map(app);
 SiteOperations.Map(app);
 MapPackages.Map(app);
-ServerModDownloads.Map(app);
+ServerModDownloads.Map(app,ManualDownloads.Public);
 Integrations.Map(app);
 CatalogRoutes.Map(app);
 MediaRoutes.Map(app);

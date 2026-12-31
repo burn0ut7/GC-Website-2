@@ -38,6 +38,17 @@ if(args is ["--missions",var repo,var target])
     Console.WriteLine(await ReleasePackage.Stage(source,missions,sha,target,ct));
     return;
 }
+if(args is ["--manual-zip",var output,..] && args.Length==7)
+{
+    using var archive=System.IO.Compression.ZipFile.Open(output,System.IO.Compression.ZipArchiveMode.Create);
+    foreach(var (mod,dir) in WorkshopMod.All.Zip(args.Skip(2)))
+    {
+        ReleasePackage.Check(dir,mod);
+        ManualPackage.Append(archive,mod,dir);
+        Console.WriteLine(mod.Key+" verified and packed.");
+    }
+    return;
+}
 if(args is ["--check",var key,var folder])
 {
     ReleasePackage.Check(folder,WorkshopMod.All.Single(m=>m.Key==key));
@@ -75,7 +86,7 @@ if(args is ["--local",var addons,var before])
     }
     return;
 }
-if(args is ["--db"] or ["--rehearse",_,_])
+if(args is ["--manual"] or ["--db"] or ["--rehearse",_,_])
 {
     await using var db=Database.Open(Environment.GetEnvironmentVariable("GC_TEST_DATABASE")!);
     Environment.SetEnvironmentVariable("GC_TEST_DATABASE",null);

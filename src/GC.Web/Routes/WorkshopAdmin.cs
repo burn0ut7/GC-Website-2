@@ -32,11 +32,14 @@ public static class WorkshopAdmin
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
         var action=request.Action;
+        var selection=action=="manual" ? request.Mod?.Split(',')??[] : Array.Empty<string>();
+        if(action=="manual" && (selection.Length==0 || selection.Length!=WorkshopMod.All.Count(m=>selection.Contains(m.Key))))
+            return Results.BadRequest();
         var run=Guid.NewGuid();
         var session=await Reserve(connection,tx,request,ct);
         await using var reserve=new NpgsqlCommand("""
-            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages)
-            SELECT $1,p.session_id,$2,$3,$4 FROM (
+            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages,manual,manual_mods)
+            SELECT $1,p.session_id,$2,$3,$4,$6,$7 FROM (
               SELECT session_id FROM gc.workshop_publisher
               WHERE steamcmd AND full_test AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
               AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
@@ -49,7 +52,14 @@ public static class WorkshopAdmin
         reserve.Parameters.AddWithValue(action=="sync");
         reserve.Parameters.AddWithValue(action=="rehearse");
         reserve.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
+        reserve.Parameters.AddWithValue(action=="manual");
+        reserve.Parameters.AddWithValue(selection);
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
+        if(action=="manual")
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok();
+        }
         await using var replace=new NpgsqlCommand("""
             UPDATE gc.workshop_releases SET state='cancelled',detail='Superseded by another scan.',updated_at=now()
             WHERE run_id IS NOT NULL AND state='draft'
@@ -73,11 +83,16 @@ public static class WorkshopAdmin
         app.MapGet("/admin/workshop", () => Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","workshop.html"),"text/html"))
             .WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SiteNavigation.AdminPolicy);
         var routes = admin.MapGroup("/workshop");
+        ManualDownloads.Admin(routes);
         routes.MapGet("", async (HttpContext http, NpgsqlDataSource db, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl="private, no-store";
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
+                  'manual', (SELECT json_build_object('active',active,'packages',coalesce((
+                      SELECT json_agg(p ORDER BY p.built_at DESC) FROM gc.manual_packages p
+                      JOIN gc.workshop_runs r ON r.id=p.id WHERE r.state='complete'
+                  ),'[]')) FROM gc.manual_channel),
                   'dispatch',EXISTS(SELECT FROM gc.workshop_dispatch),
                   'timings',coalesce((SELECT json_object_agg(t.mod,t) FROM (
                     SELECT mod,max(workshop_at) AS last_published,
@@ -88,7 +103,7 @@ public static class WorkshopAdmin
                   ) t),'{}'),
                   'steamcmd',coalesce((SELECT steamcmd FROM gc.workshop_publisher),false),
                   'fullTest',coalesce((SELECT full_test FROM gc.workshop_publisher),false),
-                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages,activity,
+                  'run',(SELECT row_to_json(latest) FROM (SELECT id,state,detail,created_at,publish,test_packages,manual,activity,
                     extract(epoch FROM (CASE WHEN state IN ('requested','running') THEN now() ELSE updated_at END)-created_at)::int AS elapsed
                     FROM gc.workshop_runs ORDER BY created_at DESC LIMIT 1) latest),
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
@@ -110,7 +125,9 @@ public static class WorkshopAdmin
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
             if(request.SteamUser?.Trim() is {Length:>0} login && (!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_]{2,64}\z") ||
                 login.Equals("anonymous",StringComparison.OrdinalIgnoreCase)))return Results.BadRequest();
-            if(request.Action is "scan" or "sync" or "rehearse")return await StartRun(db,user,request,ct);
+            if(request.Action is "activate" or "disable")
+                return await ManualDownloads.Switch(db,request,user,ct);
+            if(request.Action is "scan" or "sync" or "rehearse" or "manual")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();

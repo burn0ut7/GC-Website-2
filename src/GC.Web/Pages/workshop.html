@@ -23,6 +23,19 @@
 <div id="timeline"></div>
 <small id="availability"></small>
 </section>
+<section class="manual-panel">
+<h2>Manual PC distribution</h2>
+<p id="channel" role="status">Checking distribution mode…</p>
+<p>Pack selected dev branches with Workbench. Unchecked projects use the installed versions on the server and each PC. Existing drafts stay intact. Match unchecked versions across all PCs. Test the private ZIP on a separate server and PC before enabling downloads.</p>
+<fieldset id="selection" class="actions"><legend>Build from GitHub</legend></fieldset>
+<div class="actions"><button id="manual" disabled>Build private ZIP</button><button id="disable" hidden>Return to Workshop</button><a href="/server-mods">Server mods</a></div>
+<p><small>Changing distribution only affects website downloads. It won’t restart the server, change its configuration or publish to Workshop. Console players cannot install these files.</small></p>
+<details><summary>Test the ZIP before enabling downloads</summary>
+<p>Save the private ZIP and <a href="/server-mods/updater">PowerShell updater</a> in Downloads on the test server and a Windows PC. Run the command under the build in PowerShell from Downloads. Choose the installed addons folder, then link or copy dependencies.</p>
+<p>Use the generated launch options on both machines. For the test server add <code>-server "worlds/MP/MPTest.ent"</code>. Use an isolated network. This mode ignores normal access controls and can listen on all interfaces on port 2001. Do not combine -config and -addons. Verify both logs load the same GC projects, join and check a mission before switching. Remove the options to return to Workshop.</p>
+</details>
+<div id="packages"></div>
+</section>
 <details><summary>How website publishing works</summary>
 <p>Use the Windows account linked in Workbench. Keep SteamCMD in C:\steamCMD and install the game and Tools in its default library. Accept contributor invitations and close Workbench. Keep the GC collection downloaded.</p>
 <p>The website starts a publisher in the signed-in Windows session for each request. The job continues if you leave this page. Test runs cannot upload. Live publishing requires a separate confirmation.</p>
@@ -31,4 +44,4 @@
 <p role="status" id="notice"></p>
 <div id="mods"></div>
 <h2>Release history</h2><div id="history"></div>
-</main><script src="/workshop.js?v=timing-1"></script></body></html>
+</main><script src="/workshop.js?v=manual-1"></script></body></html>

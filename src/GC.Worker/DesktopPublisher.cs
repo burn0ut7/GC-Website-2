@@ -81,7 +81,8 @@ internal static partial class DesktopPublisher
                 beat.Parameters.AddWithValue(steam!=null);
                 if(website==null)await beat.ExecuteNonQueryAsync(ct);
                 if(steam!=null && await Batch(db,session,enabled,steam.Ensure,ReleaseQueue.Compare,
-                    job=>Execute(db,job,wb,addons,ct,isolated),ct))
+                    job=>Execute(db,job,wb,addons,ct,isolated),ct,
+                    (id,report,token)=>ManualPackage.Build(db,id,wb,addons,report,token)))
                 {
                     if(website!=null)return;
                     continue;
@@ -132,7 +133,8 @@ internal static partial class DesktopPublisher
 
     static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
 
-    internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false)
+    internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false,
+        Func<string,Task>? report=null,Action<string>? collect=null)
     {
         var upload=false;
         var phase="checking the GitHub revision";
@@ -143,11 +145,12 @@ internal static partial class DesktopPublisher
         Console.WriteLine($"{job.Mod.Key} {job.Sha} | {root}");
         try
         {
-            await ReleaseQueue.BeginBuild(db,job.Id,ct);
+            Task Progress(string message)=>report!=null?report(message):ReleaseQueue.Set(db,job.Id,"packing",message,ct);
+            if(collect==null)await ReleaseQueue.BeginBuild(db,job.Id,ct);
             var source=ReleaseSource.For(job.Mod);
             if(await source.Fetch(job.Mod,ct)!=job.Sha)throw new InvalidOperationException("GitHub changed. Prepare again.");
             phase="staging the approved files";
-            await ReleaseQueue.Set(db,job.Id,"packing","Extracting approved files from GitHub…",ct);
+            await Progress("Extracting approved files from GitHub…");
             var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
             var packed=Path.Combine(root,"packed");
             var notes=Path.Combine(root,"changes.txt");
@@ -181,21 +184,26 @@ internal static partial class DesktopPublisher
                 }
             }
             phase="validating scripts";
-            await ReleaseQueue.Set(db,job.Id,"packing","Validating scripts in Workbench…",ct);
+            await Progress("Validating scripts in Workbench…");
             await Workbench("-exitAfterInit","-wbModule=ScriptEditor","-run","-validate","PC");
             phase="packing the addon";
-            await ReleaseQueue.Set(db,job.Id,"packing","Packing the addon in Workbench…",ct);
+            await Progress("Packing the addon in Workbench…");
             await Workbench("-wbModule=ResourceManager","-packAddon","-packAddonDir",packed);
             phase="checking packed files";
-            await ReleaseQueue.Set(db,job.Id,"packing","Checking packed files…",ct);
+            await Progress("Checking packed files…");
             ReleasePackage.Check(packed,job.Mod);
+            if(collect!=null)
+            {
+                collect(packed);
+                return;
+            }
             if(job.Test)
             {
                 await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
                 return;
             }
             phase="checking for intervening releases or active players";
-            await ReleaseQueue.Set(db,job.Id,"packing","Rechecking GitHub, the Workshop version and player count…",ct);
+            await Progress("Rechecking GitHub, the Workshop version and player count…");
             var live=await WorkshopVersion.Read(job.Mod,ct);
             if(live.Version!=job.Version || await source.Fetch(job.Mod,ct)!=job.Sha)
                 throw new InvalidOperationException("Workshop or GitHub changed. Prepare again.");
@@ -217,6 +225,7 @@ internal static partial class DesktopPublisher
         }
         catch(Exception e)
         {
+            if(collect!=null)throw;
             Console.Error.WriteLine(e);
             var detail=phase switch
             {

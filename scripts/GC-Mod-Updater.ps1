@@ -21,7 +21,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-param([ValidateRange(1,3)][int]$ParallelDownloads = 2, [ValidateRange(1,24)][int]$MaxConnections = 24)
+param([ValidateRange(1,3)][int]$ParallelDownloads = 2, [ValidateRange(1,24)][int]$MaxConnections = 24,
+      [string]$PreviewZip, [string]$PreviewDigest)
 
 Add-Type -AssemblyName System.Net.Http
 
@@ -614,11 +615,141 @@ function Confirm-GCModUpdate($Plan, [bool]$HasUpdates, $Action = 'Update all') {
     return $HasUpdates -and ($choice -eq '' -or $choice -eq 'y')
 }
 
+function Get-GCManualBuild($Client) {
+    $response = $Client.GetAsync('/server-mods/manual').GetAwaiter().GetResult()
+    try {
+        if ([int]$response.StatusCode -eq 204) { return }
+        if ([int]$response.StatusCode -ne 200) { throw 'Could not check manual distribution.' }
+        $info = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+        if ($info.id -notmatch '^[a-f0-9-]{36}\z' -or $info.sha256 -notmatch '^[a-f0-9]{64}\z' -or
+            $info.bytes -le 0 -or $info.bytes -gt 2GB) { throw 'Invalid manual build.' }
+        return $info
+    } finally { $response.Dispose() }
+}
+
+function Expand-GCManualBuild($Zip, $Digest, $Target) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $ids = @('623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9')
+    if ($Digest -notmatch '^[0-9a-f]{64}\z' -or (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $Digest) {
+        throw 'Manual ZIP checksum mismatch.'
+    }
+    if (Test-Path -LiteralPath $Target) { throw 'Use a fresh directory for the manual build.' }
+    $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        $seen = @{}
+        $expanded = 0L
+        $included = @{}
+        foreach ($entry in $archive.Entries) {
+            $expanded += $entry.Length
+            if ($entry.FullName -cnotmatch '^([A-F0-9]{16})/(addon\.gproj|resourceDatabase\.rdb|data\.pak|thumbnail\.png)\z' -or
+                $Matches[1] -notin $ids -or $entry.Length -le 0 -or $expanded -gt 2GB -or
+                $seen[$entry.FullName]) { throw 'Unexpected manual ZIP contents.' }
+            $included[$Matches[1]] = $true
+            $seen[$entry.FullName] = $true
+        }
+        $ids = @($ids | Where-Object { $included[$_] })
+        if (!$ids.Count) { throw 'Empty manual package.' }
+        foreach ($id in $ids) {
+            foreach ($name in 'addon.gproj','resourceDatabase.rdb','data.pak') {
+                if (!$seen["$id/$name"]) { throw "Missing $id/$name" }
+            }
+        }
+        [IO.Compression.ZipFileExtensions]::ExtractToDirectory($archive,$Target)
+    } finally { $archive.Dispose() }
+    foreach ($id in $ids) {
+        if ([IO.File]::ReadAllText("$Target\$id\addon.gproj") -notmatch ('(?m)^\s*GUID\s+"' + $id + '"')) {
+            throw 'Wrong project in manual build.'
+        }
+    }
+    return $ids
+}
+
+function Install-GCManualBuild($Zip, $Digest, $Root, $Destination) {
+    $dir = [IO.Path]::GetFullPath($Destination)
+    if ($dir.Contains(',') -or (Test-Path -LiteralPath $dir)) { throw 'Choose a new folder without commas.' }
+    $ids = @(Expand-GCManualBuild $Zip $Digest "$dir\packed")
+    $installed = @{}
+    foreach ($folder in (Get-GCAddonRoot $Root).GetDirectories()) {
+        if ($folder.Name -match '_([A-F0-9]{16})\z') {
+            $key = $Matches[1]
+            if ($installed.ContainsKey($key) -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $installed[$key] = $null
+            } else { $installed[$key] = $folder }
+        }
+    }
+    # Use a separate search path so duplicate Workshop GUIDs cannot shadow the manual projects.
+    $pending = [Collections.Generic.Queue[string]]::new()
+    $launchIds = @(($ids + '6B8E05204D634FA9') | Select-Object -Unique)
+    foreach ($id in $launchIds) { $pending.Enqueue($id) }
+    $visited = @{}
+    $dependencies = @{}
+    $bytes = 0L
+    while ($pending.Count) {
+        $id = $pending.Dequeue()
+        if ($visited[$id] -or $id -in '58D0FB3206B6F859','5614BBCCBB55ED1C','6566A2D70498DA6B') { continue }
+        $visited[$id] = $true
+        $project = "$dir\packed\$id\addon.gproj"
+        if ($id -notin $ids) {
+            $folder = $installed[$id]
+            if (!$folder) { throw "Missing or duplicate dependency $id. Update Workshop dependencies first." }
+            $files = @($folder.GetFiles() | Where-Object Name -Match '^(data[0-9]*\.pak|resourceDatabase\.rdb|[^\\/]+\.gproj|thumbnail\.(png|jpg))\z')
+            $projects = @($files | Where-Object Extension -eq '.gproj')
+            if ($projects.Count -ne 1 -or !($files | Where-Object Extension -eq '.pak') -or ($files | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) -or
+                [IO.File]::Exists([IO.Path]::Combine($folder.FullName,'gc-addon-update.pending'))) { throw "Check dependency $id." }
+            $project = $projects[0].FullName
+            $dependencies[$id] = $files
+            $bytes += ($files | Measure-Object Length -Sum).Sum
+        }
+        $text = [IO.File]::ReadAllText($project)
+        if ($text -notmatch ('(?m)^\s*GUID\s+"' + $id + '"')) { throw "Wrong dependency $id." }
+        $block = [regex]::Match($text,'(?m)^\s*Dependencies\s*\{([^{}]*)\}').Groups[1].Value
+        foreach ($match in [regex]::Matches($block,'"([0-9a-fA-F]{16})"')) { $pending.Enqueue($match.Groups[1].Value.ToUpperInvariant()) }
+    }
+    Write-Host ('Separate local dependency copies need {0:N1} GiB. Workshop files stay unchanged.' -f ($bytes / 1GB))
+    Write-Host 'Junctions reuse installed dependencies. Changes to those folders affect both profiles.'
+    $mode = if ($bytes) { Read-Host '[J] Link dependencies  [C] Copy  [Enter] Cancel' }
+    if ($bytes -and $mode -notin 'j','c') { throw 'Manual setup cancelled.' }
+    foreach ($id in $dependencies.Keys) {
+        if ($mode -eq 'j') {
+            New-Item -ItemType Junction -Path "$dir\packed\$id" -Target $installed[$id].FullName -ErrorAction Stop | Out-Null
+            continue
+        }
+        [void][IO.Directory]::CreateDirectory("$dir\packed\$id")
+        foreach ($file in $dependencies[$id]) { $file.CopyTo("$dir\packed\$id\$($file.Name)",$false) | Out-Null }
+    }
+    $options = '-profile "{0}\profile" -addonDownloadDir "{0}\downloads" -addonsDir "{0}\packed" -addons {1}' -f $dir,($launchIds -join ',')
+    [IO.File]::WriteAllText("$dir\launch-options.txt",$options)
+    Write-Host 'For the manual session use these launch options. Clear them to return to Workshop.'
+    Write-Host $options
+}
+
+function Receive-GCManualBuild($Client, $Info, $Root) {
+    $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GlobalConflicts\Manual'
+    $dir = Join-Path $base ($Info.id + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    [void][IO.Directory]::CreateDirectory($base)
+    $zip = "$dir.zip"
+    $response = Get-GCResponse $Client ("/server-mods/manual/" + $Info.id)
+    try {
+        if ($response.Content.Headers.ContentLength -ne $Info.bytes) { throw 'Package size changed. Retry.' }
+        $stream = [IO.File]::Open($zip,[IO.FileMode]::CreateNew)
+        try { $response.Content.CopyToAsync($stream).GetAwaiter().GetResult() | Out-Null }
+        finally { $stream.Dispose() }
+    } finally { $response.Dispose() }
+    if ((Get-GCManualBuild $Client).id -ne $Info.id) { throw 'Manual build changed. Run the updater again.' }
+    Install-GCManualBuild $zip $Info.sha256 $Root $dir
+}
+
+
 function Start-GCModUpdater {
     $ErrorActionPreference = 'Stop'
     Write-Host 'Global Conflicts - Arma Reforger addon updater' -ForegroundColor Cyan
     Write-Host 'Close Arma Reforger before updating. No addon files will change until you confirm.'
     $root = Select-GCAddonRoot
+    if ($PreviewZip) {
+        $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GlobalConflicts\Manual'
+        Install-GCManualBuild $PreviewZip $PreviewDigest $root.FullName (Join-Path $base ([guid]::NewGuid().ToString('N')))
+        return
+    }
     $pack = Select-GCModPack
     $action = if ($pack -eq 'core') { 'Update core only' } else { 'Update all' }
     $label = if ($pack -eq 'core') { 'GC Workshop core mods' } else { 'All server addons' }
@@ -629,6 +760,15 @@ function Start-GCModUpdater {
     $client = [Net.Http.HttpClient]::new($handler)
     $client.BaseAddress = [Uri]'https://new.globalconflicts.net/'
     try {
+        $manual = $null
+        try { $manual = Get-GCManualBuild $client } catch { Write-Warning 'Manual channel unavailable. Continuing with Workshop.' }
+        if ($manual) {
+            Write-Host ('Manual PC build {0} available ({1:N1} MiB). Choose linked or copied dependencies.' -f $manual.id.Substring(0,8), ($manual.bytes / 1MB))
+            if ((Read-Host '[Enter] Normal Workshop update  [M] Install manual build') -eq 'm') {
+                Receive-GCManualBuild $client $manual $root.FullName
+                return
+            }
+        }
         Write-Host 'Checking versions...'
         $mods = @(Get-GCModCatalog $client)
         # The browser report fingerprint requires the complete catalog in server order.
