@@ -118,7 +118,8 @@ internal static partial class DesktopPublisher
                 if(WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
                 var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
                     WindowStyle=ProcessWindowStyle.Minimized};
-                foreach(var arg in new[]{"-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
+                // Allow DirectX software rendering when the host has no compatible hardware adapter.
+                foreach(var arg in new[]{"-enableWARP","-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
                 // Keep test and pack logs isolated. Only the upload uses the linked operator profile.
                 var profile=Path.Combine(root,args.Contains("-validate")?"validation":"packing");
                 if(!upload)

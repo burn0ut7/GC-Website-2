@@ -20,6 +20,8 @@ In PUBLISH mode **Check & publish changed mods** performs a fresh scan and uses 
 
 ## Connect the publisher
 
+If the server reports **Couldn't find any compatible adapter**, run **Start-Workbench.cmd** to open Workbench with DirectX WARP available. It looks in the SteamCMD library first, then the default Steam desktop library. The publisher also passes [Bohemia's -enableWARP option](https://community.bistudio.com/wiki/Arma_Reforger%3AStartup_Parameters#enableWARP) during validation, packing and upload. It permits CPU rendering when no supported graphics adapter is available. Close the manual editor before starting the publisher. The game client can stay closed.
+
 1. On the managed IIS host, use the interactive Windows account that set up the website. Install stable Arma Reforger and Arma Reforger Tools as above. Steam desktop installations without SteamCMD support individual jobs only. Keep the GC collection and dependencies current in the game. For a custom cache set GC_WORKSHOP_ADDONS to the addons directory containing the Workshop folders.
 2. Sign into Steam. In stable Workbench use **Workbench → Link** and sign in to Bohemia. The owner of each listing adds this Bohemia email under Contributors. Accept invitations through **Workbench → Check Pending Invitation**. Check access to the existing listings, then close Workbench. Keep Steam running.
 3. Run **Start-Workshop.cmd** from the website checkout. Press Enter for TEST. Leave this console open and use **Test package** on a draft. Look for a successful package in the draft and check the console if Workbench needs attention.
