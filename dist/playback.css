@@ -10,7 +10,7 @@ body.playback-page {
   --muted: #b6beaa;
   --line: #4b5643;
   --edge: clamp(12px, 1.3vw, 22px);
-  --top: calc(var(--playback-header-height) + var(--edge));
+  --top: var(--edge);
   --bar: 56px;
   --below-bar: calc(var(--top) + var(--bar) + 10px);
   --transport-height: 68px;
@@ -71,7 +71,11 @@ h2 { font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -.025
 }
 .playback-page .event-icon.primary:enabled:hover, #play:enabled:hover { background: #ead091; }
 .playback-page .event-icon:focus-visible, .team-focus button:focus-visible { outline-offset: -2px; }
-.playback-page .quiet-header .pages-toggle.event-icon { --button-size: 44px; border-color: var(--line); }
+/* Playback docks the shared menu with the review tools. Briefings keep the site header. */
+body.playback-page:not(.briefing-page) > .quiet-header,
+.review-tools .quiet-brand { display: none; }
+.playback-page .review-tools .quiet-header { position: relative; inset: auto; }
+.review-tools .pages-toggle.event-icon { min-height: 0; }
 
 /* The map renderer inserts its own canvases directly before #map. */
 .map-panel { position: absolute; inset: 0; min-width: 0; overflow: hidden; background: #192017; }
@@ -389,7 +393,10 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #c0c5b2; font: 11px
 }
 
 /* The event briefing uses this map and injects its editor after the page heading. */
-body.briefing-page { --above-transport: var(--edge); --below-bar: var(--top); }
+body.briefing-page {
+  --top: calc(var(--playback-header-height) + var(--edge));
+  --above-transport: var(--edge); --below-bar: var(--top);
+}
 .briefing-page .workspace { display: grid; }
 .briefing-page .workspace.filters-collapsed { --filters-width: 0px; }
 .briefing-page .map-panel { grid-column: 2; position: relative; }

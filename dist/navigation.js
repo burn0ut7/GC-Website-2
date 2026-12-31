@@ -14,7 +14,10 @@
     {label:'After Action Report',href:'/aar'}, {label:'Media',href:'/media'},
     {label:'Donations',href:'/donations.html'}, {label:'Account',href:'/account.html'}
   ];
+  // The full-screen viewer has no visible brand link.
+  if(document.body.matches('.playback-page:not(.briefing-page)'))publicPages.unshift({label:'Home',href:'/'});
   const icons={
+    '/':'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
     '/server-mods':'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
     '/account.html':'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
     '/events':'M3 5h18v16H3ZM3 10h18M8 3v4m8-4v4',

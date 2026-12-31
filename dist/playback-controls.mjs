@@ -3,12 +3,12 @@ export function playbackControls(bar, button, doc = document) {
   let playing = false, lastActivity = performance.now(), hidden = false;
   const pointers = new Set();
   const header = doc.querySelector('.quiet-header');
-  if (header) {
+  if (header?.parentElement === doc.body) {
     const measure = () => doc.documentElement.style.setProperty('--playback-header-height', `${header.getBoundingClientRect().height}px`);
     new ResizeObserver(measure).observe(header);
     measure();
   }
-  const surfaces = [bar, ...doc.querySelectorAll(".quiet-header, .review-bar, .map-toolbar, .map-readout")];
+  const surfaces = [bar, ...doc.querySelectorAll("body > .quiet-header, .review-bar, .map-toolbar, .map-readout")];
   const menu = header?.querySelector('.pages-toggle');
   const workspace = doc.querySelector('.workspace');
   function reveal() {

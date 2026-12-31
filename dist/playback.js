@@ -48,7 +48,10 @@ const $ = (id) => document.getElementById(id),
 const briefingPage = location.pathname.endsWith("/briefing");
 hydrate();
 const siteMenu = document.querySelector(".quiet-header .pages-toggle");
-if (!briefingPage && siteMenu) icon(siteMenu, "menu", "Explore");
+if (!briefingPage && siteMenu) {
+  icon(siteMenu, "menu", "Explore");
+  document.querySelector(".review-tools").append(siteMenu.closest(".quiet-header"));
+}
 if (briefingPage) {
   const toggle = document.querySelector("[data-panel-toggle]");
   $("filterPanel").hidden = false;

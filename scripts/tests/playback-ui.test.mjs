@@ -28,13 +28,12 @@ const summary = {fromMs:50,untilMs:7050,durationMs:7000,closed:true,allBatchesPr
   recordCount:rows.length,validatedBatches:3,revisions:[0,1,2],recordTypes:{death:2}};
 
 test("recording link, team buttons, map drawing, timing, inspection, controls and filters work together", async t => {
-  const dom=new JSDOM(page, {url:"https://example.test/playback?server=server&recording=match&t=1.5&faction=Blue&terrain=worker"});
+  const dom=new JSDOM(page, {url:"https://example.test/playback?server=server&recording=match&t=1.5&faction=Blue&terrain=worker",runScripts:"outside-only"});
   const {window}=dom, doc=window.document;
   t.after(()=>window.close());
-  const menu=doc.createElement("button");
-  menu.className="pages-toggle";
-  menu.setAttribute("aria-expanded","false");
-  doc.querySelector(".quiet-header").append(menu);
+  window.fetch=async()=>Response.json([]);
+  window.eval(readFileSync(new URL("navigation.js",entry),"utf8"));
+  const menu=doc.querySelector(".quiet-header .pages-toggle");
   const $=id=>doc.getElementById(id);
   const frames=[], paints=[], labels=[], sizes=[];
   const setGlobal=(key,value)=>{
@@ -83,6 +82,14 @@ test("recording link, team buttons, map drawing, timing, inspection, controls an
   await import(entry.href);
   assert.ok(menu.querySelector("svg path"));
   assert.equal(menu.getAttribute("aria-label"),"Explore");
+  assert.equal(doc.querySelector("body > .quiet-header"),null);
+  assert.equal(doc.querySelector(".review-tools .pages-toggle"),menu);
+  menu.click();
+  assert.equal($("sitePages").hidden,false);
+  assert.equal($("sitePages").querySelector('a[href="/"]').textContent,"Home");
+  assert.ok($("sitePages").querySelector('a[href="/aar"]'));
+  menu.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+  assert.equal($("sitePages").hidden,true);
   for(let n=0;n<100 && $("play").disabled;n++)await wait(5);
   assert.equal($("play").disabled,false);
   assert.equal($("calendarToggle").disabled,false);
