@@ -19,6 +19,28 @@ internal static class ManualDownloads
         group.MapGet("/manual/{id:guid}",(Guid id)=>bandwidth.Limit(()=>new Archive(id,false)));
     }
 
+    internal static async Task<IResult> Queue(NpgsqlDataSource db,WorkshopAdmin.Request request,Guid user,CancellationToken ct)
+    {
+        await using var cmd=db.CreateCommand("""
+            UPDATE gc.server_addon_state SET state='requested',operation=gen_random_uuid(),
+              target=CASE WHEN $1 THEN $2 ELSE NULL END,requested_by=$3,updated_at=now(),
+              detail=CASE WHEN $1 THEN 'Waiting to install server files…' ELSE 'Waiting to restore Workshop files…' END
+            WHERE (state IN ('idle','failed') OR (state='requested' AND updated_at<now()-interval '2 minutes'))
+              AND EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds' AND process_started_at IS NULL)
+              AND NOT EXISTS(SELECT FROM gc.workshop_runs WHERE state IN ('requested','running'))
+              AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
+              AND NOT EXISTS(SELECT FROM gc.workshop_releases WHERE state IN ('queued','packing','uploading'))
+              AND NOT EXISTS(SELECT FROM gc.manual_channel WHERE active IS NOT NULL)
+              AND (($1 AND installed IS NULL AND EXISTS(SELECT FROM gc.manual_packages p JOIN gc.workshop_runs r
+                  ON p.id=r.id WHERE r.state='complete' AND p.id=$2 AND r.manual))
+                   OR (NOT $1 AND installed=$2 AND backup IS NOT NULL))
+            """);
+        cmd.Parameters.AddWithValue(request.Action=="install");
+        cmd.Parameters.AddWithValue(request.Id);
+        cmd.Parameters.AddWithValue(user);
+        return await cmd.ExecuteNonQueryAsync(ct)==1?Results.Ok():Results.Conflict();
+    }
+
     internal static async Task<IResult> Switch(NpgsqlDataSource db,WorkshopAdmin.Request request,Guid user,CancellationToken ct)
     {
         if(!Guid.TryParse(request.Revision,out var expected))return Results.BadRequest();

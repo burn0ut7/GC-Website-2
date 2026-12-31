@@ -56,7 +56,7 @@ internal static class ManualPackage
 
     internal static async Task Save(NpgsqlDataSource db,Guid run,Dictionary<string,string> revisions,Stream file,CancellationToken ct)
     {
-        if(file.Length>2L*1024*1024*1024)throw new InvalidDataException("Manual package exceeds updater limit.");
+        if(file.Length>2L*1024*1024*1024)throw new InvalidDataException("Server build exceeds updater limit.");
         file.Position=0;
         var digest=Convert.ToHexStringLower(await SHA256.HashDataAsync(file,ct));
         file.Position=0;
@@ -84,6 +84,8 @@ internal static class ManualPackage
         }
         await using var prune=new NpgsqlCommand("""
             DELETE FROM gc.manual_packages WHERE id IS DISTINCT FROM (SELECT active FROM gc.manual_channel)
+              AND id IS DISTINCT FROM (SELECT installed FROM gc.server_addon_state)
+              AND id IS DISTINCT FROM (SELECT target FROM gc.server_addon_state)
               AND id IN (SELECT id FROM gc.manual_packages ORDER BY built_at DESC OFFSET 3)
             """,conn,tx);
         await prune.ExecuteNonQueryAsync(ct);

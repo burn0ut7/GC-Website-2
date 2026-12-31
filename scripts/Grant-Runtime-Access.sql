@@ -90,3 +90,5 @@ GRANT SELECT ON gc.manual_packages,gc.manual_chunks,gc.manual_channel TO gc_web;
 GRANT UPDATE ON gc.manual_channel TO gc_web;
 GRANT SELECT,INSERT,DELETE ON gc.manual_packages,gc.manual_chunks TO gc_worker;
 GRANT SELECT ON gc.manual_channel TO gc_worker;
+GRANT SELECT,UPDATE ON gc.server_addon_state TO gc_web,gc_worker;
+GRANT USAGE ON SEQUENCE gc.manual_packages_build_number_seq TO gc_worker;

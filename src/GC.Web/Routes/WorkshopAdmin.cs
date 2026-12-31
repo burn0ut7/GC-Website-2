@@ -89,6 +89,10 @@ public static class WorkshopAdmin
             http.Response.Headers.CacheControl="private, no-store";
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
+                  'files',(SELECT json_build_object('installed',installed,'state',state,'detail',detail,
+                      'updated',updated_at,'offline',EXISTS(SELECT FROM gc.game_host_status
+                        WHERE checked_at>now()-interval '90 seconds' AND process_started_at IS NULL))
+                      FROM gc.server_addon_state),
                   'manual', (SELECT json_build_object('active',active,'packages',coalesce((
                       SELECT json_agg(p ORDER BY p.built_at DESC) FROM gc.manual_packages p
                       JOIN gc.workshop_runs r ON r.id=p.id WHERE r.state='complete'
@@ -116,7 +120,9 @@ public static class WorkshopAdmin
                           FROM gc.workshop_releases) r WHERE n<=12
                   ) j),'[]'))::text
                 """);
-            return Results.Ok(new {mods=WorkshopMod.All, status=System.Text.Json.JsonSerializer.Deserialize<object>((string)(await q.ExecuteScalarAsync(ct))!)});
+            var catalog=http.RequestServices.GetService<ServerModCatalog>()?.List();
+            var installed=WorkshopMod.All.ToDictionary(m=>m.Key,m=>catalog?.FirstOrDefault(a=>a.Id==m.Id)?.Version);
+            return Results.Ok(new {mods=WorkshopMod.All,installed,status=System.Text.Json.JsonSerializer.Deserialize<object>((string)(await q.ExecuteScalarAsync(ct))!)});
         });
         routes.MapPost("", async Task<IResult> (Request request, HttpContext http, IAntiforgery csrf, NpgsqlDataSource db, CancellationToken ct) =>
         {
@@ -125,8 +131,19 @@ public static class WorkshopAdmin
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
             if(request.SteamUser?.Trim() is {Length:>0} login && (!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_]{2,64}\z") ||
                 login.Equals("anonymous",StringComparison.OrdinalIgnoreCase)))return Results.BadRequest();
-            if(request.Action is "activate" or "disable")
+            if(request.Action is "install" or "restore")
+                return await ManualDownloads.Queue(db,request,user,ct);
+            if(request.Action is "disable")
                 return await ManualDownloads.Switch(db,request,user,ct);
+            if(request.Action is "sync" or "publish" or "manual" or "rehearse" or "scan" or "test")
+            {
+                await using var guard=db.CreateCommand("""
+                    SELECT EXISTS(SELECT FROM gc.server_addon_state WHERE state IN ('requested','applying')
+                        AND (state='applying' OR updated_at>now()-interval '2 minutes') OR ($1 AND installed IS NOT NULL))
+                    """);
+                guard.Parameters.AddWithValue(request.Action is "sync" or "publish");
+                if(await guard.ExecuteScalarAsync(ct) is true)return Results.Conflict();
+            }
             if(request.Action is "scan" or "sync" or "rehearse" or "manual")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";

@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using GC.Infrastructure;
+using Npgsql;
+
+namespace GC.Worker;
+
+internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration config,ILogger<ServerAddonInstall> log):BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var root=config["GameHost:AddonsPath"] ?? Path.GetFullPath(Path.Combine(config["Delivery:ProfilePath"]!,"..","addons"));
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(5));
+        while(await timer.WaitForNextTickAsync(ct))
+        {
+            try {await Tick(db,root,ct);}
+            catch(Exception e) when(!ct.IsCancellationRequested){log.LogError(e,"Server addon installation failed");}
+        }
+    }
+
+    static void Offline()
+    {
+        foreach(var name in new[]{"ArmaReforgerServer","ArmaReforgerServerDiag","ArmaReforgerWorkbenchSteamDiag"})
+        {
+            var processes=Process.GetProcessesByName(name);
+            foreach(var process in processes)process.Dispose();
+            if(processes.Length>0)throw new InvalidOperationException("The game server and Workbench must be stopped.");
+        }
+    }
+
+    internal static async Task Tick(NpgsqlDataSource db,string root,CancellationToken ct)
+    {
+        await using var claim=db.CreateCommand("""
+            UPDATE gc.server_addon_state SET state='applying',updated_at=now(),detail='Preparing server folders…'
+            WHERE state='requested' AND updated_at>now()-interval '2 minutes'
+            RETURNING operation,target,installed,backup
+            """);
+        Guid op,package;
+        Guid? previous;
+        bool restore;
+        await using(var r=await claim.ExecuteReaderAsync(ct))
+        {
+            if(!await r.ReadAsync(ct))return;
+            op=r.GetGuid(0);
+            restore=r.IsDBNull(1);
+            package=r.GetGuid(restore?2:1);
+            previous=r.IsDBNull(3)?null:r.GetGuid(3);
+        }
+        var undo=new Stack<(string From,string To)>();
+        var saving=false;
+        try
+        {
+            Offline();
+            var parent=Directory.GetParent(root)!.FullName;
+            var area=Path.Combine(parent,"gc-server-builds");
+            var work=Path.Combine(area,op.ToString("N"));
+            if(!Path.IsPathFullyQualified(root)||Directory.Exists(work))throw new IOException("Invalid staging folder");
+            foreach(var path in new[]{parent,root,area})
+                if(Directory.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Unexpected link");
+            Directory.CreateDirectory(work);
+            await using var info=db.CreateCommand("SELECT revisions::text,sha256,build_number FROM gc.manual_packages WHERE id=$1");
+            info.Parameters.AddWithValue(package);
+            string digest,version;
+            Dictionary<string,string> revisions;
+            await using(var r=await info.ExecuteReaderAsync(ct))
+            {
+                if(!await r.ReadAsync(ct))throw new InvalidDataException();
+                revisions=JsonSerializer.Deserialize<Dictionary<string,string>>(r.GetString(0))!;
+                digest=r.GetString(1);
+                version="0.0."+r.GetInt32(2);
+            }
+            var mods=WorkshopMod.All.Where(m=>revisions.ContainsKey(m.Key)).ToArray();
+            if(mods.Length==0 || mods.Length!=revisions.Count)throw new InvalidDataException();
+            var incoming=restore?Path.Combine(area,previous!.Value.ToString("N"),"original"):Path.Combine(work,"staged");
+            if(!restore)
+            {
+                await using var zipFile=new FileStream(Path.Combine(work,"build.zip"),FileMode.CreateNew,FileAccess.ReadWrite,
+                    FileShare.None,65536,FileOptions.Asynchronous|FileOptions.DeleteOnClose);
+                await using var read=db.CreateCommand("SELECT payload FROM gc.manual_chunks WHERE package=$1 ORDER BY part");
+                read.Parameters.AddWithValue(package);
+                await using var reader=await read.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess,ct);
+                while(await reader.ReadAsync(ct))
+                {
+                    await using var chunk=reader.GetStream(0);
+                    await chunk.CopyToAsync(zipFile,ct);
+                }
+                zipFile.Position=0;
+                if(Convert.ToHexStringLower(await SHA256.HashDataAsync(zipFile,ct))!=digest)throw new InvalidDataException();
+                zipFile.Position=0;
+                using var archive=new ZipArchive(zipFile,ZipArchiveMode.Read,true);
+                foreach(var mod in mods)
+                {
+                    var current=Installed(root,mod);
+                    var stage=Path.Combine(incoming,Path.GetFileName(current));
+                    Directory.CreateDirectory(stage);
+                    foreach(var name in new[]{"data.pak","addon.gproj","resourceDatabase.rdb","thumbnail.png"})
+                        archive.GetEntry(mod.Id+"/"+name)?.ExtractToFile(Path.Combine(stage,name));
+                    AddonLayout.Prepare(current,stage,version,mod);
+                }
+            }
+            var moves=mods.Select(mod=>{
+                var current=Installed(root,mod);
+                var next=Path.Combine(incoming,Path.GetFileName(current));
+                var old=Path.Combine(work,"original",Path.GetFileName(current));
+                if(!Directory.Exists(next)||File.GetAttributes(next).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
+                ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(next,"addon.gproj")),mod);
+                if(restore && InstalledVersion(current)!=version)throw new InvalidOperationException("The game changed a server folder. Review the saved original before restoring.");
+                return (current,next,old);
+            }).ToArray();
+            Directory.CreateDirectory(Path.Combine(work,"original"));
+            foreach(var (current,next,old) in moves)
+            {
+                Offline();
+                Directory.Move(current,old);
+                undo.Push((old,current));
+                Directory.Move(next,current);
+                undo.Push((current,next));
+            }
+            await using var finish=db.CreateCommand("""
+                UPDATE gc.server_addon_state SET state='idle',installed=target,backup=CASE WHEN target IS NULL THEN NULL ELSE operation END,
+                  target=NULL,detail=$2,updated_at=now() WHERE operation=$1 AND state='applying'
+                """);
+            finish.Parameters.AddWithValue(op);
+            finish.Parameters.AddWithValue(restore?"Workshop folders restored. Run the normal updater.":"Server files installed. Players can use the normal updater.");
+            saving=true;
+            if(await finish.ExecuteNonQueryAsync(CancellationToken.None)!=1)throw new IOException("Installation state changed");
+        }
+        catch(Exception error)
+        {
+            Console.Error.WriteLine(error);
+            if(saving)throw; // Ambiguous database acknowledgement. Never replay a folder swap.
+            while(undo.TryPop(out var move))Directory.Move(move.From,move.To);
+            await using var failure=db.CreateCommand("""
+                UPDATE gc.server_addon_state SET state='failed',target=NULL,detail=$2,updated_at=now()
+                WHERE operation=$1 AND state='applying'
+                """);
+            failure.Parameters.AddWithValue(op);
+            failure.Parameters.AddWithValue(error is InvalidOperationException && error.Message.StartsWith("The game")?error.Message:
+                "Server files unchanged. Check installed folders, build validation and worker logs.");
+            await failure.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+    }
+
+    static string InstalledVersion(string path)
+    {
+        using var json=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path,"ServerData.json")));
+        return json.RootElement.GetProperty("revision").GetProperty("version").GetString()!;
+    }
+
+    static string Installed(string root,WorkshopMod mod)
+    {
+        var folder=Directory.GetDirectories(root,"*_"+mod.Id).Single();
+        if(File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) ||
+           Directory.EnumerateFileSystemEntries(folder).Any(f=>File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint)) ||
+           File.Exists(Path.Combine(folder,"gc-addon-update.pending")))throw new IOException("Unexpected server folder");
+        ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(folder,"addon.gproj")),mod);
+        return folder;
+    }
+}

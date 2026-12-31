@@ -3,45 +3,45 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Workshop releases — Global Conflicts</title>
 <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
-<link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/workshop.css?v=timing-1">
+<link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/workshop.css?v=release-2">
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
 <main class="site-page" id="workshop">
 <a href="/admin">← Administration</a>
-<h1>Workshop releases</h1>
-<div class="bar"><strong id="agent">Checking publisher…</strong><button type="button" id="reload">Refresh</button></div>
-<section aria-labelledby="batch-title">
-<h2 id="batch-title">Update all five repositories</h2>
-<p>Checks Reforger and Workbench first. Only changed release files count. Mods without a confirmed starting commit stay in review.</p>
-<div class="actions"><button class="primary" id="rehearse" disabled>Test full workflow</button><button id="scan" disabled>Prepare drafts</button><button id="sync" disabled>Check &amp; publish changed mods</button></div>
-<details><summary>Steam update account (optional)</summary>
+<div class="bar"><h1>Mod releases</h1><button type="button" id="reload">Refresh</button></div>
+<div class="bar"><strong id="channel" role="status">Checking server files…</strong><a href="/server-mods">View Server mods →</a></div>
+<section class="overview">
+<div class="bar"><h2>Version check</h2><button id="scan" class="primary" disabled>Check for updates</button></div>
+<p><small>Checking for updates will not publish anything. Select a mod to review its changes.</small></p>
+<div class="scroll"><table><thead><tr><th>Mod</th><th>Server</th><th>Workshop</th><th>GitHub vs Workshop</th><th>Last check</th></tr></thead><tbody id="versions"></tbody></table></div>
+<p id="recommendation"></p>
+</section>
+<div class="actions modes" role="group" aria-label="Release method">
+<button id="normalMode" aria-pressed="true">Workshop</button>
+<button id="filesMode" aria-pressed="false">Server files</button>
+</div>
+<section id="normalPanel">
+<h2>Publish to Workshop</h2>
+<p>Use this for normal joins. Players get published versions through the game. Publishing skips mods marked Needs review.</p>
+<div class="actions"><button class="primary" id="sync" disabled>Publish changed mods</button></div>
+</section>
+<section id="filesPanel" hidden>
+<h2>Build server files</h2>
+<p>Use this PC fallback when Workshop publishing is unavailable. Select the mods to pack from GitHub. Leave the others on their installed versions.</p>
+<fieldset id="selection" class="actions"><legend>Include in this build</legend></fieldset>
+<div class="actions"><button class="primary" id="manual" disabled>Build selected mods</button><button id="disable" hidden>End previous manual downloads</button></div>
+<p><small>Building leaves the server unchanged. After reviewing a build, stop the game server and choose Install on server. Players then use the regular Server mods updater.</small></p>
+<p class="warning">Local builds cannot be verified by the normal Workshop server config. Use local hosting only. Restore Workshop files before resuming normal hosting.</p>
+<details><summary>Local hosting requirements</summary><p>Use matching add-ons on every PC. For a controlled test, use <code>-addons 6B8E05204D634FA9</code> on both sides and add <code>-server "worlds/MP/MPTest.ent"</code> on the test host. This ignores the normal configuration and access controls. Restrict network access first. Verify the listening port, a client join and the intended mission.</p></details>
+<p id="fileStatus" role="status"></p><div id="packages"></div>
+</section>
+<p role="status" id="notice"></p>
+<p id="run" role="status"></p><div id="progress" aria-live="polite"></div><div id="timeline"></div>
+<small id="availability"></small>
+<div id="normalDetails"><h2>Individual releases</h2><div id="mods"></div></div>
+<details><summary>Publisher settings and diagnostics</summary>
+<p id="agent"></p><button id="rehearse" disabled>Test all without publishing</button><p id="runDetail"></p>
 <label>Steam account name <input id="steam-user" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Use server default"></label>
 <p>Only needed when an update requires a login and the host has no account name saved. Enter the account name only. Never enter a password or Steam Guard code.</p></details>
-<p><small>Test full workflow checks Steam updates, fetches all five repositories and builds every package without uploading. Publishing skips unchanged mods and estimates.</small></p>
-<p id="run" role="status"></p>
-<div id="progress" aria-live="polite"></div>
-<div id="timeline"></div>
-<small id="availability"></small>
-</section>
-<section class="manual-panel">
-<h2>Manual PC distribution</h2>
-<p id="channel" role="status">Checking distribution mode…</p>
-<p>Pack selected dev branches with Workbench. Unchecked projects use the installed versions on the server and each PC. Existing drafts stay intact. Match unchecked versions across all PCs. Test the private ZIP on a separate server and PC before enabling downloads.</p>
-<fieldset id="selection" class="actions"><legend>Build from GitHub</legend></fieldset>
-<div class="actions"><button id="manual" disabled>Build private ZIP</button><button id="disable" hidden>Return to Workshop</button><a href="/server-mods">Server mods</a></div>
-<p><small>Changing distribution only affects website downloads. It won’t restart the server, change its configuration or publish to Workshop. Console players cannot install these files.</small></p>
-<details><summary>Test the ZIP before enabling downloads</summary>
-<p>Save the private ZIP and <a href="/server-mods/updater">PowerShell updater</a> in Downloads on the test server and a Windows PC. Run the command under the build in PowerShell from Downloads. Choose the installed addons folder, then link or copy dependencies.</p>
-<p>Use the generated launch options on both machines. For the test server add <code>-server "worlds/MP/MPTest.ent"</code>. Use an isolated network. This mode ignores normal access controls and can listen on all interfaces on port 2001. Do not combine -config and -addons. Verify both logs load the same GC projects, join and check a mission before switching. Remove the options to return to Workshop.</p>
-</details>
-<div id="packages"></div>
-</section>
-<details><summary>How website publishing works</summary>
-<p>Use the Windows account linked in Workbench. Keep SteamCMD in C:\steamCMD and install the game and Tools in its default library. Accept contributor invitations and close Workbench. Keep the GC collection downloaded.</p>
-<p>The website starts a publisher in the signed-in Windows session for each request. The job continues if you leave this page. Test runs cannot upload. Live publishing requires a separate confirmation.</p>
-<p>Prepare compares GitHub with Workshop. Review the commit and edit the player-facing notes before approving. A release reference is appended for verification. Use a test build before the first upload.</p>
-</details>
-<p role="status" id="notice"></p>
-<div id="mods"></div>
-<h2>Release history</h2><div id="history"></div>
-</main><script src="/workshop.js?v=manual-1"></script></body></html>
+<details><summary>Release history</summary><div id="history"></div></details>
+</main><script src="/workshop.js?v=release-2"></script></body></html>

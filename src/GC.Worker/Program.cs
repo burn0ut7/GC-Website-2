@@ -111,7 +111,10 @@ builder.Services.AddHostedService<CatalogRefreshListener>();
 builder.Services.AddHostedService<ReleaseQueue>();
 if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLauncher>();
 if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost && deliveryEnabled)
+{
     builder.Services.AddHostedService<GameHostMonitor>();
+    builder.Services.AddHostedService<ServerAddonInstall>();
+}
 var host = builder.Build();
 var source = host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();
 var startup = System.Diagnostics.Stopwatch.StartNew();

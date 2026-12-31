@@ -65,15 +65,15 @@ internal static class WorkshopApiTest
             if((await client.GetAsync(url)).StatusCode!=HttpStatusCode.NoContent ||
                (await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound ||
                !(await client.GetByteArrayAsync(path+"/manual/"+id)).SequenceEqual(content))throw new Exception("Private preview");
-            sha=Guid.Empty.ToString();
-            await Post("activate",HttpStatusCode.OK);
-            await Post("activate",HttpStatusCode.Conflict);
-            if((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("id").GetGuid()!=id ||
-               !(await client.GetByteArrayAsync(url+"/"+id)).SequenceEqual(content))throw new Exception("Active download");
-            sha=id.ToString();
-            await Post("disable",HttpStatusCode.OK);
-            if((await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound)throw new Exception("Still active");
-            Console.WriteLine("Manual dispatch, Workshop isolation, private preview, activation, stale write, streamed bytes and rollback passed.");
+            await Post("activate",HttpStatusCode.BadRequest);
+            await using var online=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at,process_started_at) VALUES(now(),now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=now()");
+            await online.ExecuteNonQueryAsync();
+            await Post("install",HttpStatusCode.Conflict);
+            await using var offline=db.CreateCommand("UPDATE gc.game_host_status SET process_started_at=NULL");
+            await offline.ExecuteNonQueryAsync();
+            await Post("install",HttpStatusCode.OK);
+            await Post("install",HttpStatusCode.Conflict);
+            Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
             return;
         }
         if(args is ["--rehearse",var probe,var steam])

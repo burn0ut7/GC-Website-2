@@ -38,6 +38,86 @@ if(args is ["--missions",var repo,var target])
     Console.WriteLine(await ReleasePackage.Stage(source,missions,sha,target,ct));
     return;
 }
+if(args is ["--server-files",var originalRoot,var archivePath,var testProfile])
+{
+    await using var database=Database.Open(Environment.GetEnvironmentVariable("GC_TEST_DATABASE")!);
+    if(!database.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Disposable database only");
+    var root=Path.Combine(testProfile,"addons");
+    if(Directory.Exists(root))throw new Exception("Fresh test folder required");
+    var mods=WorkshopMod.All.Where(m=>m.Key!="Lobby").ToArray();
+    foreach(var mod in WorkshopMod.All)
+    {
+        var source=Directory.GetDirectories(originalRoot,"*_"+mod.Id).Single();
+        var copy=Path.Combine(root,Path.GetFileName(source));
+        Directory.CreateDirectory(copy);
+        foreach(var file in Directory.GetFiles(source))File.Copy(file,Path.Combine(copy,Path.GetFileName(file)));
+    }
+    var catalog=new GC.Web.ServerModCatalog(testProfile,Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+    var priorVersions=catalog.List()!.ToDictionary(m=>m.Id,m=>m.Version);
+    var build=Guid.NewGuid();
+    await using var insert=database.CreateCommand("""
+        WITH monitor AS (INSERT INTO gc.game_host_status(checked_at) VALUES(now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now())
+        INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,manual,state)
+        VALUES ($1,gen_random_uuid(),gen_random_uuid(),false,true,'running')
+        """);
+    insert.Parameters.AddWithValue(build);
+    await insert.ExecuteNonQueryAsync();
+    await using(var archive=File.OpenRead(archivePath))
+        await ManualPackage.Save(database,build,mods.ToDictionary(m=>m.Key,m=>new string('c',40)),archive,ct);
+    await using var done=database.CreateCommand("UPDATE gc.workshop_runs SET state='complete' WHERE id=$1");
+    done.Parameters.AddWithValue(build);
+    await done.ExecuteNonQueryAsync();
+    foreach(var action in new[]{"install","restore"})
+    {
+        var request=new GC.Web.WorkshopAdmin.Request("all",action,build,null,null);
+        var response=await GC.Web.ManualDownloads.Queue(database,request,Guid.NewGuid(),ct);
+        if(response is not Microsoft.AspNetCore.Http.IStatusCodeHttpResult {StatusCode:200})throw new Exception("Queue failed");
+        await ServerAddonInstall.Tick(database,root,ct);
+        var check=new GC.Web.ServerModCatalog(testProfile,Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var after=check.List()!;
+        if(after.Length!=5 || after.Any(m=>(priorVersions[m.Id]!=m.Version)!=(action=="install" && mods.Any(a=>a.Id==m.Id))))
+            throw new Exception("Wrong catalog after "+action);
+        Console.WriteLine(action+" passed");
+    }
+    return;
+}
+if(args is ["--layout",var installed,var inputZip,var profile])
+{
+    var root=Path.Combine(profile,"addons");
+    if(Directory.Exists(root))throw new Exception("Use an empty test profile");
+    using var zip=System.IO.Compression.ZipFile.OpenRead(inputZip);
+    foreach(var mod in WorkshopMod.All)
+    {
+        var original=Directory.GetDirectories(installed,"*_"+mod.Id).Single();
+        var destination=Path.Combine(root,Path.GetFileName(original));
+        Directory.CreateDirectory(destination);
+        var entries=zip.Entries.Where(e=>e.FullName.StartsWith(mod.Id+"/")).ToArray();
+        if(entries.Length==0)
+        {
+            foreach(var file in Directory.GetFiles(original))File.Copy(file,Path.Combine(destination,Path.GetFileName(file)));
+            continue;
+        }
+        foreach(var entry in entries)
+        {
+            if(entry.Name!=entry.FullName[17..])throw new Exception();
+            System.IO.Compression.ZipFileExtensions.ExtractToFile(entry,Path.Combine(destination,entry.Name));
+        }
+        AddonLayout.Prepare(original,destination,"0.0.1",mod);
+        var blocks=new List<(long,int)>();
+        try { ReleasePackage.Check(original,mod,(offset,size)=>blocks.Add((offset,size))); }
+        catch(InvalidDataException e) when(e.Message.StartsWith("Forbidden release entry")){continue;}
+        var data=File.ReadAllBytes(Path.Combine(original,"data.pak"));
+        var native=File.ReadAllBytes(Directory.GetFiles(original,"data.pak_*_manifest.json").Single());
+        var calculated=AddonLayout.Manifest(data,blocks);
+        Console.WriteLine($"{mod.Key} native manifest byte match: {native.SequenceEqual(calculated)}");
+        if(!System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(native),System.Text.Json.Nodes.JsonNode.Parse(calculated)))
+            throw new Exception("Manifest mismatch");
+    }
+    var catalog=new GC.Web.ServerModCatalog(profile,Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+    if(catalog.List()?.Length!=5)throw new Exception("Catalog mismatch");
+    Console.WriteLine("Five server folders accepted.");
+    return;
+}
 if(args is ["--manual-zip",var output,..] && args.Length==7)
 {
     using var archive=System.IO.Compression.ZipFile.Open(output,System.IO.Compression.ZipArchiveMode.Create);

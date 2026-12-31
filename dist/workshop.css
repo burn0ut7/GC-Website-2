@@ -20,3 +20,22 @@
 #workshop details.events{background:#0e151b;padding:10px 14px;font-size:.94rem}
 #workshop .events div{display:flex;gap:12px;margin-top:8px;line-height:1.4;overflow-wrap:anywhere}
 #workshop .events time{white-space:nowrap;color:#b6c3cd;font-variant-numeric:tabular-nums}
+#workshop [hidden]{display:none!important}
+#workshop .scroll{overflow-x:auto}
+#workshop table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+#workshop td,#workshop th{padding:12px 10px;border-bottom:1px solid #344049;white-space:nowrap}
+#workshop thead th{font-size:.85rem;color:#bcc9d2}
+#workshop .current{color:#bddc91}
+#workshop .modes{gap:4px;margin-top:28px}
+#workshop .modes button{flex:1;background:transparent;border-color:#44535d}
+#workshop .modes [aria-pressed=true]{background:#344231;border-color:#9aaf78;color:#ecffd4}
+#workshop fieldset{border:0;padding:12px 0 18px;margin:0}
+#workshop fieldset label{display:flex;align-items:center;gap:6px;padding:8px;background:#202b33;border-radius:5px}
+#workshop input[type=checkbox]{accent-color:#bbd786;width:18px;height:18px}
+#workshop article{border-top:1px solid #37434c;margin-top:20px}
+#workshop details>summary{font-weight:600}
+#workshop details[open]>summary{margin-bottom:14px}
+#workshop #fileStatus,#workshop #recommendation{margin-bottom:0}
+@media(max-width:640px){#workshop section,#workshop details{padding:14px}#workshop td,#workshop th{padding:9px 6px}}
+
+#workshop button.mod-link{padding:0;background:transparent;border:none;color:#c5df91;text-decoration:underline;text-underline-offset:3px}

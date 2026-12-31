@@ -17,7 +17,8 @@
   }
   async function send(mod, action, job, notes) {
     if (busy) return;
-    if (action === 'activate' && !confirm('Make build ' + job.id.slice(0,8) + ' available to everyone on Server mods? Confirm the server and a PC client have tested this build.')) return;
+    if (action === 'install' && !confirm('Replace the selected server add-on folders with this local build? Originals will be saved. Players will receive it through the normal updater. Standard Workshop hosting cannot use this build.')) return;
+    if (action === 'restore' && !confirm('Restore the saved Workshop folders? Players must rerun the updater afterwards.')) return;
     if (action === 'disable' && !confirm('Stop manual downloads and show Workshop instructions only? Players should remove their manual launch options.')) return;
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
     if (action === 'sync' && !confirm('Update the game and Tools, fetch the latest dev commits and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
@@ -61,14 +62,67 @@
     }
   }
   const openLogs = new Set();
-  function draw({mods, status}) {
+  function mode(server) {
+    byId('normalPanel').hidden = byId('normalDetails').hidden = server;
+    byId('filesPanel').hidden = !server;
+    byId('normalMode').setAttribute('aria-pressed',String(!server));
+    byId('filesMode').setAttribute('aria-pressed',String(server));
+  }
+  byId('normalMode').onclick = () => mode(false);
+  byId('filesMode').onclick = () => mode(true);
+  let initial = true;
+  function labelFor(job) {
+    if (!job) return 'Not checked';
+    if (job.state === 'draft') return job.estimated ? 'Needs review' : 'Update available';
+    return ({current:'Up to date',published:'Up to date',requested:'Waiting',comparing:'Checking…',
+      queued:'Queued',packing:'Building',uploading:'Publishing',verify:'Verify upload',
+      failed:'Check failed',cancelled:'Check again'})[job.state] || 'Unknown';
+  }
+  function draw({mods, status, installed = {}}) {
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
     const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
-    const occupied = running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
+    const files = status.files || {};
+    const switching = files.state === 'applying' || (files.state === 'requested' && Date.now()-Date.parse(files.updated)<120000);
+    const occupied = switching || running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
     const channel = status.manual || {packages:[]};
     const previous = channel.active || '00000000-0000-0000-0000-000000000000';
-    byId('channel').textContent = channel.active ? 'Manual downloads enabled · ' + previous.slice(0,8) : 'Workshop only · Default';
+    const deployed = channel.packages.find(p=>p.id===files.installed);
+    if (initial) {mode(!!files.installed || !!channel.active || !!run?.manual);initial=false;}
+    byId('channel').textContent = files.installed ? 'Server files · Local build '+(deployed?.build_number ?? '') :
+      channel.active ? 'Legacy manual downloads enabled' : 'Workshop · Standard distribution';
+    const table = byId('versions');
+    table.replaceChildren();
+    let updates=0,review=0,unknown=0,different=0;
+    for (const mod of mods) {
+      const job=jobs.find(j=>j.mod===mod.key);
+      const label=labelFor(job);
+      const version=installed[mod.key];
+      const live=jobs.find(j=>j.mod===mod.key && j.version)?.version;
+      const mismatch=version && live && version!==live;
+      if (mismatch) different++;
+      if (label==='Update available') updates++;
+      else if(label==='Needs review') review++;
+      else if(label!=='Up to date') unknown++;
+      const row=add(table,'tr');
+      const open=add(add(row,'th'),'button',mod.key,'mod-link');
+      open.onclick=()=>{
+        mode(false);
+        const card=byId('release-'+mod.key);
+        card.open=true;
+        card.scrollIntoView({block:'start'});
+      };
+      add(row,'td',version||'Unavailable',mismatch?'warning':'');
+      add(row,'td',live||'Unknown');
+      add(row,'td',label,label==='Up to date'?'current':'warning');
+      add(row,'td',job?.updated_at?new Date(job.updated_at).toLocaleString():'—');
+    }
+    byId('recommendation').textContent = !jobs.length ? 'Select Check for updates to compare GitHub with Workshop.' : (updates?updates+' with changes. ':'')+
+      (review?'Select a mod marked Needs review. We could not verify which GitHub version was last published. ':'')+
+      (unknown||updates||review?'':'All five matched Workshop at the last check. ')+
+      (different?different+' server versions differ from Workshop.':'');
+    const expired = files.state==='requested' && !switching;
+    byId('fileStatus').textContent = [expired?'The worker did not pick up the request. Check the worker and retry.':files.detail,files.offline?'Server stopped.':'Installation and restore require a stopped server with a recent status check.'].filter(Boolean).join(' ');
     const selection = byId('selection');
     if (!selection.datasetReady) {
       selection.datasetReady = true;
@@ -94,33 +148,38 @@
     list.replaceChildren();
     for (const p of channel.packages) {
       const card = add(list,'article');
-      add(card,'h3', (p.id === previous ? 'Active · ' : '') + p.id.slice(0,8) + ' · ' + new Date(p.built_at).toLocaleString());
-      const revisions = add(card,'p');
-      for (const mod of mods) {
-        const sha = p.revisions[mod.key];
-        if (!sha) { add(revisions,'span',mod.key+' installed · '); continue; }
-        link(revisions,mod.key+' '+sha.slice(0,8)+' ', 'https://github.com/'+mod.repository+'/commit/'+sha);
+      const activeBuild = files.installed===p.id;
+      add(card,'h3',(activeBuild?'Installed · ':'')+'Build '+p.build_number+' · '+new Date(p.built_at).toLocaleString());
+      add(card,'p',Object.keys(p.revisions).join(', ')+' · '+(p.bytes/1048576).toFixed(1)+' MiB');
+      const actions=add(card,'div','','actions');
+      if (!files.installed || activeBuild) {
+        const action=add(actions,'button',activeBuild?'Restore Workshop files':'Install on server','primary');
+        action.disabled=!!(occupied || !files.offline || channel.active);
+        action.onclick=()=>send({key:'all'},activeBuild?'restore':'install',{id:p.id});
       }
-      const checksum = add(card,'small','SHA-256 '+p.sha256);
-      checksum.style.overflowWrap = 'anywhere';
-      add(card,'pre','.\\GC-Mod-Updater.ps1 -PreviewZip ".\\GC-PC-'+p.id.replaceAll('-','')+'.zip" -PreviewDigest '+p.sha256);
-      const actions = add(card,'div','','actions');
-      link(actions,'Download private ZIP · '+(p.bytes/1048576).toFixed(1)+' MiB',endpoint+'/manual/'+p.id);
-      if (p.id !== previous) add(actions,'button',channel.active ? 'Switch to this build' : 'Enable manual downloads').onclick =
-        () => send({key:'all'},'activate',{id:p.id,revision:previous});
+      const detail=add(card,'details');
+      add(detail,'summary','Source commits and checksum');
+      for (const mod of mods) {
+        const sha=p.revisions[mod.key];
+        if(sha)link(detail,mod.key+' '+sha.slice(0,8)+' ', 'https://github.com/'+mod.repository+'/commit/'+sha);
+      }
+      add(detail,'pre','SHA-256 '+p.sha256);
     }
+    if (!channel.packages.length) add(list,'p','No server builds yet. Building does not change installed files.');
     byId('scan').disabled = !!(occupied || blocked || (agent && (!steamcmd || !status.fullTest)));
     byId('rehearse').disabled = byId('scan').disabled;
     byId('rehearse').onclick = () => send({key:'all'},'rehearse');
-    byId('sync').disabled = byId('scan').disabled || agent === 'test';
+    byId('sync').disabled = !!files.installed || byId('scan').disabled || agent === 'test';
     byId('scan').onclick = () => send({key:'all'},'scan');
     byId('sync').onclick = () => send({key:'all'},'sync');
     const timings = status.timings || {};
     const active = jobs.find(j=>['packing','uploading','queued'].includes(j.state));
     const progress = byId('progress');
     progress.replaceChildren();
-    byId('run').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
-      run.manual?'Manual PC build':run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
+    byId('run').textContent = running || run?.state==='failed' ? run.detail :
+      run?.state==='complete' && run.test_packages && !run.publish && !run.manual && !active ? 'Last test completed. Nothing was published.' : '';
+    byId('runDetail').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
+      run.manual?'Server build':run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
     if (active) {
       const average = timings[active.mod]?.average_seconds;
       const parts = ['GC '+active.mod,active.detail];
@@ -142,19 +201,23 @@
         (partial?' (partial estimate)':'') : 'Publish estimate pending timed releases for these mods.');
     }
     byId('timeline').replaceChildren();
-    if (!active || running) timeline(byId('timeline'),run?.activity,run?.id);
-    byId('availability').textContent = occupied ? 'Follow progress here. This page refreshes automatically.' :
+    if (running || run?.state==='failed') timeline(byId('timeline'),run?.activity,run?.id);
+    byId('availability').textContent = files.installed ? 'Restore Workshop files before publishing normal updates.' : occupied ? 'Follow progress here. This page refreshes automatically.' :
       agent && (!steamcmd || !status.fullTest) ? 'An older or desktop-only publisher is connected. Disconnect it to use website startup.' :
-      blocked ? 'Finish individual drafts or resolve pending jobs first.' :
-      'Each run refreshes batch drafts. For custom notes, use Publish update on an individual draft.';
+      blocked ? 'Open Individual releases to resolve pending Workshop jobs. Server builds are separate.' :
+      '';
     byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
       agent === 'test' ? 'Test mode · uploads disabled' : status.dispatch ? 'Website job in progress' : 'Publisher starts on demand';
     byId('mods').replaceChildren(); byId('history').replaceChildren();
     for (const mod of mods) {
       const job = jobs.find(j => j.mod === mod.key);
-      const card = add(byId('mods'),'section');
+      const card = add(byId('mods'),'details');
+      card.id='release-'+mod.key;
+      add(card,'summary','GC '+mod.key+' · '+labelFor(job));
+      card.open=openLogs.has(mod.key);
+      card.ontoggle=()=>{if(card.isConnected)card.open?openLogs.add(mod.key):openLogs.delete(mod.key);};
       const bar = add(card,'div',null,'bar');
-      add(bar,'h2','GC ' + mod.key);
+      add(bar,'strong',job?.version?'Workshop v'+job.version:'Workshop version unknown');
       link(bar,'Workshop ↗','https://reforger.armaplatform.com/workshop/' + mod.id + '/changelog');
       const stats = timings[mod.key] || {};
       const metrics = add(card,'div',null,'timings');
@@ -198,7 +261,7 @@
       if (field) {
         if (job.estimated) button('Mark commit as already live','baseline');
         button('Test package','test',occupied);
-        button('Publish update','publish',occupied || agent==='test',true);
+        button('Publish update','publish',!!files.installed || occupied || agent==='test',true);
       }
       if (['draft','requested','queued'].includes(job?.state)) button('Discard','cancel');
       if (job?.state === 'verify') {

@@ -51,7 +51,7 @@ internal static partial class DesktopPublisher
                 phase="building the manual package";
                 if(publish || rehearse || buildManual==null)throw new InvalidOperationException();
                 await buildManual(run,message=>Report(message),ct);
-                await Report("Manual PC package ready for review. Player downloads unchanged.","complete");
+                await Report("Server build ready. Review the selected mods before installing.","complete");
                 return true;
             }
             var items=new Dictionary<string,Guid>();

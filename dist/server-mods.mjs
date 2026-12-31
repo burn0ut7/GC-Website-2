@@ -141,6 +141,9 @@ async function catalog() {
   }
   if (!response.ok) throw Error('The server addon list is unavailable. Reload this page to retry.');
   mods = (await response.json()).mods;
+  const builds = mods.filter(mod=>mod.serverBuild);
+  byId('serverFiles').hidden = !builds.length;
+  byId('localProjects').textContent = 'Server builds · '+builds.map(m=>m.name+' '+m.version).join(', ');
   render();
 }
 

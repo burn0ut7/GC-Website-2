@@ -46,7 +46,7 @@ setImmediate(async()=>{
  status.jobs=[];status.manual={active:null,packages:[{id:'sample-id',built_at:new Date().toISOString(),bytes:500,sha256:'hash',
    revisions:Object.fromEntries(mods.map(m=>[m.key,'0123456789']))}]};
  tick();await new Promise(setImmediate);
- assert.match(content(byId('packages')),/Enable manual downloads/);
+ assert.match(content(byId('packages')),/Install on server/);
  const lobby=byId('selection').children[1].children[0];
  lobby.checked=false;lobby.onchange();
  await byId('manual').onclick();assert.equal(posts.at(-1).action,'manual');
@@ -54,5 +54,21 @@ setImmediate(async()=>{
  status.manual.active='sample-id';tick();await new Promise(setImmediate);
  assert.equal(byId('disable').hidden,false);
  await byId('disable').onclick();assert.equal(posts.at(-1).revision,'sample-id');
+ status.manual.active=null;status.files={offline:true,state:'idle'};
+ status.jobs=[{mod:'Core',state:'current',version:'1.0.2'},{mod:'Lobby',state:'draft',estimated:true,notes:''}];
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('versions')),/Up to date/);
+ assert.match(content(byId('versions')),/Needs review/);
+ status.run={state:'complete',test_packages:true,detail:'5 awaiting baseline review'};
+ status.jobs=mods.map(m=>({mod:m.key,state:'draft',estimated:true,notes:'',run_id:'test'}));
+ tick();await new Promise(setImmediate);
+ assert.match(byId('recommendation').textContent,/Select a mod marked Needs review/);
+ assert.match(byId('run').textContent,/Nothing was published/);
+ assert.match(byId('runDetail').textContent,/5 awaiting baseline review/);
+ byId('filesMode').onclick();assert.equal(byId('normalPanel').hidden,true);
+ assert.equal(byId('filesPanel').hidden,false);
+ status.files.installed='sample-id';tick();await new Promise(setImmediate);
+ assert.match(content(byId('packages')),/Restore Workshop files/);
+ assert.equal(byId('sync').disabled,true);
  console.log('OK: website startup, scan, publish, job gates, timing, partial estimates and overruns');
 });

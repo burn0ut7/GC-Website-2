@@ -771,6 +771,9 @@ function Start-GCModUpdater {
         }
         Write-Host 'Checking versions...'
         $mods = @(Get-GCModCatalog $client)
+        if ($mods | Where-Object { $_.serverBuild }) {
+            Write-Host 'Local PC session. Use the host launch instructions. Run the updater again when GC restores Workshop versions.' -ForegroundColor Yellow
+        }
         # The browser report fingerprint requires the complete catalog in server order.
         $report = @(Get-GCModPlan $root.FullName $mods)
         $plan = @(Get-GCPackPlan $report $pack)
