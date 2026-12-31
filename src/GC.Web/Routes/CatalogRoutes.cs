@@ -90,7 +90,7 @@ public static class CatalogRoutes
             mods.Sizes(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), missions, ct));
         group.MapGet("/{id:guid}/mods", (HttpContext context, MissionMods mods, Guid id, CancellationToken ct) =>
             mods.List(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct));
-        MapPlays(group, false);
+        MapPlays(group, true);
         group.MapGet("/{id:guid}/play-summary", async (HttpContext context, Guid id, CancellationToken ct) =>
             Results.Ok(await MissionCatalog.PlaySummary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), id, ct)));
         group.MapGet("/status",async(HttpContext context,CancellationToken ct)=>Results.Ok(await MissionCatalog.Status(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),ct)));

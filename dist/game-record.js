@@ -294,7 +294,8 @@ async function showSessions(){
     select.onchange=()=>reload();
   }
   const notice=el('p');notice.className='muted';notice.hidden=true;panel.append(notice,$('status'));
-  const manage=await canManageSessions();
+  const [manage,signedIn]=await Promise.all([canManageSessions(),fetch('/api/me',{cache:'no-store'}).then(r=>r.ok).catch(()=>false)]);
+  if(!signedIn){my.remove();mine=false;}
   let editing=false;
   const body=table(panel,[...fields.map(([,label])=>label),'Replay',...(manage?['Manage']:[])]);
   const manageHead=body.closest('table').tHead.rows[0].lastElementChild;
@@ -634,7 +635,9 @@ async function showSession(server,id){
   const path='/api/session-data/missions/'+enc(server)+'/'+enc(id);
   const access=canManageSessions();
   const s=await get(api+'/sessions/'+enc(server)+'/'+enc(id)),summary=s.summary||{},meta=s.metadata||summary.streams?.history?.metadata||{};
-  const profiles=new Set(s.profileIdentities||[]);
+  const permissions=await get('/api/mission-launch/access').catch(()=>({}));
+  const profiles=new Set(permissions.records?s.profileIdentities||[]:[]);
+  if (!permissions.records && summary.eventTypes) delete summary.eventTypes.admin;
   const person=(identity,name)=>profiles.has(identity)?link(name||identity,playerUrl(identity)):(name||identity||'—');
   const name=s.missionName||meta.missionName||'Recorded mission';
   heading(name,[date(s.startedAt??meta.startedAt??summary.streams?.stats?.metadata?.startedAt),meta.serverName].filter(Boolean).join(' · '));
@@ -779,7 +782,7 @@ async function showSession(server,id){
     for(const [key,v] of Object.entries(summary.streams||{}))view.append(el('p',key+' · '+(!v.available?'Not recorded':v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false?'Partial data':v.closed?'Closed':'In progress')));
   });
   panel('Timeline',timeline(false));
-  panel('Admin actions',timeline(true));
+  if(permissions.records)panel('Admin actions',timeline(true));
   panel('Players',async view=>{
     const body=table(view,['Player','Play time']);
     await paginate(view,async after=>{
@@ -788,7 +791,7 @@ async function showSession(server,id){
     },player=>{
       const name=player.name||player.identity,button=el('button',name);button.className='session-inspect';
       button.setAttribute('aria-haspopup','dialog');
-      button.onclick=()=>inspect(name,p=>{p.append(link('View player profile',playerUrl(player.identity)));playerStats(p,player.counters,player.details);});
+      button.onclick=()=>inspect(name,p=>{if(permissions.records)p.append(link('View player profile',playerUrl(player.identity)));playerStats(p,player.counters,player.details);});
       row(body,[button,duration(player.counters?.playSeconds)]).cells[1].dataset.sort=player.counters?.playSeconds??'';
     },'No players recorded.');
   });

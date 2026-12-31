@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -19,6 +20,7 @@ internal static class WorkshopApiTest
         if(!db.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Use a disposable publisher_test database.");
         var builder=WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton(db);
         builder.Services.AddAntiforgery(o=>o.HeaderName="X-CSRF-TOKEN");
         builder.Services.AddAuthorization(o=>o.AddPolicy(SiteNavigation.AdminPolicy,p=>p.RequireAuthenticatedUser()));
@@ -31,6 +33,7 @@ internal static class WorkshopApiTest
         app.UseAuthorization();
         app.MapGet("/token",(IAntiforgery csrf,HttpContext http)=>Results.Text(csrf.GetAndStoreTokens(http).RequestToken!));
         WorkshopAdmin.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
+        ManualDownloads.Public(app.MapGroup("/server-mods"),new ServerModBandwidth(builder.Configuration));
         app.Urls.Add("http://127.0.0.1:0");
         await app.StartAsync();
         using var client=new HttpClient{BaseAddress=new Uri(app.Urls.First())};
@@ -44,6 +47,35 @@ internal static class WorkshopApiTest
         }
         await Post("prepare",HttpStatusCode.BadRequest);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN",await client.GetStringAsync("/token"));
+        if(args is ["--manual"])
+        {
+            const string url="/server-mods/manual";
+            await Post("manual",HttpStatusCode.OK,true);
+            await Post("manual",HttpStatusCode.Conflict,true);
+            Guid owner=default;
+            await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            var content=new byte[1024*1024+37];
+            Random.Shared.NextBytes(content);
+            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
+                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),new MemoryStream(content),token));
+            await WorkshopDispatch.Finish(db,owner,"Done");
+            var channel=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status").GetProperty("manual");
+            id=channel.GetProperty("packages")[0].GetProperty("id").GetGuid();
+            if((await client.GetAsync(url)).StatusCode!=HttpStatusCode.NoContent ||
+               (await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound ||
+               !(await client.GetByteArrayAsync(path+"/manual/"+id)).SequenceEqual(content))throw new Exception("Private preview");
+            sha=Guid.Empty.ToString();
+            await Post("activate",HttpStatusCode.OK);
+            await Post("activate",HttpStatusCode.Conflict);
+            if((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("id").GetGuid()!=id ||
+               !(await client.GetByteArrayAsync(url+"/"+id)).SequenceEqual(content))throw new Exception("Active download");
+            sha=id.ToString();
+            await Post("disable",HttpStatusCode.OK);
+            if((await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound)throw new Exception("Still active");
+            Console.WriteLine("Manual dispatch, Workshop isolation, private preview, activation, stale write, streamed bytes and rollback passed.");
+            return;
+        }
         if(args is ["--rehearse",var probe,var steam])
         {
             await using var register=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false,true,true) RETURNING session_id");

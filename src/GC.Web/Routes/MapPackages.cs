@@ -365,12 +365,12 @@ public sealed class MapPackages(string root)
         store.PurgeDeletedPackages();
         Task<JsonArray> AvailableMaps(HttpContext context) => store.PlaybackMaps(app.Environment.WebRootPath,
             context.RequestServices.GetService<NpgsqlDataSource>(), context.RequestAborted);
-        app.MapGet("/api/playback/maps", async Task<IResult> (HttpContext context) => Results.Json(await AvailableMaps(context))).RequireAuthorization(MapReadRequirement.Policy);
-        // Public catalogue needs map identities, never protected replay assets.
+        app.MapGet("/api/playback/maps", async Task<IResult> (HttpContext context) => Results.Json(await AvailableMaps(context))).AllowAnonymous();
+        // The catalogue only needs the lightweight map identities.
         app.MapGet("/api/catalog/maps", async Task<IResult> (HttpContext context) => await CatalogRoutes.PublicData(context,"maps",async () => (await AvailableMaps(context)).Select(map => new {
             name = (string?)map!["name"], worldSuffix = (string?)map["worldSuffix"]
         })));
-        app.MapGet("/map-previews/{file}", store.ReadPreview).RequireAuthorization(MapReadRequirement.Policy);
+        app.MapGet("/map-previews/{file}", store.ReadPreview).AllowAnonymous();
         app.MapGet("/admin/maps", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "maps.html"), "text/html"))
             .WithMetadata(new Identity.ProtectedPage(MapManagementRequirement.Message)).RequireAuthorization(MapManagementRequirement.Policy);
         app.MapGet("/api/admin/maps/access", () => Results.NoContent()).RequireAuthorization(MapManagementRequirement.Policy);
@@ -448,7 +448,7 @@ public sealed class MapPackages(string root)
             catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or FormatException or NullReferenceException or ArgumentException or OverflowException)
             { return Results.BadRequest(new { error = error is InvalidDataException ? error.Message : "Invalid map manifest or asset data." }); }
         }).RequireAuthorization(MapManagementRequirement.Policy).RequireRateLimiting("intake");
-        app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).RequireAuthorization(MapReadRequirement.Policy);
+        app.MapGet("/map-packages/{id}/{revision}/{**asset}",store.ReadAsset).AllowAnonymous();
     }
 
     private static readonly string CaptureDirectory = Path.Combine(AppContext.BaseDirectory, "data", "ruha-previews");

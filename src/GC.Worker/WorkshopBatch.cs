@@ -8,17 +8,18 @@ internal static partial class DesktopPublisher
     internal static async Task<bool> Batch(NpgsqlDataSource db,Guid session,bool enabled,
         Func<Func<string,Task>,CancellationToken,Task<string>> update,
         Func<NpgsqlDataSource,Guid,WorkshopMod,CancellationToken,Task> compare,
-        Func<Job,Task> execute,CancellationToken ct)
+        Func<Job,Task> execute,CancellationToken ct,
+        Func<Guid,Func<string,Task>,CancellationToken,Task>? buildManual=null)
     {
         await using var claim=db.CreateCommand("""
             UPDATE gc.workshop_runs SET state='running',updated_at=now()
             WHERE state='requested' AND session_id=$1 AND (NOT publish OR $2)
-            RETURNING id,publish,requested_by,test_packages
+            RETURNING id,publish,requested_by,test_packages,manual
             """);
         claim.Parameters.AddWithValue(session);
         claim.Parameters.AddWithValue(enabled);
         Guid run,user;
-        bool publish,rehearse;
+        bool publish,rehearse,manual;
         await using(var row=await claim.ExecuteReaderAsync(ct))
         {
             if(!await row.ReadAsync(ct))return false;
@@ -26,6 +27,7 @@ internal static partial class DesktopPublisher
             publish=row.GetBoolean(1);
             user=row.GetGuid(2);
             rehearse=row.GetBoolean(3);
+            manual=row.GetBoolean(4);
         }
 
         async Task Report(string message,string state="running")
@@ -44,6 +46,14 @@ internal static partial class DesktopPublisher
         try
         {
             var builds=await update(message=>Report(message),ct);
+            if(manual)
+            {
+                phase="building the manual package";
+                if(publish || rehearse || buildManual==null)throw new InvalidOperationException();
+                await buildManual(run,message=>Report(message),ct);
+                await Report("Manual PC package ready for review. Player downloads unchanged.","complete");
+                return true;
+            }
             var items=new Dictionary<string,Guid>();
             await using(var query=db.CreateCommand("SELECT mod,id FROM gc.workshop_releases WHERE run_id=$1"))
             {

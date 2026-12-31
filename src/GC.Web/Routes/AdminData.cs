@@ -9,7 +9,7 @@ public static class AdminData
     {
         var routes = app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy).RequireRateLimiting("intake");
         AdminWorkspace.Map(app);
-        var member=app.MapGroup("/api/session-data").RequireAuthorization(SessionReadRequirement.Policy);
+        var member=app.MapGroup("/api/session-data");
         member.AddEndpointFilter(async (context,next)=>{
             context.HttpContext.Response.Headers.CacheControl="private, no-store";
             if(context.HttpContext.RequestServices.GetService<NpgsqlDataSource>() is null)return Results.StatusCode(503);
@@ -51,7 +51,7 @@ public static class AdminData
         });
         DataExplorer.Map(app,routes);
         PlaybackRoutes.Map(app,routes,member);
-        MissionRoutes.Map(member.MapGroup("/missions/{server:guid}"),context=>Guid.Parse((string)context.Request.RouteValues["server"]!));
+        MissionRoutes.Map(member.MapGroup("/missions/{server:guid}"),context=>Guid.Parse((string)context.Request.RouteValues["server"]!), publicReport:true);
         MissionRoutes.Map(routes.MapGroup("/missions/{server:guid}"),context=>Guid.Parse((string)context.Request.RouteValues["server"]!));
         routes.MapGet("/data", async (HttpContext context) =>
         {
@@ -82,10 +82,10 @@ public static class AdminData
                 scope = "Website intake database only. Existing Lobby2 importer databases are separate. Processing status applies independently to each stream; missing data is not confirmed zero." });
         });
         MapRecordings(app,routes);
-        MapRecordings(app,member);
+        MapRecordings(app,member,publicReport:true);
     }
 
-    private static void MapRecordings(WebApplication app,RouteGroupBuilder routes)
+    private static void MapRecordings(WebApplication app,RouteGroupBuilder routes,bool publicReport=false)
     {
         routes.MapGet("/recordings/{server:guid}/{recording:guid}", async (HttpContext context, Guid server, Guid recording) =>
         {
@@ -106,6 +106,8 @@ public static class AdminData
             catch(InvalidDataException) { return Results.Json(new {error="invalid_batch"},statusCode:503); }
             catch(IOException) { return Results.StatusCode(503); }
         });
+        // Raw range inspection belongs to the data explorer, not the playback viewer.
+        if(publicReport)routes=routes.MapGroup("").RequireAuthorization(SessionReadRequirement.Policy);
         routes.MapGet("/recordings/{server:guid}/{recording:guid}/records", async (HttpContext context, Guid server, Guid recording,
             double fromMs, double untilMs, int? afterSequence, int? limit, string? type) =>
         {

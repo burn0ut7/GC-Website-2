@@ -2,6 +2,7 @@
   const byId = id => document.getElementById(id);
   const endpoint = '/api/admin/workshop';
   const edits = new Map();
+  const chosen = new Set();
   let busy = false, last = '';
   function add(parent, tag, text, cls) {
     const el = document.createElement(tag);
@@ -16,6 +17,8 @@
   }
   async function send(mod, action, job, notes) {
     if (busy) return;
+    if (action === 'activate' && !confirm('Make build ' + job.id.slice(0,8) + ' available to everyone on Server mods? Confirm the server and a PC client have tested this build.')) return;
+    if (action === 'disable' && !confirm('Stop manual downloads and show Workshop instructions only? Players should remove their manual launch options.')) return;
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
     if (action === 'sync' && !confirm('Update the game and Tools, fetch the latest dev commits and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
     if (['scan','rehearse','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
@@ -63,6 +66,49 @@
     const running = ['requested','running'].includes(run?.state);
     const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
     const occupied = running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
+    const channel = status.manual || {packages:[]};
+    const previous = channel.active || '00000000-0000-0000-0000-000000000000';
+    byId('channel').textContent = channel.active ? 'Manual downloads enabled · ' + previous.slice(0,8) : 'Workshop only · Default';
+    const selection = byId('selection');
+    if (!selection.datasetReady) {
+      selection.datasetReady = true;
+      for (const mod of mods) {
+        const label = add(selection,'label');
+        const check = add(label,'input');
+        check.type = 'checkbox';
+        check.checked = true;
+        chosen.add(mod.key);
+        add(label,'span',' '+mod.key);
+        check.onchange = () => {
+          if (check.checked) chosen.add(mod.key); else chosen.delete(mod.key);
+          byId('manual').disabled = !chosen.size;
+        };
+      }
+    }
+    selection.disabled = !!(occupied || (agent && (!steamcmd || !status.fullTest)));
+    byId('manual').disabled = selection.disabled || !chosen.size;
+    byId('manual').onclick = () => send({key:[...chosen].join(',')},'manual');
+    byId('disable').hidden = !channel.active;
+    byId('disable').onclick = () => send({key:'all'},'disable',{revision:previous});
+    const list = byId('packages');
+    list.replaceChildren();
+    for (const p of channel.packages) {
+      const card = add(list,'article');
+      add(card,'h3', (p.id === previous ? 'Active · ' : '') + p.id.slice(0,8) + ' · ' + new Date(p.built_at).toLocaleString());
+      const revisions = add(card,'p');
+      for (const mod of mods) {
+        const sha = p.revisions[mod.key];
+        if (!sha) { add(revisions,'span',mod.key+' installed · '); continue; }
+        link(revisions,mod.key+' '+sha.slice(0,8)+' ', 'https://github.com/'+mod.repository+'/commit/'+sha);
+      }
+      const checksum = add(card,'small','SHA-256 '+p.sha256);
+      checksum.style.overflowWrap = 'anywhere';
+      add(card,'pre','.\\GC-Mod-Updater.ps1 -PreviewZip ".\\GC-PC-'+p.id.replaceAll('-','')+'.zip" -PreviewDigest '+p.sha256);
+      const actions = add(card,'div','','actions');
+      link(actions,'Download private ZIP · '+(p.bytes/1048576).toFixed(1)+' MiB',endpoint+'/manual/'+p.id);
+      if (p.id !== previous) add(actions,'button',channel.active ? 'Switch to this build' : 'Enable manual downloads').onclick =
+        () => send({key:'all'},'activate',{id:p.id,revision:previous});
+    }
     byId('scan').disabled = !!(occupied || blocked || (agent && (!steamcmd || !status.fullTest)));
     byId('rehearse').disabled = byId('scan').disabled;
     byId('rehearse').onclick = () => send({key:'all'},'rehearse');
@@ -74,7 +120,7 @@
     const progress = byId('progress');
     progress.replaceChildren();
     byId('run').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
-      run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
+      run.manual?'Manual PC build':run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
     if (active) {
       const average = timings[active.mod]?.average_seconds;
       const parts = ['GC '+active.mod,active.detail];

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Element{
-  constructor(tag){this.children=[];this.tagName=tag;this.textContent=''}
+  constructor(tag){this.style={};this.children=[];this.tagName=tag;this.textContent=''}
   append(el){this.children.push(el)}
   replaceChildren(){this.children=[]}
   setAttribute(){}
@@ -43,5 +43,16 @@ setImmediate(async()=>{
  status.jobs[0].elapsed=150;tick();await new Promise(setImmediate);
  assert.match(content(byId('progress')),/Taking longer than average/);
  assert.doesNotMatch(content(byId('progress')),/remaining/);
+ status.jobs=[];status.manual={active:null,packages:[{id:'sample-id',built_at:new Date().toISOString(),bytes:500,sha256:'hash',
+   revisions:Object.fromEntries(mods.map(m=>[m.key,'0123456789']))}]};
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('packages')),/Enable manual downloads/);
+ const lobby=byId('selection').children[1].children[0];
+ lobby.checked=false;lobby.onchange();
+ await byId('manual').onclick();assert.equal(posts.at(-1).action,'manual');
+ assert.equal(posts.at(-1).mod,'Core,Units,Missions,Workshop');
+ status.manual.active='sample-id';tick();await new Promise(setImmediate);
+ assert.equal(byId('disable').hidden,false);
+ await byId('disable').onclick();assert.equal(posts.at(-1).revision,'sample-id');
  console.log('OK: website startup, scan, publish, job gates, timing, partial estimates and overruns');
 });

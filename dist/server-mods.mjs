@@ -321,3 +321,17 @@ async function start() {
   } finally { controls(false); }
 }
 start();
+
+async function showManualBuild() {
+  const response = await fetch('/server-mods/manual', {cache:'no-store'});
+  if (response.status !== 200) return;
+  const build = await response.json();
+  if (!/^[a-f0-9-]{36}$/i.test(build.id)) return;
+  const names = ['Core','Lobby','Units','Missions','Workshop'];
+  const ids = ['623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9'];
+  byId('manualId').textContent = build.id.slice(0,8)+' · '+names.filter((_,i)=>build.addons.includes(ids[i])).join(', ');
+  byId('manualZip').href = '/server-mods/manual/' + build.id;
+  byId('manualHash').textContent = 'SHA-256 ' + build.sha256;
+  byId('manualPack').hidden = false;
+}
+showManualBuild().catch(() => { /* Workshop downloads remain independent. */ });

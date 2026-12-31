@@ -142,11 +142,7 @@ async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
   });
   if (!response.ok)
     throw Object.assign(new Error(
-      response.status === 401
-        ? "Sign in to view playback."
-        : response.status === 403
-          ? "Playback requires the Member role in the Global Conflicts Discord."
-          : `Could not load data (${response.status}).`,
+      `Could not load data (${response.status}).`,
     ), {status: response.status});
   const text = await response.text();
   if (text.length > maxBytes)
