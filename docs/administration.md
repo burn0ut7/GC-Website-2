@@ -21,6 +21,7 @@ Every ten seconds the worker also samples the dedicated process. CPU is the shar
 - The 1, 7, 30 and 90 day periods are rolling windows. Overview caches each period for 15 seconds. A session is counted once per server and mission identifier. Player hours sum the latest counters for each participant in each session.
 - Gameplay FPS takes precedence when the game phase has samples. Mission means are weighted by sample count. A dash indicates an unavailable measurement.
 - Mission links require an unambiguous catalog match. Player links to accounts require a verified identity. Display names alone never establish a match.
+- Select a size in Missions to open the mission’s add-ons. Filter by unknown, partial (≥) or estimated (≈) pack sizes when reviewing incomplete data.
 - Use the search, filters and CSV control on Sessions, Missions and Players for a filtered export. The player view switches between Overview, Combat, Teamwork and Movement.
 
 ## Moderate

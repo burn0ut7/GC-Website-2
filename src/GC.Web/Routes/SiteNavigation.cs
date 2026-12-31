@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 namespace GC.Web;
 
@@ -9,17 +10,21 @@ public static class SiteNavigation
     private const string InitialAdminHint = "__Host-GC.FirstMenu";
     internal static void PrepareMenu(HttpContext http,AccountRoles.Snapshot membership) =>
         http.Items[typeof(SiteNavigation)] = membership.Roles.Any(r=>r.Access.Contains("Administration"));
-    internal static void SetMenuScope(HttpContext http, bool signedIn)
+    internal static void SetMenuScope(HttpContext http, bool signedIn,AuthenticationProperties? session=null)
     {
         var options = new CookieOptions { Path="/", Secure=true, SameSite=SameSiteMode.Lax, IsEssential=true };
         if (signedIn)
         {
             var scope=Guid.NewGuid().ToString("N");
+            // Follow the real cookie expiration. A persistent login must be able
+            // to find its own display hints when the browser reopens.
+            if(session?.IsPersistent==true)options.Expires=session.ExpiresUtc;
             http.Response.Cookies.Append(MenuCookie,scope,options);
             // The sign-in callback already read membership. Reuse this display-only
             // hint while the first page obtains its authoritative navigation response.
             if(http.Items[typeof(SiteNavigation)] is true)
             {
+                options.Expires=null;
                 options.MaxAge=TimeSpan.FromSeconds(30);
                 http.Response.Cookies.Append(InitialAdminHint,scope,options);
             }
@@ -43,7 +48,8 @@ public static class SiteNavigation
     {
         context.Response.Headers.CacheControl = "private, no-store";
         var signedIn = context.User.Identity?.IsAuthenticated == true;
-        if (signedIn != context.Request.Cookies.ContainsKey(MenuCookie)) SetMenuScope(context, signedIn);
+        if (signedIn != context.Request.Cookies.ContainsKey(MenuCookie))
+            SetMenuScope(context,signedIn,context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties);
         var visible = new List<object>();
         foreach (var page in Pages)
         {

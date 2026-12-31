@@ -150,7 +150,7 @@ function sessions(data,p){
       unmatched:!r.mission,replay:!!r.recording}[v]??r.status===v)
   });
 }
-function missions(data,catalog,p,canEdit){
+function missions(data,catalog,p,canEdit,packSize){
   const index=new Map();
   for(const m of catalog.missions)index.set(m.id,{...m,name:m.displayName,sessions:0,review:0,players:0,known:0,total:0,samples:0,last:null});
   for(const s of data.sessions){
@@ -160,21 +160,28 @@ function missions(data,catalog,p,canEdit){
     if(s.players!=null){m.players+=s.players;m.known++;}
     if(s.fps!=null && s.samples>0){m.total+=s.fps*s.samples;m.samples+=s.samples;}
   }
-  const rows=[...index.values()].map(m=>({...m,fps:m.samples?m.total/m.samples:null,avg:m.known?m.players/m.known:null}));
+  const rows=[...index.values()].map(m=>({...m,fps:m.samples?m.total/m.samples:null,avg:m.known?m.players/m.known:null,
+    bytes:m.modpackSize?.bytes,pack:packSize(m.modpackSize)}));
   const sorted=[
     {label:'Mission',key:'name',asc:true,cell:m=>stack(link(m.name,missionUrl(m.id),'strong'),m.author)},
     {label:'Map',key:'map',asc:true},{label:'Sessions',key:'sessions',cls:'numeric',cell:m=>m.sessions?link(num(m.sessions),admin('sessions',{mission:m.id})):0},
     {label:'Avg players',key:'avg',cls:'numeric',cell:m=>num(m.avg,1)},
     {label:'Mean FPS',key:'fps',cls:'numeric',cell:m=>num(m.fps,1)},
+    {label:'Modpack',key:'bytes',cls:'numeric',export:m=>m.pack.text,cell:m=>{
+      const a=link(m.bytes==null?'Unknown':m.pack.text,missionUrl(m.id)+'#missionAddons',m.modpackSize?.complete?'':'hot');
+      a.title=m.pack.title;return a;
+    }},
     {label:'Review',key:'review',cls:'numeric',cell:m=>m.review?link(num(m.review),admin('sessions',{mission:m.id,filter:'review'}),'hot'):0},
     {label:'Last session',key:'last',cell:m=>time(m.last),export:m=>m.last?new Date(m.last*1000).toISOString():null},
     {label:'',cls:'end',cell:m=>canEdit?link('Edit',missionUrl(m.id)+'&edit=1','text-link','edit'):link('Open',missionUrl(m.id),'text-link','next')}
   ];
   list('missions',rows,p,$('missionTools').content.cloneNode(true),sorted,{
     placeholder:'Search mission, author or map',heading:'Missions',sort:'sessions',
-    filters:[['','All missions'],['played','Played'],['none','No sessions'],['review','For review'],['unknown','Unknown pack size']],
+    filters:[['','All missions'],['played','Played'],['none','No sessions'],['review','For review'],
+      ['unknown','Unknown pack size'],['partial','Partial pack size'],['estimate','Estimated pack size']],
     label:m=>[m.name,m.author,m.map,m.type,m.id].join(' '),
-    match:(m,v)=>!v||({played:m.sessions>0,none:!m.sessions,review:m.review>0,unknown:m.modpackSize?.bytes==null}[v])
+    match:(m,v)=>!v||({played:m.sessions>0,none:!m.sessions,review:m.review>0,unknown:m.bytes==null,
+      partial:m.bytes!=null&&!m.modpackSize.complete&&!m.modpackSize.estimated,estimate:m.modpackSize?.estimated}[v])
   });
 }
 function players(rows,p){
@@ -234,9 +241,10 @@ async function load(force=false){
       const data=await overviewData();
       if(!signal.aborted)(view==='overview'?overview:sessions)(data,params);
     }else if(view==='missions'){
-      const [stats,catalog,canEdit]=await Promise.all([overviewData(),get('/api/catalog/browse',signal),
-        fetch('/api/mission-editor/access',{cache:'no-store',signal}).then(r=>r.ok).catch(()=>false)]);
-      if(!signal.aborted)missions(stats,catalog,params,canEdit);
+      const [stats,catalog,canEdit,{packSize}]=await Promise.all([overviewData(),get('/api/catalog/browse',signal),
+        fetch('/api/mission-editor/access',{cache:'no-store',signal}).then(r=>r.ok).catch(()=>false),
+        import('./mission-browser.mjs?v=13')]);
+      if(!signal.aborted)missions(stats,catalog,params,canEdit,packSize);
     }else if(view==='players'){
       const data=await get(root+'players?days='+days.value,signal);if(!signal.aborted)players(data,params);
     }else if(['session','server'].includes(view)){

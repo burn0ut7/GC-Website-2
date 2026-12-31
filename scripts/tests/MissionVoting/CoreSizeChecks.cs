@@ -62,7 +62,9 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             {
                 using var empty=new MemoryCache(new MemoryCacheOptions());
                 using var instance=new MissionMods(client,empty,services,NullLogger<MissionMods>.Instance);
+                if(instance.Checked)throw new Exception("New mod resolver already checked");
                 await instance.Refresh(db,null,false,default);
+                if(!instance.Checked)throw new Exception("Resolver completion was not published with its sizes");
                 var size=instance.CatalogSizes[mission];
                 if(size.Bytes!=bytes || size.Complete!=complete || size.Estimated!=estimated ||
                     (instance.VerifiedDependencies(mission)!=null)!=complete)
@@ -76,6 +78,18 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             client.lookups=0;
             await CheckRestart(500,true,false);
             if(client.lookups!=0)throw new Exception("Recent Workshop lookups repeated after restart");
+            await using(var age=db.CreateCommand("UPDATE gc.workshop_addon_cache SET checked_at=now()-interval '9 minutes'"))
+                await age.ExecuteNonQueryAsync();
+            await CheckRestart(500,true,false);
+            if(client.lookups==0)throw new Exception("Workshop did not renew ahead of expiry");
+            await using(var saved=db.CreateCommand("SELECT bool_and(checked_at<now()-interval '8 minutes') FROM gc.workshop_addon_cache"))
+                if(await saved.ExecuteScalarAsync() is not true)throw new Exception("Failed renewal extended a cached release");
+            client.online=true;
+            await CheckRestart(500,true,false);
+            client.online=false;
+            client.lookups=0;
+            await CheckRestart(500,true,false);
+            if(client.lookups!=0)throw new Exception("Restart lost early Workshop renewal");
             async Task Age(int hours)
             {
                 await using var query=db.CreateCommand($"UPDATE gc.workshop_addon_cache SET checked_at=now()-interval '{hours} hours'");
@@ -93,6 +107,11 @@ internal sealed class CoreSizeChecks : HttpMessageHandler,IHttpClientFactory
             {
                 var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {missions=new[]{new {id=mission,size}}});
                 var before=CatalogBrowseCache.Create(bytes,now,media);
+                if(!CatalogBrowseCache.KeepRestored(before,revision,revision,false) ||
+                    CatalogBrowseCache.KeepRestored(before,revision,revision,true) ||
+                    CatalogBrowseCache.KeepRestored(before,revision,"new",false) ||
+                    CatalogBrowseCache.KeepRestored(before with {BuiltAt=now.AddMinutes(-3)},revision,revision,false))
+                    throw new Exception("Startup overlay must wait for refresh only on a fresh matching snapshot");
                 await CatalogBrowseCache.Save(db,revision,before,default);
                 var saved=await CatalogBrowseCache.Restore(db,revision,default);
                 if(saved==null || !saved.Json.SequenceEqual(bytes) || !saved.Tag.Equals(before.Tag) ||

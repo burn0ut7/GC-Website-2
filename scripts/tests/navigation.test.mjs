@@ -59,6 +59,26 @@ test('Explore warms staff links before the first click, keeps them across opens 
   assert.equal(d.querySelector('a[href="/account.html"]').textContent,'Sign in');
 });
 
+test('Events restores the same sign-in after idle time and across tabs while the role check is pending',async t=>{
+  for(const [key,age] of [['sessionStorage',315000],['localStorage',45000],['localStorage',86400000]]){
+    const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
+    t.after(()=>w.close());
+    const marker='f'.repeat(32);
+    w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
+    w[key].setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-age,admin:true}));
+    let checks=0,finish;
+    w.fetch=()=>{checks++;return new Promise(resolve=>{finish=()=>resolve({ok:true,json:()=>[{href:'/',label:'Home'}]});});};
+    w.eval(source);
+    w.document.querySelector('.pages-toggle').click();
+    assert.ok(w.document.querySelector('a[href="/admin"]'),key+' first paint at '+age);
+    assert.equal(checks,1);
+    finish();await tick();
+    assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+    w.document.querySelector('header').replaceChildren();w.mountNavigation();
+    assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+  }
+});
+
 test('a refreshed menu removes revoked links and never restores arbitrary cached URLs',async t=>{
   const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
   t.after(()=>w.close());

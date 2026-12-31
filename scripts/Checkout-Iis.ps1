@@ -157,7 +157,9 @@ function Test-WebOnlyRelease($checkout, $liveSha, $nextSha) {
     if ($liveSha -notmatch '^[0-9a-f]{40}$' -or $nextSha -notmatch '^[0-9a-f]{40}$') { return $false }
     $webPaths = @(
         ':(exclude)dist', ':(exclude)src/GC.Web', ':(exclude)docs',
-        ':(exclude,glob)scripts/tests/*.test.mjs',
+        # Test fixtures and harnesses never ship in the worker or IIS package.
+        # A web change with a C# integration test uses the same fast path as JS.
+        ':(exclude)scripts/tests',
         ':(exclude)scripts/Launch-Local.ps1', ':(exclude)scripts/Checkout-Iis.ps1',
         ':(exclude)scripts/Trace-PostgresStartup.ps1', ':(exclude)scripts/Protect-ManagedPostgres.ps1',
         ':(exclude).github/workflows/site-operations.yml'

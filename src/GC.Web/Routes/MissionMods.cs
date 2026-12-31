@@ -11,9 +11,10 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
 {
     internal sealed record Mod(string Id, string Name, long? Bytes = null);
     private sealed record Pack(Mod[] Mods, bool Complete, MissionModpackSize Size, bool Verified = true);
-    private sealed record Snapshot(Dictionary<Guid,Pack> Packs, Dictionary<Guid,MissionModpackSize> Sizes);
-    private volatile Snapshot snapshot = new([], []);
+    private sealed record Snapshot(Dictionary<Guid,Pack> Packs, Dictionary<Guid,MissionModpackSize> Sizes,bool Checked);
+    private volatile Snapshot snapshot = new([], [],false);
     internal IReadOnlyDictionary<Guid,MissionModpackSize> CatalogSizes => snapshot.Sizes;
+    internal bool Checked => snapshot.Checked;
     private readonly SemaphoreSlim sizesChanged = new(0,1);
     internal Task<bool> WaitForSizes(TimeSpan timeout,CancellationToken ct)=>sizesChanged.WaitAsync(timeout,ct);
 
@@ -96,10 +97,10 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         // Never wait for a complete core graph to publish known mission sizes.
         if(changed || snapshot.Packs.Count==0)
             Publish(await Packs(db,null,ct,localOnly:true));
-        var packs=await Packs(db,null,ct);
-        Publish(packs);
+        var packs=await Packs(db,null,ct,renew:true);
+        Publish(packs,checkedWorkshop:true);
         nextExpiry=packs.Releases.Values.Where(r=>r.Complete && r.CheckedAt.HasValue)
-            .Select(r=>new DateTimeOffset(r.CheckedAt!.Value.AddMinutes(10)))
+            .Select(r=>new DateTimeOffset(r.CheckedAt!.Value.AddMinutes(8)))
             .DefaultIfEmpty(DateTimeOffset.MaxValue).Min();
         await Save(db,packs.Releases,ct);
         return packs.Core?.Complete!=true || packs.Packs.Values.Any(pack=>pack.Verified && !pack.Size.Complete);
@@ -170,7 +171,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         }
     }
 
-    private void Publish(Resolved result)
+    private void Publish(Resolved result,bool checkedWorkshop=false)
     {
         if(result.Core is {Complete:true} core)
             workshopCore=new(core.Mods.Select(m=>m.Id).ToHashSet(),true);
@@ -180,7 +181,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var sizes=result.Packs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Size with {
             BeyondCore=shared.BeyondCore(pair.Value.Complete ? pair.Value.Mods : null)
         });
-        snapshot=new(result.Packs,sizes);
+        snapshot=new(result.Packs,sizes,checkedWorkshop);
         if(sizesChanged.CurrentCount==0)sizesChanged.Release();
     }
 
@@ -288,7 +289,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         return Results.Ok(result);
     }
 
-    private async Task<Resolved> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct, bool localOnly=false)
+    private async Task<Resolved> Packs(NpgsqlDataSource db, Guid[]? missions, CancellationToken ct, bool localOnly=false,bool renew=false)
     {
         var inputs = new Dictionary<Guid, (string[] Roots, Dictionary<string,string> Labels)>();
         var packs = new Dictionary<Guid,Pack>();
@@ -330,7 +331,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         while (pending.Count > 0)
         {
             var ids = pending.ToArray();
-            var found = localOnly ? null : await Task.WhenAll(ids.Select(id => Resolve(id, ct)));
+            var found = localOnly ? null : await Task.WhenAll(ids.Select(id => Resolve(id, renew, ct)));
             pending.Clear();
             for (var i = 0; i < ids.Length; i++)
             {
@@ -377,14 +378,20 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         return new(packs,missions==null ? BuildPack(([CorePackId],new())) : null,releases);
     }
 
-    private async Task<Release> Resolve(string id, CancellationToken ct)
+    private async Task<Release> Resolve(string id,bool renew,CancellationToken ct)
     {
         var key = ("mission-mod", id);
-        if (cache.TryGetValue(key, out Release? cached)) return cached!;
+        // Allow one polling interval plus network time before a ten-minute
+        // observation expires. Interactive requests never wait for early renewal.
+        bool Current(Release? item)=>item!=null && (!renew || item.CheckedAt is not {} at ||
+            at.AddMinutes(8)>DateTime.UtcNow);
+        var cached=cache.Get<Release>(key);
+        if (Current(cached)) return cached!;
         await downloads.WaitAsync(ct);
         try
         {
-            if (cache.TryGetValue(key, out cached)) return cached!;
+            cached=cache.Get<Release>(key);
+            if (Current(cached)) return cached!;
             Release result;
             try
             {
@@ -394,6 +401,8 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or TaskCanceledException)
             {
                 logger.LogDebug(e,"Workshop lookup failed for {Addon}",id);
+                // A failed early renewal must neither evict nor extend the old observation.
+                if(cache.Get<Release>(key) is {Complete:true} valid)return valid;
                 result = new([new(id,id)], false);
             }
             return cache.Set(key, result, TimeSpan.FromMinutes(result.Complete ? 10 : 5));

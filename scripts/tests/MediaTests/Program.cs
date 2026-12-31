@@ -117,7 +117,12 @@ async Task<string> Consent(HttpClient client,string subject,HttpResponseMessage 
     if(!media && subject is "88" or "12")
     {
         var set=callback.Headers.GetValues("Set-Cookie").ToList();
-        var scope=set.Single(h=>h.StartsWith("__Host-GC.Menu=")).Split(';')[0].Split('=')[1];
+        var menu=set.Single(h=>h.StartsWith("__Host-GC.Menu="));
+        var login=set.Single(h=>h.StartsWith("__Host-GC.Session="));
+        static string? Expires(string header)=>header.Split(';',StringSplitOptions.TrimEntries)
+            .FirstOrDefault(p=>p.StartsWith("expires=",StringComparison.OrdinalIgnoreCase));
+        Check(Expires(menu)!=null && Expires(menu)==Expires(login),"Display marker must expire with the login");
+        var scope=menu.Split(';')[0].Split('=')[1];
         Check(scope.Length==32 && set.Any(h=>h.StartsWith("__Host-GC.FirstMenu="+scope+";") &&
             h.Contains("max-age=30",StringComparison.OrdinalIgnoreCase))==(subject=="88"),"Sign-in navigation hint scope");
     }

@@ -24,6 +24,11 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
 
     public Snapshot? Current => Volatile.Read(ref current);
 
+    // A local-only pass is useful on a cold install. On a rolling update it
+    // would replace fresh, revision-matched sizes with an unfinished graph.
+    internal static bool KeepRestored(Snapshot? saved,string? savedRevision,string revision,bool checkedWorkshop) =>
+        saved is {IsStale:false} && savedRevision==revision && !checkedWorkshop;
+
     internal async Task<Snapshot?> WaitForInitialSnapshot(CancellationToken ct)
     {
         if (Current is null) await initial.Task.WaitAsync(ct);
@@ -80,13 +85,14 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
         }
 
         var lastSizes = mods.CatalogSizes;
-        string? lastRevision = null;
+        string? lastRevision = null,restoredRevision=null;
         var rebuiltAt = DateTimeOffset.MinValue;
         try
         {
             var revision=await MissionCatalog.BrowseRevision(db,stoppingToken);
             if(await Restore(db,revision,stoppingToken) is {} saved)
             {
+                restoredRevision=revision;
                 Volatile.Write(ref current,saved);
                 initial.TrySetResult();
             }
@@ -102,6 +108,12 @@ internal sealed class CatalogBrowseCache(IServiceProvider services, IConfigurati
             {
                 var revision = await MissionCatalog.BrowseRevision(db, stoppingToken);
                 var previous=Current;
+                if(KeepRestored(previous,restoredRevision,revision,mods.Checked))
+                {
+                    await mods.WaitForSizes(TimeSpan.FromSeconds(3),stoppingToken);
+                    continue;
+                }
+                restoredRevision=null;
                 var rebuild=previous is null || revision!=lastRevision || DateTimeOffset.UtcNow-rebuiltAt>=PlayStatsInterval;
                 if (rebuild || mods.CatalogSizes!=lastSizes)
                 {

@@ -184,6 +184,24 @@ test('a process sample between paginated events stays in the timeline exactly on
   assert.doesNotMatch(body(),/GB RAM/);
 });
 
+test('mission downloads distinguish partial, estimated, missing and verified sizes and lead to the add-ons',async t=>{
+  const {$,set}=await boot(t,'?view=missions',url=>{
+    if(url.pathname==='/api/catalog/browse')return Response.json({missions:[
+      {id:mission,displayName:'Partial',modpackSize:{bytes:2589000000,complete:false}},
+      {id,displayName:'Estimate',modpackSize:{bytes:12450000000,complete:false,estimated:true}},
+      {id:session,displayName:'Missing'},
+      {id:server,displayName:'Verified',modpackSize:{bytes:5290000000,complete:true}}
+    ]});
+  });
+  const filter=$('select[aria-label="Filter missions"]');
+  assert.match($('tbody').textContent,/5.29 GB/);
+  for(const [key,text] of [['unknown','Unknown'],['partial','≥ 2.58 GB'],['estimate','≈ 12.45 GB']]){
+    await set(filter,key);
+    assert.equal($('tbody').children.length,1);
+    assert.equal($('tbody a[href$="#missionAddons"]').textContent,text);
+  }
+});
+
 test('section selector, data groups, mobile sort and typed filters keep their place',async t=>{
   const {$,set}=await boot(t);
   await set($('#adminView'),'players');

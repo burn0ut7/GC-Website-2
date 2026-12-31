@@ -1,5 +1,5 @@
 import {historyDay,historyMatches,inventoryLabel,lastPlayedDate,newMission} from './mission-history.mjs?v=5';
-import {createMissionBrowser, missionPage} from './mission-browser.mjs?v=12';
+import {createMissionBrowser, missionPage, packSize} from './mission-browser.mjs?v=13';
 import {searchableFilter} from './mission-filter.mjs?v=6';
 import {missionTypes,orderedMissionTags} from './mission-types.mjs?v=manual-1';
 let isMissionSpecificMod,mapName,missionFactions,missionFactionName,missionLabels;
@@ -157,17 +157,9 @@ function extraLabel(extra) {
 }
 
 function displayPackSize(element,size) {
-  if(size?.bytes == null) {
-    element.textContent='—';
-    element.title='Modpack size unavailable';
-    return;
-  }
-  const gb=size.bytes/1e9;
-  const amount=size.complete || size.estimated ? gb : Math.floor(gb*100)/100;
-  const label=amount>0 && amount<0.01 ? '<0.01' : amount.toLocaleString(undefined,{maximumFractionDigits:2});
-  element.textContent=(size.complete?'':size.estimated?'≈ ':'≥ ')+label+' GB';
-  element.title=size.complete?'Workshop download size including dependencies':size.estimated?
-    'Estimate from the last Workshop check':'Known download size. Some Workshop dependencies could not be verified.';
+  const display=packSize(size);
+  element.textContent=display.text;
+  element.title=display.title;
 }
 
 function renderCatalogPage() {
@@ -603,6 +595,7 @@ async function showMission(m,launchAccess) {
     try{await showMods(m,refresh);}finally{checkingMods=false;}
   }
   void refreshMods(false);
+  if(location.hash==='#missionAddons')$('missionAddons').focus();
   window.setInterval(refreshMods,60000);
   document.addEventListener('visibilitychange',()=>refreshMods());
   const summary=showSummary();

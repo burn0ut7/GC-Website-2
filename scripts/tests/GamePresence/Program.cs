@@ -78,6 +78,13 @@ if(frames.Pending.Count!=2 || frames.Pending.First() is not {max:601.1,players:3
     || System.Text.Json.JsonSerializer.Serialize(frames.Pending).Contains("private"))throw new Exception("Engine sample projection");
 var metricsServer=Guid.NewGuid();
 if(frames.Parsed!=2 || frames.Candidates!=3)throw new Exception("Engine diagnostic counts");
+var extended=new EnginePerformance(performanceStart);
+extended.Observe("23:59:57.444 DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms, min: 10 ms, max: 120.7 ms, mean: 14 ms, median: 16 ms), Mem: 4130001 kB, Player: 24, AI: 103, AIChar: 57, Veh: 19 (28)");
+extended.Observe("23:59:58.999 DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms, max: 80 ms, median: 15 ms), Player: 24");
+extended.Observe("23:59:59.123 DEFAULT      : FPS: 44.4, frame time (max: 36.6 ms, min: 4.8 ms, avg: 22.5 ms), AIChar: 9, Player: 4, Veh: 7, AI: 22");
+if(extended.Pending.Count!=2 || extended.Pending.First() is not {memory:4130001,players:24,ai:103,vehicles:19,max:120.7}
+    || extended.Pending.Last() is not {fps:44.4,min:4.8,avg:22.5,ai:22,vehicles:7,players:4})
+    throw new Exception("Extended or reordered engine frame fields");
 var firstSample=new ServerResources(performanceStart,performanceStart,TimeSpan.Zero,3000000000L);
 var secondSample=firstSample with {Measured=performanceStart.AddSeconds(10),Cpu=TimeSpan.FromSeconds(20)};
 if(secondSample.CpuPercent(firstSample,8)!=25 || secondSample.CpuPercent(null,8)!=null ||

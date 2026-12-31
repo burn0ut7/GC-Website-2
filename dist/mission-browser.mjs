@@ -6,6 +6,16 @@ const sortFields={name:'displayName',type:'type',map:'map',author:'author',playe
   duration:'averageSeconds',last:'lastPlayedAt',added:'catalogSince',updated:'lastUpdated',modpack:'modpackSize',extra:'beyondCore'};
 const maxPlayers=mission=>mission.rangeMaxPlayers ?? mission.maxPlayers;
 
+export function packSize(size) {
+  if(size?.bytes==null)return {text:'—',title:'Modpack size unavailable'};
+  const gb=size.bytes/1e9;
+  const amount=size.complete||size.estimated?gb:Math.floor(gb*100)/100;
+  const label=amount>0&&amount<0.01?'<0.01':amount.toLocaleString(undefined,{maximumFractionDigits:2});
+  const text=(size.complete?'':size.estimated?'≈ ':'≥ ')+label+' GB';
+  const title=size.complete?'Workshop download size including dependencies':size.estimated?
+    'Estimate from the last Workshop check':'Known download size. Some Workshop dependencies could not be verified.';
+  return {text,title};
+}
 
 function matchesPlayerCount(mission,players,mode) {
   if(!players)return true;

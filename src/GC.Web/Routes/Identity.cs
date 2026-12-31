@@ -83,7 +83,7 @@ public static class Identity
             options.SlidingExpiration = false;
             options.Events.OnSignedIn = context =>
             {
-                SiteNavigation.SetMenuScope(context.HttpContext,true);
+                SiteNavigation.SetMenuScope(context.HttpContext,true,context.Properties);
                 return Task.CompletedTask;
             };
             options.Events.OnSigningOut = context =>

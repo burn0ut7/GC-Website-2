@@ -262,7 +262,7 @@ test('Mods combines searchable dependencies and server status independently of p
 });
 
 test('count-only history is one dated row, with no synthetic replay link',async()=>{
-  const {w,$}=setup('/missions?id=old',u=>{
+  const {w,$}=setup('/missions?id=old#missionAddons',u=>{
     switch(u.pathname){
       case '/api/catalog/installations':return pack;
       case '/api/catalog/maps':return [];
@@ -277,6 +277,7 @@ test('count-only history is one dated row, with no synthetic replay link',async(
   });
   await import('../../dist/missions.js?test=detail');
   await until(()=>$('sessions').rows.length===1);
+  assert.equal(w.document.activeElement,$('missionAddons'));
   assert.match($('sessions').textContent,/5 earlier plays/);
   assert.equal($('sessions').querySelectorAll('a').length,0);
   assert.equal($('historySource').querySelector('a').getAttribute('href'),'/missions/archive?mission=old-source');

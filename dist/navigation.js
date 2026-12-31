@@ -48,9 +48,11 @@
     for(const link of existing.values())link.remove();
     document.dispatchEvent(new CustomEvent('gc-navigation'));
   }
-  // Reuse a tab's last menu across page loads. The cookie only partitions display
-  // hints between sign-ins. No endpoint uses it to authorize a request.
+  // Reuse the last menu for this sign-in, including the first paint after a
+  // break or in a new tab. This lifetime only controls the displayed links.
+  // The much shorter refresh interval and server authorization are independent.
   const cacheKey='gc.menu.2';
+  const displayLifetime=30*86400000;
   function displayCookie(key){
     try{return document.cookie.split(';').map(c=>c.trim()).find(c=>c.startsWith(key+'='))?.slice(key.length+1)||'';}
     catch{return '';}
@@ -72,8 +74,8 @@
     if(marker)for(const key of ['sessionStorage','localStorage']){
       try{
         const saved=JSON.parse(window[key].getItem(cacheKey));
-        const age=key==='localStorage'?30000:300000;
-        if(saved?.marker===marker && saved.at<=Date.now() && saved.at>Date.now()-age && (!recent||saved.at>recent.at))
+        if(saved?.marker===marker && Number.isFinite(saved.at) && saved.at<=Date.now() &&
+          saved.at>Date.now()-displayLifetime && (!recent||saved.at>recent.at))
           recent=saved;
       }catch{ /* Storage may be disabled. */ }
     }
