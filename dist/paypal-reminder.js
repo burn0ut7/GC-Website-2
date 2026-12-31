@@ -50,7 +50,30 @@
   }
   toggle.addEventListener('click',()=>update(current ? !current.enabled : undefined));
   days.addEventListener('change',()=>{ if (current?.enabled) update(true); });
-  window.addEventListener('pageshow',event=>{if(event.persisted)update();});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
-  update();
+  const dialog = document.querySelector('#paypal-dialog');
+  function refresh() {
+    if (!dialog || dialog.open) update();
+  }
+  window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  if (!dialog) {
+    update();
+    return;
+  }
+  function openPayPal() {
+    if (dialog.open) return;
+    dialog.showModal();
+    update();
+  }
+  const trigger = document.querySelector('[aria-controls="paypal-dialog"]');
+  trigger.addEventListener('click',event=>{
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !dialog.showModal) return;
+    event.preventDefault();
+    openPayPal();
+  });
+  // Return to the same options after Discord sign-in.
+  if (location.hash === '#paypal-reminder' && dialog.showModal) {
+    history.replaceState(history.state,'',location.pathname+location.search+'#paypal');
+    openPayPal();
+  }
 })();

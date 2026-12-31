@@ -51,7 +51,6 @@ internal static class DonationSummary
                 <section class="upgrade-goal" aria-labelledby="upgrade-title">
                   <div><h2 id="upgrade-title">Potential server upgrade</h2><strong>{Money(target)} / month</strong></div>
                   {bar}
-                  <p>At this level of ongoing support, we could explore a faster server. The target includes current costs.</p>
                 </section>
                 """;
         }
@@ -67,7 +66,6 @@ internal static class DonationSummary
             {progress}
             <div class="funding-meta">{supporters}<span>{source}</span></div>
             {upgrade}
-            <p class="funding-note">Both goals use Patreon’s monthly estimate. One-time PayPal gifts are separate and don’t appear in the bars.</p>
             <section class="funding-costs" aria-labelledby="costs-title">
               <div><h2 id="costs-title">Where it goes</h2><span>USD</span></div>
               <dl>{string.Concat(data.Costs.Select(CostLine))}</dl>

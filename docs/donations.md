@@ -24,7 +24,7 @@ Everyone is anonymous, including linked patrons with previously saved visibility
 
 ## PayPal reminders
 
-Signed-in members can opt in at /donations.html#paypal or /account.html#paypal-reminder. The PayPal link opens independently. The site does not receive PayPal transaction data, charge a member, or assume that a visitor donated. The first private Discord reminder is due 30 days after opting in by default. Choosing 60 or 90 days changes the interval. Changing the active interval restarts the countdown. Turning reminders off clears the due date.
+Choosing One-time via PayPal at /donations.html#paypal opens a dialog with optional reminder controls. Continue to PayPal works without signing in or enabling reminders. Signed-in members can also manage reminders at /account.html#paypal-reminder. The site does not receive PayPal transaction data, charge a member, or assume that a visitor donated. The first private Discord reminder is due 30 days after opting in by default. Choosing 60 or 90 days changes the interval. Changing the active interval restarts the countdown. Turning reminders off clears the due date.
 
 Migration 079 adds the schedule to gc.donation_preferences. The authenticated /api/account/donations/paypal-reminder endpoint uses the current account and requires an antiforgery token for PUT. The website checks for due reminders every five minutes using the existing Discord bot. Only active accounts with Discord identities qualify. A fresh Patreon estimate below a target allows a specific gap in the DM. Old or missing estimates and estimates at or above both targets get a general thank-you and the requested links.
 

@@ -91,8 +91,27 @@
 .upgrade-goal{margin-top:24px;border-top:1px solid var(--line);padding-top:20px}
 .upgrade-goal div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
 .upgrade-goal progress{height:6px;margin:12px 0}
-.upgrade-goal p,.donation-workspace .funding-note,.donation-thanks{color:var(--muted);font-size:14px;line-height:1.5;margin:8px 0 0}
+.donation-thanks{color:var(--muted);font-size:14px;line-height:1.5;margin:8px 0 0}
 .donation-workspace .funding-costs{margin:24px 0 18px}
 .donation-workspace .donation-thanks{color:var(--ink);margin:0 0 14px}
 #paypal{scroll-margin-top:110px}
 #paypal:target .paypal{border-color:var(--accent)}
+
+#paypal-dialog {
+  width:min(440px,calc(100% - 32px));
+  max-height:calc(100dvh - 32px);
+  margin:auto;
+  padding:clamp(18px,5vw,28px);
+  background:var(--bg);
+  color:var(--ink);
+  border:1px solid var(--line);
+  border-radius:12px;
+  box-shadow:0 20px 72px #0008;
+}
+#paypal-dialog::backdrop {background:rgb(0 0 0 / .68)}
+#paypal-dialog h2 {margin:0 32px 8px 0;font-size:21px;line-height:1.25}
+#paypal-dialog > p {margin:0;font-size:14px;color:var(--muted)}
+#paypal-dialog form {position:absolute;right:10px;top:10px}
+#paypal-dialog form button {background:transparent;color:var(--muted);font-size:26px;width:40px;height:40px;border:0;cursor:pointer}
+#paypal-dialog form button:hover {color:var(--ink)}
+#paypal-dialog #paypal-reminder {margin-top:18px;padding:18px 0}
