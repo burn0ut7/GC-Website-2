@@ -72,13 +72,20 @@ try {
         Install-IisHostingBundle
     }
     Ensure-WebsiteDotnet
-    if ((Test-Path -LiteralPath 'C:\ArmAServers\scripts\reforger' -PathType Container) -or
-        (Test-Path -LiteralPath 'C:\steamCMD\steamapps\common\Arma Reforger Server\ArmaReforgerServer.exe' -PathType Leaf)) {
-        # Install on the game host even if the database is offline. Keep the serving worker's binaries untouched.
+    $preparedSite = $null
+    $workerRestored = $false
+    $gameHost = (Test-Path -LiteralPath 'C:\ArmAServers\scripts\reforger' -PathType Container) -or
+        (Test-Path -LiteralPath 'C:\steamCMD\steamapps\common\Arma Reforger Server\ArmaReforgerServer.exe' -PathType Leaf)
+    if ($ReleasePackage -or $gameHost) {
+        # Catch build failures before migrations. Keep the serving worker's binaries untouched.
         $preflight = Join-Path $root 'artifacts\launcher-preflight'
         & dotnet build (Join-Path $root 'src\GC.Worker\GC.Worker.csproj') -c Release -o $preflight
-        if ($LASTEXITCODE -eq 0) { & dotnet (Join-Path $preflight 'GC.Worker.dll') --prepare-lobby-launcher }
-        if ($LASTEXITCODE) { Write-Warning 'GC Lobby launcher preparation failed. The worker will retry before launching a mission.' }
+        $workerRestored = $LASTEXITCODE -eq 0
+        if ($ReleasePackage -and !$workerRestored) { throw 'Worker preflight failed before database setup.' }
+        if ($gameHost) {
+            if ($workerRestored) { & dotnet (Join-Path $preflight 'GC.Worker.dll') --prepare-lobby-launcher }
+            if ($LASTEXITCODE) { Write-Warning 'GC Lobby launcher preparation failed. The worker will retry before launching a mission.' }
+        }
     }
     $config = $null
     $localConfig = Join-Path $root 'appsettings.json'
@@ -122,10 +129,16 @@ try {
                 } else { Write-Host "No $name present." }
             }
         }
-        # Build setup separately so a failed database check leaves the serving processes in place.
-        $setupBuild = Join-Path $root 'artifacts/database-setup'
-        & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild
-        if ($LASTEXITCODE -ne 0) { throw 'Database setup build failed.' }
+        if ($ReleasePackage) {
+            # Run setup from the exact DLL that will serve requests. Finish extraction and
+            # revision checks while the live site and its schema are still in sync.
+            $preparedSite = New-CheckoutCandidate $iisTarget $root $ExpectedSha $ReleasePackage
+            $setupBuild = $preparedSite
+        } else {
+            $setupBuild = Join-Path $root 'artifacts/database-setup'
+            & dotnet build (Join-Path $root 'GC.Web.csproj') -c Release -o $setupBuild
+            if ($LASTEXITCODE -ne 0) { throw 'Database setup build failed.' }
+        }
         if (!$ReleasePackage -and (Test-Path -LiteralPath (Join-Path $storage 'setup.xml')) -and
             $iisTarget.Path -in @("$root\artifacts\iis\blue","$root\artifacts\iis\green")) {
             $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port}
@@ -188,11 +201,19 @@ try {
     }
     $worker = $null
     if ($managed -or (Test-Path -LiteralPath $workerConfig)) {
-        & dotnet build (Join-Path $root 'src\GC.Worker\GC.Worker.csproj') -c Release
+        $workerProject = Join-Path $root 'src\GC.Worker\GC.Worker.csproj'
+        $workerOutput = Join-Path $root 'src\GC.Worker\bin\Release\net10.0'
+        if ($ReleasePackage) {
+            # The old task has stopped. Install the preflight build at its existing path
+            # without another restore or compilation while the schema is ahead of IIS.
+            & dotnet publish $workerProject -c Release --no-build --no-restore "-p:OutDir=$preflight" -o $workerOutput
+        } else {
+            & dotnet build $workerProject -c Release
+        }
         if ($LASTEXITCODE -ne 0) { throw 'Worker build failed. The website was not started.' }
         $logs = Join-Path $root '.local'
         New-Item -ItemType Directory -Force -Path $logs | Out-Null
-        $workerDll = Join-Path $root 'src\GC.Worker\bin\Release\net10.0\GC.Worker.dll'
+        $workerDll = Join-Path $workerOutput 'GC.Worker.dll'
         if ($managed) { $env:ConnectionStrings__Gc=$connections.Worker }
         if (!$workerName) {
             $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
@@ -200,7 +221,7 @@ try {
     }
     if ($managed) { $env:ConnectionStrings__Gc=$connections.Web }
     if ($iisTarget) {
-        Publish-CheckoutIisSite $iisTarget $root $managed (git rev-parse HEAD) $ReleasePackage
+        Publish-CheckoutIisSite $iisTarget $root $managed (git rev-parse HEAD) $ReleasePackage -PreparedSlot $preparedSite
         if (!$ReleasePackage -and !$updatesInstalled) {
             $updateOptions = @{}
             if ($managed) { $updateOptions = @{ManagedRoot=$storage; ManagedBin=(Find-PostgresBin); ManagedPort=(Import-Clixml (Join-Path $storage 'setup.xml')).Port} }

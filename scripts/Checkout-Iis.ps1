@@ -91,13 +91,18 @@ function Set-CheckoutSitePath($target, $expected, $next) {
     } finally { $manager.Dispose() }
 }
 
-function New-CheckoutSlot($target, $checkout) {
-    # Publish into the inactive slot. A failed build cannot overwrite the live application's files.
+function Get-InactiveCheckoutPath($target, $checkout) {
     $slots = Join-Path $checkout 'artifacts\iis'
-    $next = if ($target.Path -eq "$slots\blue") { "$slots\green" } else { "$slots\blue" }
     foreach ($directory in @((Join-Path $checkout 'artifacts'), $slots)) {
         if ((Test-Path -LiteralPath $directory) -and (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw "Unexpected IIS deployment junction: $directory" }
     }
+    if ($target.Path -eq "$slots\blue") { return "$slots\green" }
+    return "$slots\blue"
+}
+
+function New-CheckoutSlot($target, $checkout) {
+    # Publish into the inactive slot. A failed build cannot overwrite the live application's files.
+    $next = Get-InactiveCheckoutPath $target $checkout
     $marker = Join-Path $next '.launcher-slot'
     if (Test-Path -LiteralPath $next) {
         $slot = Get-Item -LiteralPath $next -Force
@@ -162,7 +167,7 @@ function Test-WebOnlyRelease($checkout, $liveSha, $nextSha) {
         ':(exclude)scripts/tests',
         ':(exclude)scripts/Launch-Local.ps1', ':(exclude)scripts/Checkout-Iis.ps1',
         ':(exclude)scripts/Trace-PostgresStartup.ps1', ':(exclude)scripts/Protect-ManagedPostgres.ps1',
-        ':(exclude).github/workflows/site-operations.yml'
+        ':(exclude).github/workflows/site-operations.yml', ':(exclude).github/workflows/publish-website.yml'
     )
     & git -C $checkout diff --quiet --no-ext-diff $liveSha $nextSha -- . @webPaths
     if ($LASTEXITCODE -gt 1) { throw 'Could not compare the live and requested website revisions.' }
@@ -178,18 +183,40 @@ function Test-CheckoutRelease($origin, $sha, $curlOptions) {
     } catch { return $false }
 }
 
-function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePackage, [switch]$ReuseSlotSettings) {
+function Assert-CheckoutCandidate($target, $checkout, $sha, $next) {
+    if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
+    if ($next -ne (Get-InactiveCheckoutPath $target $checkout)) { throw 'Unexpected IIS staging path.' }
+    $slot = Get-Item -LiteralPath $next -Force -ErrorAction Stop
+    if (!$slot.PSIsContainer -or $slot.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Invalid IIS staging directory.' }
+    foreach ($name in '.launcher-slot','web.config','GC.Web.dll','GC.Web.runtimeconfig.json','GC.Infrastructure.dll') {
+        $file = Get-Item -LiteralPath (Join-Path $next $name) -Force -ErrorAction Stop
+        if ($file.PSIsContainer -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw "Invalid IIS file: $name" }
+    }
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $next 'GC.Web.dll')).ProductVersion
+    if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
+}
+
+function New-CheckoutCandidate($target, $checkout, $sha, $releasePackage) {
     if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Missing checkout revision.' }
     $next = New-CheckoutSlot $target $checkout
     if ($releasePackage) {
-        Expand-Archive -LiteralPath $releasePackage -DestinationPath $next
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($releasePackage,$next)
     } else {
         & dotnet publish (Join-Path $checkout 'GC.Web.csproj') -c Release -o $next | Out-Host
         if ($LASTEXITCODE) { throw 'IIS publish failed.' }
     }
-    if (!(Test-Path "$next\web.config") -or !(Test-Path "$next\GC.Web.dll")) { throw 'IIS publish failed.' }
-    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $next 'GC.Web.dll')).ProductVersion
-    if ($version -notlike "*+$sha") { throw "Published DLL revision differs from $sha." }
+    Assert-CheckoutCandidate $target $checkout $sha $next
+    return $next
+}
+
+function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePackage, [switch]$ReuseSlotSettings, [string]$PreparedSlot) {
+    if ($PreparedSlot) {
+        $next = $PreparedSlot
+        Assert-CheckoutCandidate $target $checkout $sha $next
+    } else {
+        $next = New-CheckoutCandidate $target $checkout $sha $releasePackage
+    }
     $identity = $target.Identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
     $private = New-CheckoutPrivateFolder $next $identity

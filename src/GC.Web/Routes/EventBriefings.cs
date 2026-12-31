@@ -27,7 +27,7 @@ internal static class EventBriefings
     internal sealed record Assignment(Guid MissionId,int EventRevision,int Revision,string Faction,int Slot);
 
     internal sealed record Context(Guid MissionId,string Title,int Revision,string World,string Terrain,List<Slot> Slots,
-        int Mine,bool Staff,JsonObject Boards,JsonArray? Initial,JsonArray? Roster,Dictionary<int,Holder> Holders,string Scenario="")
+        int Mine,bool Staff,JsonObject Boards,JsonArray? Initial,JsonArray? Roster,Dictionary<int,Holder> Holders,string Scenario="",string EventTitle="")
     {
         internal IEnumerable<string> Factions => Slots.Select(s=>s.Faction).Where(f=>f.Length>0).Distinct();
         internal IEnumerable<JsonObject> Seed(string faction) =>
@@ -94,7 +94,7 @@ internal static class EventBriefings
                 (SELECT coalesce(jsonb_object_agg(c.slot_no,jsonb_build_object('claimId',c.claim_id,'name',
                     coalesce(p.display_name,gc.member_name(c.user_id)))),'{}')::text
                     FROM gc.event_reservations c LEFT JOIN gc.account_preferences p ON p.user_id=c.user_id WHERE c.event_id=e.id),
-                coalesce(m.scenario_guid,'')
+                coalesce(m.scenario_guid,''),e.title
             FROM gc.community_events e JOIN gc.catalog_missions m ON m.id=e.roster_mission
             LEFT JOIN gc.event_reservations r ON r.event_id=e.id AND r.user_id=$2 WHERE e.id=$1
             """+(tx is null ? "" : " FOR UPDATE OF e"),conn,tx);
@@ -108,7 +108,7 @@ internal static class EventBriefings
         return new(row.GetGuid(0),row.GetString(1),row.GetInt32(2),row.IsDBNull(5)?"":row.GetString(5),
             row.IsDBNull(6)?"":row.GetString(6),slots,row.GetInt32(8),staff,JsonNode.Parse(row.GetString(4))!.AsObject(),
             row.IsDBNull(7)?null:JsonNode.Parse(row.GetString(7)) as JsonArray,roster,
-            JsonSerializer.Deserialize<Dictionary<int,Holder>>(row.GetString(11),JsonSerializerOptions.Web)!,row.GetString(12));
+            JsonSerializer.Deserialize<Dictionary<int,Holder>>(row.GetString(11),JsonSerializerOptions.Web)!,row.GetString(12),row.GetString(13));
     }
 
     internal static (string[] Visible,string? Editable,int[] Grants) Access(JsonArray roster,string boards,int mine,bool staff,Dictionary<int,Holder> holders)

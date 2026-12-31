@@ -161,6 +161,7 @@ internal static class EventChecks
         {
             payload.EnsureSuccessStatusCode();
             var wire=await payload.Content.ReadFromJsonAsync<JsonElement>();
+            Check(wire.GetProperty("eventTitle").GetString()==entry.title,"Missing public event title on game handoff");
             var seats=wire.GetProperty("reservations");
             var item=seats[0];
             Check(seats.GetArrayLength()==1 && wire.GetProperty("unlinked").GetInt32()==1 &&

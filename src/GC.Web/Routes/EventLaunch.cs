@@ -62,7 +62,7 @@ internal static class EventLaunch
                 company=(int?)axes?["company"]??-1,platoon=(int?)axes?["platoon"]??-1,squad=(int?)axes?["squad"]??-1
             }));
         }
-        var snapshot=JsonSerializer.Serialize(new {schemaVersion=1,launchId,eventId,missionId=context.MissionId,
+        var snapshot=JsonSerializer.Serialize(new {schemaVersion=1,launchId,eventId,eventTitle=DisplayText(context.EventTitle,"Event"),missionId=context.MissionId,
             scenario=context.Scenario.ToUpperInvariant(),factions,reservations});
         if(factions.Count>32 || reservations.Count>512 || Encoding.UTF8.GetByteCount(snapshot)+reservations.Count*256>Limit)
             throw new ArgumentException("This event exceeds the game limit of 32 factions, 512 reservations or 4 MiB.");
@@ -150,7 +150,7 @@ internal static class EventLaunch
                 if(!SteamAccounts.ValidId(steam)) continue;
                 var reservation=byId[rows.GetGuid(0)].DeepClone().AsObject();
                 reservation.Remove("claimId");
-                reservation["playerName"]=DisplayName(rows.GetString(1));
+                reservation["playerName"]=DisplayText(rows.GetString(1),"Reserved");
                 reservation["steamId"]=steam;
                 reservation["armaUid"]=rows.IsDBNull(3)?"":rows.GetGuid(3).ToString();
                 linked.Add(reservation);
@@ -163,7 +163,7 @@ internal static class EventLaunch
         return Results.Text(wire,"application/json");
     }
 
-    private static string DisplayName(string name)
+    private static string DisplayText(string name,string fallback)
     {
         var clean=new StringBuilder();
         int bytes=0;
@@ -173,6 +173,6 @@ internal static class EventLaunch
             if((bytes+=rune.Utf8SequenceLength)>128) break;
             clean.Append(rune);
         }
-        return clean.ToString().Trim() is {Length:>0} value?value:"Reserved";
+        return clean.ToString().Trim() is {Length:>0} value?value:fallback;
     }
 }

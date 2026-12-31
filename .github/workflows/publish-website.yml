@@ -41,13 +41,26 @@ jobs:
           ./scripts/tests/Test-WebsiteAssets.ps1
           ./scripts/Stamp-WebsiteAssets.ps1 -Package "$env:RUNNER_TEMP/website" -Revision $env:GITHUB_SHA
       - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
-      - run: dotnet build src/GC.Worker/GC.Worker.csproj -c Release --no-restore
+      - name: Verify worker preflight and installation
+        shell: pwsh
+        run: |
+          $preflight = "$env:RUNNER_TEMP/worker-preflight"
+          $worker = 'src/GC.Worker/GC.Worker.csproj'
+          dotnet build $worker -c Release --no-restore -o $preflight
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish $worker -c Release --no-build --no-restore "-p:OutDir=$preflight" -o "$env:RUNNER_TEMP/worker"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in 'GC.Worker.dll','GC.Infrastructure.dll','GC.Worker.runtimeconfig.json','Start-DesktopMission.ps1') {
+            if ((Get-FileHash "$preflight/$file").Hash -ne (Get-FileHash "$env:RUNNER_TEMP/worker/$file").Hash) { throw "Worker install mismatch for $file" }
+          }
       - name: Publish the package for this commit
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           Compress-Archive -Path "$env:RUNNER_TEMP/website/*" -DestinationPath "$env:RUNNER_TEMP/website.zip"
+          powershell.exe -NoProfile -File ./scripts/tests/Test-CheckoutCandidate.ps1 -Package "$env:RUNNER_TEMP/website.zip" -Revision $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           gh release create "web-$env:GITHUB_SHA" "$env:RUNNER_TEMP/website.zip" --target $env:GITHUB_SHA --title "Website $($env:GITHUB_SHA.Substring(0,7))" --notes "IIS website package for $env:GITHUB_SHA."
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
