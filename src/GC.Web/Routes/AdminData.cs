@@ -93,7 +93,7 @@ public static class AdminData
             if (database is null) return Results.StatusCode(503);
             var summary = await Recordings.Summary(database, server, recording, context.RequestAborted, includeRevisions:true);
             if (publicReport && summary is not null)
-                context.Response.Headers["X-GC-Playback-Batches"] = Recordings.MaximumPlaybackBatches.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                context.Response.Headers["X-GC-Playback-Batches"] = PlaybackBatchReader.MaximumCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return summary is null ? Results.NotFound() : Results.Ok(summary);
         });
         var batches = routes.MapGet("/recordings/{server:guid}/{recording:guid}/batches/{revision:int:min(0)}", async Task<IResult>
@@ -102,7 +102,7 @@ public static class AdminData
             var span = 1;
             if (context.Request.Query.TryGetValue("count", out var count) &&
                 (count.Count != 1 || !int.TryParse(count[0], out span) ||
-                 span is < 1 or > Recordings.MaximumPlaybackBatches || revision > int.MaxValue - (span - 1)))
+                 span is < 1 or > PlaybackBatchReader.MaximumCount || revision > int.MaxValue - (span - 1)))
                 return Results.BadRequest();
             var db=context.RequestServices.GetService<NpgsqlDataSource>();
             var archive=app.Configuration["Ingest:ArchivePath"];
@@ -110,7 +110,7 @@ public static class AdminData
             PrivatePath.EnsureOutsideWebRoot(archive!,app.Environment.WebRootPath);
             try
             {
-                var pages = await Recordings.ExportBatches(db,archive!,server,recording,revision,span,context.RequestAborted);
+                var pages = await PlaybackBatchReader.Read(db,archive!,server,recording,revision,span,context.RequestAborted);
                 if (pages is null) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
                 return pages.Length == 1 ? Results.Json(pages[0]) : Results.Json(pages.SelectMany(p => p.EnumerateArray()));
             }

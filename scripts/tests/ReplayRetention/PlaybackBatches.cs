@@ -1,3 +1,4 @@
+using GC.Web;
 using System.Text.Json;
 using GC.Infrastructure;
 using Npgsql;
@@ -32,7 +33,7 @@ internal static class PlaybackBatches
         }
         while (await TelemetryProjection.ProjectNext(db, archive, default)) { }
         Task<JsonElement[]?> Read(int revision, int count) =>
-            Recordings.ExportBatches(db, archive, server, recording, revision, count, default);
+            PlaybackBatchReader.Read(db, archive, server, recording, revision, count, default);
         var group = await Read(0, 3);
         if (group?.Length != 3) throw new Exception("Missing grouped replay rows.");
         for (var i = 0; i < group.Length; i++)
@@ -48,10 +49,10 @@ internal static class PlaybackBatches
             throw new Exception($"Expected {typeof(T).Name}.");
         }
         await Expect<ArgumentOutOfRangeException>(Read(0, 0));
-        await Expect<ArgumentOutOfRangeException>(Read(0, Recordings.MaximumPlaybackBatches + 1));
+        await Expect<ArgumentOutOfRangeException>(Read(0, PlaybackBatchReader.MaximumCount + 1));
         await Expect<ArgumentOutOfRangeException>(Read(int.MaxValue, 2));
         await Expect<FileNotFoundException>(Read(2, 3));
-        await Expect<FileNotFoundException>(Recordings.ExportBatches(db, archive, Guid.NewGuid(), recording, 0, 2, default));
+        await Expect<FileNotFoundException>(PlaybackBatchReader.Read(db, archive, Guid.NewGuid(), recording, 0, 2, default));
         if (await Read(5, 2) is not null || await Read(5, 1) is null || await Read(6, 1) is null)
             throw new Exception("Expected the client to split an oversized group.");
         // Fail the whole group even if only its last revision is damaged.

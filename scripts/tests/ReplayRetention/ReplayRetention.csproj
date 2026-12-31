@@ -5,5 +5,5 @@
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../../src/GC.Infrastructure/GC.Infrastructure.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../../GC.Web.csproj" /></ItemGroup>
 </Project>
