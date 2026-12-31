@@ -141,11 +141,16 @@ public sealed class PlaytimeRoles(IConfiguration config, IServiceProvider servic
         if (voter == member || voter == guild || !ulong.TryParse(voter,out _)) return new("unsafe_role",DateTime.UtcNow);
 
         var candidates = await Candidates(connection,guild,voter,ct);
+        var gateway=services.GetService<DiscordRoleGateway>();
         int changes=0, failures=0;
         string status="ready";
         foreach (var person in candidates)
         {
             if (!ulong.TryParse(person.Subject,out var userId) || userId.ToString() != person.Subject) continue;
+            // The gateway can prove that no operation is needed. Re-read from
+            // Discord before any change, including removals and first promotions.
+            if (!person.Promote && gateway?.LiveMember(guild,person.Subject) is { Member:true } live &&
+                person.Tracked==live.Roles.Contains(voter) && person.Tracked==(person.Vote && live.Roles.Contains(member))) continue;
             var path = $"members/{person.Subject}";
             try
             {

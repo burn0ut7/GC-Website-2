@@ -122,3 +122,18 @@ test('Missions is keyboard accessible before session lookup and remains focused 
     assert.equal(button.getAttribute('aria-expanded'),'false');
   }finally{w.close();}
 });
+
+test('temporary database outage keeps this login’s menu only',async t=>{
+  const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
+  t.after(()=>w.close());
+  const marker='1'.repeat(32);
+  w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
+  w.localStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-10000,admin:true}));
+  w.fetch=async()=>new Response('',{status:503});
+  w.eval(source);
+  await tick();
+  assert.ok(w.document.querySelector('a[href="/admin"]'));
+  w.document.cookie='__Host-GC.Menu='+'2'.repeat(32)+'; Secure; Path=/';
+  w.document.querySelector('.pages-toggle').click();
+  assert.equal(w.document.querySelector('a[href="/admin"]'),null);
+});

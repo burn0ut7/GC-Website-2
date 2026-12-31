@@ -41,6 +41,15 @@ internal static class AdministrationDiagnostics
         var players=await AdminStatistics.Players(db,7,null,null,ct);
         Mark("players");
         var guild=config["Discord:GuildId"]??"";
+        var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
+            .ToDictionary(group=>group.Key,group=>group.Count());
+        var display=await RoleReconciliation.Catalog(db,guild,ct);
+        await using var saved=db.CreateCommand("""
+            SELECT count(*) FROM gc.discord_member_roles WHERE guild_id=$1 AND observed_at>now()-interval '1 day'
+            """);
+        saved.Parameters.AddWithValue(guild);
+        var roleSnapshots=(long)(await saved.ExecuteScalarAsync(ct))!;
+        Mark("roleDisplay");
         var reviewed=new Dictionary<string,int>();
         foreach(var section in new[]{"accounts","media","activity"})
         {
@@ -101,7 +110,8 @@ internal static class AdministrationDiagnostics
                 parsed=Count("parsed"),invalidTime=Count("invalidTime"),processSamples,cpuSamples,hourSessions},
             sessions=runs.Length,linked=runs.Count(s=>s.GetProperty("mission").ValueKind==JsonValueKind.String),
             withFps=runs.Count(s=>s.GetProperty("fps").ValueKind==JsonValueKind.Number),
-            players=players.GetArrayLength(),reviewed,issuesOnPage=issues.Rows.Count,
+            roleGateway=gateway?.Connected??false,roleSnapshots,roleLabels=display?.Length??0,
+            players=players.GetArrayLength(),newPlayers=overview.GetProperty("newPlayers").GetInt32(),platforms,reviewed,issuesOnPage=issues.Rows.Count,
             inspected,log,intervals,frames,milliseconds=elapsed
         });
     }

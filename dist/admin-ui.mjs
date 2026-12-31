@@ -8,6 +8,8 @@ export function el(tag,cls='',...children){
   return node;
 }
 const paths={
+  desktop:'M3 4h18v13H3zM12 17v4m-5 0h10',
+  gamepad:'M8 6h8q4 0 5 5l1 6q0 4-3 2l-3-3H8l-3 3q-3 2-3-2l1-6q1-5 5-5ZM6 11h4m-2-2v4m7-1h.1m2-2h.1',
   overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   sessions:'M2 12h4l3-8 5 16 4-8h4',
   missions:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 2v6m0 8v6M2 12h6m8 0h6M12 12h.01',

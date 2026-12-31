@@ -26,57 +26,48 @@ These IDs identify the server and role, never a list of privileged people. The
 legacy `Auth:AdminDiscordIds` setting is ignored and may be removed from old
 configuration.
 
-Every privileged request resolves the website account's verified Discord link,
-then uses Discord's HTTPS Get Guild Member endpoint using the server-held bot
-credential. Access requires the member to hold either privileged role. A configured role ID survives renames. For each unset ID, the website resolves a unique whole-role name (Developer or Admin) in the configured guild, ignoring case.
+Protected requests resolve the website account's verified Discord link. Read policies
+use the configured guild's current member and role catalog from the Discord
+Gateway. Configured role IDs survive renames. Without a pin, the whole role
+name (Admin or Developer) must match uniquely. Sensitive administrative writes
+require a fresh membership check with the bot credential.
 
-Server memory retains up to 1,024 membership snapshots, valid for 30 seconds for a matching role and 5 seconds for a denial.
-Concurrent policy checks share a lookup per guild, credential and Discord identity.
-Member updates invalidate the corresponding entry. Administrative writes request a fresh check.
-No grants are cached in cookies or the database. Role removal takes effect after
-at most 30 seconds; expired grants never survive lookup failures. Missing configuration, missing membership,
-invalid responses, timeouts, rate limits and provider errors deny privileged access.
-A 429 pauses lookups according to Retry-After (bounded to 1–3600 seconds, default 30).
-Ordinary sign-in and account access remain independent of role lookup availability.
-The existing internal `administrator` policy and `isAdmin` response field now mean
-Developer-role access; they do not imply the Discord Administrator permission.
+If the socket is unavailable or incomplete, concurrent policy checks share a
+bounded HTTPS Get Guild Member lookup per guild, credential and Discord identity.
+The server keeps up to 1,024 results in memory for 30 seconds for a grant or
+5 seconds for a denial. Changes and disconnects invalidate corresponding entries.
+Missing membership, expired grants and provider failures deny access.
 
-The website makes the REST lookup directly. The bot must be a member of the intended
-guild, and privileged access checks work independently of the Gateway listener.
-Reuse the community-owned application where appropriate; do not reset a live bot's
-token merely to configure this site. Store its token server-side alongside the OAuth
-secret, never in JavaScript, cookies, logs or Git. The code only reads membership.
-Do not grant Administrator or Manage Roles just for this read operation.
+Ordinary sign-in requests only `identify` and retains no user provider tokens.
+The callback never waits for a guild membership REST lookup. It can retry the
+transactional account step during a brief database interruption. A new session
+still needs PostgreSQL to check account restrictions. Existing protected requests
+return 503 during a session lookup outage. The encrypted cookie stays intact
+so the next request can check its version after recovery. An actual revocation
+or restriction invalidates the session.
 
-Basic login still requests only `identify` and does not retain user provider tokens.
-Using `guilds.members.read` instead would require securely retaining and refreshing
-per-user OAuth tokens for subsequent permission checks; a community bot credential
-keeps this slice smaller and also fits the planned bot integration. A shared cached
-membership service can follow when traffic justifies it, with explicit freshness
-and revocation behavior. No long-lived stale-role fallback is implemented.
+Keep the bot token and OAuth secret server-side. Read-only membership lookup
+does not need Administrator or Manage Roles.
 
-References: [Discord OAuth](https://docs.discord.com/developers/topics/oauth2),
-[Get Guild Member](https://docs.discord.com/developers/resources/guild#get-guild-member),
-[rate limits](https://docs.discord.com/developers/topics/rate-limits).
+See [Discord OAuth](https://docs.discord.com/developers/topics/oauth2),
+[Get Guild Member](https://docs.discord.com/developers/resources/guild#get-guild-member)
+and [rate limits](https://docs.discord.com/developers/topics/rate-limits).
 
 ## Player role updates
 
-Enable **Server Members Intent** under **Bot** in the Discord Developer Portal for the
-configured application. The web host opens one Gateway connection per instance with
-the Guilds and Guild Members intents. It listens for joins, departures, membership
-changes and role catalog changes. It does not request a guild-wide member download.
+Enable **Server Members Intent** for the configured bot. Each host uses one
+Discord Gateway connection. The host requests members when the guild cache
+is incomplete. Member and role events update the live cache immediately. A
+background writer coalesces bursts and saves only linked members. Startup,
+reconnection, member downloads and a 15-minute reconciliation pass refresh
+the display snapshots from the socket without polling every member over HTTP.
 
-Migration 017 and the web runtime grants store one membership snapshot per linked
-account and guild. The first observation establishes a baseline. A later difference
-in membership or assigned role IDs records the time the website observed it.
-The Roles & access account tab and the Discord roles player-profile tab refresh every
-20 seconds while visible. Game profiles resolve through the verified Steam link.
-
-After startup or reconnection the next view reconciles older snapshots through REST.
-While connected, viewed memberships reconcile at least every 30 minutes. While
-disconnected, views use a 30-second freshness window. The role catalog is shared
-for up to one minute and guild role events invalidate it earlier. No background job
-polls the player list. Discord outages can leave gaps in observed changes.
+Migrations 017 and 076 store member snapshots and the role catalog. The account
+page receives its badges with its profile and checks for changes once per minute
+while visible. Server display data can be up to 24 hours old during a disconnect.
+The browser can display saved role labels for up to a day within the same login.
+A new login rotates the opaque display scope. Logout clears the saved labels.
+Neither these labels nor navigation hints grant access.
 
 ## Review of the old website
 

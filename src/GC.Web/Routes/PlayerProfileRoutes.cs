@@ -57,31 +57,14 @@ public static class PlayerProfileRoutes
                     or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
                     or "status" or "eligibleSeconds" or "votingSeconds") ||
                 offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200)) return Results.BadRequest();
-            var lobby = await roles.Lobby(ct);
+            var lobby = await roles.Lobby(ct,db);
             var guild = config["Discord:GuildId"]??"";
-            var cutoff = roles.FreshSince;
-            Task<Participation.Page> Read() => Participation.Read(db,guild,lobby.Member,identity,
-                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct,cutoff,
+            // Gateway events and the bulk reconciliation job maintain directory badges.
+            // Reading a page must never fan out into per-member Discord requests.
+            var page = await Participation.Read(db,guild,lobby.Member,identity,
+                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct,roles.FreshSince,
                 lobby.ArmaGm?.Id,lobby.ArmaGm?.Color);
-            if (identity != null)
-            {
-                if (Guid.TryParse(identity,out var id) && await SteamAccounts.Resolve(db,id,ct) is {} account)
-                    await roles.Read(db,account.DiscordId,ct);
-                return Results.Ok(await Read());
-            }
-            var page = await Read();
-            if (lobby.Member is null) return Results.Ok(page);
-            var visible = page.Players.Where(p => p.Linked && p.Status=="Unknown").Select(p => p.Identity.ToLowerInvariant()).ToArray();
-            if (visible.Length == 0 && status is null) return Results.Ok(page);
-            var stale = await Participation.StaleSubjects(db,guild,visible,status is null ? null : search??"",cutoff,ct);
-            if (stale.Count == 0) return Results.Ok(page);
-            var refreshed = 0;
-            await Parallel.ForEachAsync(stale.Take(8),new ParallelOptions { MaxDegreeOfParallelism=2,CancellationToken=ct },
-                async (subject,token) => {
-                    if ((await roles.Read(db,subject,token)).Status!="unavailable") Interlocked.Increment(ref refreshed);
-                });
-            if (refreshed == 0) return Results.Ok(page);
-            return Results.Ok((await Read()) with { RefreshPending = stale.Count > 8 });
+            return Results.Ok(page);
         }
         if (admin) routes.MapGet("/players", ReadParticipation);
         routes.MapGet("/player/media", async Task<IResult> (string identity,HttpContext http,NpgsqlDataSource db,CancellationToken ct) =>

@@ -5,9 +5,10 @@ using System.Text.Json;
 
 namespace GC.Web;
 
-// Discord remains the authority. Server-only results expire after 30 seconds;
-// expired grants are never used when verification fails. Cookies carry no role grant.
-public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpClientFactory clients, TimeProvider? clock = null)
+// Prefer the live guild for reads. Sensitive writes still verify with Discord REST.
+// Neither the persistent role display nor a login cookie can grant access.
+public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpClientFactory clients, TimeProvider? clock = null,
+    DiscordRoleGateway? gateway = null)
 {
     private long retryAfterTicks;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
@@ -24,6 +25,7 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuration["Discord:BotToken"] ?? ""))), subject);
 
     internal void Invalidate(string subject) => cache.TryRemove(Key(subject),out _);
+    internal void InvalidateAll() => cache.Clear();
 
     public Task<bool> HasRole(string subject, CancellationToken token, string? roleSetting = null, bool fresh = false, bool exact = false)
     {
@@ -35,6 +37,8 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
     {
         var allowedRoles=roles.OfType<string>().Where(Snowflake).ToHashSet(StringComparer.Ordinal);
         if(allowedRoles.Count==0)return false;
+        if (!fresh && gateway?.LiveMember(configuration["Discord:GuildId"]??"",subject) is { } live)
+            return live.Member && allowedRoles.Overlaps(live.Roles);
         var key = Key(subject);
         var gate = gates[(uint)key.GetHashCode() % gates.Length];
         await gate.WaitAsync(token);
@@ -54,7 +58,8 @@ public sealed class DiscordDeveloperAccess(IConfiguration configuration, IHttpCl
             token.ThrowIfCancellationRequested();
             current.Roles = assigned;
             current.Checked = time.GetUtcNow();
-            return assigned?.Overlaps(allowedRoles) == true;
+            return cache.TryGetValue(key,out var accepted) && ReferenceEquals(current,accepted)
+                && assigned?.Overlaps(allowedRoles) == true;
         }
         finally { gate.Release(); }
     }

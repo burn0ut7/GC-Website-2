@@ -62,6 +62,8 @@ internal static class AdministrationChecks
             """))
             await seed.ExecuteNonQueryAsync();
         var summary=await Get(overview);
+        Check(summary.GetProperty("uniquePlayers").GetInt32()==1 && summary.GetProperty("newPlayers").GetInt32()==1,
+            "Initial appearance counted more than once");
         Check(summary.GetProperty("host").GetProperty("cpu").GetDouble()==27.5 &&
             summary.GetProperty("host").GetProperty("bytes").GetInt64()==4380000000L,"Wrong process on overview");
         Check(summary.GetProperty("intake").GetProperty("issues").GetInt32()==1 &&
@@ -111,6 +113,23 @@ internal static class AdministrationChecks
             "Events before history did not align");
         var player=(await Get(Root+$"players?days=7&server={server}&session={session}"))[0];
         Check(player.GetProperty("seconds").GetDouble()==40 && player.GetProperty("kills").GetInt32()==2,"Player double-counted");
+        Check(player.GetProperty("platform").GetString()=="unknown","Missing Steam is not console evidence");
+        await using(var past=owner.CreateCommand($$$"""
+            INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+              VALUES ('{{{server}}}','33333333-3333-3333-3333-333333333334','stats',1,'{}','Everon',{{{start-864000}}},true,true,0);
+            INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters)
+              VALUES ('{{{server}}}','33333333-3333-3333-3333-333333333334',1,'ASPEN-A','Former name','{}'),
+                     ('{{{server}}}','{{{session}}}',1,'aspen-b','Operator','{"playSeconds":15}');
+            UPDATE gc.mission_players SET platform=CASE WHEN identity='aspen-a' THEN 'psn' ELSE 'xbox' END
+              WHERE mission_id='{{{session}}}';
+            """)) await past.ExecuteNonQueryAsync();
+        var trends=await Get(Root+"overview?days=1");
+        var appearances=await Get(Root+"players?days=1");
+        Check(trends.GetProperty("uniquePlayers").GetInt32()==2 && trends.GetProperty("newPlayers").GetInt32()==1 &&
+            appearances.GetArrayLength()==2 && appearances[0].GetProperty("first_seen").GetInt64()==start-864000 &&
+            appearances[0].GetProperty("appearances").GetArrayLength()==1,"Historical players, renames and duplicate names");
+        Check(appearances[0].GetProperty("platform").GetString()=="psn" &&
+            appearances[1].GetProperty("platform").GetString()=="xbox","Console families and per-identity attribution");
         var accounts=await Get(Root+"review/accounts?search=Test12");
         var account=accounts.GetProperty("rows")[0];
         var id=account.GetProperty("id").GetGuid();

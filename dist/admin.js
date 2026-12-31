@@ -1,6 +1,7 @@
 import {$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
   metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
 
+import {playerTrends,platformBreakdown,platformNames} from './admin-player-trends.mjs';
 const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
 const tabs=[...$('adminNav').querySelectorAll('a')];
 let active,lastSummary;
@@ -59,9 +60,10 @@ function overview(data){
   const played=runs.filter(s=>s.seconds!=null);
   const hoursPlayed=played.length?num(played.reduce((sum,s)=>sum+s.seconds,0)/3600,1):dash;
   const strip=metrics([
-    ['Sessions',num(runs.length),admin('sessions')],['Players',num(data.uniquePlayers),admin('players')],
+    ['Sessions',num(runs.length),admin('sessions')],['Unique players',num(data.uniquePlayers),admin('players')],
     ['Player hours',hoursPlayed,admin('players')],['Review',num(flagged.length),admin('sessions',{filter:'review'}),flagged.length>0]
   ]);
+  if(data.newPlayers!=null)strip.children[1].lastChild.append(el('small','new-count',num(data.newPlayers)+' new'));
   const group=el('div','overview-split');
   const activity=surface(title('Session activity',link('All sessions',admin('sessions'),'text-link','next')));
   const n=Number(days.value),slices=n===1?12:n>30?15:n;
@@ -184,11 +186,52 @@ function missions(data,catalog,p,canEdit,packSize){
       partial:m.bytes!=null&&!m.modpackSize.complete&&!m.modpackSize.estimated,estimate:m.modpackSize?.estimated}[v])
   });
 }
+function playerActivity(trend,category,bucket,platforms){
+  const platform=platforms.current;
+  const {rows,fresh,returning,repeat,bins,from,until}=trend;
+  const stats=category.value;
+  const tabs=el('nav','platforms');
+  tabs.setAttribute('aria-label','Player platform');
+  for(const [key,label] of Object.entries(platforms.choices)){
+    const tab=link(label,admin('players',{stats,platform:key}),'',key==='console'?'gamepad':key==='steam'?'desktop':null);
+    tab.append(el('strong','',num(platforms.counts[key])));
+    if(key===platform)tab.setAttribute('aria-current','true');
+    if(key==='steam')tab.title='Steam reports PC without the operating system';
+    if(key==='unknown')tab.title='No verified platform available';
+    if(key==='console')tab.title='Xbox and PlayStation';
+    tabs.append(tab);
+  }
+  const scope=el('div','player-activity',tabs,metrics([
+    ['Unique players',num(rows.length),admin('players',{platform,stats})],
+    ['New players',num(fresh),admin('players',{platform,stats,filter:'new'})],
+    ['Returning',num(returning),admin('players',{platform,stats,filter:'returning'})],
+    ['Multiple sessions',num(repeat),admin('players',{platform,stats,filter:'repeat'})]
+  ]));
+  if(!rows.length)return scope;
+  const bars=el('div','activity-bars');
+  const max=Math.max(...bins.map(b=>b.active),1);
+  for(const [index,b] of bins.entries()){
+    const bar=link('',admin('players',{platform,stats,bucket:index===bucket?null:index}),'bucket');
+    const caption=time(b.start)+' – '+time(b.end)+' · '+b.active+' unique · '+b.first+' new · '+(b.active-b.first)+' returning';
+    bar.title=caption;bar.setAttribute('aria-label',caption);
+    if(index===bucket)bar.setAttribute('aria-current','true');
+    const all=el('i','bar'),first=el('i','first');
+    all.style.height=100*b.active/max+'%';
+    first.style.height=(b.active?100*b.first/b.active:0)+'%';
+    all.append(first);bar.append(el('span','bar-count',b.active||''),all);bars.append(bar);
+  }
+  const legend=el('div','player-legend',el('span','first','New'),el('span','','Returning'));
+  const detail=bins[bucket];
+  const period=days.value==='1'?'2 hours':days.value==='90'?'6 days':'24 hours';
+  const range=detail?link(time(detail.start)+' – '+time(detail.end),admin('players',{platform,stats}),'text-link','close'):null;
+  scope.append(surface(title('Unique players',legend),bars,el('div','scale',el('span','',time(from)),range||el('span','',period),el('span','',time(until)))));
+  return scope;
+}
 function players(rows,p){
   const category=select('Player statistics',[['','Overview'],['combat','Combat'],['team','Teamwork'],['travel','Movement']],p.get('stats'));
   category.onchange=()=>{updateAddress({stats:category.value});players(rows,new URLSearchParams(location.search));};
   const groups={
-    '':[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills']],
+    '':[],
     combat:[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills'],['shots','Shots']],
     team:[['aid','Bandages'],['led','Leadership'],['commanded','CO'],['friendly','Team kills']],
     travel:[['walked','Walked (km)'],['driven','Driven (km)'],['flown','Flown (km)']]
@@ -197,21 +240,31 @@ function players(rows,p){
   const cols=[
     {key:'name',label:'Player',asc:true,cell:r=>stack(link(r.name||r.identity,playerUrl(r.identity),'strong'),
       r.account?link('Account',accountUrl(r.account)):null)},
+    {key:'platform',label:'Platform',asc:true,cell:r=>platformNames[r.platform],export:r=>platformNames[r.platform]},
     {key:'sessions',label:'Sessions',cls:'numeric'},
     {key:'seconds',label:'Play time',exportLabel:'Play time (s)',cls:'numeric',cell:r=>r.seconds>=3600?hours(r.seconds):seconds(r.seconds)},
     ...groups[category.value].map(([key,label])=>({key,label,cls:'numeric',
       export:r=>distance&&r[key]!=null?r[key]/1000:r[key],
       cell:r=>distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
-    ...(!category.value?[{key:'last_seen',label:'Last seen',cell:r=>time(r.last_seen),export:r=>new Date(r.last_seen*1000).toISOString()}]:[]),
+    ...(!category.value?['first_seen','last_seen'].map(key=>({key,label:key==='first_seen'?'First seen':'Last seen',
+      cell:r=>r[key]?new Date(r[key]*1000).toLocaleDateString():dash,export:r=>r[key]?new Date(r[key]*1000).toISOString():''})):[]),
     {label:'',cls:'end',cell:r=>button('Add record',async()=>{
         const {manage}=await import('./admin-accounts.js');
         manage('players',r,action=>{notice.textContent=action==='note'?'Private note added.':'Warning recorded.';});
       },'small')}
   ];
-  list('players',rows,p,actions(link('Player directory','/players','text-link','external')),cols,{
-    placeholder:'Search player or identity',heading:'Players',sort:'seconds',category,
-    filters:[['','All players'],['linked','Linked account'],['unlinked','Unlinked'],['friendly','With team kills'],['leaders','Leaders']],
-    label:r=>[r.name,r.identity].join(' '),match:(r,v)=>!v||({linked:!!r.account,unlinked:!r.account,friendly:r.friendly>0,leaders:r.led>0}[v])
+  const platforms=platformBreakdown(rows,p.get('platform'));
+  const trend=playerTrends(platforms.rows,Number(days.value));
+  const bucket=p.has('bucket')?Number(p.get('bucket')):-1;
+  const visible=trend.bins[bucket]?trend.rows.filter(r=>r.activity.includes(bucket)).map(r=>({...r,
+    isNew:r.isNew && r.first_seen>=trend.bins[bucket].start && (bucket===trend.bins.length-1 || r.first_seen<trend.bins[bucket].end)
+  })):trend.rows;
+  list('players',visible,p,actions(link('Player directory','/players','text-link','external')),cols,{
+    placeholder:'Search player or identity',heading:'Players',sort:'seconds',category,scope:playerActivity(trend,category,bucket,platforms),
+    filters:[['','All players'],['new','New players'],['returning','Returning players'],['repeat','Multiple sessions'],
+      ['linked','Linked account'],['unlinked','Unlinked'],['friendly','With team kills'],['leaders','Leaders']],
+    label:r=>[r.name,r.identity,platformNames[r.platform]].join(' '),match:(r,v)=>!v||({new:r.isNew,returning:!r.isNew,repeat:r.multiple,
+      linked:!!r.account,unlinked:!r.account,friendly:r.friendly>0,leaders:r.led>0}[v])
   });
 }
 
@@ -275,7 +328,7 @@ document.querySelector('main.admin').addEventListener('click',event=>{
 });
 days.onchange=()=>{
   const p=new URLSearchParams(location.search);
-  for(const key of ['view','from','until','days','offset'])p.delete(key);
+  for(const key of ['view','from','until','days','offset','bucket'])p.delete(key);
   navigate(admin(new URLSearchParams(location.search).get('view')||'overview',Object.fromEntries(p)));
 };
 refresh.onclick=()=>load(true);

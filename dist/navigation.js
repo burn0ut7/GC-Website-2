@@ -103,7 +103,8 @@
         }catch{ /* The current page can still use the server response. */ }
       }
     }catch{
-      if(id===version && !signal.aborted && Date.now()-checked>=300000)show();
+      // A transient outage is not a sign-out. Preserve only this login's display hints.
+      if(id===version && !signal.aborted && marker!==scope())restore();
     }finally{if(id===version)pending=null;}
   }
   function open(){

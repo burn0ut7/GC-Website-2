@@ -24,6 +24,12 @@ Every ten seconds the worker also samples the dedicated process. CPU is the shar
 - Select a size in Missions to open the mission’s add-ons. Filter by unknown, partial (≥) or estimated (≈) pack sizes when reviewing incomplete data.
 - Use the search, filters and CSV control on Sessions, Missions and Players for a filtered export. The player view switches between Overview, Combat, Teamwork and Movement.
 
+### Player activity
+
+**Players** counts each recorded game identity once per period, even if the player changed names or reconnected. New players first appeared in retained sessions during the selected period. Returning players were seen earlier. Multiple sessions can include both groups. Each bar counts unique players in that interval. Selecting a bar limits the list to people active then. The play time and combat columns cover the selected report period.
+
+The filters use each player's latest reported platform during that period. Console combines Xbox and PlayStation. PC (Steam) includes server-confirmed Steam identities from older reports that lack a platform field. Reforger does not report the desktop operating system. Missing or unrecognized values stay Unknown. No console account identifiers are collected for this report.
+
 ## Moderate
 
 **Accounts** supports hiding public listings, resetting a name, ending current website sessions, blocking sign-in, removing an account from public use and restoring access. Removal retains the underlying records. Website access changes do not impose a game ban. Private notes are visible to administrators. Warnings are also visible to the affected player.

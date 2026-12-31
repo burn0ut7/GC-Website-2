@@ -393,10 +393,47 @@ await bot.Receive(historic,active,default);
 await bot.Receive(historic with {Message="812"},space,default);
 Check((await Page()).Items.Count==3,"An old or unpinned upload was imported");
 Console.WriteLine("PASS staff editing, game-profile permissions, preserved Discord access, channel handover, no backfill");
+// Simulate a rolling restart. The previous process saved Discord events, but
+// neither the new socket nor Discord's membership REST endpoint is available.
+await Accounts.SignInDiscord(db,"88","Test88",default);
+var at=DateTime.UtcNow;
+await RoleReconciliation.StoreCatalog(db,"1",[new("93","Admin",0xabcdef,[]),new("22","Media",0,[])],at,default);
+await DiscordMemberRoles.SaveMany(db,"1",[new("88",true,["93"],"Leader","Test88"),
+    new("12",true,["22"],null,"Test12"),new("500",true,["93"],null,"Unlinked")],at,default);
+await DiscordMemberRoles.Save(db,"1","88",false,[],at.AddMinutes(-1),default,null,null);
+Check(await DiscordMemberRoles.Read(db,"1","500",DateTime.UnixEpoch,default)==null,"Synced unlinked user");
+var priorReads=fixture.RoleReads;
+fixture.RolesOffline=true;
+using var coldLogin=await SignIn("15");
 using var siteAdmin=await SignIn("88");
+const string profile="/api/account/settings/profile";
+var warm=(await siteAdmin.GetFromJsonAsync<JsonElement>(profile)).GetProperty("membership");
+Check(warm.GetProperty("cached").GetBoolean() && warm.GetProperty("roles")[0].GetProperty("name").GetString()=="Admin" &&
+    (await member.GetFromJsonAsync<JsonElement>("/api/account/roles")).GetProperty("roles")[0].GetProperty("name").GetString()=="Media"
+    && priorReads==fixture.RoleReads,"Sign-in and restored display needed outbound role requests");
+await Expect(siteAdmin.GetAsync("/api/admin/workspace/overview?days=7"),HttpStatusCode.Forbidden);
+fixture.RolesOffline=false;
+access.Invalidate("88");
+try
+{
+    await Sql("REVOKE SELECT ON gc.users FROM gc_web");
+    await Expect(siteAdmin.GetAsync("/account.html"),HttpStatusCode.OK);
+    await Expect(visitor.GetAsync("/account.html"),HttpStatusCode.Redirect);
+    foreach(var route in new[]{profile,"/api/navigation","/admin"})
+    {
+        using var unavailable=await siteAdmin.GetAsync(route);
+        Check(unavailable.StatusCode==HttpStatusCode.ServiceUnavailable &&
+            !unavailable.Headers.TryGetValues("Set-Cookie",out _),"Session failure must not clear a valid login at "+route);
+    }
+}
+finally { await Sql("GRANT SELECT ON gc.users TO gc_web"); }
+await Expect(siteAdmin.GetAsync(profile),HttpStatusCode.OK);
+Console.WriteLine("PASS cold OAuth, persisted role labels without REST, database recovery, stale role denial");
 await AdministrationChecks.Run(visitor,member,siteAdmin,admin,db,fixture,access);
 var smoke=await AdministrationDiagnostics.Check(db,config,default);
 Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
     !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic");
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");
+settings.Username="gc_worker";
+await using(var worker=Database.Open(settings.ConnectionString))await PlatformChecks.Run(db,worker);
 await app.StopAsync();

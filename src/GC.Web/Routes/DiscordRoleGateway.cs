@@ -22,10 +22,23 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
     private long liveSince;
     internal GameAdminChanges Changes { get; } = new();
     internal bool Connected => Interlocked.Read(ref liveSince) != 0;
-    public DateTime FreshSince(DateTime now)
+    // Only read Discord.Net's in-process guild while the gateway owns a live session.
+    // An incomplete member download never establishes that a missing user has left.
+    internal DiscordMemberRoles.Observation? LiveMember(string guild, string subject)
     {
-        var ticks = Interlocked.Read(ref liveSince);
-        return ticks == 0 ? now.AddSeconds(-30) : new DateTime(Math.Max(ticks, now.AddMinutes(-30).Ticks), DateTimeKind.Utc);
+        if (PollGuild is not { } current || !Connected || current.Id.ToString()!=guild ||
+            !ulong.TryParse(subject,out var id) || id==0 || id.ToString()!=subject) return null;
+        var user=current.GetUser(id);
+        if (user is null) return current.HasAllMembers ? new(subject,false,[],null,null) : null;
+        return new(subject,true,((IGuildUser)user).RoleIds.Where(r=>r!=current.Id)
+            .Select(r=>r.ToString()).Order(StringComparer.Ordinal).ToArray(),user.Nickname,user.GlobalName ?? user.Username);
+    }
+
+    internal AccountRoles.Role[]? LiveCatalog(string guild)
+    {
+        if (PollGuild is not { } current || !Connected || current.Id.ToString()!=guild) return null;
+        return current.Roles.OrderByDescending(r=>r.Position).ThenBy(r=>r.Id)
+            .Select(r=>new AccountRoles.Role(r.Id.ToString(),r.Name,(int)r.Colors.PrimaryColor.RawValue,[])).ToArray();
     }
 
     public long CatalogVersion => Interlocked.Read(ref catalogVersion);
@@ -63,38 +76,34 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
             {
                 Interlocked.Increment(ref catalogVersion);
                 if (Relevant(role) || (previous != null && Relevant(previous))) Changes.Invalidate();
+                services.GetService<RoleReconciliation>()?.Request();
             }
             return Task.CompletedTask;
         }
         Task State(bool available)
         {
+            services.GetService<DiscordDeveloperAccess>()?.InvalidateAll();
             PublishedPresence = null;
             liveClient = available ? client : null;
             PollGuild = available ? client.GetGuild(guildId) : null;
             Interlocked.Exchange(ref liveSince, available ? DateTime.UtcNow.Ticks : 0);
             Interlocked.Increment(ref catalogVersion);
-            if (available) Changes.Invalidate();
+            if (available)
+            {
+                Changes.Invalidate();
+                services.GetService<RoleReconciliation>()?.Request();
+            }
             return Task.CompletedTask;
         }
-        async Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles, string? nickname, string? accountName)
+        var reconciliation=services.GetRequiredService<RoleReconciliation>();
+        Task Save(ulong guild, ulong user, bool member, IEnumerable<ulong> roles, string? nickname, string? accountName)
         {
-            if (guild != guildId) return;
-            var assigned = roles.Select(id => id.ToString()).ToHashSet(StringComparer.Ordinal);
+            if (guild != guildId) return Task.CompletedTask;
+            var assigned=roles.Where(id=>id!=guild).Select(id=>id.ToString()).ToHashSet(StringComparer.Ordinal);
             services.GetService<DiscordDeveloperAccess>()?.Invalidate(user.ToString());
-            Changes.MemberChanged(user.ToString(), assigned);
-            try
-            {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                deadline.CancelAfter(TimeSpan.FromSeconds(2));
-                await DiscordMemberRoles.Save(db, guild.ToString(), user.ToString(), member,
-                    assigned, DateTime.UtcNow, deadline.Token, nickname, accountName);
-            }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-            {
-                // Reconcile missed updates on the next display read.
-                Interlocked.Exchange(ref liveSince, DateTime.UtcNow.Ticks);
-                logger.LogWarning("Discord role update could not be saved ({Cause}).", e.GetType().Name);
-            }
+            Changes.MemberChanged(user.ToString(),assigned);
+            reconciliation.Observe(new(user.ToString(),member,assigned.Order(StringComparer.Ordinal).ToArray(),nickname,accountName));
+            return Task.CompletedTask;
         }
         var polls = new DiscordPolls(db, client, guildId, logger, stoppingToken);
         new DiscordReviews(db, services.GetRequiredService<MediaStore>(), guildId, logger, stoppingToken).Listen(client);
@@ -111,6 +120,11 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
         };
         client.MessageCommandExecuted += polls.Menu;
         client.GuildAvailable += g => g.Id == guildId ? State(true) : Task.CompletedTask;
+        client.GuildMembersDownloaded += g =>
+        {
+            if (g.Id == guildId) services.GetService<RoleReconciliation>()?.Request();
+            return Task.CompletedTask;
+        };
         client.GuildUnavailable += g => g.Id == guildId ? State(false) : Task.CompletedTask;
         client.Disconnected += _ => State(false);
         client.RoleCreated += role => Catalog(role, null);
@@ -158,7 +172,7 @@ public sealed class DiscordRoleGateway(IConfiguration config, IServiceProvider s
                                 logger.LogWarning("Discord command registration failed ({Cause})",e.GetType().Name);
                             }
                         }
-                        if (chat.ContentEnabled && PollGuild is {Id:GameChat.Guild,HasAllMembers:false} guild &&
+                        if (PollGuild is { HasAllMembers:false } guild &&
                             download.IsCompleted && DateTime.UtcNow>=nextDownload)
                         {
                             nextDownload=DateTime.UtcNow.AddMinutes(2);

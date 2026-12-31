@@ -82,6 +82,33 @@
 .admin .bar {display:block;position:relative;width:100%;max-width:58px;background:#aebf87;border-radius:3px 3px 0 0;flex:none}
 .admin .bucket:hover .bar {background:#e5d69b}
 .admin .bar .flag {position:absolute;inset:auto 0 0;background:#d69774}
+.admin .metrics .new-count {margin-left:12px;font-size:14px;font-weight:500;letter-spacing:normal;color:#c7d5a8}
+.admin .platforms {display:flex;gap:4px;flex-wrap:wrap}
+.admin .platforms a {display:inline-flex;align-items:center;gap:8px;min-height:38px;color:var(--muted);padding:7px 12px;border-radius:6px;font-size:14px;text-decoration:none}
+.admin .platforms a strong {font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+.admin .platforms a:hover,.admin .platforms [aria-current] {background:#393e2b;color:var(--accent)}
+.admin .platforms [aria-current] strong {color:inherit}
+@media(max-width:640px){
+  .admin .platforms {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .admin .platforms a {font-size:13px;padding:5px 2px;justify-content:center;flex-wrap:wrap;gap:4px}
+  .admin .platforms .icon {display:none}
+}
+.admin .player-activity {display:grid;min-width:0;gap:16px}
+.admin .player-activity .activity-bars {height:144px;min-height:0;gap:clamp(1px,.6vw,10px);padding-inline:0}
+.admin .player-activity .bar,.admin .player-legend span::before {background:#839376}
+.admin .player-activity .bar .first {position:absolute;inset:auto 0 0;background:var(--accent)}
+.admin .player-activity .bucket {min-width:0}
+.admin .player-activity .bucket:hover,.admin .player-activity .bucket[aria-current] {background:#d4b8741a}
+.admin .player-activity .bucket[aria-current] {box-shadow:0 2px var(--accent)}
+.admin .player-legend {display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:14px}
+.admin .player-legend span::before {content:'';display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.admin .player-legend .first::before {background:var(--accent)}
+.admin .player-activity .scale a {display:inline-flex;align-items:center}
+@media(max-width:950px){.admin .player-activity .activity-bars:has(:nth-child(20)) .bar-count {display:none}}
+@media(max-width:560px){.admin .player-activity .bar-count {font-size:11px}.admin .player-activity .scale {flex-wrap:wrap}
+  .admin .player-activity .scale :nth-child(2){order:3;flex-basis:100%;justify-content:center;text-align:center}
+  .admin .player-legend {gap:10px;font-size:12px}
+  .admin .player-activity .section-title {flex-wrap:wrap}}
 .admin .bar-count {font-size:13px;color:var(--ink);padding:0 0 4px}
 .admin .scale,.admin .chart-ticks {display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px;padding-top:10px}
 .admin .toolbar {gap:10px}

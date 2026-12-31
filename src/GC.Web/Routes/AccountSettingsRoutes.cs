@@ -23,7 +23,7 @@ public static class AccountSettingsRoutes
             http.Items[typeof(AccountSettingsRoutes)]=identity.Value;
             return await next(context);
         });
-        routes.MapGet("/profile", async (HttpContext context) =>
+        routes.MapGet("/profile", async (HttpContext context, AccountRoles roles) =>
         {
             var id=User(context);
             var (discordId,name,avatarHash)=(Accounts.LinkedDiscordUser)context.Items[typeof(AccountSettingsRoutes)]!;
@@ -34,7 +34,8 @@ public static class AccountSettingsRoutes
                     : null;
             var db=context.RequestServices.GetRequiredService<NpgsqlDataSource>();
             var settings=await AccountPreferences.Read(db,id,context.RequestAborted);
-            return Results.Ok(new {id,discordId,name,avatarUrl,settings});
+            var membership=await roles.Display(db,discordId,context.RequestAborted);
+            return Results.Ok(new {id,discordId,name,avatarUrl,settings,membership});
         });
         routes.MapGet("", async Task<IResult> (HttpContext context) => Results.Ok(
             await AccountPreferences.Read(context.RequestServices.GetRequiredService<NpgsqlDataSource>(), User(context), context.RequestAborted)));

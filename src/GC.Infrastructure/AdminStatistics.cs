@@ -76,11 +76,25 @@ public static class AdminStatistics
         ) replay ON true
         """;
 
+    // Collapse repeated reports before grouping players. This is the first retained
+    // mission session for a game identity across hosts, independent of account linking.
+    private const string FirstSession = """
+        SELECT min(b.started_at) AS first_seen
+        FROM gc.mission_players previous JOIN gc.mission_batches b USING(server_id,mission_id)
+        WHERE lower(previous.identity)=t.identity AND NOT EXISTS(
+            SELECT FROM gc.deleted_sessions d WHERE d.server_id=previous.server_id AND d.mission_id=previous.mission_id)
+        """;
+
     private static readonly string SummarySql = $"""
-        WITH sessions AS MATERIALIZED ({Runs(Period)})
+        WITH sessions AS MATERIALIZED ({Runs(Period)}),
+        people AS MATERIALIZED (
+            SELECT DISTINCT lower(p.identity) identity FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
+            WHERE p.identity<>''
+        )
         SELECT jsonb_build_object('from',$1::bigint,'until',$2::bigint,
             'sessions',coalesce((SELECT jsonb_agg(detail ORDER BY origin DESC,server_id,mission_id) FROM sessions),'[]'::jsonb),
-            'uniquePlayers',(SELECT count(DISTINCT p.identity) FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)),
+            'uniquePlayers',(SELECT count(*) FROM people),
+            'newPlayers',(SELECT count(*) FROM people t CROSS JOIN LATERAL ({FirstSession}) first WHERE first.first_seen >= $1),
             'listedMissions',(SELECT count(*) FROM gc.catalog_missions WHERE listed),
             'intake',(SELECT jsonb_build_object('issues',count(*)) FROM gc.ingest_receipts
                 WHERE status IN ('failed','rejected') AND received_at>=to_timestamp($1)),
@@ -161,11 +175,14 @@ public static class AdminStatistics
         var source=server.HasValue ? Session : Period;
         await using var query=db.CreateCommand($"""
             WITH sessions AS ({source}), appearances AS MATERIALIZED (
-                SELECT s.server_id,s.mission_id,s.started_at,p.name,p.identity,p.counters::jsonb c
+                SELECT s.server_id,s.mission_id,s.started_at,p.name,lower(p.identity) AS identity,p.platform,p.counters::jsonb c
                 FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
+                WHERE p.identity<>''
             ), totals AS (
                 SELECT identity,(array_agg(name ORDER BY started_at DESC,server_id,mission_id))[1] AS name,
+                    (array_agg(platform ORDER BY started_at DESC,server_id,mission_id) FILTER(WHERE platform IS NOT NULL))[1] AS platform,
                     count(*) AS sessions,max(started_at) AS last_seen,
+                    array_agg(DISTINCT started_at ORDER BY started_at) AS appearances,
                     sum((c->>'playSeconds')::float8) AS seconds,sum((c->>'kills')::bigint) AS kills,
                     sum((c->>'aiKills')::bigint) AS ai,sum((c->>'teamKills')::bigint) AS friendly,
                     sum((c->>'deaths')::bigint) AS deaths,sum((c->>'shots')::bigint) AS shots,
@@ -175,9 +192,14 @@ public static class AdminStatistics
                     sum((c->>'pilotMetres')::float8) AS flown
                 FROM appearances GROUP BY identity
             )
-            SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('account',e.user_id)
+            SELECT coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('account',e.user_id,
+                'first_seen',first.first_seen,'until',$3::bigint,
+                'platform',coalesce(t.platform,CASE WHEN EXISTS(SELECT FROM gc.game_identity_observations o
+                    WHERE o.identity=g.identity AND o.steam_id=g.steam_id AND o.from_game_server)
+                    THEN 'steam' ELSE 'unknown' END))
                 ORDER BY seconds DESC NULLS LAST,t.identity),'[]')::text
-            FROM totals t LEFT JOIN gc.verified_game_identities g ON g.identity::text=lower(t.identity)
+            FROM totals t CROSS JOIN LATERAL ({FirstSession}) first
+            LEFT JOIN gc.verified_game_identities g ON g.identity::text=t.identity
             LEFT JOIN gc.external_identities e ON e.provider='steam' AND e.subject=g.steam_id
             """);
         var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -191,6 +213,7 @@ public static class AdminStatistics
             query.Parameters.AddWithValue(now-86400L*days);
             query.Parameters.AddWithValue(now);
         }
+        query.Parameters.AddWithValue(now);
         query.CommandTimeout=12;
         return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
     }

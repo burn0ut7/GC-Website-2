@@ -130,13 +130,23 @@ public static class MissionProjection
                             await SteamAccounts.Observe(work.Connection,work.Transaction,work.Server,batch.Id,
                                 player.GetProperty("identity").GetString()!,steam.GetString()!,token,work.FromGameServer);
                     }
+                    // Only the dedicated server can supply a platform attribution.
+                    string? platform=null;
+                    if(work.FromGameServer)
+                    {
+                        if(player.TryGetProperty("platform",out var kind) && kind.ValueKind==JsonValueKind.String
+                            && kind.GetString() is "steam" or "xbox" or "psn") platform=kind.GetString();
+                        if (steam.ValueKind==JsonValueKind.String && SteamAccounts.ValidId(steam.GetString()))
+                            platform="steam";
+                    }
                     // Optional counters remain absent, not invented zeroes.
                     var counterNames=new[]{"playSeconds","walkMetres","driveMetres","pilotMetres","radioSecondsClientReported","shots","grenades","bandagesOthers","kills","deaths","commanderMissions","leaderMissions","teamKills","aiKills","deathsByPlayers","deathsByAI"};
                     var counters=JsonSerializer.Serialize(player.EnumerateObject().Where(p=>counterNames.Contains(p.Name,StringComparer.Ordinal))
                         .ToDictionary(p=>p.Name,p=>p.Value));
                     var details=JsonSerializer.Serialize(player.EnumerateObject().Where(p=>p.Name is "assignments" or "roles").ToDictionary(p=>p.Name,p=>p.Value));
-                    await using var insert=Command(work,"INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)",
+                    await using var insert=Command(work,"INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
                         work.Server,batch.Id,batch.Revision,player.GetProperty("identity").GetString()!,player.GetProperty("name").GetString()!,counters,details);
+                    insert.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)platform??DBNull.Value);
                     await insert.ExecuteNonQueryAsync(token);
                 }
             }

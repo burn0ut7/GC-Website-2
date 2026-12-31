@@ -35,14 +35,26 @@ function showSection(){
   if(link.dataset.section===section)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  });
- if(me && section==='roles')loadRoles();
+ if(me && section==='roles' && Date.now()-rolesAt>15000)loadRoles();
  if(section==='roles')return;
  if(!me || loadedSections.has(section))return;
  loadedSections.add(section);
  if(section==='connections')loadPatreon();
 }
 
+let retryTimer,attempts=0,loginScope='';
+function loginChanged(marker){
+ if(scope()===marker || !marker)return false;
+ $('#profile').hidden=true;
+ $('#savedRoles').hidden=true;
+ me=null;saved=null;
+ location.reload();
+ return true;
+}
 async function loadAccount(){
+ clearTimeout(retryTimer);
+ const marker=scope();
+ if(!me)restoreRoles();
 
  $('#retryAccount').hidden=true;$('#authState').hidden=true;status.textContent='';
 
@@ -54,22 +66,32 @@ async function loadAccount(){
 
   if(!response.ok)throw new Error('Your account could not be loaded. Try again.');
 
-  me=await response.json();
+  const data=await response.json();
+  if(loginChanged(marker))return;
+  me=data;loginScope=scope();
+  attempts=0;
   saved=me.settings;
   fill(saved);
   $('#preferenceFields').disabled=false;
   $('#discordId').textContent=me.discordId;
   $('#accountId').textContent=me.id;
-  showName();showAvatar(me.avatarUrl);restoreRoles();updateForm();
+  showName();showAvatar(me.avatarUrl);
+  $('#savedRoles').hidden=true;
+  if(me.membership)acceptRoles(me.membership);
+  updateForm();
   $('#authState').hidden=true;
   $('#profile').hidden=false;
-  showSection();loadRoles();loadSteam();
+  showSection();if(!me.membership)loadRoles();loadSteam();
   void import('./media-account.mjs').then(({mount})=>mount()).catch(()=>{$('#accountChannels').textContent='Media unavailable.';});
   fetch('/api/mission-launch/access',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(access=>{
     if(access?.records){const sessions=$('#playedSessionsLink');sessions.href='/sessions?mine=true';sessions.hidden=false;}
   }).catch(()=>{});
 
- }catch(error){status.textContent=error.message;$('#authState').hidden=false;$('#retryAccount').hidden=false;}
+ }catch(error){
+  status.textContent='Account temporarily unavailable.';
+  $('#authState').hidden=false;$('#retryAccount').hidden=false;
+  retryTimer=setTimeout(loadAccount,Math.min(30000,2000*2**Math.min(attempts++,4)));
+ }
 
 }
 
@@ -193,19 +215,40 @@ const steamResult=new URLSearchParams(location.search).get('steam');
 if(steamResult){$('#steamMessage').textContent=({conflict:'That Steam account is already linked, or this account already has a different Steam account. No connections were changed.',failed:'Steam could not be verified. Try linking again.'})[steamResult]||'';history.replaceState(null,'','/account.html#connections');}
 
 
-const roleCacheKey='gc.accountRoles.v1';
-let loadingRoles=false, renderedRoles='';
+const roleCacheKey='gc.accountRoles.v2';
+let loadingRoles=false,renderedRoles='',rolesAt=0;
+function scope(){
+ try{return document.cookie.match(/(?:^|;\s*)__Host-GC\.Menu=([a-f0-9]{32})(?:;|$)/)?.[1]||'';}catch{return '';}
+}
 function clearRoleCache(){
- try{sessionStorage.removeItem(roleCacheKey);}catch{}
- renderedRoles='';$('#accountRole').textContent='';$('#roleChange').textContent='';$('#roleList').replaceChildren();
+ try{localStorage.removeItem(roleCacheKey);}catch{}
+ try{sessionStorage.removeItem('gc.accountRoles.v1');}catch{}
+ $('#savedRoles').hidden=true;$('#savedRoles').replaceChildren();
+ rolesAt=0;renderedRoles='';$('#accountRole').textContent='';$('#roleChange').textContent='';$('#roleList').replaceChildren();
 }
 function restoreRoles(){
+ const marker=scope();
+ if(!marker)return;
  try{
-  const cache=JSON.parse(sessionStorage.getItem(roleCacheKey));
-  if(cache?.accountId===me.id && cache.discordId===me.discordId && Date.now()-cache.time<3600000)
-   renderRoles(cache.snapshot);
-  else clearRoleCache();
+  const cache=JSON.parse(localStorage.getItem(roleCacheKey));
+  if(cache?.marker!==marker || !(cache.time<=Date.now() && Date.now()-cache.time<86400000))return;
+  const snapshot=cache.snapshot;
+  renderRoles(snapshot);
+  if(snapshot.roles.length){
+   const saved=$('#savedRoles');
+   saved.textContent=snapshot.roles.map(r=>r.name).join(' · ');
+   saved.hidden=false;
+  }
  }catch{clearRoleCache();}
+}
+function acceptRoles(data){
+ const snapshot={status:data.status,roles:data.roles,changedAt:data.changedAt};
+ renderRoles(snapshot);
+ rolesAt=Date.now();
+ const marker=scope();
+ // The scope is random per sign-in. No name, member ID, token or authorization is restored.
+ if(marker)try{localStorage.setItem(roleCacheKey,JSON.stringify({marker,time:rolesAt,snapshot}));}catch{}
+ $('#roleError').hidden=true;$('#retryRoles').hidden=true;
 }
 function renderRoles(data){
  const list=$('#roleList');
@@ -229,28 +272,29 @@ function renderRoles(data){
   }
 }
 async function loadRoles(){
- if(loadingRoles||document.hidden||!me)return;
+ if(loadingRoles||document.hidden||!me||loginChanged(loginScope))return;
  loadingRoles=true;
- const account=me;
+ const account=me,marker=scope();
  try{
   const response=await fetch('/api/account/roles',{cache:'no-store'});
-  if(account!==me)return;
-  if(response.status===401||response.status===403)clearRoleCache();
+  if(account!==me||scope()!==marker)return;
+  if(response.status===401||response.status===403){clearRoleCache();location.reload();return;}
   if(!response.ok)throw Error('Could not load your roles. Try again.');
   const data=await response.json();
-  if(account!==me)return;
+  if(account!==me||scope()!==marker)return;
   if(data.status!=='ok' && data.status!=='not_member')throw Error(data.detail||'Discord roles are temporarily unavailable.');
   if(data.displayName && saved){saved.displayName=data.displayName;showName();}
-  const snapshot={status:data.status,roles:data.roles,changedAt:data.changedAt};
-  renderRoles(snapshot);
-  try{sessionStorage.setItem(roleCacheKey,JSON.stringify({accountId:me.id,discordId:me.discordId,time:Date.now(),snapshot}));}catch{}
-  $('#roleError').hidden=true;$('#retryRoles').hidden=true;
+  acceptRoles(data);
  }catch(error){
   if(account===me){$('#roleError').textContent=error.message;$('#roleError').hidden=false;$('#retryRoles').hidden=false;}
  }finally{loadingRoles=false;}
 }
-setInterval(loadRoles,20000);
-document.addEventListener('visibilitychange',loadRoles);
+setInterval(loadRoles,60000);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden||loginChanged(loginScope))return;
+ if(!me && !$('#retryAccount').hidden)loadAccount();
+ else if(Date.now()-rolesAt>15000)loadRoles();
+});
 $('#retryRoles').addEventListener('click',loadRoles);
 
 async function loadPatreon(){

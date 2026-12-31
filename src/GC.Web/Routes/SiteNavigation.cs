@@ -47,6 +47,7 @@ public static class SiteNavigation
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
     {
         context.Response.Headers.CacheControl = "private, no-store";
+        if (Identity.SessionUnavailable(context)) return Results.StatusCode(503);
         var signedIn = context.User.Identity?.IsAuthenticated == true;
         if (signedIn != context.Request.Cookies.ContainsKey(MenuCookie))
             SetMenuScope(context,signedIn,context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties);

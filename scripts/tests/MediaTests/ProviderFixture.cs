@@ -9,7 +9,8 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
     internal string Subject="11";
     internal bool CanPublish=true;
     internal bool CanAdmin=true;
-    internal int AdminReads;
+    internal int AdminReads,RoleReads;
+    internal bool RolesOffline;
     internal bool Live=true;
     internal bool Deleted,Failed,FailDelete,Throttle,Private;
     internal int Posts,Lookups;
@@ -77,6 +78,11 @@ internal sealed class ProviderFixture : HttpMessageHandler, IHttpClientFactory
                 if (path=="/api/v10/guilds/1/members/11/roles/22")CanPublish=false;
                 if (path=="/api/v10/channels/33")Retired=true;
                 return new(HttpStatusCode.NoContent);
+            }
+            if (path.StartsWith("/api/v10/guilds/1/members/") || path=="/api/v10/guilds/1/roles")
+            {
+                Interlocked.Increment(ref RoleReads);
+                if (RolesOffline) return Json(new {},HttpStatusCode.ServiceUnavailable);
             }
             if (path.StartsWith("/api/v10/guilds/1/members/"))
             {

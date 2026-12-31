@@ -11,7 +11,7 @@ namespace GC.Web;
 public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactory clients, DiscordRoleGateway gateway)
 {
     public sealed record Role(string Id, string Name, int Color, string[] Access);
-    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null, string? Detail = null, string? DisplayName = null);
+    public sealed record Snapshot(string Status, Role[] Roles, DateTime? ChangedAt = null, string? Detail = null, string? DisplayName = null, bool Cached = false);
     private static Snapshot Unavailable(string detail) => new("unavailable", [], Detail: detail);
 
     private readonly SemaphoreSlim[] memberGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
@@ -22,7 +22,45 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     private DateTime catalogUntil;
     private long retryAfterTicks;
 
-    internal DateTime FreshSince => gateway.FreshSince(DateTime.UtcNow);
+    // Directory badges can use a bounded last-known snapshot while the bot reconnects.
+    // AdministratorHandler and game permissions use separate live checks.
+    internal DateTime FreshSince => DateTime.UtcNow.AddDays(-1);
+
+    private async Task<Snapshot> Present(DiscordMemberRoles.Membership membership,Role[] roles,bool cached,CancellationToken token)
+    {
+        if (!membership.Member) return new("not_member",[],membership.ChangedAt,DisplayName:membership.DisplayName,Cached:cached);
+        var assigned=membership.RoleIds.ToHashSet();
+        var administrators=await AdministratorIds(false,token,roles);
+        var eventManagers=await EventManagerIds(false,token,roles);
+        var access=SiteNavigation.Pages.Where(p=>p.Policy==SiteNavigation.AdminPolicy).Select(p=>p.Label).ToArray();
+        var assignedRoles=roles.Where(r=>assigned.Contains(r.Id))
+            .Select(r=>r with { Access=[.. (administrators.Contains(r.Id) ? access : Array.Empty<string>()),
+                .. (eventManagers.Contains(r.Id) ? new[] { "Manage events" } : Array.Empty<string>())] }).ToArray();
+        return new("ok",assignedRoles,membership.ChangedAt,DisplayName:membership.DisplayName,Cached:cached);
+    }
+
+    // No Discord HTTP call on sign-in or first paint. A missing cache is a normal cold start.
+    internal async Task<Snapshot?> Display(NpgsqlDataSource db,string subject,CancellationToken token)
+    {
+        if (configuration["Discord:GuildId"] is not { Length:>0 } guild) return null;
+        try
+        {
+            var saved=await DiscordMemberRoles.Read(db,guild,subject,FreshSince,token);
+            var live=gateway.LiveMember(guild,subject);
+            var roles=gateway.LiveCatalog(guild);
+            if (live is not null && roles is not null)
+            {
+                if (saved is null || saved.Member!=live.Member || !saved.RoleIds.SequenceEqual(live.Roles))
+                    saved=new(live.Member,live.Roles,saved is null ? null : DateTime.UtcNow,saved?.DisplayName ?? "");
+                return await Present(saved,roles,false,token);
+            }
+            if (saved is null) return null;
+            roles ??= await RoleReconciliation.Catalog(db,guild,token);
+            if (roles is null && saved.RoleIds.Length!=0) return null;
+            return await Present(saved,roles??[],true,token);
+        }
+        catch(Exception e) when (e is NpgsqlException or TimeoutException or JsonException) { return null; }
+    }
 
     public async Task<Snapshot> Read(NpgsqlDataSource db, string subject, CancellationToken token, bool force = false)
     {
@@ -36,8 +74,9 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         await gate.WaitAsync(token);
         try
         {
+            if (!force && await Display(db,subject,token) is { } snapshot) return snapshot;
             var observed = DateTime.UtcNow;
-            var membership = force ? null : await DiscordMemberRoles.Read(db, guild, subject, gateway.FreshSince(observed), token);
+            var membership = force ? null : await DiscordMemberRoles.Read(db,guild,subject,FreshSince,token);
             if (membership is null)
             {
                 using var member = await Fetch($"guilds/{guild}/members/{subject}", credential, token);
@@ -51,17 +90,9 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
                 membership = await DiscordMemberRoles.Read(db, guild, subject, DateTime.UnixEpoch, token);
             }
             if (membership is null) return Unavailable("Your linked Discord membership could not be saved. Try again.");
-            if (!membership.Member) return new("not_member", [], membership.ChangedAt, DisplayName: membership.DisplayName);
-            if (membership.RoleIds.Length == 0) return new("ok", [], membership.ChangedAt, DisplayName: membership.DisplayName);
-            var assigned = membership.RoleIds.ToHashSet();
-            var roles = await Catalog(guild, credential, token);
-            var administrators = await AdministratorIds(false, token, roles);
-            var eventManagers = await EventManagerIds(false, token, roles);
-            var access = SiteNavigation.Pages.Where(p => p.Policy == SiteNavigation.AdminPolicy).Select(p => p.Label).ToArray();
-            var assignedRoles = roles.Where(r => assigned.Contains(r.Id))
-                .Select(r => r with { Access = [.. (administrators.Contains(r.Id) ? access : r.Access),
-                    .. (eventManagers.Contains(r.Id) ? new[] { "Manage events" } : Array.Empty<string>())] }).ToArray();
-            return new("ok", assignedRoles, membership.ChangedAt, DisplayName: membership.DisplayName);
+            var roles = membership.RoleIds.Length==0 ? [] : await Catalog(guild, credential, token, force);
+            if (roles.Length!=0) await RoleReconciliation.StoreCatalog(db,guild,roles,observed,token);
+            return await Present(membership,roles,false,token);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or KeyNotFoundException or IOException or InvalidDataException or FormatException)
@@ -119,7 +150,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
 
     internal sealed record LobbyRoles(string? Admin, string? Member, int? NewGuyColor, bool CatalogAvailable, Role? ArmaGm);
 
-    internal async Task<LobbyRoles> Lobby(CancellationToken token)
+    internal async Task<LobbyRoles> Lobby(CancellationToken token,NpgsqlDataSource? displayOnly=null)
     {
         var admin = configuration["GameAdmin:DiscordRoleId"];
         var member = configuration["Discord:MemberRoleId"];
@@ -128,7 +159,11 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         Role[] roles = [];
         if (!string.IsNullOrWhiteSpace(guild) && !string.IsNullOrWhiteSpace(credential))
         {
-            try { roles = await Catalog(guild, credential, token); }
+            try
+            {
+                roles=displayOnly==null ? await Catalog(guild,credential,token)
+                    : gateway.LiveCatalog(guild) ?? await RoleReconciliation.Catalog(displayOnly,guild,token) ?? [];
+            }
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
                 or InvalidDataException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
             {
@@ -252,6 +287,7 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         try
         {
             var version = gateway.CatalogVersion;
+            if (!fresh && gateway.LiveCatalog(guild) is { Length:>0 } live) return live;
             if (!fresh && catalogGuild==guild && catalogVersion == version && catalogUntil > DateTime.UtcNow) return catalog;
             using var document = await Fetch($"guilds/{guild}/roles", credential, token)
                 ?? throw new InvalidDataException("Role catalog unavailable.");

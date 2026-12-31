@@ -15,7 +15,32 @@ namespace GC.Web;
 
 public static class Identity
 {
+    internal static bool SessionUnavailable(HttpContext http) => http.Items.ContainsKey(typeof(AccountModeration));
+
+    // A short database restart can overlap the OAuth callback. Repeat only the
+    // idempotent, subject-locked account step. Never replay an OAuth code.
+    private static async Task<(Guid Id,long Version)> CompleteSignIn(HttpContext http,NpgsqlDataSource db,
+        string subject,string name,string? avatar)
+    {
+        for (var attempt=0;;attempt++)
+        {
+            try
+            {
+                var id=await Accounts.SignInDiscord(db,subject,name,http.RequestAborted,avatar);
+                var version=await AccountModeration.SessionVersion(http,id);
+                return (id,version ?? throw new AccountModeration.RestrictedAccountException());
+            }
+            catch (Exception e) when (attempt<4 && e is NpgsqlException { IsTransient:true } or TimeoutException)
+            {
+                await Task.Delay(250 << attempt,http.RequestAborted);
+            }
+        }
+    }
+
     // Mark HTML routes explicitly. API clients must keep receiving HTTP 401/403.
+    // This static document contains no profile data. The APIs still check the
+    // session version on every request, including after an outage or a revocation.
+    private sealed class AccountDocument { }
     internal sealed class ProtectedPage(string? accessMessage = null)
     {
         public string? AccessMessage { get; } = accessMessage;
@@ -94,16 +119,37 @@ public static class Identity
             options.Events.OnValidatePrincipal = async context =>
             {
                 // Static files do not use account state. Keep them available during a database outage.
-                if (context.HttpContext.GetEndpoint() is null) { context.RejectPrincipal(); return; }
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<AccountDocument>() is not null) return;
+                if (context.HttpContext.GetEndpoint() is null ||
+                    context.Request.Path.Value is "/api/health" or "/api/ready" or "/donations.html" or "/api/donations"
+                        or "/missions" or "/api/catalog/browse" or "/api/catalog/installations" or "/login" or "/auth/discord")
+                { context.RejectPrincipal(); return; }
                 var principal = context.Principal!;
-                if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
-                    && long.TryParse(principal.FindFirstValue("gc_session_version") ?? "0", out var version)
-                    && await AccountModeration.SessionVersion(context.HttpContext, id) == version) return;
+                try
+                {
+                    if (Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+                        && long.TryParse(principal.FindFirstValue("gc_session_version") ?? "0", out var version)
+                        && await AccountModeration.SessionVersion(context.HttpContext, id) == version) return;
+                }
+                catch (Exception e) when (e is NpgsqlException or TimeoutException)
+                {
+                    // Fail closed on this request. Keep the protected cookie so recovery
+                    // can revalidate the session, including bans and forced sign-outs.
+                    context.HttpContext.Items[typeof(AccountModeration)]=true;
+                    context.RejectPrincipal();
+                    return;
+                }
                 context.RejectPrincipal();
                 await context.HttpContext.SignOutAsync("gc-session");
             };
             options.Events.OnRedirectToLogin = context =>
             {
+                if (SessionUnavailable(context.HttpContext))
+                {
+                    context.Response.StatusCode=503;
+                    context.Response.Headers.RetryAfter="3";
+                    return Task.CompletedTask;
+                }
                 if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ProtectedPage>() is not null)
                     context.Response.Redirect(QueryHelpers.AddQueryString("/login", "returnUrl",
                         context.Request.PathBase.Add(context.Request.Path).ToUriComponent() + context.Request.QueryString.ToUriComponent()));
@@ -146,6 +192,8 @@ public static class Identity
         builder.Services.AddSingleton<AdminGameChat>();
         builder.Services.AddSingleton<DiscordRoleGateway>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordRoleGateway>());
+        builder.Services.AddSingleton<RoleReconciliation>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<RoleReconciliation>());
         builder.Services.AddSingleton<ServerViewer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ServerViewer>());
         builder.Services.AddSingleton<AccountRoles>();
@@ -196,15 +244,16 @@ public static class Identity
                     ?? json.RootElement.GetProperty("username").GetString()!;
                 var database = context.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
                 var avatar = json.RootElement.TryGetProperty("avatar", out var avatarValue) ? avatarValue.GetString() : null;
-                var id = await Accounts.SignInDiscord(database, subject, name, context.HttpContext.RequestAborted, avatar);
+                var (id,version) = await CompleteSignIn(context.HttpContext,database,subject,name,avatar);
                 var roles = context.HttpContext.RequestServices.GetRequiredService<AccountRoles>();
-                var membership = await roles.Read(database, subject, context.HttpContext.RequestAborted);
-                SiteNavigation.PrepareMenu(context.HttpContext,membership);
-                var version = await AccountModeration.SessionVersion(context.HttpContext, id);
-                if (version is null) throw new AccountModeration.RestrictedAccountException();
-                context.Identity!.AddClaim(new Claim("gc_session_version", version.Value.ToString()));
+                var membership = await roles.Display(database,subject,context.HttpContext.RequestAborted);
+                if (membership!=null) SiteNavigation.PrepareMenu(context.HttpContext,membership);
+                if (context.HttpContext.RequestServices.GetRequiredService<DiscordRoleGateway>()
+                    .LiveMember(builder.Configuration["Discord:GuildId"]??"",subject) is { } live)
+                    context.HttpContext.RequestServices.GetRequiredService<RoleReconciliation>().Observe(live);
+                context.Identity!.AddClaim(new Claim("gc_session_version", version.ToString()));
                 context.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, id.ToString()));
-                context.Identity.AddClaim(new Claim(ClaimTypes.Name, membership.DisplayName ?? name));
+                context.Identity.AddClaim(new Claim(ClaimTypes.Name, string.IsNullOrWhiteSpace(membership?.DisplayName) ? name : membership.DisplayName));
             };
             options.Events.OnTicketReceived = context =>
             {
@@ -231,7 +280,7 @@ public static class Identity
                     return Notice("Account unavailable", "Access to this website account has been restricted.", 403).ExecuteAsync(context.HttpContext);
                 var databaseUnavailable = false;
                 for (var error = context.Failure; error is not null; error = error.InnerException)
-                    if (error is NpgsqlException) { databaseUnavailable = true; break; }
+                    if (error is NpgsqlException or TimeoutException) { databaseUnavailable = true; break; }
                 return Notice("Discord sign-in couldn’t finish", databaseUnavailable
                     ? "The account database is unavailable. Please try again shortly."
                     : "Please start sign-in again in this browser.", databaseUnavailable ? 503 : 400, true).ExecuteAsync(context.HttpContext);
@@ -248,7 +297,7 @@ public static class Identity
         SiteNavigation.Map(app);
         DonationRoutes.Map(app);
         app.MapGet("/account.html", () => Results.File(Path.Combine(app.Environment.WebRootPath, "account.html"), "text/html"))
-            .WithMetadata(new ProtectedPage()).RequireAuthorization();
+            .WithMetadata(new AccountDocument(),new ProtectedPage()).RequireAuthorization();
         app.MapGet("/login", (string? returnUrl) => Login(QueryHelpers.AddQueryString("/auth/discord", "returnUrl", ReturnPage(returnUrl))));
         app.MapGet("/auth/discord", (HttpContext context, string? returnUrl) =>
             StartDiscord(context, app.Configuration, ReturnPage(returnUrl)));

@@ -134,6 +134,13 @@ await app.StartAsync();
 using var http=new HttpClient { BaseAddress=new Uri(app.Urls.Single()) };
 await Sql("UPDATE gc.discord_member_roles SET role_ids='{}', observed_at=now()-interval '1 day'");
 var reads=fake.MemberReads;
+var cold=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players");
+if(cold?.Players.Single().Status!="Unknown" || fake.MemberReads!=reads)
+    throw new Exception("Cold directory must not fan out into membership calls");
+var refreshed=await app.Services.GetRequiredService<AccountRoles>().Read(db,"42",default,true);
+if(refreshed.Status!="ok" || fake.MemberReads!=reads+1)throw new Exception("Explicit refresh did not restore membership");
+Task Reconcile() => DiscordMemberRoles.SaveMany(db,"1",[new("42",true,fake.Assigned.Order().ToArray(),null,"test")],
+    DateTime.UtcNow,default);
 var directory=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Member&direction=asc&sort=votingSeconds");
 if(directory?.Players.Single() is not {Status:"Member",Kills:5,Shots:14,LeaderMissions:1} || directory.PlayerCount!=1)throw new Exception("Filter failed");
 if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCode.BadRequest ||
@@ -143,11 +150,11 @@ var profile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/parti
 if(profile?.Players.Single().Status!="Member")throw new Exception("Profile status failed");
 if(fake.MemberReads!=reads+1)throw new Exception("Directory and profile did not share the refresh");
 fake.Assigned.Add("20");
-await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+await Reconcile();
 var voted=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?search=tes");
 if(voted?.Players.Single().Status!="Voter")throw new Exception("Stale Member did not become Voter");
 fake.Assigned.Add("40");
-await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+await Reconcile();
 var gm=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Arma%20GM&sort=status");
 if(gm?.Players.Single() is not {Status:"Arma GM",StatusColor:0x00A7BC})throw new Exception("GM filter or Discord color failed");
 var gmProfile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/participation?identity=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -162,7 +169,7 @@ if(!gmCheck.GetProperty("verified").GetBoolean() || gmCheck.GetProperty("color")
     throw new Exception(gmCheck.ToString());
 fake.Assigned.Remove("40");
 fake.Assigned.Remove("10");
-await Sql("UPDATE gc.discord_member_roles SET observed_at=now()-interval '1 day'");
+await Reconcile();
 var assignedOnly=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players?status=Voter&before=1");
 if(assignedOnly?.Players.Single() is not {Status:"Voter", PlaySeconds:0})
     throw new Exception("Discord badge changed with playtime or inferred role eligibility");
@@ -174,8 +181,10 @@ var outage=await http.GetFromJsonAsync<Participation.Page>("/test-directory/play
 if(outage?.Players.Single().Status!="Unknown")throw new Exception("Discord outage reused stale classification");
 fake.Status=HttpStatusCode.OK;
 await Sql("DELETE FROM gc.discord_member_roles");
+var beforeRestore=fake.MemberReads;
+await Reconcile();
 var restored=await http.GetFromJsonAsync<Participation.Page>("/test-directory/players");
-if(restored?.Players.Single().Status!="Member")throw new Exception("Missing role snapshot not recovered");
+if(restored?.Players.Single().Status!="Member" || fake.MemberReads!=beforeRestore)throw new Exception("Missing role snapshot not recovered");
 var check=typeof(PlayerProfileRoutes).Assembly.GetType("GC.Web.SiteOperations")!
     .GetMethod("CheckPlayerStatus",BindingFlags.NonPublic|BindingFlags.Static)!;
 var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("test"u8));
