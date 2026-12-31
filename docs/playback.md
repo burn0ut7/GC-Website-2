@@ -19,7 +19,7 @@ the selected playback speed.
 
 ## Progressive loading
 
-The interactive viewer enables Play with the first validated archive batch and loads up to three further batches concurrently. It applies them in revision order and advances the buffered timeline as they arrive. Transient network failures retry the affected batch twice. Completion requires the loaded event count to match the recording summary. Archives remain subject to member authorization and integrity verification.
+The interactive viewer enables Play with the first validated archive batch and loads up to three further batches concurrently. It applies them in revision order and advances the buffered timeline as they arrive. Transient network failures retry the affected batch twice. Completion requires the loaded event count to match the recording summary. The server verifies archive integrity before returning each playback batch.
 
 GC Lobby records the mission faction keys, display names and packed colors, along with its starting slot catalog (slot ID, role, group and faction). Spawn and ownership events capture player names and assigned slots as play progresses. The viewer and video renderer use the recording’s palette. Older recordings without a color show a neutral marker.
 
@@ -51,7 +51,7 @@ The earlier investigation notes below describe the initial capture before this
 producer update; their missing-impact limitation no longer applies to the new
 capture. Complete AI census and dedicated multiplayer latency remain untested.
 
-Open `/playback` after signing in with a GC Discord Member or Developer account. Session and playback read APIs check the same access policy as their pages.
+Open `/playback` without signing in. Sessions, player statistics, replay batches and map assets are public. Editing and moderation remain restricted.
 
 Choose a closed recording, press Play, drag the timeline or click an activity event. Use player/AI/vehicle checkboxes and individual actor checkboxes. Select an actor to view character status, stance, equipment and its recorded vehicle/seat. Pan by dragging and zoom with the wheel or buttons. Mission statistics are latest cumulative totals, not reconstructed totals at the playhead.
 

@@ -1,11 +1,12 @@
 using GC.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
 using Npgsql;
 
 namespace GC.Web;
 
 public static class MissionRoutes
 {
-    public static void Map(RouteGroupBuilder group,Func<HttpContext,Guid> server)
+    public static void Map(RouteGroupBuilder group,Func<HttpContext,Guid> server,bool publicReport=false)
     {
         group.AddEndpointFilter(async (context,next)=>
         {
@@ -15,9 +16,10 @@ public static class MissionRoutes
             catch(ArgumentException){return Results.BadRequest(new{error="invalid_query"});}
             catch(InvalidDataException){return Results.UnprocessableEntity(new{error="event_exceeds_read_limit",message="Inspect the private source archive; no events were skipped."});}
         });
-        group.MapGet("",async(HttpContext context,Guid? after)=>Results.Ok(await Missions.List(
+        var full=publicReport?group.MapGroup("").RequireAuthorization(SessionReadRequirement.Policy):group;
+        full.MapGet("",async(HttpContext context,Guid? after)=>Results.Ok(await Missions.List(
             context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),after,context.RequestAborted)));
-        group.MapGet("/{mission:guid}",async(HttpContext context,Guid mission)=>
+        full.MapGet("/{mission:guid}",async(HttpContext context,Guid mission)=>
         {
             var summary=await Missions.Summary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,context.RequestAborted);
             return summary is null?Results.NotFound():Results.Ok(summary);
@@ -25,6 +27,8 @@ public static class MissionRoutes
         group.MapGet("/{mission:guid}/players",async(HttpContext context,Guid mission,string? after)=>Results.Ok(await Missions.Players(
             context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,after,context.RequestAborted)));
         group.MapGet("/{mission:guid}/events",async(HttpContext context,Guid mission,int? afterSequence,string? type,bool? significantAdminOnly)=>Results.Ok(await Missions.Events(
-            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,afterSequence??0,type,context.RequestAborted,significantAdminOnly==true)));
+            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,afterSequence??0,type,context.RequestAborted,significantAdminOnly==true,
+            includeAdmin:!publicReport || (await context.RequestServices.GetRequiredService<IAuthorizationService>()
+                .AuthorizeAsync(context.User,context,SessionReadRequirement.Policy)).Succeeded)));
     }
 }

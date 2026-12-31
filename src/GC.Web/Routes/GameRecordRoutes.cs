@@ -11,7 +11,7 @@ public static class GameRecordRoutes
     {
         foreach(var page in new[]{"/sessions","/sessions/{server:guid}/{session:guid}"})
             app.MapGet(page,()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","game-record.html"),"text/html"))
-                .WithMetadata(new Identity.ProtectedPage(SessionReadRequirement.Message)).RequireAuthorization(SessionReadRequirement.Policy);
+                .AllowAnonymous();
 
         var management = app.MapGroup("/api/session-management").RequireAuthorization(SessionDeletionRequirement.Policy);
         management.MapGet("/access", (HttpContext h) => { h.Response.Headers.CacheControl="no-store"; return Results.NoContent(); });

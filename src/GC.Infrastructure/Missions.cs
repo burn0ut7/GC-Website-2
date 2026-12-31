@@ -109,18 +109,19 @@ public static class Missions
         return new{players,nextAfter=more?cursor:null,semantics="Latest cumulative statistics snapshot, not a sum of revisions. Missing optional counters remain absent. Restart pagination if the mission stats revision changes."};
     }
 
-    public static async Task<object> Events(NpgsqlDataSource database,Guid server,Guid mission,int after,string? type,CancellationToken token,bool significantAdminOnly=false)
+    public static async Task<object> Events(NpgsqlDataSource database,Guid server,Guid mission,int after,string? type,CancellationToken token,bool significantAdminOnly=false,bool includeAdmin=true)
     {
         if(after<0||type?.Length>32)throw new ArgumentException("Invalid event query.");
         await using var query=database.CreateCommand("""
             SELECT sequence,CASE WHEN event_type='admin' THEN gc.named_admin_event(server_id,mission_id,detail::jsonb)::text ELSE detail END FROM gc.session_events WHERE server_id=$1 AND mission_id=$2 AND sequence>$3
+                AND ($6 OR event_type<>'admin')
                 AND ($4::text IS NULL OR event_type=$4)
                 AND CASE WHEN $5 AND event_type='admin' THEN gc.visible_admin_event(detail::jsonb) ELSE true END
                 ORDER BY sequence LIMIT 101
             """);
         query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(mission);query.Parameters.AddWithValue(after);
         query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)type??DBNull.Value);
-        query.Parameters.AddWithValue(significantAdminOnly);
+        query.Parameters.AddWithValue(significantAdminOnly);query.Parameters.AddWithValue(includeAdmin);
         var events=new List<JsonElement>();var size=0;var cursor=after;var more=false;
         await using var reader=await query.ExecuteReaderAsync(token);
         while(await reader.ReadAsync(token))

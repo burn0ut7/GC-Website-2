@@ -9,7 +9,7 @@ const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.text
 
 const link=(text,url)=>{const a=node('a',text);a.href=url;return a;};
 
-async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(r.status===401?'Sign in to view play history.':r.status===403?'Play history and playback require Discord Member access.':`Could not load data (${r.status}).`),{status:r.status});return r.json();}
+async function get(url,cache='no-store'){const r=await fetch(url,{cache});if(!r.ok)throw Object.assign(Error(`Could not load data (${r.status}).`),{status:r.status});return r.json();}
 
 let sessionNext=null,missionId=new URLSearchParams(location.search).get('id');
 
@@ -687,7 +687,7 @@ async function plays(append=false) {
   if(!append){$('sessions').replaceChildren();more.hidden=true;}
   message.textContent='Loading plays…';
   try {
-    const prefix=access.records?'/api/session-data/catalog/':'/api/catalog/';
+    const prefix='/api/catalog/';
     const data=await get(prefix+encodeURIComponent(missionId)+'/plays?'+params);
     if(version!==playVersion)return;
     for(const play of data.plays)$('sessions').append(playRow(play));

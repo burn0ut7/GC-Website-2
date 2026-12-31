@@ -66,7 +66,7 @@ New Lobby2 history includes `scenarioResource`, read from the native mission hea
 
 Statistics retain the latest cumulative snapshot, including assignment intervals and roles. Session history contains commander intervals, factions, explicit outcome and winners; unknown outcomes remain unknown. A participating team not listed among explicit winners is labelled “Did not win.” Player counters shown in team lists are labelled session totals because a player may switch teams. Arma player identity links data within a session; Discord account association still needs a verified Arma account-linking flow.
 
-The catalogue and basic play counts are public. Session lists, session details and playback are available to signed-in users with the GC Discord Member role or the configured Developer role. The website resolves Member by its unique role name, or by `Discord:MemberRoleId` when configured. Player administration keeps its existing permissions. No authentication is bypassed by a replay link. The link selects its exact recording even when older than the first recording page.
+The catalogue, play history, session statistics and playback are public. Player administration and session changes still require authorization. The link selects its exact recording even when older than the first recording page.
 
 ## Server API
 

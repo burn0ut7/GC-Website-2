@@ -5,7 +5,7 @@ public static class PlaybackRoutes
     public static void Map(WebApplication app,RouteGroupBuilder admin, RouteGroupBuilder member)
     {
         app.MapGet("/playback",()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","playback.html"),"text/html"))
-            .WithMetadata(new Identity.ProtectedPage(SessionReadRequirement.Message)).RequireAuthorization(SessionReadRequirement.Policy);
+            .AllowAnonymous();
         MapList(admin);
         MapList(member);
     }
