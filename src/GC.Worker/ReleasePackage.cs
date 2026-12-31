@@ -8,6 +8,19 @@ namespace GC.Worker;
 
 internal static class ReleasePackage
 {
+    static readonly string[] LobbyInputs=["addon.gproj","thumbnail.png","Configs","Language","Prefabs","scripts/Game","scripts/GameCode","Sounds","UI","worlds"];
+    static bool IncludeRoot(string name)=>!name.StartsWith('.') && name is not ("README.md" or "Broken" or "external" or "AGENTS.md");
+
+    internal static async Task<bool> Changed(ReleaseSource source,WorkshopMod mod,string baseline,string sha,CancellationToken ct)
+    {
+        if(sha==baseline)return false;
+        // A rewritten branch must be investigated before it can overwrite a Workshop item.
+        await source.Git(ct,"merge-base","--is-ancestor",baseline,sha);
+        var diff=await source.Git(ct,"diff","--name-only","--no-renames","-z",baseline,sha);
+        return diff.Split('\0',StringSplitOptions.RemoveEmptyEntries).Any(path=>mod.Key=="Lobby"
+            ? LobbyInputs.Any(input=>path==input || path.StartsWith(input+"/",StringComparison.Ordinal))
+            : IncludeRoot(path.Split('/')[0]));
+    }
     public static async Task<string> Stage(ReleaseSource source,WorkshopMod mod,string revision,string root,CancellationToken ct)
     {
         Directory.CreateDirectory(root);
@@ -16,9 +29,9 @@ internal static class ReleasePackage
         if(Directory.Exists(stage))throw new IOException("Use a clean staging directory.");
         try
         {
-            var paths=mod.Key=="Lobby" ? new[]{"addon.gproj","thumbnail.png","Configs","Language","Prefabs","scripts/Game","scripts/GameCode","Sounds","UI","worlds"}
+            var paths=mod.Key=="Lobby" ? LobbyInputs
                 : (await source.Git(ct,"ls-tree","--name-only",revision)).Split('\n').Select(s=>s.Trim())
-                    .Where(s=>!s.StartsWith('.') && s is not ("README.md" or "Broken" or "external" or "AGENTS.md")).ToArray();
+                    .Where(IncludeRoot).ToArray();
             await source.Git(ct,["archive","--format=zip","--output="+archive,revision,"--",..paths]);
             using var zip=ZipFile.OpenRead(archive);
             foreach(var entry in zip.Entries)

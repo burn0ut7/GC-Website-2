@@ -10,12 +10,18 @@
 <a href="/admin">← Administration</a>
 <h1>Workshop releases</h1>
 <div class="bar"><strong id="agent">Checking publisher…</strong><button type="button" id="reload">Refresh</button></div>
+<section aria-labelledby="batch-title">
+<h2 id="batch-title">Update all five repositories</h2>
+<p>Check the base game and Workbench for updates, then fetch Core, Lobby, Units, Missions and Workshop from GitHub. Only changed release files count. Mods without a confirmed starting commit stay in review.</p>
+<div class="actions"><button id="scan" disabled>Check updates &amp; prepare drafts</button><button class="primary" id="sync" disabled>Check &amp; publish changed mods</button></div>
+<p id="run" role="status"></p><small id="availability"></small>
+</section>
 <details><summary>Connect the server box</summary>
-<p>On the website host, sign in to Steam, open stable Reforger Tools and use Workbench → Link. Accept contributor invitations for the mods you publish, then close Workbench. Keep the collection downloaded.</p>
+<p>Use the Windows account linked in Workbench. Keep SteamCMD in C:\steamCMD and install the game and Tools in its default library. Accept contributor invitations and close Workbench. Keep the GC collection downloaded.</p>
 <p>Run <code>Start-Workshop.cmd</code> in the website checkout. Choose Test for packing only or Publish to accept website approvals. Leave that console open. Closing it disconnects publishing.</p>
 <p>Prepare compares GitHub with Workshop. Review the commit and edit the player-facing notes before approving. A release reference is appended for verification. Use a test build before the first upload.</p>
 </details>
 <p role="status" id="notice"></p>
 <div id="mods"></div>
 <h2>Release history</h2><div id="history"></div>
-</main><script src="/workshop.js"></script></body></html>
+</main><script src="/workshop.js?v=steam-batch-1"></script></body></html>

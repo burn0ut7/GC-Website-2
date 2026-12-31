@@ -2,9 +2,25 @@
 
 Open [Administration → Workshop releases](https://new.globalconflicts.net/admin/workshop) with website developer access. **Prepare draft** works while the publisher is disconnected. It requests a fresh GitHub fetch on the server worker. A first fetch can take several minutes. Only the five registered repositories and their dev branches are eligible. Compare the linked commit with the intended release before approving, especially for Lobby where development can be ahead on main.
 
+## Check all five mods from the website
+
+Use the website host's normal Windows operator account. Keep SteamCMD in `C:\steamCMD` or set GC_STEAMCMD_ROOT to its directory. The default SteamCMD library places the game and Tools alongside each other in `steamapps\common`. For initial setup or a manual update from Command Prompt replace YOUR_STEAM_USERNAME with the account name.
+
+```cmd
+C:\steamCMD\steamcmd.exe +login YOUR_STEAM_USERNAME +app_update 1874880 +app_update 1874910 +quit
+```
+
+Use the same SteamCMD installation and Windows profile on each run. Enter passwords and Steam Guard approvals directly in SteamCMD. Keep Steam Guard on. The launcher remembers only the username in `%LOCALAPPDATA%\GC Workshop\steam-user.txt`. Set GC_STEAM_USER to change it. SteamCMD and Workbench manage their own sign-ins. Protect the Windows profile and SteamCMD folder. Expired sessions can require interactive authentication.
+
+Run **Start-Workshop.cmd** and choose TEST. **Check updates & prepare drafts** reads public build IDs, checks the local Steam manifests and installs only missing or outdated apps, game first. No forced installation directory or dedicated server update is used. It then fetches all five dev branches. A Steam failure stops the run before publication.
+
+On the first scan, verify any estimated draft against the live version. Use **Mark commit as already live** only when that exact commit matches the current Workshop item. Otherwise test and publish the correct individual draft. This also applies after an update made outside the publisher.
+
+In PUBLISH mode **Check & publish changed mods** performs a fresh scan and uses generated notes. It skips unknown baselines and unchanged release files. A Core update alone cannot trigger a Units release. The order is Core, Lobby, Units, Missions, Workshop. Any upload that cannot be verified stops subsequent uploads. Batch runs replace prior batch drafts. Use individual publish for edited notes. Finish or discard pending individual drafts before a batch.
+
 ## Connect the publisher
 
-1. On the managed IIS host, use the interactive Windows account that set up the website. Install stable Arma Reforger and Arma Reforger Tools in Steam. Keep the GC collection and dependencies current in the game. For a custom cache set GC_WORKSHOP_ADDONS to the addons directory containing the Workshop folders.
+1. On the managed IIS host, use the interactive Windows account that set up the website. Install stable Arma Reforger and Arma Reforger Tools as above. Steam desktop installations without SteamCMD support individual jobs only. Keep the GC collection and dependencies current in the game. For a custom cache set GC_WORKSHOP_ADDONS to the addons directory containing the Workshop folders.
 2. Sign into Steam. In stable Workbench use **Workbench → Link** and sign in to Bohemia. The owner of each listing adds this Bohemia email under Contributors. Accept invitations through **Workbench → Check Pending Invitation**. Check access to the existing listings, then close Workbench. Keep Steam running.
 3. Run **Start-Workshop.cmd** from the website checkout. Press Enter for TEST. Leave this console open and use **Test package** on a draft. Look for a successful package in the draft and check the console if Workbench needs attention.
 4. Disconnect with Ctrl+C while idle. Start again and type **PUBLISH** to accept new approvals. The site cannot turn this mode on. Review the notes, then select **Publish update** and confirm. The worker stages the pinned commit again, validates scripts, packs and checks the archive, and checks for players before calling Workbench. Publish dependencies first, then dependents, and the collection last when its manifest changed.

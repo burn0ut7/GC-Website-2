@@ -4,13 +4,15 @@ using Npgsql;
 
 namespace GC.Worker;
 
-internal static class DesktopPublisher
+internal static partial class DesktopPublisher
 {
-    record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test);
+    internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test);
     public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled)
     {
+        var steam=SteamUpdates.FromEnvironment();
         if(!OperatingSystem.IsWindows() || !Environment.UserInteractive || Process.GetCurrentProcess().SessionId==0 ||
-           !File.Exists(wb) || Path.GetFileName(wb)!="ArmaReforgerWorkbenchSteamDiag.exe" || addons.Split(',').Any(dir=>!Directory.Exists(dir)))
+           Path.GetFileName(wb)!="ArmaReforgerWorkbenchSteamDiag.exe" ||
+           (steam==null && (!File.Exists(wb) || addons.Split(',').Any(dir=>!Directory.Exists(dir)))))
             throw new InvalidOperationException("Start from an interactive Windows session with stable Tools and downloaded addons.");
         Directory.CreateDirectory(ReleaseSource.Root);
         using var exclusive=File.Open(Path.Combine(ReleaseSource.Root,"publisher.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
@@ -25,6 +27,10 @@ internal static class DesktopPublisher
         if(await acquire.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Another publisher is online.");
         if(WorkbenchOpen())throw new InvalidOperationException("Close Workbench before starting the publisher.");
         await using var recover=db.CreateCommand("""
+            UPDATE gc.workshop_runs SET state='failed',detail='Publisher session ended. Start a new scan.',updated_at=now()
+              WHERE state IN ('requested','running');
+            UPDATE gc.workshop_releases SET state='failed',detail='Interrupted scan.',updated_at=now()
+              WHERE state='comparing' AND run_id IS NOT NULL;
             UPDATE gc.workshop_releases SET state='failed',detail='Packing was interrupted. Prepare again.' WHERE state='packing';
             UPDATE gc.workshop_releases SET state='verify',detail='Interrupted during upload. Verify Workshop before retrying.' WHERE state='uploading';
             UPDATE gc.workshop_releases SET state='draft',detail='New publisher session. Review again.' WHERE state='queued'
@@ -35,12 +41,15 @@ internal static class DesktopPublisher
             while(!ct.IsCancellationRequested)
             {
                 await using var beat=new NpgsqlCommand("""
-                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled) VALUES($1,now(),$2)
-                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2
+                    INSERT INTO gc.workshop_publisher(session_id,seen_at,enabled,steamcmd) VALUES($1,now(),$2,$3)
+                    ON CONFLICT(singleton) DO UPDATE SET session_id=$1,seen_at=now(),enabled=$2,steamcmd=$3
                     """,lease);
                 beat.Parameters.AddWithValue(session);
                 beat.Parameters.AddWithValue(enabled);
+                beat.Parameters.AddWithValue(steam!=null);
                 await beat.ExecuteNonQueryAsync(ct);
+                if(steam!=null && await Batch(db,session,enabled,steam.Ensure,ReleaseQueue.Compare,
+                    job=>Execute(db,job,wb,addons,ct),ct))continue;
                 await using var take=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='packing',updated_at=now(),detail='Checking revision and building package…'
                     WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='queued' AND session_id=$1 AND (dry_run OR $2)
@@ -59,6 +68,16 @@ internal static class DesktopPublisher
                     await using var busy=db.CreateCommand("UPDATE gc.workshop_publisher SET seen_at='-infinity' WHERE session_id=$1");
                     busy.Parameters.AddWithValue(session);
                     await busy.ExecuteNonQueryAsync(ct);
+                    if(steam!=null)
+                    {
+                        try {await steam.Ensure(message=>ReleaseQueue.Set(db,job.Id,"packing",message,ct),ct);}
+                        catch(Exception e)
+                        {
+                            Console.Error.WriteLine(e);
+                            await ReleaseQueue.Set(db,job.Id,"failed","Steam update failed. Check the server console.",CancellationToken.None);
+                            continue;
+                        }
+                    }
                     await Execute(db,job,wb,addons,ct);
                 }
                 else await Task.Delay(3000,ct);

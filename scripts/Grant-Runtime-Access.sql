@@ -74,3 +74,5 @@ GRANT SELECT,INSERT,UPDATE ON gc.workshop_releases TO gc_web;
 GRANT SELECT ON gc.workshop_publisher TO gc_web;
 GRANT SELECT,UPDATE ON gc.workshop_releases TO gc_worker;
 GRANT SELECT,INSERT,UPDATE ON gc.workshop_publisher TO gc_worker;
+GRANT SELECT,INSERT ON gc.workshop_runs TO gc_web;
+GRANT SELECT,UPDATE ON gc.workshop_runs TO gc_worker;

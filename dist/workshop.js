@@ -16,6 +16,9 @@
   }
   async function send(mod, action, job, notes) {
     if (busy) return;
+    if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
+    if (action === 'sync' && !confirm('Update the game and Tools, fetch the latest dev commits and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
+    if (['scan','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
     if (action === 'publish' && job.baseline === job.revision && !confirm('No commits since the last Workshop update. This may replace newer content with an older build. Continue?')) return;
     if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
     if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
@@ -27,6 +30,7 @@
         body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
+      if (['scan','sync'].includes(action)) edits.clear();
       byId('notice').textContent = '';
       last = '';
     } catch (e) { byId('notice').textContent = e.message; }
@@ -34,7 +38,18 @@
     await refresh();
   }
   function draw({mods, status}) {
-    const {agent,jobs} = status;
+    const {agent,jobs,run,steamcmd} = status;
+    const running = ['requested','running'].includes(run?.state);
+    const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
+    byId('scan').disabled = running || blocked || !agent || !steamcmd;
+    byId('sync').disabled = byId('scan').disabled || agent !== 'publish';
+    byId('scan').onclick = () => send({key:'all'},'scan');
+    byId('sync').onclick = () => send({key:'all'},'sync');
+    byId('run').textContent = run ? [new Date(run.created_at).toLocaleString(),run.publish?'Publish':'Scan',run.state,run.detail].join(' · ') : '';
+    byId('availability').textContent = running ? 'Follow progress here. Steam Guard prompts appear on the host.' :
+      !agent || !steamcmd ? 'Connect Start-Workshop.cmd in SteamCMD mode on the server.' :
+      blocked ? 'Finish individual drafts or resolve pending jobs first.' :
+      'Each run refreshes batch drafts. For custom notes, use Publish update on an individual draft.';
     byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
       agent === 'test' ? 'Test mode · uploads disabled' : 'Publisher offline or busy · drafts available';
     byId('mods').replaceChildren(); byId('history').replaceChildren();
@@ -61,12 +76,14 @@
         field.oninput = () => edits.set(job.id,field.value);
       }
       const actions = add(card,'div',null,'actions');
+      if (running) { if (field) field.readOnly = true; continue; }
       function button(text,action,disabled=false,primary=false) {
         const b = add(actions,'button',text,primary?'primary':'');
         b.disabled = disabled;
         b.onclick = () => send(mod,action,job,field?.value);
       }
       if (field) {
+        if (job.estimated) button('Mark commit as already live','baseline');
         button('Test package','test',!agent);
         button('Publish update','publish',agent!=='publish',true);
       }

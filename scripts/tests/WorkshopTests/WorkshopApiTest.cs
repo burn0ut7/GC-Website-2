@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using GC.Web;
+using GC.Infrastructure;
 using GC.Worker;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -53,11 +54,61 @@ internal static class WorkshopApiTest
         if(row.GetProperty("state").GetString()!="draft")throw new Exception("Missing draft");
         sha=row.GetProperty("revision").GetString()!;
         await Post("publish",HttpStatusCode.Conflict);
-        await using var insert=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false)");
-        await insert.ExecuteNonQueryAsync();
+        await using var insert=db.CreateCommand("INSERT INTO gc.workshop_publisher VALUES(true,gen_random_uuid(),now(),false,true) RETURNING session_id");
+        var session=(Guid)(await insert.ExecuteScalarAsync())!;
         await Post("publish",HttpStatusCode.Conflict);
         await Post("test",HttpStatusCode.OK);
         await Post("cancel",HttpStatusCode.OK);
+        await Post("sync",HttpStatusCode.Conflict);
+        await Post("scan",HttpStatusCode.OK);
+        await Post("scan",HttpStatusCode.Conflict);
+        if(!await DesktopPublisher.Batch(db,session,false,
+            (_,_)=>throw new IOException("Simulated Steam failure"),
+            (_,_,_,_)=>throw new Exception("Comparison attempted"),
+            _=>throw new Exception("Publish attempted"),default))throw new Exception("No Steam test run");
+        var failure=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
+        if(failure.GetProperty("run").GetProperty("state").GetString()!="failed" ||
+            failure.GetProperty("jobs").EnumerateArray().Count(j=>j.GetProperty("state").GetString()=="failed")!=5)
+            throw new Exception("Steam failure left active jobs");
+        Console.WriteLine("Simulated Steam failure released all reservations.");
+        await Post("scan",HttpStatusCode.OK);
+        var operations=new List<string>();
+        async Task RunBatch(bool enabled,bool failFirst=false)
+        {
+            operations.Clear();
+            if(!await DesktopPublisher.Batch(db,session,enabled,
+                async (report,ct)=>{operations.Add("Steam");await report("Checking");return "checked";},
+                async (source,key,mod,ct)=>{
+                    operations.Add(mod.Key);
+                    await using var change=source.CreateCommand("""
+                        UPDATE gc.workshop_releases SET state=$2,revision=$3,estimated=$4,notes='Update',version='1.0.0' WHERE id=$1
+                        """);
+                    change.Parameters.AddWithValue(key);
+                    change.Parameters.AddWithValue(mod.Key is "Core" or "Workshop" || (failFirst && mod.Key=="Units")?"draft":"current");
+                    change.Parameters.AddWithValue(sha);
+                    change.Parameters.AddWithValue(mod.Key=="Workshop");
+                    await change.ExecuteNonQueryAsync(ct);
+                }, async job=>{
+                    operations.Add("upload:"+job.Mod.Key);
+                    await ReleaseQueue.Set(db,job.Id,failFirst?"verify":"published","simulated",default,"1.0.1");
+                },default))throw new Exception("Run not claimed");
+            var expected="Steam,Core,Lobby,Units,Missions,Workshop"+(enabled?",upload:Core":"");
+            Console.WriteLine(string.Join(",",operations));
+            if(string.Join(",",operations)!=expected)throw new Exception("Unexpected batch order");
+            var data=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
+            if(data.GetProperty("run").GetProperty("state").GetString()!=(failFirst?"failed":"complete"))throw new Exception(data.ToString());
+            id=data.GetProperty("jobs").EnumerateArray().First(j=>j.GetProperty("mod").GetString()=="Workshop").GetProperty("id").GetGuid();
+        }
+        await RunBatch(false);
+        await Post("baseline",HttpStatusCode.OK);
+        await using var enable=db.CreateCommand("UPDATE gc.workshop_publisher SET enabled=true,seen_at=now()");
+        await enable.ExecuteNonQueryAsync();
+        await Post("sync",HttpStatusCode.OK);
+        await RunBatch(true);
+        await Post("sync",HttpStatusCode.OK);
+        await RunBatch(true,true);
+        await Post("sync",HttpStatusCode.Conflict);
+        Console.WriteLine("Unconfirmed Core upload stopped Units and blocked automatic retry.");
         await app.StopAsync();
         Console.WriteLine("Verified CSRF, duplicate exclusion, GitHub preparation, offline & test-only gates, cancellation.");
     }

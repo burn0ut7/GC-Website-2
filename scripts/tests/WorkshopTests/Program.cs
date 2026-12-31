@@ -3,6 +3,26 @@ using GC.Worker;
 
 var missions=WorkshopMod.All.Single(m=>m.Key=="Missions");
 var ct=CancellationToken.None;
+if(args is ["--builds",var metadata,var steamRoot])
+{
+    var info=Directory.Exists(metadata)?await new SteamUpdates(metadata,"unused").Metadata(ct):File.ReadAllText(metadata);
+    var steam=new SteamUpdates(steamRoot,"test");
+    foreach(var id in new[]{SteamUpdates.Game,SteamUpdates.Tools})
+    {
+        var build=SteamUpdates.PublicBuild(info,id);
+        Console.WriteLine($"{id} public build {build}, installed match: {steam.Current(id,build)}");
+        if(!steam.Current(id,build) || steam.Current(id,"0"))throw new Exception("Mismatch checking Steam manifests");
+    }
+    var game=SteamUpdates.PublicBuild(info,SteamUpdates.Game);
+    var tools=SteamUpdates.PublicBuild(info,SteamUpdates.Tools);
+    if(steam.Pending(info).Length!=0 ||
+       !steam.Pending(info.Replace(game,"0")).SequenceEqual([SteamUpdates.Game]) ||
+       !steam.Pending(info.Replace(tools,"0")).SequenceEqual([SteamUpdates.Tools]) ||
+       !steam.Pending(info.Replace(tools,"0").Replace(game,"0")).SequenceEqual([SteamUpdates.Game,SteamUpdates.Tools]))
+        throw new Exception("Wrong app update order");
+    Console.WriteLine("Game only, Tools only, neither and both in order passed.");
+    return;
+}
 if(args is ["--missions",var repo,var target])
 {
     var source=new ReleaseSource(repo);
@@ -79,6 +99,15 @@ try
     Write("worlds/Test/Retained_Layers/main.layer","change");
     Header("New");
     var b=await Commit("Updates");
+    Write("README.md","Documentation only");
+    Write(".github/workflows/test.yml","test");
+    var docs=await Commit("Docs");
+    if(await ReleasePackage.Changed(git,missions,b,docs,ct) || await ReleasePackage.Changed(git,missions,b,b,ct)
+       || !await ReleasePackage.Changed(git,missions,a,docs,ct))throw new Exception("Release selection failed");
+    Write("external/tool.py","print(1)");
+    var tool=await Commit("Developer tool");
+    if(await ReleasePackage.Changed(git,WorkshopMod.All.Single(m=>m.Key=="Lobby"),docs,tool,ct))
+        throw new Exception("Lobby tooling triggered publish");
     var notes=await git.Notes(missions,a,b,ct);
     Console.WriteLine(notes);
     if(notes!="Added: New (42 players) by Wade\nRemoved: Old\nUpdated: Retained")throw new Exception("Incorrect changelog");

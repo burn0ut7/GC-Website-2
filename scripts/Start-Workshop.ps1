@@ -11,6 +11,26 @@ $dotnet = Join-Path $checkout 'data\tools\dotnet\dotnet.exe'
 if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = (Get-Command dotnet.exe).Source }
 $worker = Join-Path $checkout 'src\GC.Worker\bin\Release\net10.0'
 if (!(Test-Path -LiteralPath "$worker\GC.Worker.dll")) { throw 'Website worker build is missing.' }
+$steamRoot = if ($env:GC_STEAMCMD_ROOT) { $env:GC_STEAMCMD_ROOT } else { 'C:\steamCMD' }
+$commandMode = Test-Path -LiteralPath (Join-Path $steamRoot 'steamcmd.exe') -PathType Leaf
+if ($commandMode) {
+    $steamRoot = (Resolve-Path -LiteralPath $steamRoot).Path
+    $tools = @("$steamRoot\steamapps\common\Arma Reforger Tools\Workbench\ArmaReforgerWorkbenchSteamDiag.exe")
+    $game = @("$steamRoot\steamapps\common\Arma Reforger\addons")
+    $local = Join-Path $env:LOCALAPPDATA 'GC Workshop'
+    $null = New-Item -ItemType Directory -Path $local -Force
+    $loginFile = Join-Path $local 'steam-user.txt'
+    $login = $env:GC_STEAM_USER
+    if (!$login -and (Test-Path -LiteralPath $loginFile)) { $login = (Get-Content -LiteralPath $loginFile -Raw).Trim() }
+    if (!$login) { $login = Read-Host 'Steam account name only (SteamCMD will handle sign-in)' }
+    if ($login -notmatch '^[a-zA-Z0-9_]{2,64}$' -or $login -eq 'anonymous') { throw 'Enter the registered Steam account name.' }
+    Set-Content -LiteralPath $loginFile -Value $login -Encoding ASCII
+    $env:GC_PUBLISHER_STEAM_USER = $login
+    $env:GC_PUBLISHER_STEAM_ROOT = $steamRoot
+    Write-Host "SteamCMD: $steamRoot. Base game and Tools will be checked before each run."
+    Write-Host 'Use the same Windows user and SteamCMD folder. Respond to any Steam Guard prompt here.'
+} else {
+if ($env:GC_STEAMCMD_ROOT) { throw 'GC_STEAMCMD_ROOT does not contain steamcmd.exe.' }
 $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
 if (!$steam) { throw 'Sign into Steam on this Windows account first.' }
 $libraries = @($steam)
@@ -21,6 +41,8 @@ $tools = @($libraries | ForEach-Object { Join-Path $_ 'steamapps\common\Arma Ref
 if (!$tools) { throw 'Install stable Arma Reforger Tools in Steam, then use Workbench > Link.' }
 $game = @($libraries | ForEach-Object { Join-Path $_ 'steamapps\common\Arma Reforger\addons' } | Where-Object {Test-Path -LiteralPath "$_\data\ArmaReforger.gproj"})
 if (!$game) { throw 'Install stable Arma Reforger in Steam. Workbench needs its base game data.' }
+Write-Host 'Steam desktop mode: single-mod releases only. Set GC_STEAMCMD_ROOT to enable automatic updates.'
+}
 $addons = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\ArmaReforger\addons'
 if ($env:GC_WORKSHOP_ADDONS) { $addons = (Resolve-Path -LiteralPath $env:GC_WORKSHOP_ADDONS).Path }
 if (!(Test-Path -LiteralPath $addons)) { throw 'Download the GC collection or set GC_WORKSHOP_ADDONS to the Workshop cache.' }

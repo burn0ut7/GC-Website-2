@@ -42,7 +42,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
         }
         await using var claim=db.CreateCommand("""
             UPDATE gc.workshop_releases SET state='failed',detail='Comparison timed out. Prepare a fresh draft.',updated_at=now()
-              WHERE state='comparing' AND updated_at<now()-interval '35 minutes';
+              WHERE state='comparing' AND run_id IS NULL AND updated_at<now()-interval '35 minutes';
             UPDATE gc.workshop_releases SET state='draft',detail='Publisher disconnected before starting. Review again.',updated_at=now()
               WHERE state='queued' AND (updated_at<now()-interval '30 minutes' OR NOT EXISTS
               (SELECT 1 FROM gc.workshop_publisher p WHERE p.session_id=workshop_releases.session_id AND seen_at>now()-interval '1 minute'));
@@ -58,6 +58,11 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             id=r.GetGuid(0);
             mod=WorkshopMod.All.Single(m=>m.Key==r.GetString(1));
         }
+        await Compare(db,id,mod,ct);
+    }
+
+    internal static async Task Compare(NpgsqlDataSource db,Guid id,WorkshopMod mod,CancellationToken ct)
+    {
         try
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -67,21 +72,21 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var live=await WorkshopVersion.Read(mod,token);
             var sha=await source.Fetch(mod,token);
             await using var previous=db.CreateCommand("""
-                SELECT revision FROM gc.workshop_releases WHERE mod=$1 AND state='published' AND version=$2
+                SELECT revision FROM gc.workshop_releases WHERE mod=$1 AND (state='published' OR confirmed_by IS NOT NULL) AND version=$2
                 ORDER BY updated_at DESC LIMIT 1
                 """);
             previous.Parameters.AddWithValue(mod.Key);
             previous.Parameters.AddWithValue(live.Version);
             var known=await previous.ExecuteScalarAsync(token) as string;
             var baseline=known??await source.Git(token,"rev-list","--first-parent","-1","--before="+live.Created.ToString("O"),sha);
-            var same=known==sha;
+            var same=known!=null && !await ReleasePackage.Changed(source,mod,known,sha,token);
             var notes=same?"":baseline==sha?$"GC {mod.Key} update":await source.Notes(mod,baseline,sha,token);
             await using var save=db.CreateCommand("""
                 UPDATE gc.workshop_releases SET state=$2,revision=$3,baseline=nullif($4,''),estimated=$5,
                     version=$6,notes=$7,detail=$8,updated_at=now() WHERE id=$1 AND state='comparing'
                 """);
             foreach(var v in new object[]{id,same?"current":"draft",sha,baseline,known==null,live.Version,notes,
-                same?"Already published.":baseline==sha?"No commits since Workshop updated. This branch may be older than the live mod.":
+                same?"No changed release files.":baseline==sha?"No commits since Workshop updated. This branch may be older than the live mod.":
                 known==null?"Estimated from Workshop date. Check the notes before publishing.":"Compared with the last verified release."})
                 save.Parameters.AddWithValue(v);
             await save.ExecuteNonQueryAsync(token);
