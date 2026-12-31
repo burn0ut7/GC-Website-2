@@ -435,3 +435,23 @@
 #editPlays label:has(:checked){color:#ffd18c}
 #editPlays .mission-actions{margin-top:16px}
 #editPlays button[type=submit]{background:var(--accent);color:#202319}
+
+#missionReviews .review-count {display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 5px;color:var(--muted);text-decoration:none}
+#missionReviews .review-count:hover {color:var(--accent)}
+#missionReviews .review-note {flex-basis:100%;display:grid;gap:4px;font-size:12px}
+#missionReviews .review-note textarea {display:block;width:100%;min-width:0;min-height:70px;padding:9px 12px;resize:vertical;line-height:1.5;letter-spacing:normal;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;font:inherit;font-size:15px}
+.mission-overview:has(.review-note:not([hidden])) {flex-direction:column;align-items:flex-start;gap:12px}
+#missionReviews:has(.review-note:not([hidden])) {width:100%;max-width:35rem}
+#missionReviews:has(.review-note:not([hidden])) .review-confirm {margin-left:auto}
+#missionReviews [hidden],#missionComments[hidden],#missionComments [hidden] {display:none}
+#missionComments {scroll-margin-top:2rem;margin-top:32px;max-width:64rem}
+#missionComments h2 {margin-bottom:10px}
+.comment-stream article {padding:16px 0;border-top:1px solid var(--line);min-width:0}
+.comment-stream header {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.comment-stream strong {overflow-wrap:anywhere}
+.comment-stream time {font-size:13px;color:var(--muted)}
+.comment-stream p {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:5px 0 0}
+.comment-stream button {margin-left:auto;display:flex;align-items:center;justify-content:center;padding:6px 8px;min-width:36px;min-height:36px;border:none;color:var(--muted);background:transparent}
+.comment-stream button:hover {color:var(--ink);background:var(--panel)}
+.comment-stream svg {width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none}
+#missionComments .comment-message:empty {display:none}

@@ -9,7 +9,7 @@ const html=readFileSync(new URL('../../dist/missions.html',import.meta.url),'utf
 const id='11111111-1111-1111-1111-111111111111';
 const ready={up:12,down:4,state:'ready',mine:null};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function fixture(initial,write) {
+async function fixture(initial,write,items=[]) {
   const dom=new JSDOM(html,{url:'https://test.invalid/missions?id='+id});
   const {window}=dom;
   const root=window.document.querySelector('#missionReviews');
@@ -18,6 +18,7 @@ async function fixture(initial,write) {
   window.fetch=async(url,options)=>{
     calls.push({url,options});
     if (url==='/api/auth/csrf') return Response.json({token:'sample'});
+    if(url.includes('/comments?'))return Response.json({items,more:false});
     if (options.method==='POST') return write(options,value=>current=value);
     return Response.json(current);
   };
@@ -81,4 +82,40 @@ test('sign-in and Steam links appear for the right accounts, then refresh from a
     assert.equal(find('[data-vote=up]').disabled,false);
     assert.equal(find('.review-link').hidden,true);
   }
+});
+
+test('publishes only the confirmed text and treats names and comments as untrusted text',async t=>{
+  const items=[{name:'<b>GC</b>',at:'2026-12-30T11:58:00Z',body:'<img src=x onerror="bad()">',canRemove:false}];
+  const {window,find}=await fixture({...ready,canComment:true},options=>{
+    assert.deepEqual(JSON.parse(options.body),{vote:'up',comment:'Check the north route.'});
+    return Response.json({...ready,state:'reviewed',mine:'up',comments:1,canComment:false},{status:201});
+  },items);
+  t.after(()=>window.close());
+  find('[data-vote=up]').click();
+  assert.equal(find('.review-note').hidden,false);
+  find('textarea').value='  Check the north route. ';
+  find('.review-confirm').click();await tick();
+  const feedback=window.document.querySelector('#missionComments');
+  assert.equal(find('.review-note').hidden,true);
+  assert.equal(feedback.hidden,false);
+  assert.equal(feedback.querySelector('strong').textContent,items[0].name);
+  assert.equal(feedback.querySelector('article p').textContent,items[0].body);
+  assert.equal(feedback.querySelector('img, article button'),null);
+});
+
+test('previously reviewed can attach one comment without repeating a thumb',async t=>{
+  const {window,find,calls}=await fixture({...ready,state:'reviewed',mine:'down',canComment:true},options=>{
+    assert.deepEqual(JSON.parse(options.body),{vote:'comment',comment:'Great pacing.'});
+    return Response.json({...ready,state:'reviewed',mine:'down',canComment:false},{status:201});
+  });
+  t.after(()=>window.close());
+  find('.review-add').click();
+  assert.equal(find('.review-confirm').disabled,true);
+  assert.equal(find('[data-vote=down]').getAttribute('aria-pressed'),'true');
+  find('textarea').value='Great pacing.';
+  find('textarea').dispatchEvent(new window.Event('input'));
+  find('.review-confirm').click();await tick();
+  assert.equal(calls.length,3);
+  assert.equal(find('.review-add').hidden,true);
+  assert.equal(find('[data-vote=up]').disabled,true);
 });

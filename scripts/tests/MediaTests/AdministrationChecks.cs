@@ -141,7 +141,16 @@ internal static class AdministrationChecks
         var change=new {action="hide",revision=media.GetProperty("revision").GetString(),files=media.GetProperty("files").GetInt32(),reason="Moderation test"};
         var target=Root+"media/"+post;
         Check((await siteAdmin.PostAsJsonAsync(target,change)).StatusCode==HttpStatusCode.BadRequest,"Media CSRF");
+        const string comments="/api/catalog/33333333-3333-3333-3333-333333333333/reviews/comments";
+        var comment=(await Get(comments)).GetProperty("items")[0];
+        var removeComment=comments+"/"+comment.GetProperty("id").GetGuid();
+        Check(comment.GetProperty("canRemove").GetBoolean() &&
+            (await siteAdmin.DeleteAsync(removeComment)).StatusCode==HttpStatusCode.BadRequest,"Comment moderation CSRF");
         siteAdmin.DefaultRequestHeaders.Add("X-CSRF-TOKEN",(await Get("/api/auth/csrf")).GetProperty("token").GetString());
+        Check((await siteAdmin.DeleteAsync(removeComment)).StatusCode==HttpStatusCode.NoContent &&
+            (await Get(comments)).GetProperty("items").GetArrayLength()==1 &&
+            (await Get(Root+"review/activity?filter=missions")).GetProperty("rows").EnumerateArray()
+                .Any(r=>r.GetProperty("action").GetString()=="Removed comment"),"Comment moderation and audit");
         Check((await siteAdmin.PostAsJsonAsync($"/api/admin/accounts/{accounts.GetProperty("self").GetGuid()}/moderation",action)).StatusCode==HttpStatusCode.BadRequest,"Self moderation");
         Check((await siteAdmin.PostAsJsonAsync(url,action)).StatusCode==HttpStatusCode.NoContent &&
             (await siteAdmin.PostAsJsonAsync(url,action)).StatusCode==HttpStatusCode.Conflict,"Stale account action");

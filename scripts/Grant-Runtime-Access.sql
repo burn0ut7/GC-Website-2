@@ -7,6 +7,7 @@ GRANT SELECT, INSERT, UPDATE ON gc.users, gc.external_identities TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.account_preferences TO gc_web;
 GRANT SELECT,INSERT ON gc.account_moderation_log TO gc_web;
 GRANT SELECT,INSERT ON gc.mission_reviews TO gc_web;
+GRANT SELECT,INSERT,UPDATE(removed_at,removed_by) ON gc.mission_review_comments TO gc_web;
 GRANT SELECT,INSERT,UPDATE ON gc.discord_role_display TO gc_web;
 GRANT SELECT, INSERT ON gc.ingest_receipts TO gc_web;
 GRANT SELECT ON gc.telemetry_batches TO gc_web;

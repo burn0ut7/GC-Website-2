@@ -41,7 +41,20 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
         {
             if (input.GuildId == guild && input.Message.Author.Id == client.CurrentUser.Id &&
                 Parse(input.Data.CustomId,input.User.Id) is { } request)
-                _ = Reply(input,request.Id.ToString(),request.Action);
+            {
+                if (request.Action.StartsWith("write-",StringComparison.Ordinal))
+                    _ = OpenComment(input,request.Id,request.Action[6..]);
+                else if (!request.Action.StartsWith("submit-",StringComparison.Ordinal))
+                    _ = Reply(input,request.Id.ToString(),request.Action);
+            }
+            return Task.CompletedTask;
+        };
+        client.ModalSubmitted += input =>
+        {
+            if (input.GuildId==guild && Parse(input.Data.CustomId,input.User.Id) is {} request &&
+                request.Action.StartsWith("submit-",StringComparison.Ordinal))
+                _ = Reply(input,request.Id.ToString(),request.Action,
+                    input.Data.Components.FirstOrDefault(c=>c.CustomId=="feedback")?.Value);
             return Task.CompletedTask;
         };
     }
@@ -53,7 +66,20 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
         if (parts.Length is <2 or >3 || !Guid.TryParseExact(parts[0],"N",out var id)) return null;
         if (parts.Length==2 && parts[1] is "up" or "down") return (id,parts[1]);
         return parts.Length==3 && parts[2]==user.ToString() && parts[1] is "pick-up" or "pick-down" or "save-up" or "save-down" or "cancel"
+            or "write-up" or "write-down" or "write-comment" or "submit-up" or "submit-down" or "submit-comment"
             ? (id,parts[1]) : null;
+    }
+
+    internal static Modal CommentForm(Guid id,ulong user,string vote) =>
+        new ModalBuilder().WithTitle(vote switch { "up"=>"Publish 👍 and comment", "down"=>"Publish 👎 and comment", _=>"Publish comment" })
+            .WithCustomId($"{Prefix}{id:N}:submit-{vote}:{user}")
+            .AddTextInput("Public on the mission with your GC name","feedback",TextInputStyle.Paragraph,
+                minLength:1,maxLength:MissionReviews.CommentLimit,required:true).Build();
+
+    async Task OpenComment(SocketMessageComponent input,Guid id,string vote)
+    {
+        try { await input.RespondWithModalAsync(CommentForm(id,input.User.Id,vote)); }
+        catch(Exception e) { log.LogWarning("Review form unavailable ({Cause})",e.GetType().Name); }
     }
 
     async Task Complete(SocketAutocompleteInteraction input)
@@ -85,7 +111,10 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
         else if (summary.State=="reviewed")
         {
             var icon=summary.Mine switch { "up"=>"👍 ", "down"=>"👎 ", _=>"" };
-            text=icon+(result.Created ? "Review saved." : "Already reviewed.");
+            text=icon+(result.Created ? (action.StartsWith("submit-",StringComparison.Ordinal) ? "Comment published." : "Review saved.") :
+                action.StartsWith("submit-",StringComparison.Ordinal) ? "Already reviewed. No new comment saved." : "Already reviewed.");
+            if(summary.CanComment)
+                buttons.WithButton("Add comment",Key("write-comment"),ButtonStyle.Secondary,new Emoji("💬"));
         }
         else if (action=="choose")
         {
@@ -97,13 +126,15 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
         {
             var up = action is "up" or "pick-up";
             text="This review is permanent.";
-            buttons.WithButton("Confirm",Key(up ? "save-up" : "save-down"),ButtonStyle.Primary,new Emoji(up ? "👍" : "👎"))
-                .WithButton("Cancel",Key("cancel"),ButtonStyle.Secondary);
+            buttons.WithButton("Confirm",Key(up ? "save-up" : "save-down"),ButtonStyle.Primary,new Emoji(up ? "👍" : "👎"));
+            if(summary.CanComment)
+                buttons.WithButton("With comment",Key(up ? "write-up" : "write-down"),ButtonStyle.Secondary,new Emoji("💬"));
+            buttons.WithButton("Cancel",Key("cancel"),ButtonStyle.Secondary);
         }
         return (title+text, buttons.Build());
     }
 
-    async Task Reply(SocketInteraction input,string mission,string action)
+    async Task Reply(SocketInteraction input,string mission,string action,string? comment=null)
     {
         Task Show(string text,MessageComponent? buttons=null) => input.ModifyOriginalResponseAsync(p=>{
             p.Content=text;
@@ -121,9 +152,16 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
             if (action=="cancel") { await Show("Review cancelled."); return; }
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stopping);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            var vote=action switch { "save-up"=>"up", "save-down"=>"down", _=>null };
+            var vote=action switch {
+                "save-up" or "submit-up"=>"up", "save-down" or "submit-down"=>"down", "submit-comment"=>"comment", _=>null
+            };
+            if(input is SocketModal && (MissionReviews.Text(comment)==null || !MissionReviews.Valid(vote,comment)))
+            {
+                await Show("Enter 1–300 characters. Nothing was saved.");
+                return;
+            }
             if (await missions.ResolveMission(mission,deadline.Token) is not Guid id ||
-                await MissionReviews.Discord(db,id,input.User.Id,vote,deadline.Token) is not {} result)
+                await MissionReviews.Discord(db,id,input.User.Id,vote,deadline.Token,comment) is not {} result)
             {
                 await Show("Choose a listed mission with /review.");
                 return;

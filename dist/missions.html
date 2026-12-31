@@ -166,10 +166,16 @@
                 <span></span>
               </button>
             </div>
+            <a class="review-count" href="#missionComments" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/></svg><span></span></a>
+            <button type="button" class="review-add" aria-label="Add a public comment" title="Add a public comment" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 10h8m-4-4v8"/></svg></button>
+            <label class="review-note" hidden>
+              <textarea maxlength="300" rows="2" aria-label="Mission comment" placeholder="Optional comment"></textarea>
+              <span>Public with your GC name</span>
+            </label>
             <span class="review-status" role="status"></span>
             <a class="review-link" hidden></a>
-            <button type="button" class="review-confirm" hidden>Confirm</button>
-            <button type="button" class="review-cancel" hidden>Cancel</button>
+            <button type="button" class="review-confirm" title="Confirm" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg></button>
+            <button type="button" class="review-cancel" aria-label="Cancel review" title="Cancel" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             <button type="button" class="review-retry" hidden>Retry</button>
           </div>
         </div>
@@ -201,6 +207,12 @@
     </header>
     <table id="playsTable" aria-labelledby="playsHeading"><thead><tr><th scope="col">Date</th><th scope="col">Duration</th><th scope="col">Players</th><th scope="col">Status</th><th scope="col">Outcome</th></tr></thead><tbody id="sessions"></tbody></table>
     <p id="playMessage" role="status"></p><button id="moreSessions" hidden>Older plays</button>
+  </section>
+  <section id="missionComments" tabindex="-1" aria-labelledby="commentsHeading" hidden>
+    <h2 id="commentsHeading">Mission feedback</h2>
+    <div class="comment-stream"></div>
+    <p class="comment-message" role="status"></p>
+    <button type="button" class="comment-more" hidden>More comments</button>
   </section>
   <dialog id="loadDialog" aria-labelledby="loadTitle" aria-describedby="loadMessage"><h2 id="loadTitle">Post to Discord</h2><p id="loadMessage"></p><section id="launchMods" aria-label="Launch mods" hidden></section><p id="launchStatus" role="status"></p><ol id="launchLog" aria-label="Mission launch progress" hidden></ol><form method="dialog"><button id="dismissLoad" autofocus>Cancel</button><button type="button" id="reviewMods" hidden>Review mods</button><button type="button" id="silentLoad" aria-label="Launch without posting to Discord">Launch quietly</button><button type="button" id="confirmLoad" aria-label="Launch and post to Discord">Launch &amp; post to Discord</button></form></dialog>
 </section>

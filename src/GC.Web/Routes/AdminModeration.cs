@@ -86,6 +86,12 @@ internal static class AdminModeration
             SELECT 'sessions',s.deleted_at,s.server_id::text||s.mission_id::text,s.deleted_by,gc.audit_account_name(s.deleted_by),'Deleted session',
                 s.mission_id::text,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM gc.deleted_sessions s
             UNION ALL
+            SELECT 'missions',c.removed_at,c.id::text,c.removed_by,gc.audit_account_name(c.removed_by),
+                CASE WHEN c.user_id=c.removed_by THEN 'Withdrew comment' ELSE 'Removed comment' END,
+                m.name,NULL,c.user_id,NULL,NULL,NULL,NULL,c.catalog_id
+            FROM gc.mission_review_comments c JOIN gc.catalog_missions m ON m.id=c.catalog_id
+            WHERE c.removed_at IS NOT NULL
+            UNION ALL
             SELECT 'missions',m.updated_at,m.id::text,m.edited_by,gc.audit_account_name(m.edited_by),'Last mission edit',
                 m.name,NULL,NULL,NULL,NULL,NULL,NULL,CASE WHEN m.listed THEN m.id END FROM gc.catalog_missions m WHERE m.edited_by IS NOT NULL
             UNION ALL
