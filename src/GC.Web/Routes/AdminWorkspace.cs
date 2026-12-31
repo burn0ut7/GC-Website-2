@@ -19,6 +19,8 @@ internal static class AdminWorkspace
             var mode=(await auth.AuthorizeAsync(http.User,http,SiteNavigation.AdminPolicy)).Succeeded?"admin":
                 (await auth.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded?"write":"read";
             var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),http.RequestAborted);
+            if(mode=="admin" && (await auth.AuthorizeAsync(http.User,http,Diagnostics.View)).Succeeded)
+                page=page.Replace("<!-- diagnostics -->","<a href=\"/diagnostics\" data-icon=\"sessions\">Diagnostics</a>");
             return Results.Content(page.Replace("data-access=\"read\"",$"data-access=\"{mode}\""),"text/html");
         }).WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(ReportReadRequirement.Policy);
         if(app.Services.GetService<NpgsqlDataSource>() is null)return;

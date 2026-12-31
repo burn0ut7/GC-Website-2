@@ -38,11 +38,10 @@ public static class SiteNavigation
     public sealed record Page(string Label, string Href, string? Policy = null, bool SignedIn = false, string? AnonymousLabel = null);
     // Add future pages here; protected routes must enforce the same policy.
     public static readonly Page[] Pages = [
-        new("Home", "/"), new("Account", "/account.html", AnonymousLabel: "Sign in"),
-        new("Events", "/events"), new("Missions", "/missions"), new("Media", "/media"),
-        new("After Action Report", "/aar"), new("Donations", "/donations.html"),
-        new("Wiki", "https://github.com/Global-Conflicts-ArmA/gc-reforger-missions/wiki"),
-        new("Administration", "/admin", ReportReadRequirement.Policy), new("Diagnostics", "/diagnostics", Diagnostics.View)
+        new("Events", "/events"), new("Missions", "/missions"), new("Mods", "/server-mods"),
+        new("After Action Report", "/aar"), new("Media", "/media"), new("Donations", "/donations.html"),
+        new("Account", "/account.html", AnonymousLabel: "Sign in"),
+        new("Administration", "/admin", ReportReadRequirement.Policy)
     ];
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
     {

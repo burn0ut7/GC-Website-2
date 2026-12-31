@@ -4,10 +4,6 @@ export async function tools(work,signal){
   work.replaceChildren($('systemTools').content.cloneNode(true));
   const list=work.querySelector('.tool-list');
   $('intakeIssues').href=admin('issues');
-  if(document.querySelector('.pages-panel a[href="/diagnostics"]')){
-    const diagnostics=link('Diagnostics','/diagnostics');
-    diagnostics.dataset.icon='sessions';list.append(diagnostics);
-  }
   for(const anchor of work.querySelectorAll('[data-icon]')){
     anchor.prepend(icon(anchor.dataset.icon));
     if(list.contains(anchor))anchor.append(icon('next'));

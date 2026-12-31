@@ -7,6 +7,24 @@ const source=readFileSync(new URL('../../dist/navigation.js',import.meta.url),'u
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const adminPages=[{href:'/',label:'Home'},{href:'/admin',label:'Administration'},{href:'/diagnostics',label:'Diagnostics'}];
 
+test('Explore keeps the same order across cached and refreshed menus with the brand as the only home link',async t=>{
+  const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/server-mods',runScripts:'outside-only'});
+  t.after(()=>w.close());
+  const d=w.document,marker='a'.repeat(32);
+  d.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
+  w.localStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-60000,admin:true,diagnostics:true}));
+  w.fetch=async()=>Response.json(adminPages);
+  w.eval(source);
+  const labels=()=>[...d.querySelectorAll('.pages-panel a')].map(a=>a.textContent);
+  const expected=['Events','Missions','Mods','After Action Report','Media','Donations','Account','Administration'];
+  assert.deepEqual(labels(),expected);
+  await tick();
+  assert.deepEqual(labels(),expected);
+  assert.equal(d.querySelectorAll('a[href="/"]').length,1);
+  assert.equal(d.querySelector('.quiet-brand').pathname,'/');
+  assert.ok(d.querySelector('.pages-panel a[href="/server-mods"][aria-current="page"] svg path'));
+});
+
 test('first click after sign-in uses the matching temporary display hint and defers to the response',async t=>{
   const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/events',runScripts:'outside-only'});
   t.after(()=>w.close());
