@@ -230,7 +230,7 @@ internal static class SiteOperations
                 JOIN gc.mission_players p ON lower(p.identity)=g.identity::text
                 LEFT JOIN gc.playtime_roles v ON v.guild_id=r.guild_id
                 WHERE r.guild_id=$1 AND r.member AND $2=ANY(r.role_ids)
-                  AND NOT EXISTS (SELECT FROM gc.deleted_sessions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
+                  AND EXISTS (SELECT FROM gc.reported_missions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
                 ORDER BY (v.voter_id=ANY(r.role_ids)) DESC, r.observed_at DESC LIMIT 1
                 """);
             sample.Parameters.AddWithValue(guild);
@@ -249,7 +249,7 @@ internal static class SiteOperations
                 status=badge?.Status,color=badge?.StatusColor?.ToString("X6") });
         }
         await using var query = db.CreateCommand("""
-            SELECT DISTINCT identity FROM gc.mission_players
+            SELECT DISTINCT identity FROM gc.mission_players JOIN gc.reported_missions USING(server_id,mission_id)
             WHERE encode(sha256(convert_to(regexp_replace(regexp_replace(lower(name),'[^a-z0-9]','','g'),'^the',''),'UTF8')),'hex')=$1
                OR encode(sha256(convert_to(lower(identity),'UTF8')),'hex')=$1
             LIMIT 2

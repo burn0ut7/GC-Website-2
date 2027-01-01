@@ -1,4 +1,5 @@
 using System.Globalization;
+using GC.Infrastructure;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
@@ -23,32 +24,12 @@ internal sealed class EnginePerformance(DateTime started)
         @",\s*(?:Mem:\s*(\d{1,14})\s*kB\b|Players?:\s*(\d{1,6})\b|AI:\s*(\d{1,8})\b|Veh:\s*(\d{1,8})\b)",Flags);
     private static readonly Regex severity = new(@"^\d\d:\d\d:\d\d\.\d{3}\s+[A-Z_]+\s*\(([WE])\)\s*:",RegexOptions.NonBacktracking);
     private readonly Queue<Frame> pending = new();
-    private DateTime? lastTime;
-    private bool utcLog;
+    private readonly EngineLogClock clock=new(started);
     private int warnings,errors;
     internal long Candidates { get; private set; }
     internal long Parsed { get; private set; }
     internal long InvalidTime { get; private set; }
     internal IReadOnlyCollection<Frame> Pending => pending;
-
-    // Logs contain a clock, not a date. Match the first line to process start, then
-    // roll the clock forward at midnight even when the worker catches up after a restart.
-    private DateTime Timestamp(TimeSpan clock)
-    {
-        var anchor=lastTime ?? started;
-        DateTime Near(bool utc)
-        {
-            var date=(utc ? anchor : anchor.ToLocalTime()).Date;
-            var instant=(date+clock).ToUniversalTime();
-            if (instant<anchor.AddHours(-12)) instant=instant.AddDays(1);
-            if (instant>anchor.AddHours(12)) instant=instant.AddDays(-1);
-            return instant;
-        }
-        if (lastTime is null) utcLog=(Near(true)-started).Duration() < (Near(false)-started).Duration();
-        var at=Near(utcLog);
-        if (at>=started.AddSeconds(-1) && at<=DateTime.UtcNow.AddMinutes(1)) lastTime=at;
-        return at;
-    }
 
     internal void Observe(string line)
     {
@@ -56,10 +37,9 @@ internal sealed class EnginePerformance(DateTime started)
         var isStats=line.Contains("FPS:",StringComparison.OrdinalIgnoreCase)
             && line.Contains("frame time",StringComparison.OrdinalIgnoreCase);
         if(isStats)Candidates++;
-        if (lastTime==null || isStats)
+        if (clock.Last==null || isStats)
         {
-            if(!TimeSpan.TryParseExact(line.AsSpan(0,12),@"hh\:mm\:ss\.fff",CultureInfo.InvariantCulture,out var clock)) return;
-            var at=Timestamp(clock);
+            if(clock.Observe(line) is not DateTime at)return;
             if (isStats)
             {
                 var match=stats.Match(line);

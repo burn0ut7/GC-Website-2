@@ -67,6 +67,14 @@ internal static class AdminWorkspace
         routes.MapGet("/sessions/{server:guid}/{session:guid}",async Task<IResult> (Guid server,Guid session,NpgsqlDataSource db,CancellationToken ct)=>
             await AdminPerformance.Read(db,server,session,ct) is {} data ? Results.Ok(data) : Results.NotFound());
         routes.MapGet("/sessions/{server:guid}/{session:guid}/log", AdminPerformance.Window);
+        AdminServerLogs.Map(routes);
+        routes.MapGet("/sessions",async Task<IResult>(string? filter,string? q,int? offset,NpgsqlDataSource db,CancellationToken ct)=>{
+            if(offset is <0 or >1000000 || q is {Length:>120} || q?.Contains('\0')==true ||
+                filter is not (null or "" or "counted" or "excluded" or "weekend" or "solo" or "no-game" or "unverified"
+                    or "quiet" or "vote" or "discord" or "unmatched" or "flagged" or "logs" or "crash"))
+                return Results.BadRequest();
+            return Results.Ok(await AdminStatistics.Archive(db,filter??"",q?.Trim()??"",offset??0,ct));
+        });
         routes.MapGet("/server/{server:guid}",async Task<IResult> (Guid server,long? until,NpgsqlDataSource db,CancellationToken ct)=>{
             var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var end=until??now;

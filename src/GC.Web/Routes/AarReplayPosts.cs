@@ -66,7 +66,8 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             INSERT INTO gc.aar_replay_posts(request_id,recording_id)
             SELECT r.request_id,t.recording_id FROM gc.mission_launch_requests r JOIN gc.telemetry_batches t
                 ON t.server_id=r.aar_capture_server AND t.mission_id=r.aar_session
-            WHERE r.aar_status='posted' AND EXISTS(SELECT 1 FROM gc.mission_batches h WHERE h.server_id=t.server_id
+            WHERE r.aar_status='posted' AND EXISTS(SELECT FROM gc.reported_missions m WHERE m.server_id=t.server_id AND m.mission_id=t.mission_id)
+            AND EXISTS(SELECT 1 FROM gc.mission_batches h WHERE h.server_id=t.server_id
                 AND h.mission_id=t.mission_id AND h.stream='history' AND h.header::jsonb->>'status'='completed')
             AND NOT EXISTS(SELECT 1 FROM gc.aar_replay_posts p WHERE p.request_id=r.request_id AND p.recording_id=t.recording_id)
             GROUP BY r.request_id,t.server_id,t.recording_id HAVING bool_or(t.closed) AND sum(t.record_count)>0
@@ -81,7 +82,7 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             FROM gc.aar_replay_posts p JOIN gc.mission_launch_requests r USING(request_id)
             JOIN gc.catalog_missions m ON m.id=r.catalog_id
             WHERE p.message_id IS NULL AND p.next_attempt<=now() AND r.aar_status='posted'
-            AND NOT EXISTS(SELECT 1 FROM gc.deleted_sessions d WHERE d.server_id=r.aar_capture_server AND d.mission_id=r.aar_session)
+            AND EXISTS(SELECT 1 FROM gc.reported_missions d WHERE d.server_id=r.aar_capture_server AND d.mission_id=r.aar_session)
             ORDER BY p.next_attempt LIMIT 1
             """,connection);
         await using var row=await query.ExecuteReaderAsync(ct);
@@ -124,8 +125,8 @@ internal sealed class AarReplayPosts(NpgsqlDataSource db,IHttpClientFactory clie
             }
             await using var sending=new NpgsqlCommand("""
                 UPDATE gc.aar_replay_posts SET first_upload_at=coalesce(first_upload_at,now())
-                WHERE request_id=$1 AND recording_id=$2 AND NOT EXISTS
-                    (SELECT 1 FROM gc.deleted_sessions WHERE server_id=$3 AND mission_id=$4)
+                WHERE request_id=$1 AND recording_id=$2 AND EXISTS
+                    (SELECT 1 FROM gc.reported_missions WHERE server_id=$3 AND mission_id=$4)
                 """,connection);
             sending.Parameters.AddWithValue(request);sending.Parameters.AddWithValue(recording);
             sending.Parameters.AddWithValue(server);sending.Parameters.AddWithValue(session);

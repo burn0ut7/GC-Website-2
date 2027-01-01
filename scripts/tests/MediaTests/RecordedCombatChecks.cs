@@ -23,10 +23,11 @@ internal static class RecordedCombatChecks
         await sql($$$"""
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
             VALUES ('{{{server}}}','{{{mission}}}','history',2,
-                    '{"missionName":"Harbour","status":"completed","phases":[{"sessionSeconds":0,"phase":"BRIEFING"},{"sessionSeconds":20,"phase":"GAME"},{"sessionSeconds":140,"phase":"POSTGAME"}]}',
+                    '{"connectedPlayers":2,"missionName":"Harbour","status":"completed","phases":[{"sessionSeconds":0,"phase":"BRIEFING"},{"sessionSeconds":20,"phase":"GAME"},{"sessionSeconds":140,"phase":"POSTGAME"}]}',
                     'Everon',1010,false,true,0),
                    ('{{{server}}}','{{{mission}}}','session',1,'{}','Everon',1000,false,false,0);
             """);
+        await sql(ReportedFixtures.Posted(server));
         int seq=1;
         async Task Event(double seconds,string type,string actor,string target,string body,int relation=8,
             double range=0,int hit=0,double damage=10,int damageType=3,string? life=null)
@@ -214,6 +215,7 @@ internal static class RecordedCombatChecks
             DELETE FROM gc.mission_players WHERE server_id='{server}';
             DELETE FROM gc.mission_batches WHERE server_id='{server}';
             """);
+        await sql(ReportedFixtures.Clear(server));
         Console.WriteLine("PASS recorded combat, phase windows, late batches, impact credit, assist expiry, native precedence and sorted ranges");
     }
 }

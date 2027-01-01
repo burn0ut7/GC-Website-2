@@ -4,7 +4,7 @@ using System.Text.Json;
 
 internal static class PlatformChecks
 {
-    internal static async Task Run(NpgsqlDataSource db,NpgsqlDataSource worker)
+    internal static async Task Run(NpgsqlDataSource db,NpgsqlDataSource worker,NpgsqlDataSource owner)
     {
         // Verify the pinned capture contract as well as projection with the runtime grants.
         var server=Guid.NewGuid();
@@ -36,10 +36,10 @@ internal static class PlatformChecks
                 throw new Exception("Unexpected platform projection "+string.Join(",",platforms));
         }
         Console.WriteLine("PASS dedicated platform stats through intake and projection, unknown and untrusted records");
-        await Snapshots(db,worker,archive,server);
+        await Snapshots(db,worker,archive,server,owner);
     }
 
-    private static async Task Snapshots(NpgsqlDataSource db,NpgsqlDataSource worker,string archive,Guid server)
+    private static async Task Snapshots(NpgsqlDataSource db,NpgsqlDataSource worker,string archive,Guid server,NpgsqlDataSource owner)
     {
         var mission=Guid.NewGuid();
         var startedAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-120;
@@ -90,6 +90,8 @@ internal static class PlatformChecks
         }
 
         await Import(2);
+        if(await GameRecords.Player(db,ids[0].ToString(),default) !=null)throw new Exception("Unreported stats exposed");
+        await using(var posted=owner.CreateCommand(ReportedFixtures.Posted(server)))await posted.ExecuteNonQueryAsync();
         await Verify(2);
         // The invalid observation comes after two flushed batches. The old
         // complete roster and its counters must survive the failed replacement.

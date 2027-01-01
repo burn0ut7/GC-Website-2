@@ -9,7 +9,8 @@ public static partial class GameRecords
     // Start with the player's own missions, then use the actor and target indexes.
     // Work with sequence numbers while paging. Only the visible page needs payloads.
     public static async Task<object?> Activity(NpgsqlDataSource db,string identity,CancellationToken ct,
-        string? kind,string? search,string? cursor,long? since=null,long? before=null,Guid? server=null,Guid? session=null,string? opponent=null)
+        string? kind,string? search,string? cursor,long? since=null,long? before=null,Guid? server=null,Guid? session=null,string? opponent=null,
+        bool inspectedMission=false)
     {
         if(string.IsNullOrWhiteSpace(identity) || identity.Length>256 || search?.Length>100 || opponent?.Length is 0 or >256 ||
             kind is not (null or "outcomes" or "kills" or "deaths" or "dealt" or "received" or "all") ||
@@ -41,7 +42,7 @@ public static partial class GameRecords
         await using var query=db.CreateCommand($"""
             WITH runs AS (
                 SELECT p.server_id,p.mission_id,p.identity,b.started_at,p.revision
-                {Appearances}
+                {Appearances(inspectedMission && session.HasValue)}
                   AND ($5::uuid IS NULL OR (p.server_id=$5 AND p.mission_id=$6::uuid))
                   AND (b.started_at,p.server_id,p.mission_id)<=($7,$8,$9)
                 ORDER BY b.started_at DESC,p.server_id DESC,p.mission_id DESC

@@ -38,7 +38,7 @@ internal static class AdministrationChecks
         await using(var seed=owner.CreateCommand($$$"""
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records) VALUES
               ('{{{server}}}','{{{session}}}','history',0,'{"status":"running","observedSeconds":30,"sessionPerformance":{"samples":3,"meanSampleFps":40,"samplesBelow15Fps":0}}','Everon',{{{start}}},false,true,0),
-              ('{{{server}}}','{{{session}}}','history',1,'{"missionName":"Operation Aspen","scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","status":"completed","observedSeconds":60,"sessionPerformance":{"samples":6,"meanSampleFps":30,"minimumSampleFps":9,"samplesBelow15Fps":1,"peakSampledActiveAI":55},"phases":[{"phase":"GAME","sessionSeconds":20}]}','Everon',{{{start}}},true,true,0),
+              ('{{{server}}}','{{{session}}}','history',1,'{"connectedPlayers":2,"missionName":"Operation Aspen","scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","status":"completed","observedSeconds":60,"sessionPerformance":{"samples":6,"meanSampleFps":30,"minimumSampleFps":9,"samplesBelow15Fps":1,"peakSampledActiveAI":55},"phases":[{"phase":"GAME","sessionSeconds":20}]}','Everon',{{{start}}},true,true,0),
               ('{{{server}}}','{{{session}}}','session',0,'{}','Everon',{{{start+8}}},true,true,2);
             INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters)
               VALUES ('{{{server}}}','{{{session}}}',1,'aspen-a','Operator','{"playSeconds":40,"deaths":0,"kills":2,"aiKills":3}');
@@ -52,9 +52,9 @@ internal static class AdministrationChecks
               ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),12,80,12,601,31000,20,32,4,2,1),
               (gen_random_uuid(),to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),1,80,12,905,31000,20,32,4,2,1);
             INSERT INTO gc.server_resource_samples VALUES
-              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+8}}}),NULL,4250000000,19),
-              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),27.5,4380000000,20),
-              (gen_random_uuid(),to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),50,8000000000,60);
+              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+8}}}),NULL,4250000000,19,NULL,NULL),
+              ('{{{server}}}',to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),27.5,4380000000,20,4.5,12.75),
+              (gen_random_uuid(),to_timestamp({{{start-60}}}),to_timestamp({{{start+18}}}),50,8000000000,60,30,40);
             INSERT INTO gc.game_host_status(checked_at,process_started_at,server_id,sampling)
               VALUES(now(),to_timestamp({{{start-60}}}),'{{{server}}}','{"identified":true}') ON CONFLICT(singleton)
               DO UPDATE SET checked_at=now(),server_id=excluded.server_id,process_started_at=excluded.process_started_at,sampling=excluded.sampling;
@@ -63,11 +63,14 @@ internal static class AdministrationChecks
               (gen_random_uuid(),'session','{{{session}}}',0,'fixture',64,'fixture','projected',NULL);
             """))
             await seed.ExecuteNonQueryAsync();
+        await using(var posted=owner.CreateCommand(ReportedFixtures.Posted(Guid.Parse(server))))await posted.ExecuteNonQueryAsync();
         var summary=await Get(overview);
         Check(summary.GetProperty("uniquePlayers").GetInt32()==1 && summary.GetProperty("newPlayers").GetInt32()==1,
             "Initial appearance counted more than once");
         Check(summary.GetProperty("host").GetProperty("cpu").GetDouble()==27.5 &&
-            summary.GetProperty("host").GetProperty("bytes").GetInt64()==4380000000L,"Wrong process on overview");
+            summary.GetProperty("host").GetProperty("bytes").GetInt64()==4380000000L &&
+            summary.GetProperty("host").GetProperty("sendMbps").GetDouble()==12.75 &&
+            summary.GetProperty("host").GetProperty("receiveMbps").GetDouble()==4.5,"Wrong process on overview");
         Check(summary.GetProperty("intake").GetProperty("issues").GetInt32()==1 &&
             (await Get(Root+"issues?days=7")).GetProperty("rows")[0].GetProperty("code").GetString()=="unavailable" &&
             (await Get($"/api/admin/explorer?stream=session&server={server}&id={session}")).GetProperty("rows").GetArrayLength()==1,
@@ -81,6 +84,8 @@ internal static class AdministrationChecks
         Check(hour.GetProperty("resources").GetArrayLength()==1 &&
             hour.GetProperty("resources")[0].GetProperty("at").GetDouble()==8 &&
             signal.GetProperty("resources").GetArrayLength()==2 &&
+            signal.GetProperty("resources")[1].GetProperty("sendMbps").GetDouble()==12.75 &&
+            signal.GetProperty("resources")[0].GetProperty("receiveMbps").ValueKind==JsonValueKind.Null &&
             signal.GetProperty("resources")[0].GetProperty("cpu").ValueKind==JsonValueKind.Null,
             "Wrong host, time range or invented initial CPU");
         Check(hour.GetProperty("sessions")[0].GetProperty("session").GetString()==session &&
@@ -125,6 +130,7 @@ internal static class AdministrationChecks
             UPDATE gc.mission_players SET platform=CASE WHEN identity='aspen-a' THEN 'psn' ELSE 'xbox' END
               WHERE mission_id='{{{session}}}';
             """)) await past.ExecuteNonQueryAsync();
+        await using(var posted=owner.CreateCommand(ReportedFixtures.Posted(Guid.Parse(server))))await posted.ExecuteNonQueryAsync();
         var trends=await Get(Root+"overview?days=1");
         var appearances=await Get(Root+"players?days=1");
         Check(trends.GetProperty("uniquePlayers").GetInt32()==2 && trends.GetProperty("newPlayers").GetInt32()==1 &&

@@ -16,9 +16,10 @@ public static class MissionRoutes
             catch(ArgumentException){return Results.BadRequest(new{error="invalid_query"});}
             catch(InvalidDataException){return Results.UnprocessableEntity(new{error="event_exceeds_read_limit",message="Inspect the private source archive; no events were skipped."});}
         });
+        if(publicReport)group.AddEndpointFilter(MissionVisibility.Check);
         var full=publicReport?group.MapGroup("").RequireAuthorization(SessionReadRequirement.Policy):group;
         full.MapGet("",async(HttpContext context,Guid? after)=>Results.Ok(await Missions.List(
-            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),after,context.RequestAborted)));
+            context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),after,context.RequestAborted,publicReport)));
         full.MapGet("/{mission:guid}",async(HttpContext context,Guid mission)=>
         {
             var summary=await Missions.Summary(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,context.RequestAborted);

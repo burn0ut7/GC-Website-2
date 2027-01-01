@@ -15,6 +15,9 @@ internal static class MissionSessionLinks
             GROUP BY t.server_id,t.mission_id
             """);
 
+    internal static readonly string Reported = WithSessions(
+        "SELECT server_id,mission_id,started_at FROM gc.mission_reporting WHERE counted");
+
     // Keep resource matching and ambiguity handling identical for date-scoped reports.
     internal static string WithSessions(string source) => $$"""
         WITH sessions AS (

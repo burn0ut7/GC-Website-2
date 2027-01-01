@@ -85,8 +85,9 @@ public static class AdminData
         MapRecordings(app,member,publicReport:true);
     }
 
-    private static void MapRecordings(WebApplication app,RouteGroupBuilder routes,bool publicReport=false)
+    internal static void MapRecordings(WebApplication app,RouteGroupBuilder routes,bool publicReport=false)
     {
+        if(publicReport)routes=routes.MapGroup("").AddEndpointFilter(MissionVisibility.Check);
         routes.MapGet("/recordings/{server:guid}/{recording:guid}", async (HttpContext context, Guid server, Guid recording) =>
         {
             var database = context.RequestServices.GetService<NpgsqlDataSource>();

@@ -2,6 +2,7 @@ import {administrator,canWrite,$,el,icon,link,button,query,actions,title,surface
   metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
 
 import {playerTrends,playerBuckets,bucketPlayers,platformBreakdown,platformNames} from './admin-player-trends.mjs';
+import {outcome,logActions,auditFilters,matchesAudit,allDates} from './admin-logs.mjs';
 const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
 if(!administrator())$('adminNav').querySelector('[data-view="tools"]')?.remove();
 if(!canWrite())$('missionTools').content.querySelector('a[href*="add="]')?.remove();
@@ -26,11 +27,12 @@ const sessionColumns=[
   {key:'start',label:'Started',cell:s=>link(time(s.start),runUrl(s),'subtle'),export:s=>new Date(s.start*1000).toISOString()},
   {key:'name',label:'Session',asc:true,cell:sessionName},
   {key:'status',label:'Status',cell:s=>note(s.status,['crashed','incomplete','interrupted'].includes(s.status)?'bad':s.status==='running'?'ok':'')},
+  {key:'counted',label:'Stats',value:s=>Number(s.counted),export:s=>s.weekendOverride?'Weekend exception':s.counted?'Counted':'Excluded',cell:outcome},
   {key:'players',label:'Players',cls:'numeric',cell:s=>num(s.players)},
   {key:'fps',label:'Mean FPS',cls:'numeric',cell:s=>num(s.fps,1)},
   {key:'min',label:'Min FPS',cls:'numeric',cell:s=>el('span',s.min!=null&&s.min<15?'hot':'',num(s.min,1))},
   {key:'frame',label:'Max frame',exportLabel:'Max frame (ms)',cls:'numeric',cell:s=>el('span',s.frame>=100?'hot':'',ms(s.frame))},
-  {label:'',cls:'end',cell:s=>link('Inspect',runUrl(s),'text-link','sessions')}
+  {label:'',cls:'end',cell:s=>el('div','actions log-links',logActions(s),link('Inspect',runUrl(s),'text-link','sessions'))}
 ];
 function overview(data){
   const runs=data.sessions,host=data.host;
@@ -46,7 +48,8 @@ function overview(data){
     const liveStats=el('div','live-stats');
     const labels=[host.players==null?null:host.players+(host.limit?'/'+host.limit:'')+' players',
       sample?num(host.fps,1)+' FPS':null,sample&&host.maxMs!=null?ms(host.maxMs)+' max':null,sample&&host.ai!=null?host.ai+' AI':null,
-      recent&&host.cpu!=null?num(host.cpu,1)+'% CPU':null,recent&&host.bytes!=null?num(host.bytes/1e9,2)+' GB RAM':null];
+      recent&&host.cpu!=null?num(host.cpu,1)+'% CPU':null,recent&&host.bytes!=null?num(host.bytes/1e9,2)+' GB RAM':null,
+      recent&&host.receiveMbps!=null&&host.sendMbps!=null?'Host ↓ '+num(host.receiveMbps,2)+' ↑ '+num(host.sendMbps,2)+' Mbps':null];
     for(const text of labels.filter(Boolean))liveStats.append(el('span','',text));
     const sensor=host.sampling;
     if(sensor&&!sample){
@@ -60,10 +63,10 @@ function overview(data){
   if(host?.server)live.append(link('Server log',admin('server',{server:host.server}),'text-link','activity'));
   else if(host?.at)live.append(muted(time(host.at)));
   const flagged=runs.filter(issue);
-  const played=runs.filter(s=>s.seconds!=null);
+  const played=runs.filter(s=>s.counted!==false && s.seconds!=null);
   const hoursPlayed=played.length?num(played.reduce((sum,s)=>sum+s.seconds,0)/3600,1):dash;
   const strip=metrics([
-    ['Sessions',num(runs.length),admin('sessions')],['Unique players',num(data.uniquePlayers),admin('players')],
+    ['Counted sessions',num(runs.filter(s=>s.counted!==false).length),admin('sessions',{filter:'counted'})],['Unique players',num(data.uniquePlayers),admin('players')],
     ['Player hours',hoursPlayed,admin('players')],['Review',num(flagged.length),admin('sessions',{filter:'review'}),flagged.length>0]
   ]);
   if(data.newPlayers!=null)strip.children[1].lastChild.append(el('small','new-count',num(data.newPlayers)+' new'));
@@ -94,7 +97,9 @@ function overview(data){
   const signals=[
     ['Sessions with frames ≥ 100 ms','frame',runs.filter(s=>s.frame>=100).length],
     ['Sessions below 15 FPS','low',runs.filter(s=>s.low>0).length],
-    ['Interrupted or incomplete','stopped',runs.filter(s=>['interrupted','crashed','incomplete'].includes(s.status)).length]
+    ['Interrupted or incomplete','stopped',runs.filter(s=>['interrupted','crashed','incomplete'].includes(s.status)).length],
+    ['Flagged disconnects','flagged',runs.filter(s=>s.logs?.flagged>0).length],
+    ['Crash logs','crash',runs.filter(s=>s.logs?.crash).length]
   ];
   for(const [label,filter,count] of signals){
     const row=link(label,admin('sessions',{filter}),'review-line');
@@ -143,23 +148,23 @@ function list(view,rows,p,controls,columns,options){
 function sessions(data,p){
   const mission=p.get('mission'),from=Number(p.get('from')),until=Number(p.get('until'));
   let runs=data.sessions;
-  if(mission)runs=runs.filter(r=>r.mission===mission);
+  if(mission)runs=runs.filter(r=>r.mission===mission && r.counted!==false);
   if(from&&until)runs=runs.filter(r=>r.start>=from && r.start<until);
   const scope=mission||from?actions(muted(mission?runs[0]?.name||'Selected mission':time(from)+' – '+time(until)),link('Clear',admin('sessions'))):null;
   list('sessions',runs,p,actions(link('Play records','/sessions','text-link','external')),sessionColumns,{
     placeholder:'Search session, map or ID',heading:'Sessions',sort:'start',scope,
-    filters:[['','All sessions'],['review','For review'],['frame','Frames ≥ 100 ms'],['low','Below 15 FPS'],
-      ['stopped','Interrupted or incomplete'],['unmatched','No mission link'],['running','Running'],['completed','Completed'],['replay','With replay']],
-    label:r=>[r.name,r.map,r.status,r.session,r.server,r.outcome].join(' '),
+    filters:[...auditFilters,['review','For review'],['frame','Frames ≥ 100 ms'],['low','Below 15 FPS'],
+      ['stopped','Interrupted or incomplete'],['no-link','No mission link'],['running','Running'],['completed','Completed'],['replay','With replay']],
+    label:r=>[r.name,r.map,r.status,r.session,r.server,r.outcome,r.launch].join(' '),
     match:(r,v)=>!v||({review:issue(r),frame:r.frame>=100,low:r.low>0,stopped:['interrupted','incomplete','crashed'].includes(r.status),
-      unmatched:!r.mission,replay:!!r.recording}[v]??r.status===v)
+      'no-link':!r.mission,replay:!!r.recording}[v]??matchesAudit(r,v)??r.status===v)
   });
 }
 function missions(data,catalog,p,canEdit,packSize){
   const index=new Map();
   for(const m of catalog.missions)index.set(m.id,{...m,name:m.displayName,sessions:0,review:0,players:0,known:0,total:0,samples:0,last:null});
   for(const s of data.sessions){
-    const m=index.get(s.mission);if(!m)continue;
+    const m=index.get(s.mission);if(!m||s.counted===false)continue;
     m.sessions++;m.last=Math.max(m.last||0,s.start);
     if(issue(s))m.review++;
     if(s.players!=null){m.players+=s.players;m.known++;}
@@ -351,7 +356,10 @@ async function load(force=false){
   const requested=params.get('view')||'overview';
   const view=requested==='tools'&&!administrator()?'issues':requested;
   $('adminView').value=pageName(view);
-  days.value=['1','7','30','90'].includes(params.get('days'))?params.get('days'):'7';
+  const allOption=days.querySelector('option[value="all"]');
+  if(view==='sessions'&&!allOption)days.add(new Option('All dates','all'));
+  if(view!=='sessions')allOption?.remove();
+  days.value=[...days.options].some(o=>o.value===params.get('days'))?params.get('days'):'7';
   $('period').hidden=!['overview','missions','sessions','players','issues'].includes(view);
   for(const a of tabs){
     a.href=admin(a.dataset.view);
@@ -368,7 +376,9 @@ async function load(force=false){
       if(!signal.aborted)lastSummary={days:days.value,data,at:Date.now()};
       return data;
     }
-    if(view==='overview'||view==='sessions'){
+    if(view==='sessions'&&days.value==='all'){
+      await allDates(params,work,signal,navigate,sessionColumns);
+    }else if(view==='overview'||view==='sessions'){
       const data=await overviewData();
       if(!signal.aborted)(view==='overview'?overview:sessions)(data,params);
     }else if(view==='missions'){

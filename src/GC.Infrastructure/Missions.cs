@@ -6,9 +6,12 @@ namespace GC.Infrastructure;
 
 public static class Missions
 {
-    public static async Task<object> List(NpgsqlDataSource database,Guid server,Guid? after,CancellationToken token)
+    public static async Task<object> List(NpgsqlDataSource database,Guid server,Guid? after,CancellationToken token,bool reported=false)
     {
-        await using var query=database.CreateCommand("""
+        await using var query=database.CreateCommand(reported ? """
+            SELECT mission_id FROM gc.reported_missions WHERE server_id=$1 AND ($2::uuid IS NULL OR mission_id>$2)
+            ORDER BY mission_id LIMIT 51
+            """ : """
             SELECT mission_id FROM (
                 SELECT mission_id FROM gc.mission_batches WHERE server_id=$1
                 UNION SELECT mission_id FROM gc.telemetry_batches WHERE server_id=$1

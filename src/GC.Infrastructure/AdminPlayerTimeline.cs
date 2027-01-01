@@ -33,7 +33,7 @@ public static class AdminPlayerTimeline
                 AND h.stream='history' AND h.revision=c.history
             LEFT JOIN gc.mission_batches st ON st.server_id=c.server_id AND st.mission_id=c.mission_id
                 AND st.stream='stats' AND st.revision=c.stats
-            WHERE NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=c.server_id AND d.mission_id=c.mission_id)
+            WHERE EXISTS(SELECT FROM gc.reported_missions d WHERE d.server_id=c.server_id AND d.mission_id=c.mission_id)
         ), relevant AS MATERIALIZED (
             SELECT * FROM bounds WHERE last_seen>$1 OR started_at>=$1
         ), linked AS ({MissionSessionLinks.WithSessions("SELECT server_id,mission_id,started_at FROM relevant")})

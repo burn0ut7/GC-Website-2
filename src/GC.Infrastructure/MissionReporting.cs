@@ -6,23 +6,19 @@ namespace GC.Infrastructure;
 public static class MissionReporting
 {
     // No player names, identities, mission names or launch payloads leave this check.
-    // The Eastern window only marks the original audit. It never grants eligibility.
+    // The Eastern exception belongs to the original audit cohort only.
     public static async Task<JsonElement> Audit(NpgsqlDataSource db,CancellationToken ct)
     {
         await using var q=db.CreateCommand("""
-            WITH history AS MATERIALIZED (
-                SELECT r.*,to_timestamp(coalesce(r.history_at,r.started_at)) AT TIME ZONE 'America/New_York' AS local_time
-                FROM gc.mission_reporting r
-            ), marked AS (
-                SELECT *,historical AND extract(isodow FROM local_time)>=6 AND local_time::time BETWEEN '13:00' AND '21:00' AS protected
-                FROM history
-            )
+            WITH marked AS MATERIALIZED (SELECT * FROM gc.mission_reporting)
             SELECT jsonb_build_object('total',count(*),'counted',count(*) FILTER(WHERE counted),
                 'excluded',count(*) FILTER(WHERE NOT counted),
                 'fewerThanTwo',count(*) FILTER(WHERE peak<2),'noGame',count(*) FILTER(WHERE NOT reached_game),
                 'unverifiedLaunch',count(*) FILTER(WHERE source NOT IN ('discord','vote')),
                 'historical',count(*) FILTER(WHERE historical),
-                'weekendReview',count(*) FILTER(WHERE protected AND NOT counted),
+                'weekendTotal',count(*) FILTER(WHERE protected),
+                'weekendOverride',count(*) FILTER(WHERE protected AND NOT qualified),
+                'qualified',count(*) FILTER(WHERE qualified),
                 'outsideWindow',count(*) FILTER(WHERE historical AND NOT protected AND NOT counted),
                 'sources', (SELECT jsonb_agg(summary ORDER BY source) FROM (
                     SELECT source,count(*) AS total,count(*) FILTER(WHERE counted) AS counted,

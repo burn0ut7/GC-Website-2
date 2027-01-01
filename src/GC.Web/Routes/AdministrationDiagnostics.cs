@@ -9,6 +9,59 @@ namespace GC.Web;
 // issuing an administrator cookie or exporting subjects, log lines or record IDs.
 internal static class AdministrationDiagnostics
 {
+    // Exercise the same binding, reader and filters as an authenticated
+    // report. Never return the contents, subjects, file names or archive paths.
+    internal static async Task<(bool Ok,object Summary)> LogCheck(NpgsqlDataSource db,IConfiguration config,CancellationToken ct)
+    {
+        await using var command=db.CreateCommand("""
+            SELECT jsonb_build_object(
+                'worker',(SELECT log_archive FROM gc.game_host_status WHERE singleton),
+                'launches',count(*),'available',count(*) FILTER(WHERE removed_at IS NULL AND expires_at>now()),
+                'rawBytes',coalesce(sum(source_bytes) FILTER(WHERE removed_at IS NULL),0),
+                'zipBytes',coalesce(sum(zip_bytes) FILTER(WHERE removed_at IS NULL),0),
+                'crashLogs',count(*) FILTER(WHERE crash_log),
+                'linkedSessions',(SELECT count(*) FROM gc.mission_log_links),
+                'sharedSessions',(SELECT count(*) FROM gc.mission_log_links WHERE missions>1),
+                'disconnects',(SELECT count(*) FROM gc.server_disconnects),
+                'flagged',(SELECT count(*) FROM gc.server_disconnects WHERE flagged),
+                'unknown',(SELECT count(*) FROM gc.server_disconnects WHERE reason_group IS NULL),
+                'networkSamples',(SELECT count(*) FROM gc.server_resource_samples WHERE receive_mbps IS NOT NULL AND send_mbps IS NOT NULL)
+            )::text FROM gc.server_log_sets
+            """);
+        var totals=JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
+        var excluded=JsonSerializer.SerializeToElement(await AdminStatistics.Archive(db,"excluded","",0,ct)).GetProperty("sessions");
+        var eligible=excluded.EnumerateArray().All(x=>!x.GetProperty("counted").GetBoolean());
+        await using var sample=db.CreateCommand("""
+            SELECT server_id,mission_id FROM gc.mission_log_links l WHERE available
+             AND NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=l.server_id AND d.mission_id=l.mission_id)
+            ORDER BY closed_at DESC,mission_id LIMIT 1
+            """);
+        await using var row=await sample.ExecuteReaderAsync(ct);
+        bool? console=null,download=null;
+        if(await row.ReadAsync(ct))
+        {
+            var server=row.GetGuid(0);var session=row.GetGuid(1);
+            await row.CloseAsync();
+            if(config["Ingest:ArchivePath"] is {Length:>0} root && await ServerLogs.Find(db,server,session,ct) is {} launch)
+            {
+                try
+                {
+                    await using var stream=ServerLogs.Open(root,server,launch);
+                    using var zip=new System.IO.Compression.ZipArchive(stream,System.IO.Compression.ZipArchiveMode.Read,true);
+                    download=zip.Entries.Any(e=>e.FullName.Equals("console.log",StringComparison.OrdinalIgnoreCase));
+                    var preview=await ServerLogs.Read(root,server,launch,"focused",null,0,false,ct);
+                    var departures=await ServerLogs.Disconnects(db,server,session,0,false,ct);
+                    console=preview.Rows.Count<=100 && departures.Rows.Count<=50;
+                }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException)
+                {console=false;}
+            }
+            else download=false;
+        }
+        return (eligible && console!=false && download!=false,
+            new {totals,console,download,excludedOnPage=excluded.GetArrayLength(),excludedFilter=eligible});
+    }
+
     internal static async Task<JsonElement> Check(NpgsqlDataSource db,IConfiguration config,CancellationToken ct,
         DiscordRoleGateway? gateway=null,AccountRoles? roles=null)
     {
@@ -44,7 +97,7 @@ internal static class AdministrationDiagnostics
         // issuing a session, returning an account identifier or exporting results.
         var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),ct);
         var assets=page.Contains("/player.mjs") && page.Contains("id=\"sections\"") &&
-            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player-gm.mjs","player.css",
+            new[]{"admin-logs.mjs","player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player-gm.mjs","player.css",
                 "game-record.js","mission-panels.mjs","mission-report.css","combat-activity.mjs","hit-locations.mjs",
                 "hit-silhouette.mjs","playback-unit-activity.mjs","leaderboard.mjs","leaderboard-stats.mjs","leaderboard-dialogs.mjs"}
                 .All(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,"dist",name)));
@@ -72,7 +125,7 @@ internal static class AdministrationDiagnostics
             SELECT p.identity FROM gc.mission_players p
             JOIN gc.mission_batches b USING(server_id,mission_id,revision)
             WHERE b.stream='stats' AND p.identity<>''
-              AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+              AND EXISTS (SELECT FROM gc.reported_missions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
             ORDER BY p.longest_kill_metres DESC NULLS LAST LIMIT 1
             """);
         var subject=await probe.ExecuteScalarAsync(ct) as string;
@@ -116,7 +169,7 @@ internal static class AdministrationDiagnostics
               AND split_part(e.detail::json->>'detail',' | ',1) ~ '^(gm-[a-z0-9-]+|game-master)$'
               AND EXISTS (SELECT FROM gc.mission_batches b WHERE b.server_id=e.server_id
                   AND b.mission_id=e.mission_id AND b.stream='session')
-              AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
+              AND EXISTS (SELECT FROM gc.reported_missions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
             LIMIT 1
             """))
         {
@@ -259,16 +312,18 @@ internal static class AdministrationDiagnostics
         Mark("events");
         var missionAudit=await MissionReporting.Audit(db,ct);
         Mark("missionReporting");
+        var (logCheck,engineLogs)=await LogCheck(db,config,ct);
+        Mark("engineLogs");
         var admin=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),ct);
         var missions=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"dist","missions.html"),ct);
         var archive=admin.Contains("href=\"/missions/archive\"") && admin.Contains("id=\"workspace\"");
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
-        var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
+        var verified=logCheck && archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
             && assets && publicDirectory && personalRank!=false && gmHistory!=false &&
             (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,missionAudit,playerStats,publicDirectory,personalRank,gmHistory,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,missionAudit,engineLogs,playerStats,publicDirectory,personalRank,gmHistory,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

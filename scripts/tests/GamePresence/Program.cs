@@ -85,8 +85,13 @@ extended.Observe("23:59:59.123 DEFAULT      : FPS: 44.4, frame time (max: 36.6 m
 if(extended.Pending.Count!=2 || extended.Pending.First() is not {memory:4130001,players:24,ai:103,vehicles:19,max:120.7}
     || extended.Pending.Last() is not {fps:44.4,min:4.8,avg:22.5,ai:22,vehicles:7,players:4})
     throw new Exception("Extended or reordered engine frame fields");
-var firstSample=new ServerResources(performanceStart,performanceStart,TimeSpan.Zero,3000000000L);
-var secondSample=firstSample with {Measured=performanceStart.AddSeconds(10),Cpu=TimeSpan.FromSeconds(20)};
+var firstSample=new ServerResources(performanceStart,performanceStart,TimeSpan.Zero,3000000000L){Network=[new("edge",100,200)]};
+var secondSample=firstSample with {Measured=performanceStart.AddSeconds(10),Cpu=TimeSpan.FromSeconds(20),Network=[new("edge",1250100,5000200)]};
+if(secondSample.Rates(firstSample)!=(1d,4d) || secondSample.Rates(null)!=default ||
+    secondSample.Rates(firstSample with {Network=[new("other",0,0)]})!=default ||
+    secondSample.Rates(firstSample with {Network=[new("edge",2500000,0)]})!=default ||
+    secondSample.Rates(firstSample with {Measured=performanceStart.AddMinutes(-1)})!=default ||
+    secondSample.Rates(firstSample with {Started=performanceStart.AddHours(-2)})!=default)throw new Exception("Network deltas");
 if(secondSample.CpuPercent(firstSample,8)!=25 || secondSample.CpuPercent(null,8)!=null ||
     secondSample.CpuPercent(firstSample with {Started=performanceStart.AddMinutes(-2)},8)!=null ||
     secondSample.CpuPercent(firstSample with {Measured=performanceStart.AddMinutes(-2)},8)!=null ||
@@ -96,6 +101,7 @@ await secondSample.Write(db,metricsServer,firstSample,17,default);
 await secondSample.Write(db,metricsServer,firstSample,17,default);
 await using(var verify=db.CreateCommand("""
     SELECT count(*)=2 AND count(cpu_percent)=1 AND max(working_set_bytes)=3000000000 AND max(players)=17
+        AND count(receive_mbps)=1 AND max(receive_mbps)=1 AND max(send_mbps)=4
     FROM gc.server_resource_samples
     """))if(await verify.ExecuteScalarAsync() is not true)throw new Exception("Process sample persistence");
 await frames.Flush(db,metricsServer,default);

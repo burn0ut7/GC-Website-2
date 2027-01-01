@@ -6,4 +6,5 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../../GC.Web.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../ReportedFixtures.cs" /></ItemGroup>
 </Project>

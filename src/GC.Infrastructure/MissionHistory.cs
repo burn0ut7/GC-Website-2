@@ -5,40 +5,16 @@ namespace GC.Infrastructure;
 
 public static class MissionHistory
 {
-    // One row per (server, mission), including non-playing activity for the history
-    // table. Incomplete or idle captures can still contain a real populated GAME.
-    // Use the latest stats revision. No identities or role-credit threshold needed.
+    // An editor can still inspect excluded runs. All player-facing catalog
+    // statistics and the game ballot use the same evidence as player profiles.
     internal static readonly string AllRecords = $"""
-        WITH linked AS MATERIALIZED ({MissionSessionLinks.Query})
-        SELECT s.*,
-            CASE WHEN play_status='completed' THEN true
-                 WHEN s.metadata->'phases' IS NULL THEN false
-                 ELSE EXISTS (
-                SELECT FROM (
-                    SELECT header::jsonb AS data, started_at FROM gc.mission_batches
-                    WHERE server_id=s.server_id AND mission_id=s.mission_id AND stream='stats'
-                    ORDER BY revision DESC LIMIT 1
-                ) st
-                CROSS JOIN LATERAL (
-                    SELECT p->>'phase' AS phase,(p->>'sessionSeconds')::float8 AS a,
-                        lead((p->>'sessionSeconds')::float8,1,(s.metadata->>'observedSeconds')::float8)
-                            OVER (ORDER BY ord) AS b
-                    FROM jsonb_array_elements(nullif(s.metadata->'phases','null')) WITH ORDINALITY AS phases(p,ord)
-                ) g
-                CROSS JOIN LATERAL (
-                    SELECT p->>'players' AS players,(p->>'fromSeconds')::float8 AS a,
-                        lead((p->>'fromSeconds')::float8,1,(st.data->>'durationSeconds')::float8)
-                            OVER (ORDER BY ord) AS b
-                    FROM jsonb_array_elements(nullif(st.data->'population','null')) WITH ORDINALITY AS pop(p,ord)
-                ) c
-                WHERE g.phase='GAME' AND c.players::int>0 AND g.a>=0 AND c.a>=0 AND g.b>g.a AND c.b>c.a
-                  AND st.started_at+c.a<s.started_at+g.b AND s.started_at+g.a<st.started_at+c.b
-            ) END AS counted
-        FROM linked s WHERE s.catalog_id IS NOT NULL AND s.play_status IS NOT NULL
+        SELECT s.*,coalesce(r.counted,false) AS counted
+        FROM ({MissionSessionLinks.Query}) s LEFT JOIN gc.mission_reporting r USING(server_id,mission_id)
+        WHERE s.catalog_id IS NOT NULL AND s.play_status IS NOT NULL
         """;
 
     internal static readonly string Records = $"""
-        SELECT s.* FROM ({AllRecords}) s JOIN gc.catalog_missions m ON m.id=s.catalog_id
+        SELECT s.*,true AS counted FROM ({MissionSessionLinks.Reported}) s JOIN gc.catalog_missions m ON m.id=s.catalog_id
         WHERE (s.server_id::text||'/'||s.mission_id::text)<>ALL(m.hidden_plays)
         """;
 

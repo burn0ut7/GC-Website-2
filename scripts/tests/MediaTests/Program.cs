@@ -38,9 +38,10 @@ await Sql("""
            ('22222222-2222-2222-2222-222222222222','local/manual','ABCDEF1234567890','2222AAAA1111BBBB','path','Hidden','Alpha','', '{}','{}','b',false),
            ('33333333-3333-3333-3333-333333333333','local/manual','1111AAAA2222BBBB','2222AAAA1111CCCC','path','An older mission','Alpha','', '{}','{}','c',true);
     INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
-    VALUES (gen_random_uuid(),gen_random_uuid(),'history',1,'{"scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","status":"completed"}',
+    VALUES (gen_random_uuid(),gen_random_uuid(),'history',1,'{"connectedPlayers":2,"phases":[{"phase":"GAME"}],"scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","status":"completed"}',
         'world',extract(epoch FROM now())::bigint-10,true,true,0);
     """);
+await Sql(ReportedFixtures.Posted());
 settings.Username="gc_web";
 await using var db=Database.Open(settings.ConnectionString);
 var fixture=new ProviderFixture();
@@ -93,6 +94,8 @@ sessionData.AddEndpointFilter(async (context,next)=>{
 });
 GameRecordRoutes.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy),sessionData);
 MissionRoutes.Map(sessionData.MapGroup("/missions/{server:guid}"),ctx=>Guid.Parse((string)ctx.Request.RouteValues["server"]!),publicReport:true);
+AdminData.MapRecordings(app,sessionData,publicReport:true);
+PlaybackRoutes.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy),sessionData);
 MissionEditor.Map(app);
 app.MapPost("/fixture/launch",()=>Results.NoContent()).RequireAuthorization("mission-launch");
 app.MapGet("/fixture/backup",()=>Results.NoContent()).RequireAuthorization(SiteNavigation.AdminPolicy);
@@ -490,7 +493,9 @@ Console.WriteLine("PASS packaged admin and creation templates, same read models,
 settings.Username="gc_worker";
 await using(var worker=Database.Open(settings.ConnectionString))
 {
-    await PlatformChecks.Run(db,worker);
+    await PlatformChecks.Run(db,worker,admin);
     await MissionReportingChecks.Run(db,admin,worker);
+    await ServerLogChecks.Run(admin,db,worker,visitor,staff,gm,developer,config);
+    await ReportingAccessChecks.Run(admin,visitor,member,staff);
 }
 await app.StopAsync();

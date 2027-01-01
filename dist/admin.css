@@ -340,3 +340,26 @@
   .admin .day-zoom {margin-left:0}
   .admin .day-tool,.admin .day-overview {height:36px}
 }
+.admin .reporting,.admin .server-logs {display:flex;gap:10px;min-width:0}
+.admin .reporting {align-items:center;flex-wrap:wrap}
+.admin .server-logs {flex-direction:column}
+.admin .server-logs .section-title {justify-content:flex-start}
+.admin .server-logs .section-title a {margin-left:auto}
+.admin .log-action {width:36px;min-height:36px;padding:0}
+.admin .log-links,.admin .log-links .actions {gap:6px}
+.admin .log-links .actions:empty,.admin .engine-panel .pager:has(.actions:empty) {display:none}
+.admin .engine-panel {scroll-margin-top:20px}
+.admin .engine-log {padding-top:16px}
+.admin .engine-lines {max-height:min(56vh,38rem);overflow:auto;background:#141911;border:1px solid var(--divider);border-radius:5px;overscroll-behavior:contain}
+.admin .engine-line {display:grid;grid-template-columns:6ch minmax(0,1fr);gap:14px;align-items:start;padding:4px 10px;font:13px/1.55 Consolas,monospace}
+.admin .engine-line>span {color:var(--muted);text-align:right;user-select:none}
+.admin .engine-line code {white-space:pre-wrap;overflow-wrap:anywhere;color:inherit;font:inherit}
+.admin .engine-line.error {color:var(--danger);background:#48261955}
+.admin .engine-line.warning {color:var(--accent);background:#62502535}
+.admin .engine-line.disconnect {color:#a7cee7}
+.admin .engine-line.selected {outline:1px solid var(--accent);outline-offset:-1px;background:#69593255}
+@media(max-width:680px) {
+  .admin .engine-line {font-size:12px;grid-template-columns:5ch minmax(0,1fr);gap:8px;padding:4px 6px}
+  .admin .engine-log .search-input {flex:1 0 100%}
+  .admin .server-logs .section-title a {margin-left:0}
+}

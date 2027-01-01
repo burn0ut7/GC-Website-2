@@ -71,6 +71,96 @@ async function boot(t,query='',intercept=()=>null,mode='admin'){
   return {w,d,$,all,calls,ready,click,go,set};
 }
 
+const archived={...run,counted:false,launch:'quiet',peakPlayers:1,reachedGame:false,
+  logs:{available:true,expires:'2027-02-15T18:00:00Z',files:4,missions:2,bytes:2345000,warnings:2,errors:1,
+    crash:true,disconnects:3,flagged:1}};
+const protectedRun={...other,counted:true,weekendOverride:true,launch:'unmatched',peakPlayers:0,reachedGame:false};
+const archivePath=base+'sessions/'+server+'/'+session;
+function engineFixture(url){
+  if(url.pathname===base+'overview')return Response.json({...overview,sessions:[archived,protectedRun]});
+  if(url.pathname===archivePath)return Response.json({...report,session:archived});
+  if(url.pathname===base+'sessions')return Response.json({sessions:url.searchParams.get('filter')==='weekend'?[protectedRun]:[archived],
+    next:url.searchParams.has('offset')?null:40});
+  if(url.pathname===archivePath+'/console'){
+    const page=url.searchParams.get('after');
+    return Response.json({rows:[{line:41,level:'error',text:'<img src=x onerror=alert(1)> Console diagnostic'}],
+      next:page==='41'?null:41});
+  }
+  if(url.pathname===archivePath+'/disconnects')return Response.json({rows:[
+    {line:41,at:'2026-12-31T01:00:04.456Z',player:'<script>Test</script>',group:1,code:3,reason:'Timeout',flagged:true}
+  ],next:null});
+  return null;
+}
+test('session filters keep the historical override counted and page all dates without loading file contents',async t=>{
+  const {$,all,set,calls,click,w}=await boot(t,'?view=sessions',engineFixture);
+  const prior=()=>calls.filter(r=>r.url.pathname.endsWith('/console')||r.url.pathname.endsWith('/disconnects'));
+  assert.equal(all('a[download]').length,1);
+  assert.match($('a[download]').href,/logs\.zip$/);
+  assert.match($('a[download]').title,/4 files.*2 missions/);
+  assert.equal(prior().length,0);
+  const filter=$('select[aria-label="Filter sessions"]');
+  for(const [key,name] of [['excluded',run.name],['counted',other.name],['weekend',other.name],['flagged',run.name],
+    ['quiet',run.name],['crash',run.name],['logs',run.name]]){
+    await set(filter,key);
+    assert.equal(all('tbody tr').length,1,key);
+    assert.equal($('tbody .strong').textContent,name);
+  }
+  await set($('#days'),'all');
+  assert.equal($('#days').value,'all');
+  assert.equal(calls.at(-1).url.pathname,base+'sessions');
+  assert.equal(calls.at(-1).url.searchParams.get('filter'),'logs');
+  await click([...all('.pager a')].find(a=>a.textContent==='Next'));
+  assert.match(w.location.search,/offset=40/);
+  await set($('select[aria-label="Filter sessions"]'),'weekend');
+  assert.equal($('tbody .strong').textContent,other.name);
+  assert.doesNotMatch(w.location.search,/offset/);
+  assert.equal(prior().length,0);
+});
+test('engine diagnostics load on demand, filter, page and jump from a departure to an escaped console line',async t=>{
+  const {$,all,calls,click,set}=await boot(t,'?view=session&server='+server+'&session='+session,engineFixture);
+  assert.match($('.reporting').textContent,/Excluded.*Peak 1 player.*No gameplay.*Quiet launch/);
+  assert.equal($('.server-logs a[download]').pathname,archivePath+'/logs.zip');
+  assert.equal(calls.filter(c=>c.url.pathname.endsWith('/console')).length,0);
+  await click($('.server-logs details summary'));
+  await until(()=>$('.server-logs table button.inline'));
+  assert.equal(calls.find(c=>c.url.pathname.endsWith('/disconnects')).url.searchParams.get('flagged'),'true');
+  assert.match($('.server-logs table').textContent,/01:00:04.456.*Timeout.*1 \/ 3/);
+  assert.equal($('.server-logs script'),null);
+  await click($('.server-logs table button.inline'));
+  await until(()=>$('.engine-line.selected'));
+  const last=()=>calls.filter(c=>c.url.pathname.endsWith('/console')).at(-1).url.searchParams;
+  assert.equal(last().get('after'),'37');assert.equal(last().get('filter'),'all');
+  assert.equal($('.engine-line img'),null);
+  assert.match($('.engine-line').textContent,/onerror=alert/);
+  await set($('[aria-label="Console filter"]'),'issues');
+  assert.equal(last().get('filter'),'issues');
+  await set($('[aria-label="Console scope"]'),'launch');
+  assert.equal(last().get('launch'),'true');
+  $('input[aria-label="Search console"]').value='disconnect & reset';
+  await click($('button[aria-label="Search log"]'));
+  assert.equal(last().get('q'),'disconnect & reset');
+  await click(all('.engine-output .pager button').find(b=>b.textContent==='Next'));
+  assert.equal(last().get('after'),'41');
+  await click(all('.engine-output .pager button').find(b=>b.textContent==='Previous'));
+  assert.equal(last().get('after'),'0');
+});
+test('staff see disconnect summaries without console access or original files',async t=>{
+  const {$,calls}=await boot(t,'?view=session&panel=console&server='+server+'&session='+session,engineFixture,'read');
+  assert.match($('.server-logs').textContent,/3 disconnects/);
+  assert.equal($('.server-logs a[download]'),null);
+  assert.equal($('[aria-label="Console filter"]'),null);
+  assert.equal(calls.some(c=>c.url.pathname.endsWith('/console')),false);
+});
+test('archive expiry keeps the mission and its disconnects accessible',async t=>{
+  const {$,calls}=await boot(t,'?view=session&panel=disconnects&server='+server+'&session='+session,
+    url=>url.pathname===archivePath?Response.json({...report,session:{...archived,logs:{...archived.logs,available:false}}}):engineFixture(url));
+  await until(()=>$('.server-logs table'));
+  assert.match($('.server-logs').textContent,/Expired.*Timeout/);
+  assert.equal($('.server-logs a[download]'),null);
+  assert.equal($('.server-logs .inline'),null);
+  assert.equal(calls.some(c=>c.url.pathname.endsWith('/console')),false);
+});
+
 test('dashboard drills down by review, period and batch, preserves links and avoids duplicate reads',async t=>{
   const {$,all,go,click,calls,set}=await boot(t);
   assert.equal(all('.bucket').length,7);
@@ -148,7 +238,7 @@ test('independent process samples fill the server log without inventing FPS or b
     const end=Number(url.searchParams.get('until')||now);
     const resources=[{at:3500,processStart:end-4000,bytes:4100000000,cpu:43.2,players:18},
       {at:3510,processStart:end-100,bytes:4200000000,cpu:null,players:19},
-      {at:3520,processStart:end-100,bytes:4600000000,cpu:27.5,players:20}];
+      {at:3520,processStart:end-100,bytes:4600000000,cpu:27.5,players:20,receiveMbps:7,sendMbps:15.5}];
     return Response.json({server,start:end-3600,end,frames:[],resources,sessions:[]});
   });
   const type=$('select[aria-label="Performance metric"]');
@@ -156,6 +246,10 @@ test('independent process samples fill the server log without inventing FPS or b
   assert.doesNotMatch(type.textContent,/FPS/);
   assert.match($('.chart-value').textContent,/27.5% CPU/);
   assert.match($('table[aria-label="Server process"]').textContent,/4.6/);
+  await set(type,'receiveMbps');
+  assert.match($('.chart-value').textContent,/7 Mbps down/);
+  await set(type,'sendMbps');
+  assert.match($('.chart-value').textContent,/15.5 Mbps up/);
   await set($('.offset input'),new Date((now-300)*1000).toISOString().slice(11,19));
   assert.equal($('.chart-control').value,'3300');
   await set(type,'ram');

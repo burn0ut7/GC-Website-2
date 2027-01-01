@@ -27,14 +27,14 @@ public static class PlayerFirstVisits
                 SELECT FROM gc.mission_batches b
                 JOIN gc.mission_players p USING(server_id,mission_id,revision)
                 WHERE b.server_id=$1 AND b.stream='stats' AND b.finished AND b.source_complete
-                  AND NOT EXISTS (SELECT FROM gc.deleted_sessions d
+                  AND EXISTS (SELECT FROM gc.reported_missions d
                       WHERE d.server_id=b.server_id AND d.mission_id=b.mission_id)
             ) AND (
                 SELECT coalesce(sum((p.counters::jsonb->>'playSeconds')::numeric),0)
                 FROM gc.mission_players p
                 JOIN gc.mission_batches b USING(server_id,mission_id,revision)
                 WHERE p.server_id=$1 AND lower(p.identity)=$2 AND b.stream='stats'
-                  AND NOT EXISTS (SELECT FROM gc.deleted_sessions d
+                  AND EXISTS (SELECT FROM gc.reported_missions d
                       WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
             ) < $3
             """);

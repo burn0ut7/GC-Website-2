@@ -21,7 +21,7 @@ internal static class PlayerStatisticsChecks
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
             VALUES ('{{{server}}}','{{{mission}}}','stats',0,'{}','Everon',500,false,true,0),
                 ('{{{server}}}','{{{mission}}}','stats',1,'{}','Everon',500,true,true,0),
-                ('{{{server}}}','{{{mission}}}','history',2,'{"missionName":"Operation Range","outcome":"Draw"}','Everon',485,true,true,0);
+                ('{{{server}}}','{{{mission}}}','history',2,'{"connectedPlayers":2,"phases":[{"phase":"GAME"}],"missionName":"Operation Range","outcome":"Draw"}','Everon',485,true,true,0);
             INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
             VALUES ('{{{server}}}','{{{mission}}}',1,'{{{id}}}','Eagle','{"kills":5,"shots":89,"playSeconds":700}',
                 '{"roles":[{"prefab":"rifle.et","name":"Rifleman","selections":2,"seconds":690}],
@@ -55,6 +55,7 @@ internal static class PlayerStatisticsChecks
                 WHEN 4 THEN '{"assignments":[{"service":{"version":3,"confirmedRevives":0}}]}'::jsonb
                 ELSE NULL END FROM earlier;
             """);
+        await sql(ReportedFixtures.Posted(server));
         async Task<JsonElement> Get(HttpClient client,string path)
         {
             using var response=await client.GetAsync(path);
@@ -250,6 +251,7 @@ internal static class PlayerStatisticsChecks
             INSERT INTO gc.player_records(identity,author,author_name,kind,admin_only,message)
             SELECT '{{{id}}}',id,'Staff','note',true,'private-patient' FROM gc.users LIMIT 1;
             """);
+        await sql(ReportedFixtures.Posted(server));
         var gmSections=(await Get(owner,profile)).GetProperty("sections");
         Check(gmSections.GetProperty("gmEvents").GetBoolean() && !gmSections.GetProperty("records").GetBoolean() &&
             gmSections.GetProperty("mediaCreator").ValueKind==JsonValueKind.String &&
@@ -343,6 +345,7 @@ internal static class PlayerStatisticsChecks
         await sql($"DELETE FROM gc.deleted_sessions WHERE server_id='{server}'");
         Console.WriteLine("PASS public leaderboard, paired ratios, privacy, compressed ranges and deletion");
         await sql($"DELETE FROM gc.session_events WHERE server_id='{server}'; DELETE FROM gc.mission_players WHERE server_id='{server}'; DELETE FROM gc.mission_batches WHERE server_id='{server}'");
+        await sql(ReportedFixtures.Clear(server));
         Console.WriteLine("PASS private player profile, service versions, records, mission history and patient redaction");
     }
 }

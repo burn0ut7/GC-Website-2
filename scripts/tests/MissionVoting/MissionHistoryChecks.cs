@@ -62,7 +62,7 @@ internal static class MissionHistoryChecks
         {
             var summary=JsonSerializer.SerializeToElement(await MissionCatalog.PlaySummary(db,id,default));
             if (summary.GetProperty("plays").GetInt32()!=count || summary.GetProperty("legacyPlayCount").GetInt32()!=6 ||
-                summary.GetProperty("nativeRecords").GetInt32()!=1)
+                summary.GetProperty("nativeRecords").GetInt32()!=count-6)
                 throw new Exception("Native session eligibility or deduplication changed");
         }
         await Batch("history",1,new {status="running",connectedPlayers=0,observedSeconds=180,
@@ -72,6 +72,16 @@ internal static class MissionHistoryChecks
         await Batch("stats",1,new {durationSeconds=180,population=new[]{new {players=10,fromSeconds=0},new {players=0,fromSeconds=60}}});
         await Check(6);
         await Batch("stats",2,new {durationSeconds=180,population=new[]{new {players=5,fromSeconds=60},new {players=0,fromSeconds=120}}});
+        await Check(6);
+        await using(var launch=db.CreateCommand("""
+            INSERT INTO gc.mission_launch_requests(request_id,server_id,catalog_id,requester_identity,status,manifest,
+                aar_status,aar_message,aar_capture_server,aar_session)
+            VALUES(gen_random_uuid(),$1,$2,'fixture','completed','{}','posted','123',$1,$3)
+            """))
+        {
+            launch.Parameters.AddWithValue(server);launch.Parameters.AddWithValue(id);launch.Parameters.AddWithValue(session);
+            await launch.ExecuteNonQueryAsync();
+        }
         await Check(7);
         var snapshot=await new GameMissionCatalog(true,TimeProvider.System).Get(db,null,default);
         var cards=snapshot.Ballots.Select(x=>JsonSerializer.Deserialize<JsonElement>(x)).ToArray();
@@ -124,7 +134,7 @@ internal static class MissionHistoryChecks
             throw new Exception("Restore failed");
         await Check(7);
         await Batch("stats",3,new {durationSeconds=180,population=new[]{new {players=0,fromSeconds=0}}});
-        await Check(6);
+        await Check(7); // A later empty server does not erase an earlier peak.
         await Inventory(db,server);
         var first="AAAAAAAAAAAAAAAA";
         var next="BBBBBBBBBBBBBBBB";

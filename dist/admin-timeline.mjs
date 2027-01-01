@@ -22,6 +22,8 @@ export function timeline({frames,history,phases,resources=[],session},duration,c
   if(history.length)options.push(['mean','History · FPS']);
   if(resources.some(r=>r.cpu!=null))options.push(['cpu','Process CPU · %']);
   if(resources.length)options.push(['ram','Process RAM · GB']);
+  if(resources.some(r=>r.receiveMbps!=null))options.push(['receiveMbps','Host download · Mbps']);
+  if(resources.some(r=>r.sendMbps!=null))options.push(['sendMbps','Host upload · Mbps']);
   if(resources.some(r=>r.players!=null)&&!frames.some(r=>r.players!=null))options.push(['connected','Players online']);
   const type=select('Performance metric',options);
   const prev=button('Previous',()=>step(-1)),next=button('Next',()=>step(1));
@@ -48,7 +50,7 @@ export function timeline({frames,history,phases,resources=[],session},duration,c
   function label(p,short=false){
     const at=type.value==='mean'&&p.from!==p.at?clock(p.from)+'–'+clock(p.at):clock(p.at);
     const unit=({maxMs:' ms',fps:' FPS',mean:' FPS',memory:' GB',players:' players',connected:' players',ai:' AI',
-      errors:' messages',cpu:'% CPU',ram:' GB RAM'})[type.value];
+      errors:' messages',cpu:'% CPU',ram:' GB RAM',receiveMbps:' Mbps down',sendMbps:' Mbps up'})[type.value];
     const parts=[at,metric(p)==null?dash:num(metric(p),1)+unit];
     if(!short){
       if(type.value==='mean')parts.push(num(p.samples)+' samples',p.low>0?p.low+' below 15 FPS':null);
@@ -73,7 +75,7 @@ export function timeline({frames,history,phases,resources=[],session},duration,c
   }
   function draw(){
     const historic=type.value==='mean';
-    const process=['cpu','ram','connected'].includes(type.value);
+    const process=['cpu','ram','connected','receiveMbps','sendMbps'].includes(type.value);
     series=historic?history:process?resources:frames;hotspots=series.filter(flagged);
     metric=p=>type.value==='memory'?p.memory==null?null:p.memory/1e6:type.value==='errors'?p.errors+p.warnings:
       type.value==='ram'?p.bytes/1e9:type.value==='connected'?p.players:historic?p.fps:p[type.value];

@@ -8,13 +8,18 @@ namespace GC.Worker;
 internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration config,
     ILogger<GameHostMonitor> logger) : BackgroundService
 {
+    internal static string[] LogRoots(IConfiguration config,string profile) =>
+        config["GameHost:LogsPath"] is {Length:>0} path ? [Path.GetFullPath(path)] :
+            [Path.GetFullPath(Path.Combine(profile,"..","logs")),
+             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"My Games","ArmaReforgerServer","logs")];
+
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
         var profile=config["Delivery:ProfilePath"]!;
         DateTime? sampledStart=null;
         int? capacity=null;
-        var logs=config["GameHost:LogsPath"] ?? Path.Combine(profile,"..","logs");
+        var logs=LogRoots(config,profile);
         var addons=config["GameHost:AddonsPath"] ?? Path.GetFullPath(Path.Combine(profile,"..","addons"));
         string? installed=null,scenarios=null;
         var nextScan=DateTime.MinValue;
@@ -51,10 +56,11 @@ internal sealed class GameHostMonitor(NpgsqlDataSource database, IConfiguration 
                         (string? Mission,string? Phase,int? Count,string[]? Names) log=default;
                         try
                         {
-                            log=sample.Read(logs,running);
-                            if (config["GameHost:LogsPath"]==null && !sample.Attached)
-                                log=sample.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                                    "My Games","ArmaReforgerServer","logs"),running);
+                            foreach(var root in logs)
+                            {
+                                log=sample.Read(root,running);
+                                if(sample.Attached)break;
+                            }
                         }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         { logger.LogWarning("Game log unavailable ({Cause})",e.GetType().Name); }

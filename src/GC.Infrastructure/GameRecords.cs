@@ -20,12 +20,15 @@ public static partial class GameRecords
     // mission_players is replaced transactionally with the newest cumulative revision.
     // Scope the lookup using the existing history index before reading assignment JSON.
     // Whole matches are selected by the statistics clock. Participation still clips time.
-    private const string Appearances = """
+    // Only the single-mission handlers may use an already authorized scope.
+    // Profile query parameters must always pass the reporting filter.
+    private static string Appearances(bool inspected=false) => $"""
         FROM gc.mission_players p
         JOIN gc.mission_batches b USING(server_id,mission_id,revision)
         WHERE b.stream='stats' AND lower(p.identity)=lower($1) AND (p.identity=$1 OR $4)
           AND ($2::bigint IS NULL OR b.started_at>=$2) AND ($3::bigint IS NULL OR b.started_at<$3)
-          AND NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+          AND {(inspected?"NOT EXISTS(SELECT FROM gc.deleted_sessions":"EXISTS(SELECT FROM gc.reported_missions")} d
+              WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
         """;
 
     private static void Scope(NpgsqlCommand q,string identity,long? since,long? before)
@@ -53,7 +56,7 @@ public static partial class GameRecords
             FROM (SELECT p.name,p.server_id,p.mission_id,b.started_at,b.finished,b.source_complete,
                          b.world,p.counters,p.details,p.recorded_combat,p.hit_regions,p.identity,b.revision,
                          CASE WHEN $6::uuid IS NOT NULL THEN b.header::json->>'durationSeconds' END AS duration
-                  {Appearances}
+                  {Appearances(publicMission)}
                   AND ($5::uuid IS NULL OR (p.server_id=$5 AND p.mission_id=$6::uuid))) a
             LEFT JOIN gc.session_edits e USING(server_id,mission_id)
             LEFT JOIN LATERAL (
@@ -161,7 +164,7 @@ public static partial class GameRecords
         // For normal browsing and counter sorts, match scenario names only on the
         // requested page. A title sort or text filter needs the full candidate set.
         var pageFirst=search.Length==0 && sort!="mission";
-        var source=$"SELECT p.server_id,p.mission_id,b.started_at {Appearances}";
+        var source=$"SELECT p.server_id,p.mission_id,b.started_at {Appearances()}";
         if (pageFirst) source+=$" ORDER BY {order} {direction} NULLS LAST,p.server_id,p.mission_id LIMIT 51 OFFSET $6";
         await using var q=db.CreateCommand($"""
             WITH runs AS ({MissionSessionLinks.WithSessions(source)}),

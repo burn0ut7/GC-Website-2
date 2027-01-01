@@ -33,6 +33,9 @@ await Sql("""
     '{"assignments":[{"fromSeconds":0,"untilSeconds":5000},{"fromSeconds":4000,"untilSeconds":79000}]}'
     FROM gc.game_identity_observations;
     """);
+await using(var held=db.CreateCommand("SELECT count(*) FROM gc.eligible_play"))
+    if((long)(await held.ExecuteScalarAsync())! !=0)throw new Exception("Unverified session yielded role credit");
+await Sql(ReportedFixtures.Posted());
 var fake = new Fake();
 var config = new ConfigurationManager { ["Discord:GuildId"]="1", ["Discord:BotToken"]="mock" };
 var service = new PlaytimeRoles(config,new EmptyServices(),fake,NullLogger<PlaytimeRoles>.Instance);
@@ -68,6 +71,12 @@ fake.DenyMember=false;
 await Check("PUT members/42/roles/10","PUT members/42/roles/20");
 var voter=await Profile("Voter");
 if(voter.LifetimeEligible!=72000 || voter.VotingSeconds!=78000 || voter.PlaySeconds!=79000 || voter.Sessions!=1) throw new Exception(voter.ToString());
+await Sql("UPDATE gc.mission_launch_requests SET aar_status=NULL,aar_message=NULL");
+await Check("DELETE members/42/roles/20");
+await using(var held=db.CreateCommand("SELECT count(*) FROM gc.eligible_play"))
+    if((long)(await held.ExecuteScalarAsync())! !=0)throw new Exception("Quiet session yielded Member or Voter time");
+await Sql("UPDATE gc.mission_launch_requests SET aar_status='posted',aar_message='123'");
+await Check("PUT members/42/roles/20");
 await using(var start=db.CreateCommand("SELECT started_at FROM gc.mission_batches WHERE stream='stats'"))
 {
     var at=(long)(await start.ExecuteScalarAsync())!;

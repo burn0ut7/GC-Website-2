@@ -21,7 +21,7 @@ public static partial class GameRecords
             FROM gc.mission_players p JOIN gc.mission_batches b USING(server_id,mission_id,revision)
             WHERE b.stream='stats' AND p.identity<>''
               AND ($1::bigint IS NULL OR b.started_at>=$1) AND ($2::bigint IS NULL OR b.started_at<$2)
-              AND NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+              AND EXISTS(SELECT FROM gc.reported_missions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
             ORDER BY player_id,b.started_at DESC,p.server_id,p.mission_id
             """);
         q.Parameters.AddWithValue(NpgsqlDbType.Bigint,(object?)since??DBNull.Value);

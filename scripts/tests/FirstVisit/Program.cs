@@ -82,6 +82,7 @@ const string player = """
     VALUES($1,$2,1,$3,'test',json_build_object('playSeconds',$4::numeric)::text)
     """;
 await Exec(player,server,historical,veteran.ToString().ToUpperInvariant(),901);
+await Exec(ReportedFixtures.Posted(server));
 Check(!await Visit(veteran,firstId,current),"veteran with uppercase identity");
 Check(await Visit(newId,firstId,current),"new player");
 await Exec("""
@@ -100,6 +101,8 @@ Check(results.All(x=>x) && await Visit(newId,firstId,current),"concurrent reconn
 await Exec("""
     UPDATE gc.mission_players SET counters='{"playSeconds":300}' WHERE server_id=$1 AND mission_id=$2
     """,server,current);
+Check(await Visit(newId,Guid.NewGuid(),current),"Unverified mission counted for tutorial time");
+await Exec(ReportedFixtures.Posted(server));
 Check(!await Visit(newId,Guid.NewGuid(),current),"exactly 15 minutes including live mission");
 Check(!await Visit(newId,Guid.NewGuid(),Guid.NewGuid()),"next mission after 15 minutes");
 var otherServer=Guid.NewGuid();
@@ -110,6 +113,7 @@ await Exec("""
     FROM gc.mission_batches WHERE server_id=$2 AND mission_id=$3
     """,otherServer,server,historical);
 await Exec(player,otherServer,historical,Guid.NewGuid().ToString(),10);
+await Exec(ReportedFixtures.Posted(otherServer));
 Check(await Visit(veteran,Guid.NewGuid(),current),"server-scoped decisions");
 app.Configuration["Ingest:ServerId"]="";
 using var unconfigured=await http.PostAsJsonAsync(Path(Guid.NewGuid()),new {visitId=Guid.NewGuid()});

@@ -113,6 +113,7 @@ if(OperatingSystem.IsWindows())builder.Services.AddHostedService<LocalLobbyLaunc
 if (OperatingSystem.IsWindows() && LobbyLauncherInstall.IsGameHost && deliveryEnabled)
 {
     builder.Services.AddHostedService<GameHostMonitor>();
+    builder.Services.AddHostedService<ServerLogJob>();
     builder.Services.AddHostedService<ServerAddonInstall>();
 }
 var host = builder.Build();

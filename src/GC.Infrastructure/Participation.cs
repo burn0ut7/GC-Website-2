@@ -28,7 +28,7 @@ public static class Participation
               AND (g.identity::text=ANY($3) OR ($4::text IS NOT NULL AND EXISTS (
                   SELECT FROM gc.mission_players p WHERE lower(p.identity)=g.identity::text
                     AND (strpos(lower(p.name),lower($4))>0 OR strpos(lower(p.identity),lower($4))>0)
-                    AND NOT EXISTS (SELECT FROM gc.deleted_sessions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
+                    AND EXISTS (SELECT FROM gc.reported_missions x WHERE x.server_id=p.server_id AND x.mission_id=p.mission_id)
               )))
             ORDER BY d.subject LIMIT 9
             """);
@@ -102,7 +102,7 @@ public static class Participation
                 CROSS JOIN bounds
                 CROSS JOIN LATERAL (SELECT p.counters::jsonb AS counters OFFSET 0) decoded
                 WHERE b.stream='stats' AND {subject}
-                  AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+                  AND EXISTS (SELECT FROM gc.reported_missions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
                 -- Keep the date clip below the aggregates without spooling the roster.
                 OFFSET 0
             ), filtered AS (

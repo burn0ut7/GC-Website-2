@@ -27,13 +27,13 @@ internal static class PlayerTimelineChecks
         var deleted=Guid.NewGuid();
         await using var seed=owner.CreateCommand($$$"""
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records) VALUES
-              ('{{{server}}}','{{{session}}}','history',0,'{"missionName":"Birch","observedSeconds":20,"connectedPlayers":5}','Everon',{{{day-150}}},false,true,0),
+              ('{{{server}}}','{{{session}}}','history',0,'{"phases":[{"phase":"GAME","sessionSeconds":0}],"missionName":"Birch","observedSeconds":20,"connectedPlayers":5}','Everon',{{{day-150}}},false,true,0),
               ('{{{server}}}','{{{session}}}','history',1,'{"scenarioResource":"{1111AAAA2222AAAA}Missions/Birch.conf","missionName":"Birch","observedSeconds":350,"connectedPlayers":0,"status":"completed"}','Everon',{{{day-150}}},true,true,0),
               ('{{{server}}}','{{{session}}}','stats',0,'{"durationSeconds":160,"population":[{"fromSeconds":0,"players":555}]}','Everon',{{{day-40}}},false,true,0),
               ('{{{server}}}','{{{session}}}','stats',1,'{"durationSeconds":200,"population":[{"fromSeconds":0,"players":3},{"fromSeconds":60,"players":5},{"fromSeconds":120,"players":0}]}','Everon',{{{day-40}}},true,true,0),
-              ('{{{server}}}','{{{next}}}','history',0,'{"missionName":"New mission","observedSeconds":20,"connectedPlayers":4}','Unlisted',{{{day+300}}},false,true,0),
-              ('{{{server}}}','{{{next}}}','history',1,'{"missionName":"New mission","observedSeconds":55,"connectedPlayers":7}','Unlisted',{{{day+300}}},true,true,0),
-              ('{{{server}}}','{{{deleted}}}','history',0,'{"missionName":"Hidden","observedSeconds":10,"connectedPlayers":77}','Hidden',{{{day+21}}},true,true,0);
+              ('{{{server}}}','{{{next}}}','history',0,'{"phases":[{"phase":"GAME","sessionSeconds":0}],"missionName":"New mission","observedSeconds":20,"connectedPlayers":4}','Unlisted',{{{day+300}}},false,true,0),
+              ('{{{server}}}','{{{next}}}','history',1,'{"phases":[{"phase":"GAME","sessionSeconds":0}],"missionName":"New mission","observedSeconds":55,"connectedPlayers":7}','Unlisted',{{{day+300}}},true,true,0),
+              ('{{{server}}}','{{{deleted}}}','history',0,'{"phases":[{"phase":"GAME","sessionSeconds":0}],"missionName":"Hidden","observedSeconds":10,"connectedPlayers":77}','Hidden',{{{day+21}}},true,true,0);
             INSERT INTO gc.deleted_sessions(server_id,mission_id,deleted_by) VALUES ('{{{server}}}','{{{deleted}}}',gen_random_uuid());
             INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform) VALUES
               ('{{{server}}}','{{{session}}}',1,'midnight-one','Test','{}','{"assignments":[{"fromSeconds":25,"untilSeconds":70},{"fromSeconds":65,"untilSeconds":80},{"fromSeconds":80,"untilSeconds":100}]}','xbox'),
@@ -50,6 +50,7 @@ internal static class PlayerTimelineChecks
               ('{{{server}}}',to_timestamp({{{day+199}}}),to_timestamp({{{day+250}}}),10,10,10,10,8000,8,22,0,1,0);
             """);
         await seed.ExecuteNonQueryAsync();
+        await using(var posted=owner.CreateCommand(ReportedFixtures.Posted(server)))await posted.ExecuteNonQueryAsync();
         var response=await siteAdmin.GetAsync(url);
         response.EnsureSuccessStatusCode();
         Check(response.Headers.CacheControl?.NoStore==true,"Cacheable timeline");

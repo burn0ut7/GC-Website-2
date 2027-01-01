@@ -31,6 +31,7 @@ const paths={
   gamepad:'M8 6h8q4 0 5 5l1 6q0 4-3 2l-3-3H8l-3 3q-3 2-3-2l1-6q1-5 5-5ZM6 11h4m-2-2v4m7-1h.1m2-2h.1',
   overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   sessions:'M2 12h4l3-8 5 16 4-8h4',
+  console:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
   missions:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 2v6m0 8v6M2 12h6m8 0h6M12 12h.01',
   players:'M8 12a4 4 0 1 0 0-8 4 4 0 1 0 0 8ZM1.5 20v-1a6 5 0 0 1 6-5h1a6 5 0 0 1 6 5v1M16 4a4 4 0 0 1 0 8m1 2a6 5 0 0 1 5 5v1',
   accounts:'M3 4h18v16H3zM14 10h4m-4 4h3m-7-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 16a3 3 0 0 1 6 0',
@@ -111,7 +112,7 @@ export function query(data){
 }
 export function admin(view,params={}){
   const days=$('days')?.value;
-  const path=query({view:view==='overview'?null:view,days:days!=='7'?days:null,...params});
+  const path=query({view:view==='overview'?null:view,days:days!=='7'&&(days!=='all'||view==='sessions')?days:null,...params});
   return '/admin'+(path?'?'+path:'');
 }
 export const runUrl=(s,at)=>admin('session',{server:s.server,session:s.session,at});
@@ -120,7 +121,7 @@ export const missionUrl=id=>'/missions?'+query({id});
 export const playerUrl=id=>'/players?'+query({identity:id});
 export const accountUrl=id=>admin('accounts',{id});
 export const playbackUrl=s=>'/playback?'+query({server:s.server,recording:s.recording});
-export const issue=s=>s.frame>=100||s.low>0||['crashed','interrupted','incomplete'].includes(s.status);
+export const issue=s=>!!s.logs?.crash||s.logs?.flagged>0||s.frame>=100||s.low>0||['crashed','interrupted','incomplete'].includes(s.status);
 export function metrics(items){
   const strip=el('div','metrics');
   for(const [label,value,href,hot] of items){

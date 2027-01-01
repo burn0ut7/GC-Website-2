@@ -67,6 +67,9 @@ GRANT SELECT, INSERT, DELETE ON gc.event_reservations TO gc_web;
 GRANT SELECT,INSERT,UPDATE ON gc.playtime_roles,gc.playtime_awards TO gc_web;
 GRANT SELECT ON gc.eligible_play TO gc_web;
 GRANT SELECT ON gc.mission_reporting,gc.reported_missions TO gc_web;
+GRANT SELECT ON gc.mission_log_links,gc.server_log_sets,gc.server_disconnects TO gc_web;
+GRANT SELECT,INSERT ON gc.server_log_sets,gc.server_disconnects TO gc_worker;
+GRANT UPDATE(removed_at) ON gc.server_log_sets TO gc_worker;
 
 GRANT SELECT, INSERT, UPDATE ON gc.game_host_status TO gc_worker;
 GRANT SELECT ON gc.game_host_status TO gc_web;

@@ -58,6 +58,7 @@ await Sql($$$"""
     VALUES ('{{{server}}}','{{{old}}}',0,'{{{player}}}','Player','{"kills":3}','{"upperTorso":{"dealt":1,"kills":1}}',
         '{"assignments":[{"service":{"version":3,"enemyPlayerKills":2,"longestPlayerKillMetres":425}}]}');
     """);
+await Sql(ReportedFixtures.Posted(server));
 async Task VerifyProfile(bool replay)
 {
     var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,player,0,default,compact:true));

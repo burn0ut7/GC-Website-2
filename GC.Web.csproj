@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="WorkshopTests" />
     <InternalsVisibleTo Include="MissionVoting" />
     <InternalsVisibleTo Include="GameChat" />
+    <InternalsVisibleTo Include="GamePresence" />
     <InternalsVisibleTo Include="DeveloperPermissions" />
     <InternalsVisibleTo Include="MediaTests" />
     <Compile Include="src/GC.Web/**/*.cs" />

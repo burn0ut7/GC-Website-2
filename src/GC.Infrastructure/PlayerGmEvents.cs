@@ -33,7 +33,7 @@ public static partial class GameRecords
           AND ($2::bigint IS NULL OR clock.started_at+e.session_seconds >= $2)
           AND ($3::bigint IS NULL OR clock.started_at+e.session_seconds < $3)
           AND ($5::uuid IS NULL OR (e.server_id=$5 AND e.mission_id=$6::uuid))
-          AND NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
+          AND EXISTS(SELECT FROM gc.reported_missions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
           AND gc.profile_gm_event(e.detail::jsonb)
         """;
 

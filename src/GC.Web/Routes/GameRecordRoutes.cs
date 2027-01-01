@@ -12,7 +12,7 @@ public static class GameRecordRoutes
     {
         foreach(var page in new[]{"/sessions","/sessions/{server:guid}/{session:guid}"})
             app.MapGet(page,()=>Results.File(Path.Combine(AppContext.BaseDirectory,"Pages","game-record.html"),"text/html"))
-                .AllowAnonymous();
+                .AllowAnonymous().AddEndpointFilter(MissionVisibility.Check);
 
         var management = app.MapGroup("/api/session-management").RequireAuthorization(SessionDeletionRequirement.Policy);
         management.MapGet("/access", (HttpContext h) => { h.Response.Headers.CacheControl="no-store"; return Results.NoContent(); });
@@ -37,7 +37,7 @@ public static class GameRecordRoutes
             return await SessionDeletion.Remove(db,server,session,user,h.RequestAborted) ? Results.NoContent() : Results.NotFound();
         });
 
-        MapSessions(app,member.MapGroup("/game"));
+        MapSessions(app,member.MapGroup("/game").AddEndpointFilter(MissionVisibility.Check));
         var routes=admin.MapGroup("/game");
         routes.AddEndpointFilter(async (context,next)=>{
             context.HttpContext.Response.Headers.CacheControl="no-store";
@@ -70,7 +70,7 @@ public static class GameRecordRoutes
         });
         routes.MapGet("/sessions/{server:guid}/{session:guid}/player/activity",async Task<IResult> (
             Guid server,Guid session,string identity,string? kind,string? search,string? cursor,string? opponent,NpgsqlDataSource db,CancellationToken ct)=>
-            await GameRecords.Activity(db,identity,ct,kind,search,cursor,server:server,session:session,opponent:opponent) is {} page
+            await GameRecords.Activity(db,identity,ct,kind,search,cursor,server:server,session:session,opponent:opponent,inspectedMission:true) is {} page
                 ? Results.Ok(page) : Results.BadRequest());
         routes.MapGet("/sessions",async(int? offset,string? search,string? sort,string? direction,bool? mine,long? since,long? before,string? status,bool? replay,HttpContext context,CancellationToken ct)=>
         {

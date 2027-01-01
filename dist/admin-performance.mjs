@@ -2,6 +2,7 @@ import {administrator,el,button,link,select,actions,title,surface,stack,num,mute
   missionUrl,playerUrl,recordUrl,playbackUrl,runUrl,updateAddress,get,dash} from './admin-ui.mjs';
 import {elapsed,eventSummary} from './session-events.mjs';
 import {timeline,bestPoint,flagged} from './admin-timeline.mjs';
+import {reporting,addLogs} from './admin-logs.mjs';
 
 function absolute(origin,offset){
   return new Date((origin+offset)*1000).toISOString().slice(11,23);
@@ -23,6 +24,8 @@ function processTable(rows,start,choose){
     {key:'at',label:'UTC',cell:p=>button(absolute(start,p.at),()=>choose(Math.round(p.at)),'inline')},
     {key:'cpu',label:'CPU %',cls:'numeric',cell:p=>num(p.cpu,1)},
     {key:'bytes',label:'RAM (GB)',cls:'numeric',cell:p=>num(p.bytes/1e9,2)},
+    {key:'receiveMbps',label:'Host ↓ Mbps',cls:'numeric',cell:p=>num(p.receiveMbps,2)},
+    {key:'sendMbps',label:'Host ↑ Mbps',cls:'numeric',cell:p=>num(p.sendMbps,2)},
     {key:'players',label:'Players',cls:'numeric'},
     {key:'processStart',label:'Uptime',cell:p=>elapsed(Math.max(0,start+p.at-p.processStart))}
   ],rows,{sort:'at',ascending:true,pageSize:12,noRows:'No process samples in this window.'});
@@ -59,7 +62,8 @@ function eventTable(data,users,choose,samples,previousTime){
     {label:'Event',cell:({event,sample})=>{
       if(sample){
         if(sample.bytes!=null)return stack(el('strong','',num(sample.bytes/1e9,2)+' GB RAM'),
-          [sample.cpu==null?null:num(sample.cpu,1)+'% CPU',sample.players==null?null:num(sample.players)+' players'].filter(Boolean).join(' · '));
+          [sample.cpu==null?null:num(sample.cpu,1)+'% CPU',sample.players==null?null:num(sample.players)+' players',
+            sample.receiveMbps==null?null:'Host ↓ '+num(sample.receiveMbps,2)+' ↑ '+num(sample.sendMbps,2)+' Mbps'].filter(Boolean).join(' · '));
         const label=sample.maxMs!=null?num(sample.maxMs,1)+' ms max · '+num(sample.fps,1)+' FPS':num(sample.fps,1)+' FPS mean';
         const context=sample.maxMs!=null?[sample.errors?sample.errors+' errors':null,sample.warnings?sample.warnings+' warnings':null]
           .filter(Boolean).join(' · '):elapsed(sample.from)+'–'+elapsed(sample.at);
@@ -75,7 +79,8 @@ function eventTable(data,users,choose,samples,previousTime){
       const rows=r?[['Sequence',r.sequence],['Weapon',r.weapon],['Damage',r.reportedDamage],['Relation',r.relation],['Distance (m)',r.distanceMetres],['Record',r.detail]]:
         [['Mean frame (ms)',p.avgMs],['Minimum (ms)',p.minMs],['Players',p.players],['AI',p.ai],['Vehicles',p.vehicles],
          ['Memory (KB)',p.memory],['Samples',p.samples],['Below 15 FPS',p.low],['New minimum FPS',p.newMin],
-         ['CPU (%)',p.cpu],['RAM (bytes)',p.bytes],['Process start (UTC)',p.processStart?new Date(p.processStart*1000).toISOString():null]];
+          ['CPU (%)',p.cpu],['RAM (bytes)',p.bytes],['Host download (Mbps)',p.receiveMbps],['Host upload (Mbps)',p.sendMbps],
+          ['Process start (UTC)',p.processStart?new Date(p.processStart*1000).toISOString():null]];
       detail.append(facts(rows.filter(([,v])=>v!=null&&v!=='')));return detail;
     }}
   ],rows,{pageSize:rows.length||1,noRows:'No matching events in this window.'});
@@ -156,6 +161,7 @@ export async function investigate(view,params,work,signal,navigate){
     ['Recorded players',num(s.players)],['Peak AI',num(s.ai)],[(s.game?'Game':'Session')+' FPS',num(s.fps,1)],
     ['Worst frame',s.frame==null?dash:num(s.frame,1)+' ms',null,s.frame>=100]
   ]));
+  if(!standalone && s.counted!=null)work.append(reporting(s));
   const flags=[];
   if(report.truncated)flags.push('Timeline limited to 20,000 samples per sensor and 10,000 history snapshots.');
   if(report.missingRevisions?.length)flags.push('Gaps in mission history');
@@ -199,6 +205,7 @@ export async function investigate(view,params,work,signal,navigate){
     work.append(chart.box);
   }else work.append(surface(empty('No performance samples recorded for this period.')));
   if(available||!standalone||s.sessions?.length)work.append(windowBox);
+  if(!standalone)addLogs(work,s,params,signal);
   if(standalone&&s.sessions.length){
     const related=surface(title('Sessions this hour'));
     for(const item of s.sessions){
