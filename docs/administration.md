@@ -30,7 +30,7 @@ Every ten seconds the worker also samples the dedicated process. CPU is the shar
 
 ### Player activity
 
-Open a player for their [statistics and mission records](player-statistics.md). Signed-in players can reach their own profile from **Explore → My stats**.
+Open a player for their [statistics and mission records](player-statistics.md). Signed-in players can reach their own profile at [My stats](https://new.globalconflicts.net/account/player).
 
 **Players** counts each recorded game identity once per period, even if the player changed names or reconnected. New players first appeared in retained sessions during the selected period. Returning players were seen earlier. Multiple sessions can include both groups. Each bar counts unique players in that interval. Selecting a bar limits the list to people active then. The play time and combat columns cover the selected report period.
 

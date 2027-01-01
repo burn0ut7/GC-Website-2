@@ -103,8 +103,10 @@ internal static class PlayerStatisticsChecks
         var ownPage=await owner.GetAsync("/account/player");
         Check(ownPage.Headers.Location?.OriginalString=="/account/player?identity="+id ||
             ownPage.RequestMessage?.RequestUri?.PathAndQuery=="/account/player?identity="+id,"own profile link");
-        Check((await owner.GetStringAsync("/api/navigation")).Contains("/account/player") &&
-            !(await guest.GetStringAsync("/api/navigation")).Contains("/account/player"),"signed-in navigation");
+        using var guestMenu=JsonDocument.Parse(await guest.GetStringAsync("/api/navigation"));
+        Check(guestMenu.RootElement[0].GetProperty("label").GetString()=="Sign in" &&
+            guestMenu.RootElement.EnumerateArray().Select(p=>p.GetProperty("href").GetString()).SequenceEqual(
+                new[]{"/account.html","/events","/server-mods","/aar","/media","/donations.html"}),"guest navigation");
         Check((await owner.GetStringAsync("/account/player?identity="+id)).Contains("/player.mjs") &&
             !(await staff.GetStringAsync("/players")).Contains("data-write="),"page or write access");
         var reportPath=$"/api/session-data/game/sessions/{server}/{mission}";

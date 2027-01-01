@@ -1,6 +1,6 @@
 # Player statistics
 
-Signed-in players open [My stats](https://new.globalconflicts.net/account/player) from Explore. The account link resolves through the verified game identity. Missing links return the player to Connections. Report readers use [Players](https://new.globalconflicts.net/players) or the player links in Administration. Report writers retain the separate permission and CSRF checks for adding a record. A public play record does not grant profile access.
+Signed-in players open [My stats](https://new.globalconflicts.net/account/player). The account link resolves through the verified game identity. Missing links return the player to Connections. Report readers use [Players](https://new.globalconflicts.net/players) or the player links in Administration. Report writers retain the separate permission and CSRF checks for adding a record. A public play record does not grant profile access.
 
 ## Reading a profile
 

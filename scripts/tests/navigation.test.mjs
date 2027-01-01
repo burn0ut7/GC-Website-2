@@ -16,14 +16,14 @@ test('Explore keeps the same order across cached and refreshed menus with the br
   w.fetch=async()=>Response.json(adminPages);
   w.eval(source);
   const labels=()=>[...d.querySelectorAll('.pages-panel a')].map(a=>a.textContent);
-  const expected=['Events','Missions','Mods','After Action Report','Media','Donations','My stats','Account','Administration'];
+  const expected=['Events','Mods','After Action Report','Media','Donations','Account','Administration'];
   assert.deepEqual(labels(),expected);
   await tick();
   assert.deepEqual(labels(),expected);
   assert.equal(d.querySelectorAll('a[href="/"]').length,1);
   assert.equal(d.querySelector('.quiet-brand').pathname,'/');
   assert.ok(d.querySelector('.pages-panel a[href="/server-mods"][aria-current="page"] svg path'));
-  assert.ok(d.querySelector('.pages-panel a[href="/account/player"] svg path'));
+  assert.ok(d.querySelector('.pages-panel a[href="/account.html"] svg path'));
 });
 
 test('first click after sign-in uses the matching temporary display hint and defers to the response',async t=>{
@@ -75,7 +75,7 @@ test('Explore warms staff links before the first click, keeps them across opens 
   w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
   assert.equal(admin(),null);
   complete([{href:'/account.html',label:'Sign in'}]);await tick();
-  assert.equal(d.querySelector('a[href="/account.html"]').textContent,'Sign in');
+  assert.equal(d.querySelector('.pages-panel a').textContent,'Sign in');
 });
 
 test('Events restores the same sign-in after idle time and across tabs while the role check is pending',async t=>{
@@ -112,7 +112,7 @@ test('a refreshed menu removes revoked links and never restores arbitrary cached
   assert.equal(w.document.querySelector('a[href="/admin"]'),null);
 });
 
-test('Missions is keyboard accessible before session lookup and remains focused after refresh',async()=>{
+test('Sign in is first and keyboard accessible before session lookup and remains focused after refresh',async()=>{
   const {window:w}=new JSDOM('<header class="quiet-header"></header>',{
     url:'https://example.org/missions/archive',runScripts:'outside-only'});
   try{
@@ -126,14 +126,12 @@ test('Missions is keyboard accessible before session lookup and remains focused 
     key('ArrowDown');
     const links=[...d.querySelectorAll('.pages-panel a')];
     assert.equal(d.activeElement,links[0]);
-    const missions=links.find(a=>a.pathname==='/missions');
-    assert.equal(missions.textContent,'Missions');
-    assert.equal(missions.getAttribute('aria-current'),'location');
-    assert.equal(d.querySelectorAll('[aria-current]').length,1);
-    missions.focus();
+    assert.deepEqual(links.map(a=>a.textContent),['Sign in','Events','Mods','After Action Report','Media','Donations']);
+    assert.equal(links[0].pathname,'/account.html');
+    assert.equal(d.querySelectorAll('[aria-current]').length,0);
     reply({ok:true,json:()=>links.map(a=>({href:a.getAttribute('href'),label:a.pathname==='/account.html'?'Sign in':a.textContent}))});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(d.activeElement,missions);
+    assert.equal(d.activeElement,links[0]);
     assert.equal(d.querySelector('a[href="/account.html"] span').textContent,'Sign in');
     assert.equal(d.querySelectorAll('.pages-panel svg[aria-hidden=true]').length,links.length);
     key('Escape');

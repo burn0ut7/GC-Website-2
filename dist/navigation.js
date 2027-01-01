@@ -10,19 +10,17 @@
   header.replaceChildren(brand,nav);const button=nav.querySelector('button'),panel=nav.querySelector('.pages-panel');let pinned=false,opened=false;
   // These public destinations ship with the header, so opening Explore needs no network round trip.
   const publicPages=[
-    {label:'Events',href:'/events'}, {label:'Missions',href:'/missions'}, {label:'Mods',href:'/server-mods'},
+    {label:'Events',href:'/events'}, {label:'Mods',href:'/server-mods'},
     {label:'After Action Report',href:'/aar'}, {label:'Media',href:'/media'},
-    {label:'Donations',href:'/donations.html'}, {label:'Account',href:'/account.html'}
+    {label:'Donations',href:'/donations.html'}
   ];
   // The full-screen viewer has no visible brand link.
   if(document.body.matches('.playback-page:not(.briefing-page)'))publicPages.unshift({label:'Home',href:'/'});
   const icons={
     '/':'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
     '/server-mods':'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
-    '/account/player':'M3 19h18M5 15v-5m7 5V3m7 12V7',
     '/account.html':'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
     '/events':'M3 5h18v16H3ZM3 10h18M8 3v4m8-4v4',
-    '/missions':'M2 5l7-2 6 3 7-2v15l-7 2-6-3-7 2ZM9 3v15m6-12v15',
     '/media':'M3 4h18v16H3ZM3 17l5-5 4 4 4-5 5 6M10 9a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
     '/aar':'M4 3v18h17M9 16v-4m5 4V6m5 10V9',
     '/donations.html':'M12 21 3.6 12A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 8.4 7Z',
@@ -67,8 +65,9 @@
   }
   let marker=scope(),checked=0,pending,version=0;
   function show(hints){
-    const pages=publicPages.map(p=>p.href==='/account.html' && hints?.guest?{...p,label:'Sign in'}:p);
-    if(hints?.stats)pages.splice(pages.length-1,0,{label:'My stats',href:'/account/player'});
+    const pages=[...publicPages];
+    if(hints.guest)pages.unshift({label:'Sign in',href:'/account.html'});
+    else pages.push({label:'Account',href:'/account.html'});
     if(hints?.admin)pages.push({label:'Administration',href:'/admin'});
     render(pages);
   }
@@ -84,7 +83,7 @@
       }catch{ /* Storage may be disabled. */ }
     }
     if(recent){checked=recent.at;show(recent);return;}
-    show({admin:!!marker && displayCookie('__Host-GC.FirstMenu')===marker});
+    show({guest:!marker,admin:!!marker && displayCookie('__Host-GC.FirstMenu')===marker});
   }
   async function refresh(force=false){
     if(marker!==scope())restore();
@@ -98,7 +97,7 @@
       if(id!==version || signal.aborted)return;
       if(marker && marker!==scope()){restore();return;}
       checked=Date.now();marker=scope();
-      const hints={at:checked,marker,stats:pages.some(p=>p.href==='/account/player'),admin:pages.some(p=>p.href==='/admin'),
+      const hints={at:checked,marker,admin:pages.some(p=>p.href==='/admin'),
         guest:pages.some(p=>p.href==='/account.html'&&p.label==='Sign in')};
       show(hints);
       for(const key of ['sessionStorage','localStorage']){

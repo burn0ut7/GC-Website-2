@@ -35,13 +35,12 @@ public static class SiteNavigation
             http.Response.Cookies.Delete(InitialAdminHint,options);
         }
     }
-    public sealed record Page(string Label, string Href, string? Policy = null, bool SignedIn = false, string? AnonymousLabel = null);
+    public sealed record Page(string Label, string Href, string? Policy = null, bool SignedIn = false);
     // Add future pages here; protected routes must enforce the same policy.
     public static readonly Page[] Pages = [
-        new("Events", "/events"), new("Missions", "/missions"), new("Mods", "/server-mods"),
+        new("Events", "/events"), new("Mods", "/server-mods"),
         new("After Action Report", "/aar"), new("Media", "/media"), new("Donations", "/donations.html"),
-        new("My stats", "/account/player", SignedIn: true),
-        new("Account", "/account.html", AnonymousLabel: "Sign in"),
+        new("Account", "/account.html", SignedIn: true),
         new("Administration", "/admin", ReportReadRequirement.Policy)
     ];
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
@@ -52,12 +51,12 @@ public static class SiteNavigation
         if (signedIn != context.Request.Cookies.ContainsKey(MenuCookie))
             SetMenuScope(context,signedIn,context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties);
         var visible = new List<object>();
+        if (!signedIn) visible.Add(new { Label = "Sign in", Href = "/account.html" });
         foreach (var page in Pages)
         {
-            if (page.SignedIn && context.User.Identity?.IsAuthenticated != true) continue;
+            if (page.SignedIn && !signedIn) continue;
             if (page.Policy is not null && (!signedIn || !(await authorization.AuthorizeAsync(context.User, context, page.Policy)).Succeeded)) continue;
-            var label = context.User.Identity?.IsAuthenticated == true ? page.Label : page.AnonymousLabel ?? page.Label;
-            visible.Add(new { Label = label, page.Href });
+            visible.Add(new { page.Label, page.Href });
         }
         return Results.Ok(visible);
     });
