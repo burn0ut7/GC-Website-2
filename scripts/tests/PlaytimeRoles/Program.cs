@@ -166,6 +166,10 @@ if((await http.GetAsync("/test-profile/participation")).StatusCode!=HttpStatusCo
     throw new Exception("Invalid profile or dates accepted");
 var profile=await http.GetFromJsonAsync<Participation.Page>("/test-profile/participation?identity=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 if(profile?.Players.Single().Status!="Member")throw new Exception("Profile status failed");
+foreach(var page in new[]{directory,profile})
+    if(page.RoleColors is not {} colors || colors["Member"]!=255 || colors["Voter"]!=0x9B59B6 ||
+        colors["New Guy"]!=0xF1C40F || colors["Arma GM"]!=0x00A7BC)
+        throw new Exception("Missing Discord colors for current or upcoming roles");
 if(fake.MemberReads!=reads+1)throw new Exception("Directory and profile did not share the refresh");
 fake.Assigned.Add("20");
 await Reconcile();

@@ -2,15 +2,28 @@ import {el,link,button,compact,select,actions,surface,stack,num,search,query,pla
 import {duration,distance,metres,mission,date} from './player-stats.mjs';
 import {help,iconLink} from './player-panels.mjs';
 
-export function statusBadge(player){
-  const badge=el('span','tag',player.status);
-  if(player.status==='Arma GM'&&Number.isInteger(player.statusColor)&&player.statusColor>0&&player.statusColor<=0xffffff)
-    badge.style.color='#'+player.statusColor.toString(16).padStart(6,'0');
+const fallbackColors=new Map([['New Guy','#e5c522'],['Member','#78b4f6'],['Voter','#b378df']]);
+export function roleColor(name,color){
+  return Number.isInteger(color)&&color>0&&color<=0xffffff?
+    '#'+color.toString(16).padStart(6,'0'):fallbackColors.get(name);
+}
+function tintRole(node,name,color){
+  const tone=roleColor(name,color);
+  node.classList.toggle('discord-role',!!tone);
+  if(tone)node.style.setProperty('--role-color',tone);
+  else node.style.removeProperty('--role-color');
+  return node;
+}
+export function roleLabel(name,color){
+  return tintRole(el('bdi','',name),name,color);
+}
+export function statusBadge(player,colors){
+  const badge=el('span','tag',roleLabel(player.status,player.statusColor??colors?.[player.status]));
   if(player.status==='New Guy')badge.title=player.linked?'No Member, Voter or Arma GM role':'No verified Discord link';
   return badge;
 }
 
-function remoteGrid({label,url,prefix,columns,extra,filters,signal,initial,scope}){
+function remoteGrid({label,url,prefix,columns,extra,filters,signal,initial,scope,onPage}){
   const params=new URLSearchParams(location.search);
   const {wrap,input}=search(prefix?'Find a mission, map or outcome':'Find a player');
   const param=name=>prefix?prefix+name[0].toUpperCase()+name.slice(1):name;
@@ -74,6 +87,7 @@ function remoteGrid({label,url,prefix,columns,extra,filters,signal,initial,scope
       if(request.signal.aborted)return;
       const rows=page.sessions||page.players;
       if(!rows.length&&start)return load(0);
+      onPage?.(page);
       body.replaceChildren();
       for(const row of rows){
         const tr=el('tr');
@@ -118,9 +132,10 @@ export function directory(scope,signal,refresh){
     field:['name','sessions','leaderMissions','bandagesOthers','walkMetres','driveMetres']
   };
   const mode=select('Player columns',[['overview','Overview'],['combat','Combat'],['field','Fieldwork']],params.get('columns'));
+  let colors;
   const columns=[
     {key:'name',label:'Player',asc:true,cell:p=>link(p.name||p.identity,profileUrl(p),'strong')},
-    {key:'status',label:'Status',asc:true,cell:statusBadge},
+    {key:'status',label:'Status',asc:true,cell:p=>statusBadge(p,colors)},
     {key:'playSeconds',label:'Play time',cell:p=>duration(p.playSeconds)},
     {key:'votingSeconds',label:'Eligible · 30d',cell:p=>duration(p.votingSeconds)},
     {key:'sessions',label:'Missions'},{key:'leaderMissions',label:'Led'},
@@ -138,7 +153,10 @@ export function directory(scope,signal,refresh){
   const panel=remoteGrid({label:'players',url:'/api/admin/game/players',
     initial:mode.value==='combat'?'kills':mode.value==='field'?'sessions':'playSeconds',
     columns:columns.filter(c=>visible.includes(c.key)),extra:[mode,status,info],
-    filters:()=>({status:status.value}),signal,scope});
+    filters:()=>({status:status.value}),signal,scope,onPage:page=>{
+      colors=page.roleColors;
+      for(const node of [status,...status.options])tintRole(node,node.value,colors?.[node.value]);
+    }});
   mode.onchange=()=>{
     const url=new URL(location.href);
     for(const key of ['sort','direction','offset','columns'])url.searchParams.delete(key);

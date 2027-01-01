@@ -38,7 +38,9 @@ internal sealed class PlayerService
          "damageDealt","damageReceived","friendlyDamageDealt","friendlyDamageReceived","sprintMetres","adsSeconds"]
     ];
     private static readonly Dictionary<string,int> Introduced=Counters
-        .SelectMany((group,i)=>group.Select(key=>(key,version:i+1))).ToDictionary(item=>item.key,item=>item.version);
+        .SelectMany((group,i)=>group.Select(key=>(key,version:i+1)))
+        // Optional on v3. Only an explicit count, including zero, is a measurement.
+        .Append((key:"confirmedRevives",version:3)).ToDictionary(item=>item.key,item=>item.version);
     private readonly Dictionary<string,double> totals=[], service=[];
     private readonly Dictionary<string,Best> bests=[];
     private readonly Dictionary<string,Weapon> weapons=new(StringComparer.OrdinalIgnoreCase);
@@ -173,6 +175,7 @@ internal sealed class PlayerService
         bool first=false,firstPlayer=false;
         string? state=null;
         double last=-1,playerKills=0,aiKills=0,deaths=0,assists=0,treatments=0,longest=0;
+        double? confirmedRevives=null;
         foreach (var a in Items(details,"assignments"))
         {
             var s=Field(a,"service");
@@ -205,6 +208,7 @@ internal sealed class PlayerService
                     case "enemyPlayerKills": playerKills+=n; break;
                     case "enemyAIKills": aiKills+=n; break;
                     case "matchDeaths": deaths+=n; break;
+                    case "confirmedRevives": confirmedRevives=(confirmedRevives??0)+n; break;
                     case "killAssists" or "aiKillAssists": assists+=n; break;
                     case "friendlyBandages" or "friendlyTourniquets" or "friendlySaline" or "friendlyMorphine":
                         treatments+=n;
@@ -278,7 +282,7 @@ internal sealed class PlayerService
                 ai=highest>0||fullLog||aiKills>0?(double?)aiKills:null,
                 assists=highest>=3||fullLog||assists>0?(double?)assists:null,treatments=highest>0?(double?)treatments:null,
                 longest=longest>0?(double?)longest:null,deaths=highest>=2||fullLog||deaths>0?(double?)deaths:null,kills=Count(counters,"kills"),aiKills=Count(counters,"aiKills"),
-                sessionDeaths=Count(counters,"deaths")});
+                confirmedRevives,sessionDeaths=Count(counters,"deaths")});
     }
 
     internal object Result(string identity,string? name,string? accountName,object? log)

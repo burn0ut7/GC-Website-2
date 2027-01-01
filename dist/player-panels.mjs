@@ -77,8 +77,8 @@ function trend(p,open){
   const options=[
     ['seconds','Play time',duration],['players','Player kills'],['ai','AI kills'],['assists','Assists'],
     ['longest','Longest kill',metres],['deaths','Deaths'],['treatments','Friendly aid'],
-    ['kills','Session kills'],['sessionDeaths','Session deaths']
-  ].filter(([key])=>key==='seconds'||matches.some(r=>r[key]!=null||key==='kills'&&r.aiKills!=null));
+    ['confirmedRevives','Confirmed revives'],['kills','Session kills'],['sessionDeaths','Session deaths']
+  ];
   const mode=select('Chart statistic',options.map(([key,label])=>[key,label]),'seconds');
   const box=el('div','trend'),caption=el('div','trend-caption');
   const part=surface(title('Recent missions',mode),box,caption);
@@ -95,7 +95,7 @@ function trend(p,open){
       item.className='sample';item.dataset.index=index;
       bar.style.height=Math.max(1,100*(value??0)/max)+'%';
       if(value==null)bar.classList.add('unknown');
-      if(!value)bar.classList.add('zero');
+      if(value===0)bar.classList.add('zero');
       const label=mission(match.name)+' · '+date(match.startedAt)+' · '+fmt(value);
       item.title=label;item.setAttribute('aria-label',label);
       const tick=el('span','tick',new Date(match.startedAt*1000).toLocaleDateString(undefined,{month:'numeric',day:'numeric'}));
@@ -198,10 +198,10 @@ function weapons(p){
   const marks=[];
   for(const [label,key] of [['Player','longestPlayerShotMetres'],['AI','longestAIShotMetres']]){
     const best=p.bests[key];
-    if(best)marks.push([label+' · '+resource(best.weapon),metres(best.value)]);
+    marks.push([best?.weapon?label+' · '+resource(best.weapon):label,metres(best?.value)]);
   }
   return [p.coverage.weaponKillsIncomplete?note('Partial weapon records','bad'):null,
-    marks.length?surface(title('Longest shots'),factList(marks)):null,panel];
+    surface(title('Longest shots'),factList(marks)),panel];
 }
 function roles(p){
   const panels=[];
@@ -225,7 +225,9 @@ function roles(p){
   return panels;
 }
 
-function hitRegions(regions){
+function hitRegions(log){
+  const regions=log?.regions??{};
+  const recorded=Object.keys(regions).length>0;
   const parts=[
     ['head','Head','M43 4 Q50 -1 57 4 L60 11 59 21 54 28 46 28 41 21 40 11Z'],
     ['upperTorso','Upper torso','M44 30 H56 L69 36 65 65 35 65 31 36Z'],
@@ -242,7 +244,7 @@ function hitRegions(regions){
   const panel=surface(title('Hit locations',actions(mode,help('Hit locations',
     'Recorded kinetic damage events, including friendly hits. One round can register in multiple regions. These counts do not measure accuracy or kills.'))),chart);
   function draw(){
-    const value=key=>regions[key]?.[mode.value]??0;
+    const value=key=>recorded?(regions[key]?.[mode.value]??0):null;
     const max=Math.max(1,...parts.map(([key])=>value(key)));
     figure.replaceChildren();
     for(const [key,,d] of parts)figure.append(svg('path',{d,fill:value(key)?'var(--accent)':'#3b4636',
@@ -254,14 +256,14 @@ function hitRegions(regions){
 }
 
 export function statsView(p,section,open,single){
-  if(!p.sessions)return [surface(empty('No missions in this period.'))];
-  if(section==='overview')return overview(p,open,single);
+  if(section==='overview')return p.sessions?overview(p,open,single):
+    [surface(empty('No missions in this period.')),personalBests(p,open)];
   if(section==='weapons')return weapons(p);
   const items=statGroups(p).filter(g=>g.section===section);
   const panels=items.length?[groups(items,open)]:[];
   if(section==='roles')panels.push(...roles(p));
   if(section==='combat'){
-    if(p.log?.regions&&Object.keys(p.log.regions).length)panels.unshift(hitRegions(p.log.regions));
+    if(single)panels.unshift(hitRegions(p.log));
     const s=p.service;
     const range=Math.max(p.bests.longestPlayerKillMetres?.value||0,p.bests.longestAIKillMetres?.value||0);
     panels.unshift(metrics([
@@ -269,7 +271,7 @@ export function statsView(p,section,open,single){
       ['Headshot kills',num(s.headshotKills)],['Longest kill',metres(range||null)]
     ]));
   }
-  if(section==='medical'&&p.service.aliveSeconds!=null){
+  if(section==='medical'){
     panels.unshift(metrics([['Friendly treatments',num(aid(p.service))],['Self treatments',num(aid(p.service,'self'))],
       ['Recoveries',num(p.service.recoveries)],['Alive',duration(p.service.aliveSeconds)]]));
   }
@@ -284,7 +286,7 @@ export function findStat(p,open){
     const q=input.value.trim().toLowerCase();
     const words=q.replace(/damage dealt and received/g,'damage').split(/\s+/);
     const aliases={'Aiming down sights':'ADS time spent','Longest kill':'distance range','Longest shot':'distance range',
-      'Casualties loaded':'rescues','Longest kill streak':'killstreak best streak','Sprint distance':'sprinting traveled while',
+      'Confirmed revives':'revival revived reviving','Casualties loaded':'rescues','Longest kill streak':'killstreak best streak','Sprint distance':'sprinting traveled while',
       'Friendly fire':'teamkill','Headshot kills':'confirmed headshots','Frag grenades thrown':'explosive',
       'Explosive kills':'kills with explosives','Damage & losses':'total','Vehicle destruction assists':'vehicle assists',
       'First kill of the mission':'first kills opening','Vehicles destroyed':'vehicle kills'};

@@ -87,7 +87,9 @@ test('formatted units, prefab names and missing measurements',()=>{
   const groups=statGroups({...data,service:{smokeThrows:0},bests:{}});
   const rows=groups.find(g=>g.title==='Explosives').rows;
   assert.equal(rows[0].value,'—');assert.equal(rows[1].value,'0');
-  assert.ok(!JSON.stringify(groups).toLowerCase().includes('revive'));
+  const revives=service=>statGroups({...data,service}).find(g=>g.title==='Teammates').rows.find(r=>r.label==='Confirmed revives').value;
+  assert.equal(revives({recoveries:5,unconsciousTreatments:3}),'—');
+  assert.equal(revives({confirmedRevives:0}),'0');assert.equal(revives({confirmedRevives:7}),'7');
 });
 test('overview carries the mission and weapon, charts and stat finder work',async t=>{
   const {$,all,calls,go}=await boot(t);
@@ -140,12 +142,57 @@ test('safe weapon names, search and ammunition',async t=>{
   const find=$('#inspector input');find.value='M855';find.oninput();
   $('.stat-weapon').click();assert.match($('#inspector h2').textContent,/M16A2/);
 });
+const roleColors={'New Guy':0xf1c40f,Member:0x3498db,Voter:0x9b59b6,'Arma GM':0x00a7bc};
+const tone=node=>node.style.getPropertyValue('--role-color');
+
+test('voter time, role and Community help have separate aligned controls',async t=>{
+  const row={...person,status:'Voter',votingSeconds:17*3600+180,lifetimeEligible:15*3600+17*60};
+  const {$,all,calls}=await boot(t,path+'#participation',u=>u.pathname.endsWith('/participation')?
+    Response.json({players:[row],roleColors}):null);
+  assert.equal(all('.progress-track').length,1);
+  const label=$('.progress-track .spread'),meter=$('progress');
+  assert.equal(label.children.length,2);assert.equal(label.firstChild.textContent,'Voter');
+  assert.equal(label.lastChild.textContent,'17h 3m / 3h');
+  assert.equal(meter.value,10800);assert.equal(meter.max,10800);
+  assert.equal(meter.getAttribute('aria-valuetext'),'17h 3m of 3h');
+  for(const e of [meter,label.firstChild,$('#byline .tag bdi'),$('.community-title .tag bdi')])assert.equal(tone(e),'#9b59b6');
+  assert.equal(tone($('.metrics .discord-role')),'#3498db');
+  $('.community-title h2+button[aria-label="About Participation"]').click();
+  assert.match($('#inspector').textContent,/20 lifetime hours.*3 eligible hours/);
+  assert.equal(calls.some(c=>c.u.pathname.endsWith('/roles')),false);
+});
+test('New Guy progress uses lifetime Member time even in a short period',async t=>{
+  const row={...person,status:'New Guy',eligibleSeconds:60,lifetimeEligible:15*3600+17*60};
+  const {$,calls,go}=await boot(t,path+'&period=7#participation',u=>u.pathname.endsWith('/participation')?
+    Response.json({players:[row],roleColors}):null);
+  const meter=$('progress[aria-label="Member"]');
+  assert.equal(meter.max,72000);assert.equal(meter.value,row.lifetimeEligible);
+  assert.equal(tone(meter),'#3498db');
+  assert.equal(tone($('#byline .tag bdi')),'#f1c40f');
+  assert.match($('.progress-track').textContent,/15h 17m \/ 20h.*4h 43m left/);
+  assert.match($('.metrics').textContent,/Member time1m/);
+  assert.equal(tone($('progress[aria-label="Voter"]')),'#9b59b6');
+  assert.ok(calls.find(c=>c.u.pathname.endsWith('/participation')).u.searchParams.has('since'));
+  await go('medical');assert.equal($('#byline .tag').textContent,'New Guy');
+});
+test('Discord labels use validated colors and treat role names as text',async t=>{
+  const roles=[{name:'Arma GM',color:0x00a7bc},{name:'<img src=x>',color:'red'},{name:'No color',color:0}];
+  const {$,all}=await boot(t,path+'#discord',u=>u.pathname.endsWith('/roles')?Response.json({roles}):null);
+  assert.equal(tone($('tbody .discord-role')),'#00a7bc');
+  assert.equal(all('tbody .discord-role').length,1);
+  assert.equal($('tbody img'),null);assert.match($('tbody').textContent,/<img src=x>/);
+});
 test('directory filters, profile access and staff record posting',async t=>{
-  const {$,calls}=await boot(t,'/players?period=7');
+  const {$,calls}=await boot(t,'/players?period=7',u=>u.pathname.endsWith('/players')?
+    Response.json({players:[person],total:1,nextOffset:null,roleColors}):null);
+  assert.equal(tone($('td .tag bdi')),'#3498db');
   assert.equal($('h1').textContent,'Player directory');
   assert.equal($('#context a').search,'?view=players');
-  const status=$('[aria-label="Community status"]');status.value='Member';status.onchange();
-  await until(()=>calls.some(c=>c.u.searchParams.get('status')==='Member'));
+  const status=$('[aria-label="Community status"]');
+  assert.equal(tone(status.querySelector('option[value="Voter"]')),'#9b59b6');
+  status.value='Member';status.onchange();
+  await until(()=>calls.some(c=>c.u.searchParams.get('status')==='Member')&&!$('.surface[aria-busy=true]'));
+  assert.equal(tone(status),'#3498db');
   assert.ok(calls.at(-1).u.searchParams.has('since'));
   assert.match($('td a').href,/players\?identity=/);
   const mode=$('[aria-label="Player columns"]');mode.value='combat';mode.onchange();
@@ -164,11 +211,21 @@ test('write permissions and CSRF for staff records',async t=>{
   assert.equal(post.opts.headers['X-CSRF-TOKEN'],'test-token');assert.equal(JSON.parse(post.opts.body).adminOnly,true);
 });
 test('legacy and empty dates never imply zero enemy kills',async t=>{
-  const {$,calls}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
-    service:{},bests:{},coverage:{observed:[0,0,0]},sessions:u.searchParams.has('since')?0:4}):null);
+  const {$,calls,go}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
+    service:{},bests:{},coverage:{observed:[0,0,0]},sessions:u.searchParams.has('since')?0:4,
+    recent:recent.map(({match,seconds})=>({match,seconds}))}):null);
   assert.match($('.metrics').textContent,/Player kills · session/);
+  const chart=$('[aria-label="Chart statistic"]');
+  for(const key of ['longest','assists','confirmedRevives']){
+    chart.value=key;chart.onchange();
+    assert.equal(chart.value,key);assert.equal($('.trend-caption strong').textContent,'—');
+    assert.equal($('.sample .column').classList.contains('unknown'),true);
+  }
   const period=$('[aria-label=Period]');period.value='7';period.onchange();
   await until(()=>$('.empty'));assert.match($('.empty').textContent,/No missions/);
+  assert.equal($('.best-row strong').textContent,'—');
+  await go('medical');assert.equal($('#stat-teammates-confirmed-revives dd').textContent,'—');
+  await go('combat');assert.equal($('#stat-kill-details-headshot-kills dd').textContent,'—');
   assert.equal(calls.filter(c=>c.u.pathname.endsWith('/player')).length,2);
 });
 test('aborted request cannot replace a newer period or error state',async t=>{
@@ -193,10 +250,21 @@ test('mission impacts stay separate from headshot kills and show gaps',async t=>
   assert.equal($('.hit-map dd').textContent,'1');
   $('button.coverage').click();assert.match($('#inspector').textContent,/Events dropped2/);
 });
+test('an unrecorded hit map shows both directions without zeroing unobserved hits',async t=>{
+  const {$,all}=await boot(t,path+'&server='+server+'&session='+match.session+'#combat',u=>u.pathname.endsWith('/player')?
+    Response.json({...data,sessions:1,log:{regions:{}}}):null);
+  const select=$('[aria-label="Hit direction"]');
+  for(const direction of ['dealt','received']){
+    select.value=direction;select.onchange();
+    assert.equal(all('.hit-map dd.unmeasured').length,7);
+    assert.ok(all('.hit-map dd').every(x=>x.textContent==='—'));
+  }
+});
 test('legacy weapon counts stay visible without inventing kill totals',async t=>{
   const {$}=await boot(t,path+'#weapons',u=>u.pathname.endsWith('/player')?
     Response.json({...data,coverage:{observed:[0,0,0]},service:{},bests:{},
       weapons:[{weapon:'M16.et',rounds:42,ammo:[],players:null,ai:null}]}):null);
+  assert.match($('#workspace .stat-list').textContent,/Player—AI—/);
   assert.match($('.armory').textContent,/Player killsAI killsEnemy kills/);
   assert.match($('.armory tbody').textContent,/———42/);
   assert.match($('.armory').textContent,/Rounds/);
@@ -222,7 +290,12 @@ test('unmeasured combat records stay visible and searchable across sections',asy
     assert.match($('.stat-results a').hash,/^#(combat|mobility)\/stat-/,query);
   }
   input.value='kills by individual weapon';input.oninput();assert.equal($('.stat-results a').hash,'#weapons');
-  input.value='revives';input.oninput();assert.equal($('.stat-results a'),null);
+  input.value='confirmed revives';input.oninput();
+  assert.equal($('.stat-results a').hash,'#medical/stat-teammates-confirmed-revives');
+  assert.equal($('.stat-results strong').textContent,'—');$('.stat-results a').click();
+  await until(()=>document.activeElement?.id==='stat-teammates-confirmed-revives');
+  assert.equal($('#stat-teammates-confirmed-revives dd').title,'Not recorded');
+  assert.match($('.metrics').textContent,/Friendly treatments—Self treatments—Recoveries—Alive—/);
 });
 test('event log records link to their mission and explain partial coverage',async t=>{
   const {$,go}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,

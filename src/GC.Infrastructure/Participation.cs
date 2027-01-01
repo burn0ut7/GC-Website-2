@@ -10,7 +10,8 @@ public static class Participation
         double? CurrentSeconds, bool Linked, long? LastSeen, decimal? Kills, decimal? Deaths,
         decimal? Shots, decimal? Grenades, decimal? BandagesOthers, decimal? WalkMetres,
         decimal? DriveMetres, decimal? LeaderMissions, int? StatusColor = null, double? LongestKillMetres = null);
-    public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount, bool RefreshPending = false);
+    public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount, bool RefreshPending = false,
+        IReadOnlyDictionary<string,int?>? RoleColors = null);
 
     // Scope display refreshes to the visible page. A status filter also needs stale
     // matches that would otherwise be hidden by their previous classification.

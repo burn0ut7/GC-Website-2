@@ -30,6 +30,10 @@ test('only this login can restore a recent label while the database recovers',as
   for(const [scope,age,show] of [[marker,0,true],['b'.repeat(32),0,false],['',0,false],[marker,86400001,false]]){
     const {get}=boot(t,{scope,age});
     assert.equal(get('savedRoles').hidden,!show);
+    if(show){
+      for(const id of ['savedRoles','accountRole','roleList'])
+        assert.equal(get(id).querySelector('.discord-role').style.getPropertyValue('--role-color'),'#00007b');
+    }
     assert.equal(get('profile').hidden,true);
     await tick();
     assert.equal(get('savedRoles').hidden,!show);

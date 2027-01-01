@@ -1,7 +1,7 @@
 import {$,el,link,button,compact,select,actions,field,metrics,title,surface,empty,muted,num,query,get,write,table} from './admin-ui.mjs';
 import {date,duration,headings,mission,symbols} from './player-stats.mjs';
 import {coverage,factList,findStat,focusStat,help,statsView} from './player-panels.mjs';
-import {directory,historyGrid,statusBadge} from './player-tables.mjs';
+import {directory,historyGrid,roleColor,roleLabel,statusBadge} from './player-tables.mjs';
 
 const params=new URLSearchParams(location.search),identity=params.get('identity');
 const own=location.pathname==='/account/player',api=own?'/api/account/game':'/api/admin/game';
@@ -26,7 +26,7 @@ from.value=params.get('from')||localDate(new Date(Date.now()-29*86400000));
 to.value=params.get('through')||localDate(new Date());
 const dates=actions(field('From',from),field('Through',to));
 dates.classList.add('dates');
-let range={},data,active,profile,profileRequest,community,communityAt=0,communityRequest;
+let range={},data,active,profile,profileRequest,community,communityBadge,communityAt=0,communityRequest;
 const setTitle=name=>{$('title').textContent=name;document.title=name+' · Global Conflicts';};
 function setRange(){
   dates.hidden=period.value!=='custom';
@@ -87,7 +87,7 @@ async function discordRoles(signal){
   const labels={unlinked:data.detail||'No linked Discord account.',not_member:'Not on the community server.',
     unavailable:data.detail||'Discord roles unavailable.'};
   return surface(title('Discord roles',data.changedAt?muted('Updated '+new Date(data.changedAt).toLocaleString()):null),
-    data.roles?.length?table('Discord roles',[{key:'name',label:'Role',asc:true}],data.roles):
+    data.roles?.length?table('Discord roles',[{key:'name',label:'Role',asc:true,cell:r=>roleLabel(r.name,r.color)}],data.roles):
       empty(labels[data.status]||'No assigned roles.'));
 }
 async function records(signal){
@@ -140,21 +140,37 @@ async function records(signal){
   panel.append(feedback,list,more);await load();
   return panel;
 }
-function participation(p){
+function participation(p,colors){
   if(!p)return surface(empty('No recorded playtime.'));
-  const progress=(label,amount,goal,description)=>{
-    const meter=el('progress');meter.max=goal;meter.value=Math.min(amount,goal);meter.setAttribute('aria-label',label);
-    return el('div','progress-track',el('div','spread',label,duration(amount)+' / '+duration(goal)),meter,muted(description));
-  };
-  const membership=p.status==='New Guy';
+  const role=name=>roleLabel(name,colors?.[name]);
+  function progress(name,amount,goal,description){
+    const value=duration(amount),target=duration(goal);
+    const meter=el('progress');
+    meter.max=goal;meter.value=Math.min(amount,goal);
+    meter.style.setProperty('--role-color',roleColor(name,colors?.[name]));
+    meter.setAttribute('aria-label',name);
+    meter.setAttribute('aria-valuetext',value+' of '+target);
+    return el('div','progress-track',
+      el('div','spread',role(name),el('strong','',value,muted(' / '+target))),meter,muted(description));
+  }
+  const membership=p.status==='New Guy',memberGoal=20*3600,voterGoal=3*3600;
+  const heading=title('Community',help('Participation',[
+    role('Member'),' requires 20 lifetime hours of eligible gameplay. ',role('Voter'),' requires ',
+    role('Member'),' and 3 eligible hours in the last 30 days, including briefing and post-game. ',
+    'Both require an assignment on a dedicated server with at least three connected players.'
+  ]),statusBadge(p,colors));
+  heading.classList.add('community-title');
+  const facts=[['Last played',date(p.lastSeen)]];
+  if(!membership)facts.unshift(['Lifetime eligible',duration(p.lifetimeEligible)]);
   return el('div','participation',metrics([
-    ['Play time',duration(p.playSeconds)],['Missions',num(p.sessions)],['Member time',duration(p.eligibleSeconds)],['Current mission',duration(p.currentSeconds)]
-  ]),surface(title('Community',statusBadge(p)),
-    help('Participation','Member time covers gameplay. Voting also includes briefing and post-game. Both require an assignment on a dedicated server with three or more connected players.'),
-    membership?progress('Member',p.lifetimeEligible,72000,'Lifetime eligible time'):null,
+    ['Play time',duration(p.playSeconds)],['Missions',num(p.sessions)],[[role('Member'),' time'],duration(p.eligibleSeconds)],
+    ['Current mission',duration(p.currentSeconds)]
+  ]),surface(heading,
+    membership?progress('Member',p.lifetimeEligible,memberGoal,p.lifetimeEligible<memberGoal?
+      'Lifetime eligible · '+duration(memberGoal-p.lifetimeEligible)+' left':'Lifetime eligible'):null,
     membership&&!p.linked?(own?link('Link Steam and Discord','/account.html#connections','text-link','external'):muted('Unlinked account')):null,
-    progress('Voter',p.votingSeconds,10800,'Last 30 days · requires Member'),
-    factList([['Lifetime eligible',duration(p.lifetimeEligible)],['Last played',date(p.lastSeen)]])));
+    progress('Voter',p.votingSeconds,voterGoal,['Last 30 days · requires ',role('Member')]),
+    factList(facts)));
 }
 async function media(signal){
   const {creatorId}=await get(api+'/player/media?'+query({identity}),signal);
@@ -174,12 +190,12 @@ async function recent(force=false){
     const response=await get(api+'/participation?'+query({identity,since}),signal);
     if(signal.aborted)return;
     community=response.players[0];
-    if(community)byline();
+    if(community){communityBadge=statusBadge(community,response.roleColors);byline();}
   }catch{if(!signal.aborted)communityAt=0;}
 }
 function byline(){
   const nodes=[];
-  if(community)nodes.push(statusBadge(community));
+  if(communityBadge)nodes.push(communityBadge);
   if(data?.accountName&&data.accountName!==data.name)nodes.push(muted(data.accountName));
   if(data?.sessions)nodes.push(coverage(data));
   if(single&&data?.recent.length)nodes.push(muted(mission(data.recent[0].match.name)));
@@ -233,9 +249,9 @@ async function render(force=false,refreshRecent=force){
       const row=response.players[0];
       if(row){
         if(period.value==='30'){community=row;communityAt=Date.now();}
-        if(!community)$('byline').prepend(statusBadge(row));
+        communityBadge=statusBadge(row,response.roleColors);byline();
       }
-      view.push(participation(row));
+      view.push(participation(row,response.roleColors));
     }else{
       view.push(...statsView(player,section,openMatch,single));
       if(section==='overview'&&!single){

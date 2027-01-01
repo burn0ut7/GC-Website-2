@@ -23,6 +23,12 @@
   padding: 0 0 64px;
   min-width: 0;
 }
+/* Keep Discord hues legible on the dark account and player surfaces. */
+.discord-role, .player select.discord-role {
+  color: color-mix(in srgb, var(--role-color) 45%, white);
+  color: oklch(from var(--role-color) max(l, .8) min(c, .14) h);
+  font-weight: 550;
+}
 .site-page h1, .field .opening-copy h1 {
   font-size: clamp(32px, 4.2vw, 52px);
   font-weight: 550;

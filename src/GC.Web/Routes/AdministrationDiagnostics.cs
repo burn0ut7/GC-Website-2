@@ -81,7 +81,14 @@ internal static class AdministrationDiagnostics
                 }
             }
         }
-        var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown};
+        var guild=config["Discord:GuildId"]??"";
+        // Verify the same scoped read as Participation without returning a player's time or roles.
+        var participation=subject!=null && roles!=null ?
+            await PlayerProfileRoutes.ParticipationPage(db,roles,guild,subject,ct) : null;
+        var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown,
+            eligibleTime=participation?.Players is [{LifetimeEligible:>=0,VotingSeconds:>=0}],
+            memberColor=participation?.RoleColors?.GetValueOrDefault("Member") is >0 and <=0xffffff,
+            voterColor=participation?.RoleColors?.GetValueOrDefault("Voter") is >0 and <=0xffffff};
         await using var projection=db.CreateCommand("""
             SELECT (SELECT count(started_at) FROM gc.combat_backfill),
                 count(*) FILTER (WHERE recorded_combat IS NOT NULL),
@@ -94,7 +101,6 @@ internal static class AdministrationDiagnostics
             recoveredRows=progress.GetInt64(1),rowsWithRange=progress.GetInt64(2)};
         await progress.CloseAsync();
         Mark("playerStats");
-        var guild=config["Discord:GuildId"]??"";
         var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
             .ToDictionary(group=>group.Key,group=>group.Count());
         // Exercise one real day and the calendar roster through the same queries as

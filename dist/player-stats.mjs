@@ -69,10 +69,10 @@ export function statGroups(p){
     ['Deaths to players',t.deathsByPlayers],['Deaths to AI',t.deathsByAI],['Shots fired',t.shots],['Grenades thrown',t.grenades]
   ],'Original counters across recorded phases. Kills include friendly targets. These overlap the match breakdowns.');
   group('medical','Teammates',[
-    ['Distinct patients',s.patients,n=>flag(n,c.patientsIncomplete)],['Bandages',s.friendlyBandages],
+    ['Confirmed revives',s.confirmedRevives],['Distinct patients',s.patients,n=>flag(n,c.patientsIncomplete)],['Bandages',s.friendlyBandages],
     ['Tourniquets',s.friendlyTourniquets],['Saline',s.friendlySaline],['Morphine',s.friendlyMorphine],
     ['Treatments while unconscious',s.unconsciousTreatments],['Casualties loaded',s.casualtiesLoaded,n=>flag(n,c.supportIncomplete)]
-  ],'Completed treatments. Repeat treatments on one player count as one distinct patient across the selected missions.');
+  ],'Revives require explicit game credit. Repeat treatments on one player count as one distinct patient across the selected missions.');
   group('medical','Self-care',[
     ['Bandages',s.selfBandages],['Tourniquets',s.selfTourniquets],['Saline',s.selfSaline],['Morphine',s.selfMorphine]
   ]);

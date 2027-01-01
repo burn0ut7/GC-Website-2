@@ -412,7 +412,8 @@ Console.WriteLine("PASS GM editing, game-profile permissions, preserved Discord 
 // neither the new socket nor Discord's membership REST endpoint is available.
 await Accounts.SignInDiscord(db,"88","Test88",default);
 var at=DateTime.UtcNow;
-await RoleReconciliation.StoreCatalog(db,"1",[new("93","Admin",0xabcdef,[]),new("22","Media",0,[])],at,default);
+await RoleReconciliation.StoreCatalog(db,"1",[new("93","Admin",0xabcdef,[]),new("22","Media",0,[]),
+    new("81","Member",0x3498db,[]),new("82","Voter",0x9b59b6,[])],at,default);
 await DiscordMemberRoles.SaveMany(db,"1",[new("88",true,["93"],"Leader","Test88"),
     new("12",true,["22"],null,"Test12"),new("500",true,["93"],null,"Unlinked")],at,default);
 await DiscordMemberRoles.Save(db,"1","88",false,[],at.AddMinutes(-1),default,null,null);
@@ -475,7 +476,7 @@ await Expect(other.GetAsync(notePath),HttpStatusCode.Forbidden);
 var smoke=await AdministrationDiagnostics.Check(db,config,default,roles:app.Services.GetRequiredService<AccountRoles>());
 Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
     smoke.GetProperty("playerStats").EnumerateObject().All(x=>x.Value.GetBoolean()) &&
-    !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic");
+    !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic "+smoke.GetProperty("playerStats"));
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");
 settings.Username="gc_worker";
 await using(var worker=Database.Open(settings.ConnectionString))await PlatformChecks.Run(db,worker);

@@ -226,6 +226,15 @@ function clearRoleCache(){
  $('#savedRoles').hidden=true;$('#savedRoles').replaceChildren();
  rolesAt=0;renderedRoles='';$('#accountRole').textContent='';$('#roleChange').textContent='';$('#roleList').replaceChildren();
 }
+function roleName(role){
+ const label=document.createElement('bdi');
+ label.textContent=role.name;
+ if(Number.isInteger(role.color)&&role.color>0&&role.color<=0xffffff){
+  label.className='discord-role';
+  label.style.setProperty('--role-color','#'+role.color.toString(16).padStart(6,'0'));
+ }
+ return label;
+}
 function restoreRoles(){
  const marker=scope();
  if(!marker)return;
@@ -236,7 +245,7 @@ function restoreRoles(){
   renderRoles(snapshot);
   if(snapshot.roles.length){
    const saved=$('#savedRoles');
-   saved.textContent=snapshot.roles.map(r=>r.name).join(' · ');
+   saved.replaceChildren(...snapshot.roles.flatMap((role,i)=>i?[' · ',roleName(role)]:[roleName(role)]));
    saved.hidden=false;
   }
  }catch{clearRoleCache();}
@@ -255,15 +264,16 @@ function renderRoles(data){
   const signature=JSON.stringify([data.status,data.roles,data.changedAt]);
   if(signature===renderedRoles)return;
   renderedRoles=signature;
-  $('#accountRole').textContent=data.roles[0]?.name||'';
+  $('#accountRole').replaceChildren(data.roles.length?roleName(data.roles[0]):'');
   $('#roleChange').textContent=data.changedAt?'Last observed change: '+new Date(data.changedAt).toLocaleString():'';
   list.replaceChildren();
   if(data.status==='not_member'||!data.roles.length){list.textContent=data.status==='not_member'?'You are not a member of our Discord server.':'No assigned roles.';return;}
   for(const role of data.roles){
    const row=document.createElement('article');row.className='account-role';
    const title=document.createElement('h3');const dot=document.createElement('span');dot.className='role-dot';dot.setAttribute('aria-hidden','true');
-   if(Number.isInteger(role.color)&&role.color>0&&role.color<=0xffffff)dot.style.backgroundColor='#'+role.color.toString(16).padStart(6,'0');
-   title.append(dot,document.createTextNode(role.name));
+   const name=roleName(role);
+   dot.style.backgroundColor=name.style.getPropertyValue('--role-color');
+   title.append(dot,name);
    row.append(title);
    if(role.access.length){
     const access=document.createElement('p');access.textContent=role.access.join(' · ');row.append(access);

@@ -27,12 +27,12 @@ internal static class PlayerStatisticsChecks
                 '{"roles":[{"prefab":"rifle.et","name":"Rifleman","selections":2,"seconds":690}],
                   "assignments":[{"faction":"US","fromSeconds":0,"untilSeconds":300,"playSeconds":300,
                     "ammo":[{"weapon":"a.et","magazine":"m","projectile":"p","rounds":45}],
-                    "service":{"version":3,"firstKill":true,"enemyPlayerKills":3,"longestKillStreak":3,"killAssists":1,"friendlyBandages":2,
+                    "service":{"version":3,"firstKill":true,"confirmedRevives":2,"enemyPlayerKills":3,"longestKillStreak":3,"killAssists":1,"friendlyBandages":2,
                     "longestPlayerShotMetres":755.7,"longestPlayerShotWeapon":"a.et","longestPlayerKillMetres":756,
                     "weaponKills":[{"weapon":"a.et","players":2,"ai":1}],"patients":[{"identity":"private-patient","treatments":3}]}},
                     {"faction":"US","fromSeconds":300,"untilSeconds":700,"playSeconds":400,
                     "ammo":[{"weapon":"a.et","magazine":"m","projectile":"p","rounds":44}],
-                    "service":{"version":3,"firstKill":true,"enemyPlayerKills":1,"longestKillStreak":2,"aiKillAssists":2,"friendlySaline":1,
+                    "service":{"version":3,"firstKill":true,"confirmedRevives":1,"enemyPlayerKills":1,"longestKillStreak":2,"aiKillAssists":2,"friendlySaline":1,
                     "longestPlayerShotMetres":40,"longestPlayerShotWeapon":"b.et","endState":"conscious",
                     "weaponKills":[{"weapon":"a.et","players":1,"ai":0}],"patientsIncomplete":true,
                     "patients":[{"identity":"private-patient","treatments":1}]}}]}');
@@ -51,6 +51,8 @@ internal static class PlayerStatisticsChecks
             SELECT server_id,mission_id,0,'{{{id}}}','Eagle','{"kills":1}',CASE started_at
                 WHEN 1 THEN '{"assignments":[{"service":{"version":1,"enemyAIKills":3,"headshotKills":100}}]}'::jsonb
                 WHEN 2 THEN '{"assignments":[{"service":{"version":2,"endState":"dead","patients":[{"identity":"private-patient"}]}}]}'::jsonb
+                WHEN 3 THEN '{"assignments":[{"service":{"version":3,"recoveries":2,"unconsciousTreatments":1}}]}'::jsonb
+                WHEN 4 THEN '{"assignments":[{"service":{"version":3,"confirmedRevives":0}}]}'::jsonb
                 ELSE NULL END FROM earlier;
             """);
         async Task<JsonElement> Get(HttpClient client,string path)
@@ -81,6 +83,11 @@ internal static class PlayerStatisticsChecks
         var chart=p.GetProperty("recent")[0];
         Check(chart.GetProperty("longest").GetInt32()==756 && chart.GetProperty("treatments").GetInt32()==3 &&
             chart.GetProperty("assists").GetInt32()==3 && chart.GetProperty("players").GetInt32()==4,"recent mission breakdown");
+        Check(s.GetProperty("confirmedRevives").GetInt32()==3 && chart.GetProperty("confirmedRevives").GetInt32()==3,"revive credit across assignments");
+        var missing=await Get(owner,profile+"&since=3&before=4");
+        var zero=await Get(owner,profile+"&since=4&before=5");
+        Check(!missing.GetProperty("service").TryGetProperty("confirmedRevives",out _) &&
+            zero.GetProperty("service").GetProperty("confirmedRevives").GetInt32()==0,"missing or measured revives");
         var weapon=p.GetProperty("weapons")[0];
         Check(weapon.GetProperty("players").GetInt32()==3 && weapon.GetProperty("ammo")[0].GetProperty("rounds").GetInt32()==89,"weapon merge");
         var old=await Get(owner,profile+"&before=2");

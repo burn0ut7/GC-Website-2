@@ -61,6 +61,21 @@ public static class PlayerProfileRoutes
         reports.MapPost("/player/records", Add).RequireAuthorization(ReportWriteRequirement.Policy);
     }
 
+    internal static async Task<Participation.Page> ParticipationPage(NpgsqlDataSource db, AccountRoles roles, string guild,
+        string? identity, CancellationToken ct, long? since=null, long? before=null, string search="", string? status=null,
+        string? sort=null, bool ascending=false, int offset=0, int limit=50)
+    {
+        // Gateway events and bulk reconciliation maintain badges. Never read Discord per player.
+        var lobby=await roles.Lobby(ct,db);
+        var page=await Participation.Read(db,guild,lobby.Member,identity,since,before,search,status,sort,ascending,
+            offset,limit,ct,roles.FreshSince,lobby.ArmaGm?.Id,lobby.ArmaGm?.Color);
+        // A single palette also covers goals the player has not earned yet.
+        return page with { RoleColors = new Dictionary<string,int?> {
+            ["Member"]=lobby.MemberColor, ["Voter"]=lobby.VoterColor,
+            ["New Guy"]=lobby.NewGuyColor, ["Arma GM"]=lobby.ArmaGm?.Color
+        }};
+    }
+
     private static void MapReads(RouteGroupBuilder routes, bool admin)
     {
         async Task<IResult> ReadParticipation(string? identity, string? search, string? status,
@@ -74,14 +89,8 @@ public static class PlayerProfileRoutes
                     or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
                     or "longestKillMetres" or "status" or "eligibleSeconds" or "votingSeconds") ||
                 offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200)) return Results.BadRequest();
-            var lobby = await roles.Lobby(ct,db);
-            var guild = config["Discord:GuildId"]??"";
-            // Gateway events and the bulk reconciliation job maintain directory badges.
-            // Reading a page must never fan out into per-member Discord requests.
-            var page = await Participation.Read(db,guild,lobby.Member,identity,
-                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,ct,roles.FreshSince,
-                lobby.ArmaGm?.Id,lobby.ArmaGm?.Color);
-            return Results.Ok(page);
+            return Results.Ok(await ParticipationPage(db,roles,config["Discord:GuildId"]??"",identity,ct,
+                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50));
         }
         if (admin) routes.MapGet("/players", ReadParticipation);
         routes.MapGet("/player/media", async Task<IResult> (string identity,HttpContext http,NpgsqlDataSource db,CancellationToken ct) =>

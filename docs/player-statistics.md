@@ -8,7 +8,8 @@ Signed-in players open [My stats](https://new.globalconflicts.net/account/player
 - Personal bests on Overview links to the source mission. Combat shows the best range for enemy players and AI separately. The Combat columns in Administration and the player directory and the Longest kill column in mission history can be sorted by range.
 - Use the magnifying glass for a stat, role, weapon or ammunition, including measurements absent from older records. The longest kill uses attacker position at impact. The longest shot uses a matched projectile's launch position and carries its weapon.
 - Combat separates enemy players, AI, friendly fire, explosives and session totals. Hit locations count recorded kinetic damage events in the selected mission. One round can hit several regions. A confirmed headshot kill requires the game’s explicit credit.
-- Medical separates self-care, teammate treatments and the player's own recoveries. The distinct patient count spans assignments and missions. Recipient identities stay out of profile and mission report responses.
+- Medical shows confirmed revives separately from self-care, teammate treatments and the player's own recoveries. The distinct patient count spans assignments and missions. Recipient identities stay out of profile and mission report responses.
+- Participation uses Discord colors for badges and goals. New Guy shows lifetime progress toward Member (20 eligible hours). Voter requires Member and 3 eligible hours in the last 30 days. Changing the selected dates leaves both goals alone.
 - A dash indicates an unavailable measurement. A zero indicates an observed counter. Open Data coverage for mixed versions, partial snapshots and missing event batches. Survival includes only complete final records with an observed end state.
 
 ## Data flow
@@ -17,7 +18,7 @@ The website worker imports cumulative stats into `gc.mission_players`. Only the 
 
 Profiles read those durable rows by identity and statistics start time. Date bounds are inclusive at the start and exclusive at the end. Participation clips the time played to each boundary. Member credit uses the game phase. Voter credit also counts briefing and postgame over the last 720 hours. Both use the existing dedicated-server population and assignment rules. Migration 082 computes the same windows using the latest history and stats independently. It adds no stored aggregates.
 
-Session totals can include other phases and friendly targets. Assignment service version 1 covers match activity, classified kills, treatments and transport. Version 2 adds match shots and deaths, placement, patient and logistics records. Version 3 adds combat records, weapon kills, damage, assists, sprint distance and aiming time. Sum ordinary counters, take maxima for distances and streaks, and count first-kill flags once per mission. An older assignment alone cannot supply newer fields. Partial, capped and mixed records retain coverage metadata.
+Session totals can include other phases and friendly targets. Assignment service version 1 covers match activity, classified kills, treatments and transport. Version 2 adds match shots and deaths, placement, patient and logistics records. Version 3 adds combat records, weapon kills, damage, assists, sprint distance and aiming time. Sum ordinary counters, take maxima for distances and streaks, and count first-kill flags once per mission. The optional version 3 field `assignments[].service.confirmedRevives` is shown when explicitly reported, including a measured zero. Omission leaves the value unavailable. An older assignment alone cannot supply newer fields. Partial, capped and mixed records retain coverage metadata.
 
 ## Historical combat records
 

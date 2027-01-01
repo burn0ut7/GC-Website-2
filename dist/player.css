@@ -80,8 +80,15 @@
 .player [aria-label=missions] .stack {min-width:100px}
 .player [aria-label=missions] td:nth-child(2) {min-width:170px}
 .player .participation {grid-template-columns:minmax(0,1fr)}
+.player select.discord-role option:not(.discord-role) {color:var(--ink)}
+.player .community-title {justify-content:flex-start;gap:6px;flex-wrap:nowrap}
+.player .community-title .tag {margin-inline-start:auto}
 .player .progress-track {display:grid;gap:7px;margin:18px 0}
-.player .progress-track progress {width:100%;height:9px;accent-color:var(--accent)}
+.player .progress-track .spread {flex-wrap:wrap;gap:4px 14px}
+.player .progress-track strong {margin-inline-start:auto;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.player .progress-track strong .muted {font-weight:400}
+.player .progress-track progress {display:block;width:100%;height:10px;accent-color:var(--role-color);accent-color:oklch(from var(--role-color) max(l, .68) min(c, .18) h)}
+.player [aria-label="Discord roles"] bdi::before {content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:9px;background:var(--role-color,var(--muted))}
 .player .record-editor {margin:4px 0 18px}
 .player .record-editor summary {color:var(--accent);cursor:pointer}
 .player .record-editor form {display:grid;gap:14px;justify-items:start;margin-top:15px}
