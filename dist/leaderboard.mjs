@@ -52,6 +52,12 @@ export async function leaderboard(scope,signal){
   function defaults(){
     return subjects[mode.value]?.get(subject.value)?.keys??presets[mode.value]?.slice(1)??presets.overview.slice(1);
   }
+  function defaultSort(){
+    // An older period may have session bandages but no treatment counters.
+    // Keep all columns and use a measured one until the reader picks a sort.
+    if(mode.value==='custom'||mode.value==='locations')return columns[0];
+    return columns.find(key=>players.some(p=>readValue(fields.get(key),p)!=null))??columns[0];
+  }
   setupCategory(params.get('subject'));
   // Keep the original positions until limits are read. A weapon or role may
   // disappear from the selected period without moving its limits to a neighbour.
@@ -67,7 +73,7 @@ export async function leaderboard(scope,signal){
     if(['+','-'].includes(rule[0])&&columns.includes(key)&&!order.some(s=>s.key===key))
       order.push({key,asc:rule[0]==='+'});
   }
-  if(!order.length)order=[{key:columns[0],asc:false}];
+  if(!order.length)order=[{key:defaultSort(),asc:false}];
 
   const missingSubject=params.has('subject')&&params.get('subject')!==subject.value;
   let limits=missingSubject?new Map():readLimits(params,requested??columns);
@@ -83,7 +89,7 @@ export async function leaderboard(scope,signal){
     if(mode.value!=='overview')p.set('category',mode.value);
     if(!subject.hidden&&subject.value)p.set('subject',subject.value);
     if(mode.value==='custom')for(const k of columns)p.append('field',k);
-    if(order.length>1||order[0].asc||order[0].key!==columns[0])
+    if(order.length>1||order[0].asc||order[0].key!==defaultSort())
       for(const s of order)p.append('order',(s.asc?'+':'-')+s.key);
     if(input.value.trim())p.set('find',input.value.trim());
     if(minimum.value!=='1')p.set('minimum',minimum.value);
@@ -110,7 +116,7 @@ export async function leaderboard(scope,signal){
     setupCategory();changeSubject();
   }
   function changeSubject(){
-    columns=defaults();order=[{key:columns[0],asc:false}];grid.scrollLeft=0;rank();
+    columns=defaults();order=[{key:defaultSort(),asc:false}];grid.scrollLeft=0;rank();
   }
   let lastCategory=mode.value;
   function rank(start=0,focusId=null){

@@ -544,3 +544,21 @@ test('profile shortcuts match canonical game UUIDs regardless of letter case',as
   assert.equal(w.document.activeElement.textContent,'Raven');
   assert.equal($('tbody .picked a').textContent,'Raven');
 });
+
+test('older periods start on measured medical, survival and vehicle columns and respect explicit unmeasured sorts',async t=>{
+  const legacy={...rankedPlayers[0],service:{},totals:{bandagesOthers:8,driveMetres:101},bests:{},
+    endings:{conscious:0,unconscious:0,dead:0},ratios:{missions:4,deathless:3}};
+  const {$,w}=await boot(t,boardURL+'&category=aid',()=>Response.json({players:[legacy]}));
+  const mode=$('[aria-label="Leaderboard category"]');
+  assert.equal($('tbody .primary-stat').textContent,'8');
+  assert.equal($('tbody .place').textContent,'1');
+  $('th [aria-label="Rank by Treatments given"]').click();
+  assert.equal($('tbody .place').textContent,'—');
+  assert.equal(new URLSearchParams(w.location.search).get('order'),'-treatments');
+  mode.value='survival';mode.onchange();
+  assert.equal($('tbody .primary-stat').textContent,'75%');
+  assert.equal($('tbody tr').cells[2].textContent,'—');
+  mode.value='vehicles';mode.onchange();
+  assert.equal($('tbody .primary-stat').textContent,'101 m');
+  assert.ok($('th [aria-label="Rank by Vehicles destroyed"]'));
+});

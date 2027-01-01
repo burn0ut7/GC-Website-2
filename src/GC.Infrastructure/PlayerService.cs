@@ -58,9 +58,9 @@ internal sealed class PlayerService(bool scoreboard=false,bool ranking=false)
     private const int MaxGroups=2048;
     private int ammoGroups;
     // K/D must use the same set of missions on both sides of each division.
-    private int pairedMissions;
+    private int pairedMissions,deathlessMissions;
     private double pairedPlayers,pairedAI,pairedDeaths,pairedPlayerDeaths,pairedAIDeaths;
-    private object Ratios()=>new {missions=pairedMissions,players=pairedPlayers,ai=pairedAI,deaths=pairedDeaths,
+    private object Ratios()=>new {missions=pairedMissions,deathless=deathlessMissions,players=pairedPlayers,ai=pairedAI,deaths=pairedDeaths,
         playerDeaths=pairedPlayerDeaths,aiDeaths=pairedAIDeaths};
 
     private static JsonElement Field(JsonElement e,string name)=>
@@ -296,7 +296,9 @@ internal sealed class PlayerService(bool scoreboard=false,bool ranking=false)
             pairedMissions++;
             pairedPlayers+=service.GetValueOrDefault("enemyPlayerKills")-previousPlayers;
             pairedAI+=service.GetValueOrDefault("enemyAIKills")-previousAI;
-            pairedDeaths+=service.GetValueOrDefault("matchDeaths")-previousDeaths;
+            var matchDeaths=service.GetValueOrDefault("matchDeaths")-previousDeaths;
+            pairedDeaths+=matchDeaths;
+            if (matchDeaths==0)deathlessMissions++;
             pairedPlayerDeaths+=service.GetValueOrDefault("deathsToEnemyPlayers")-previousPlayerDeaths;
             pairedAIDeaths+=service.GetValueOrDefault("deathsToEnemyAI")-previousAIDeaths;
         }

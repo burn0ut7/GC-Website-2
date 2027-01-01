@@ -77,7 +77,7 @@ test('named weapon, ammunition, faction, role and hit region breakdowns use reco
 });
 
 test('long resource paths keep small, distinct, stable URL keys even with identical names',()=>{
-  const path='{123456789ABCDEF0}Prefabs/Weapons/'+'Nested/'.repeat(30);
+  const path='Prefabs/Weapons/'+'Nested/'.repeat(30);
   const a={...roster[0],weapons:[{weapon:path+'One/Rifle_Example.et',rounds:19}]};
   const b={...roster[1],weapons:[{weapon:path+'Two/Rifle_Example.et',rounds:12}]};
   const together=catalog([a,b]),alone=catalog([b]);
@@ -87,4 +87,34 @@ test('long resource paths keep small, distinct, stable URL keys even with identi
   assert.ok(alone.subjects.weapons.has(two));
   assert.equal(readValue(together.fields.get(two+'.rounds'),b),12);
   assert.equal(readValue(together.fields.get(two+'.rounds'),a),null);
+});
+
+test('renamed prefabs, ammunition and equivalent roles aggregate without mutating source rows',()=>{
+  const old='{123456789ABCDEF0}Old/Rifle_Scout.et',moved='{123456789abcdef0}New/Rifle_Scout.et';
+  const other='{2222222222222222}New/Rifle_Scout.et';
+  const p={...roster[0],weapons:[{weapon:old,rounds:47,players:2,ai:0},{weapon:moved,rounds:11,players:1,ai:2},{weapon:other,rounds:14}],
+    ammunition:[{projectile:old,magazine:'Mag.et',rounds:41},{projectile:moved,magazine:'Mag.et',rounds:4}],
+    roles:[{prefab:'US/Medic.et',name:'Medic',seconds:600,selections:3},{prefab:'UK/Medic.et',name:'Medic',seconds:180,selections:1}]};
+  const {fields,subjects}=catalog([p]);
+  assert.equal(subjects.weapons.size,2);
+  const measure=(group,i)=>readValue(fields.get(group.values().next().value.keys[i]),p);
+  assert.equal(measure(subjects.weapons,0),5);
+  assert.equal(measure(subjects.weapons,3),58);
+  assert.equal(subjects.ammunition.size,1);
+  assert.equal(measure(subjects.ammunition,0),45);
+  assert.equal(subjects.roles.size,1);
+  assert.equal(measure(subjects.roles,0),780);
+  assert.equal(measure(subjects.roles,1),4);
+  assert.equal(p.weapons[0].rounds,47);
+  assert.equal(p.roles[0].seconds,600);
+});
+
+test('deathless missions are separate from a surviving end state and respect percentage filters',()=>{
+  const p={...roster[0],ratios:{deathless:2,missions:3}};
+  assert.equal(readValue(fields.get('deathlessRate'),p),0.667);
+  assert.equal(readValue(fields.get('survival'),p),0.625);
+  assert.equal(readValue(fields.get('deathlessMissions'),p),2);
+  assert.equal(readValue(fields.get('deathlessMissions'),roster.at(-1)),null);
+  const limits=readLimits(new URLSearchParams('min0=66.7'),['deathlessRate']);
+  assert.equal(standings([p],fields,[{key:'deathlessRate'}],1,limits).length,1);
 });

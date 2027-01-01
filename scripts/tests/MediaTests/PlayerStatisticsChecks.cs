@@ -141,7 +141,8 @@ internal static class PlayerStatisticsChecks
             eagle.GetProperty("weapons")[0].GetProperty("rounds").GetInt32()==89 &&
             eagle.GetProperty("ammunition")[0].GetProperty("rounds").GetInt32()==89 &&
             eagle.GetProperty("roles")[0].GetProperty("seconds").GetInt32()==690,"public leaderboard profile parity");
-        Check(measures.GetProperty("missions").GetInt32()==3 && measures.GetProperty("players").GetInt32()==4 &&
+        Check(measures.GetProperty("missions").GetInt32()==3 && measures.GetProperty("deathless").GetInt32()==2 &&
+            measures.GetRawText()==p.GetProperty("ratios").GetRawText() && measures.GetProperty("players").GetInt32()==4 &&
             measures.GetProperty("ai").GetInt32()==0 && measures.GetProperty("deaths").GetInt32()==2 &&
             measures.GetProperty("playerDeaths").GetInt32()==1,"matched K/D coverage excludes old and unfinished missions");
         using(var request=new HttpRequestMessage(HttpMethod.Get,publicGame+"/leaderboard?since=500&before=501"))

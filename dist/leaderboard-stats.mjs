@@ -10,13 +10,14 @@ export const presets={
   ai:['AI combat','enemyAIKills','deathsToEnemyAI','aiKd','aiKillAssists','longestAIKillMetres','enemyAIIncapacitations'],
   records:['Combat records','longestKill','longestShot','longestKillStreak','firstKill','headshotKills','longRangeKills'],
   damage:['Damage','damageDealt','damageReceived','enemyIncapacitations','friendlyDamageDealt','friendlyDamageReceived'],
+  friendly:['Friendly fire','friendlyPlayerKills','friendlyAIKills','friendlyDamageDealt','friendlyDamageReceived','deathsToFriendlyPlayers','deathsToFriendlyAI','friendlyVehiclesDestroyed'],
   explosives:['Explosives','explosiveKills','total.grenades','fragThrows','smokeThrows','grenadeLauncherShots','rocketLauncherShots','minesPlaced'],
   weapons:['Weapons','enemyKills','enemyPlayerKills','enemyAIKills','total.shots','matchShots','adsSeconds'],
   ammunition:['Ammunition','total.shots','matchShots','grenadeLauncherShots','rocketLauncherShots'],
-  aid:['Medical','treatments','patients','friendlyBandages','friendlySaline','friendlyMorphine','friendlyTourniquets','casualtiesLoaded'],
-  survival:['Survival','survival','end.conscious','end.unconscious','end.dead','recoveries','aliveSeconds'],
+  aid:['Medical','treatments','total.bandagesOthers','patients','friendlyBandages','friendlySaline','friendlyMorphine','friendlyTourniquets','casualtiesLoaded'],
+  survival:['Survival','survival','deathlessRate','deathlessMissions','end.conscious','end.unconscious','end.dead','recoveries','aliveSeconds'],
   mobility:['Movement','total.walkMetres','sprintMetres','total.driveMetres','total.pilotMetres','passengerMetres','transportedPlayerMetres'],
-  vehicles:['Vehicles','vehicleKills','vehicleAssists','vehiclesRepaired','vehiclesRefueled','driverSeconds','pilotSeconds'],
+  vehicles:['Vehicles','vehicleKills','vehicleAssists','total.driveMetres','total.pilotMetres','vehiclesRepaired','vehiclesRefueled','driverSeconds','pilotSeconds'],
   roles:['Roles','total.leaderMissions','total.commanderMissions','total.radioSecondsClientReported','sessions','total.playSeconds'],
   locations:['Hit locations','hits','received','headshotKills','damageDealt','damageReceived'],
   session:['Session totals','total.kills','total.aiKills','total.deaths','total.teamKills','total.shots','total.grenades']
@@ -36,7 +37,7 @@ const labels={
   selfSaline:'Self saline',selfMorphine:'Self morphine',patients:'Patients',unconsciousTreatments:'Unconscious treatments',
   'total.kills':'Player kills · session','total.aiKills':'AI kills · session','total.deaths':'Deaths · session',
   'total.shots':'Shots · session','total.deathsByPlayers':'Deaths to players · session','total.deathsByAI':'Deaths to AI · session',
-  'total.grenades':'Grenades thrown',matchShots:'Match shots',adsSeconds:'ADS time',transportedPlayerMetres:'Passenger-km',
+  'total.grenades':'Grenades thrown','total.bandagesOthers':'Bandages given · session',matchShots:'Match shots',adsSeconds:'ADS time',transportedPlayerMetres:'Passenger-km',
   grenadeLauncherShots:'Launcher shots',fragThrows:'Frags thrown',smokeThrows:'Smokes thrown','end.unconscious':'Ended unconscious',
   'end.conscious':'Ended conscious','end.dead':'Ended dead',unconsciousSeconds:'Time unconscious',pairedMissions:'K/D missions'
 };
@@ -61,7 +62,10 @@ function resourceKey(id){
   return '~'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
 }
 
-// Resource keys stay distinct even when different prefabs have the same display name.
+// A resource may move between folders across mod versions. When present, its
+// Reforger GUID identifies the same equipment independent of its historic path.
+const prefabId=path=>path?.match(/^\{[0-9a-f]{16}\}/i)?.[0].toLowerCase()??path?.toLowerCase()??'';
+
 export function catalog(players){
   const fields=new Map(),subjects={weapons:new Map(),ammunition:new Map(),roles:new Map(),locations:new Map()};
   function add(key,label,group,read,format=num,extra={}){
@@ -102,7 +106,13 @@ export function catalog(players){
         const id=idOf(item);
         if(!id)continue;
         if(!choices.has(id))choices.set(id,{title:labelOf(item),rows:new Map()});
-        choices.get(id).rows.set(player.identity,item);
+        const rows=choices.get(id).rows,previous=rows.get(player.identity);
+        if(!previous)rows.set(player.identity,item);
+        else{
+          const row={...previous};
+          for(const [field] of metrics)if(item[field]!=null)row[field]=(row[field]??0)+item[field];
+          rows.set(player.identity,row);
+        }
       }
     }
     const ordered=[...choices].sort((a,b)=>collator.compare(a[1].title,b[1].title));
@@ -125,11 +135,12 @@ export function catalog(players){
       subjects[kind].set(prefix,{title:list==='factions'?'Faction · '+title:title,keys});
     }
   }
-  resources('weapons','weapons',w=>w.weapon?.toLowerCase(),w=>resource(w.weapon),
+  resources('weapons','weapons',w=>prefabId(w.weapon),w=>resource(w.weapon),
     [['kills','Kills'],['players','Player kills'],['ai','AI kills'],['rounds','Rounds']]);
-  resources('ammunition','ammunition',a=>JSON.stringify([a.projectile,a.magazine]),
+  resources('ammunition','ammunition',a=>JSON.stringify([prefabId(a.projectile),prefabId(a.magazine)]),
     a=>[resource(a.projectile,'Projectile'),resource(a.magazine,'Magazine')].join(' · '),[['rounds','Rounds']]);
-  resources('roles','roles',r=>(r.prefab||r.name)?.toLowerCase(),slotLabel,[['seconds','Time',duration],['selections','Selections']]);
+  // Compare the same role across factions and loadouts, e.g. one Medic column.
+  resources('roles','roles',r=>slotLabel(r).trim().toLowerCase(),slotLabel,[['seconds','Time',duration],['selections','Selections']]);
   resources('roles','factions',r=>r.faction,r=>factionName(r.faction)||r.faction,[['seconds','Time',duration]]);
   return {fields,subjects};
 }
@@ -144,7 +155,7 @@ export function readValue(field,p){
   if(!Number.isFinite(n))return null;
   // Sort and tie on the precision actually shown for ratios.
   if(ratioKeys.has(field.key))return Math.round(n*100)/100;
-  if(field.key==='survival')return Math.round(n*1000)/1000;
+  if(field.key==='survival'||field.key==='deathlessRate')return Math.round(n*1000)/1000;
   return n;
 }
 
@@ -194,7 +205,7 @@ export function findPlayers(sorted,term){
 
 export function unit(field){
   if(field.format===duration)return {name:'h',scale:3600};
-  if(field.key==='survival')return {name:'%',scale:0.01};
+  if(field.key==='survival'||field.key==='deathlessRate')return {name:'%',scale:0.01};
   if(field.key==='transportedPlayerMetres')return {name:'km',scale:1000};
   if(field.format===metres||field.key.endsWith('Metres'))return {name:'m',scale:1};
   return {name:'',scale:1};

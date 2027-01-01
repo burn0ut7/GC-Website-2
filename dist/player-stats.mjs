@@ -36,6 +36,8 @@ export function measurement(p,key){
   }
   const r=p.ratios;
   if(key==='pairedMissions')return r?.missions;
+  if(key==='deathlessMissions')return r?.missions?r.deathless:null;
+  if(key==='deathlessRate')return r?.missions&&r.deathless!=null?r.deathless/r.missions:null;
   if(key==='kd')return r?.deaths?(r.players+r.ai)/r.deaths:null;
   if(key==='playerKd')return r?.playerDeaths?r.players/r.playerDeaths:null;
   if(key==='aiKd')return r?.aiDeaths?r.ai/r.aiDeaths:null;
@@ -98,8 +100,8 @@ function definitions(){
   ],'Alive time includes unconscious time. Recoveries are changes in your own condition.');
   group('medical','Mission endings',[
     ['Conscious','end.conscious'],['Unconscious','end.unconscious'],['Dead','end.dead'],
-    ['Survival rate','survival',n=>percent(n,1)]
-  ],'Only complete final snapshots with a known end state count. Both conscious and unconscious players survived.');
+    ['Survival rate','survival',n=>percent(n,1)],['Deathless missions','deathlessMissions'],['Deathless rate','deathlessRate',n=>percent(n,1)]
+  ],'Survival counts conscious and unconscious endings when the end state is known. Deathless counts finished missions with no recorded match death, using the same missions as K/D. A player can die, respawn and survive.');
   group('mobility','Distance',[
     ['On foot','total.walkMetres',distance],['Sprint distance','sprintMetres',distance],['Driving','total.driveMetres',distance],
     ['Piloting','total.pilotMetres',distance],['As a passenger','passengerMetres',distance]
