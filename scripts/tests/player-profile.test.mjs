@@ -147,14 +147,17 @@ test('the first record is reachable without showing an empty Records tab',async 
   assert.equal(add.hidden,true);
   assert.equal(w.location.hash,'#records');
 });
-test('records and media with content are lazy, with the same choices on mobile',async t=>{
-  const {$,calls,go}=await boot(t,path,u=>{
-    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{records:true,mediaCreator:server}});
+test('GM events follows Discord roles on desktop and mobile, with media and records loaded on demand',async t=>{
+  const {$,all,calls,go}=await boot(t,path,u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{gmEvents:true,records:true,mediaCreator:server}});
     if(u.pathname==='/api/media')return Response.json({items:[],total:0});
     if(u.pathname==='/api/media/creators')return Response.json([]);
     if(u.pathname==='/api/media/me')return Response.json({});
   });
-  assert.ok(!calls.some(c=>c.u.pathname.startsWith('/api/media')||c.u.pathname.endsWith('/records')));
+  const community=['participation','discord','gm','media','records'];
+  assert.deepEqual(all('#sections [data-section]').map(a=>a.dataset.section).slice(-community.length),community);
+  assert.deepEqual(all('#section-picker option').map(o=>o.value).slice(-community.length),community);
+  assert.ok(!calls.some(c=>c.u.pathname.startsWith('/api/media')||c.u.pathname.endsWith('/records')||c.u.pathname.endsWith('/gm-events')));
   for(const key of ['media','records']){
     assert.ok($('#section-picker option[value='+key+']'));await go(key);
     assert.equal($('#notice').textContent,'');

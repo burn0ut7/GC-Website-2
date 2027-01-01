@@ -21,9 +21,9 @@ export const mission=name=>name&&/\.(ent|conf)$/i.test(name)?resource(name):name
 export const aid=(s,prefix='friendly')=>sum(...['Bandages','Tourniquets','Saline','Morphine'].map(k=>s[prefix+k]));
 export const percent=(part,all)=>part==null||!all?dash:num(100*part/all,1)+'%';
 export const headings={overview:'Overview',combat:'Combat',weapons:'Weapons',medical:'Medical',mobility:'Movement',
-  roles:'Roles',sessions:'Missions',gm:'GM events',participation:'Participation',discord:'Discord roles',media:'Media',records:'Records'};
+  roles:'Roles',sessions:'Missions',participation:'Participation',discord:'Discord roles',gm:'GM events',media:'Media',records:'Records'};
 export const symbols={overview:'overview',combat:'missions',weapons:'weapon',medical:'medical',mobility:'vehicle',roles:'shield',
-  sessions:'calendar',gm:'tools',participation:'clock',discord:'chat',media:'media',records:'book'};
+  sessions:'calendar',participation:'clock',discord:'chat',gm:'tools',media:'media',records:'book'};
 
 const ratio=n=>n==null?dash:n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 export function measurement(p,key){
