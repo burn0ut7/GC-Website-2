@@ -49,6 +49,7 @@ internal sealed class ServerLogJob(NpgsqlDataSource db,IConfiguration config,ILo
                 finally {foreach(var p in processes)p.Dispose();}
                 var result=await ServerLogArchive.Collect(db,archive,server.Value,roots,active,ct);
                 added=result.Added;deferred+=result.Deferred;
+                deferred+=await ServerLogArchive.RecoverReasons(db,archive,server.Value,ct);
                 state="ready";
                 if(result.Added>0)logger.LogInformation("Archived {Count} finished engine log sets",result.Added);
                 if(result.Deferred>0)logger.LogWarning("{Count} engine log sets deferred",result.Deferred);

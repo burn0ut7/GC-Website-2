@@ -25,6 +25,9 @@ internal static class AdministrationDiagnostics
                 'disconnects',(SELECT count(*) FROM gc.server_disconnects),
                 'flagged',(SELECT count(*) FROM gc.server_disconnects WHERE flagged),
                 'unknown',(SELECT count(*) FROM gc.server_disconnects WHERE reason_group IS NULL),
+                'pendingReasons',count(*) FILTER(WHERE NOT reasons_indexed AND removed_at IS NULL AND expires_at>now()),
+                'codes',(SELECT jsonb_agg(b) FROM (SELECT reason_group AS g,reason_code AS c,count(*) AS n
+                    FROM gc.server_disconnects WHERE reason_group IS NOT NULL GROUP BY 1,2 ORDER BY 3 DESC LIMIT 12) b),
                 'networkSamples',(SELECT count(*) FROM gc.server_resource_samples WHERE receive_mbps IS NOT NULL AND send_mbps IS NOT NULL)
             )::text FROM gc.server_log_sets
             """);

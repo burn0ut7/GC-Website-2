@@ -7,7 +7,7 @@ namespace GC.Infrastructure;
 // and explicit reason fields are interpreted. Never persist a raw console line.
 internal sealed class ServerConsole(DateTime opened)
 {
-    internal sealed record Departure(int Line,DateTime At,string? Player,int? Group,int? Code);
+    internal sealed record Departure(int Line,DateTime At,string? Player,int? Group,int? Code,int? NetworkLine=null);
     internal List<Departure> Departures {get;}=[];
     private readonly Dictionary<uint,string> players=[];
     private readonly Dictionary<uint,int> lastEvent=[];
@@ -18,8 +18,11 @@ internal sealed class ServerConsole(DateTime opened)
     private const RegexOptions Flags=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking;
     private static readonly Regex updated=new(
         @"^\S+\s+NETWORK\s+:\s+### Updating player: PlayerId=\d+, Name=(.{1,128}), rplIdentity=0x([0-9a-f]{1,8}), IdentityId=",Flags);
+    // Reforger 1.9 logs "Server event Disconnected (identity=..., group=..., reason=...)".
+    // Older builds close the parenthesis after the identity. Ignore the earlier
+    // transport-level "Server L2 recv Disconnect" and all client-side events.
     private static readonly Regex disconnected=new(
-        @"^\S+\s+RPL\s+:\s+ServerImpl event: disconnected \(identity=0x([0-9a-f]{1,8})\),\s*group=(-?\d+),\s*reason=(-?\d+)",Flags);
+        @"^\S+\s+RPL\s+:\s+Server(?:Impl)? event:?\s+disconnected\s+\(identity=0x([0-9a-f]{1,8})\)?,\s*group=(-?\d+),\s*reason=(-?\d+)(?:\)|\s|$)",Flags);
     private static readonly Regex network=new(@"^\S+\s+NETWORK\s+:\s+Player disconnected: connectionID=(\d+)",Flags);
     private static readonly Regex error=new(@"\([EF]\)\s*:|\b(?:fatal|exception|errors?|failed|failure|crash(?:ed)?|assertion failed)\b",Flags);
     private static readonly Regex warning=new(@"\(W\)\s*:|\bwarn(?:ing)?\b",Flags);
@@ -34,7 +37,8 @@ internal sealed class ServerConsole(DateTime opened)
     {
         if(error.IsMatch(line))return "error";
         if(warning.IsMatch(line))return "warning";
-        if(line.Contains("ServerImpl event: disconnected",StringComparison.OrdinalIgnoreCase))return "disconnect";
+        if(line.Contains("disconnected",StringComparison.OrdinalIgnoreCase) &&
+            (disconnected.IsMatch(line) || network.IsMatch(line)))return "disconnect";
         if(string.IsNullOrWhiteSpace(line) || routine.IsMatch(line))return "routine";
         return "info";
     }
@@ -82,7 +86,9 @@ internal sealed class ServerConsole(DateTime opened)
             var previous=Departures[index];
             if(previous.Group.HasValue!=group.HasValue && (at-previous.At).Duration()<=TimeSpan.FromSeconds(3))
             {
-                if(group.HasValue)Departures[index]=new(line,at,name??previous.Player,group,code);
+                Departures[index]=group.HasValue
+                    ? new(line,at,name??previous.Player,group,code,previous.Line)
+                    : previous with { NetworkLine=line };
                 lastEvent.Remove(id);
                 return;
             }

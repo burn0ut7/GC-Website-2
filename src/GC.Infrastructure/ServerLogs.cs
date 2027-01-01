@@ -11,16 +11,21 @@ public static class ServerLogs
     public sealed record Page(List<Entry> Rows,int? Next);
     public sealed record Launch(Guid Id,DateTime Opened,long Bytes,DateTime? Since,DateTime? Until,int Lines);
 
-    // Engine RplKickCauseGroup.REPLICATION / RplError. A timeout is evidence
-    // of a lost connection, never proof that a player's client crashed.
+    // The native replication codes start at 1 (confirmed by engine kick
+    // messages). They are not the zero-based positions of the generated names.
+    // A timeout never proves a client crash.
     internal static string Reason(int? group,int? code)=>group switch
     {
         1=>code switch {
-            0=>"System failure",1=>"Disconnected",2=>"Connection failed",3=>"Timeout",4=>"Flooded",5=>"Stalled",
-            6=>"Service failure",7=>"Join in progress failed",8=>"Server shutdown",9=>"Creation failed",
-            10=>"Server unreachable",11=>"Server full",12=>"Protocol mismatch",_=>"Unknown replication reason"
+            1=>"System failure",2=>"Disconnected",3=>"Connection failed",4=>"Timeout",5=>"Flooded",6=>"Stalled",
+            7=>"Service failure",8=>"Join in progress failed",9=>"Server shutdown",10=>"Creation failed",
+            11=>"Server unreachable",12=>"Server full",13=>"Protocol mismatch",_=>"Unknown replication reason"
         },
-        2=>"BattlEye initialization",3=>"BattlEye",4=>"Data",5=>"Platform",6=>"Player manager",7=>"SteelShield",
+        6=>code switch {
+            0=>"Kicked",1=>"Vote kick",2=>"Duplicate player identity",3=>"Banned",4=>"Temporary ban",
+            5=>"Friendly fire",6=>"Disruptive behaviour",10=>"Kicked by GM",11=>"Banned by GM",_=>"Player manager"
+        },
+        2=>"BattlEye initialization",3=>"BattlEye",4=>"Data",5=>"Platform",7=>"SteelShield",
         _=>"Unknown reason"
     };
 

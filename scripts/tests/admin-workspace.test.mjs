@@ -87,7 +87,7 @@ function engineFixture(url){
       next:page==='41'?null:41});
   }
   if(url.pathname===archivePath+'/disconnects')return Response.json({rows:[
-    {line:41,at:'2026-12-31T01:00:04.456Z',player:'<script>Test</script>',group:1,code:3,reason:'Timeout',flagged:true}
+    {line:41,at:'2026-12-31T01:00:04.456Z',player:'<script>Test</script>',group:1,code:4,reason:'Timeout',flagged:true}
   ],next:null});
   return null;
 }
@@ -124,7 +124,7 @@ test('engine diagnostics load on demand, filter, page and jump from a departure 
   await click($('.server-logs details summary'));
   await until(()=>$('.server-logs table button.inline'));
   assert.equal(calls.find(c=>c.url.pathname.endsWith('/disconnects')).url.searchParams.get('flagged'),'true');
-  assert.match($('.server-logs table').textContent,/01:00:04.456.*Timeout.*1 \/ 3/);
+  assert.match($('.server-logs table').textContent,/01:00:04.456.*Timeout.*1 \/ 4/);
   assert.equal($('.server-logs script'),null);
   await click($('.server-logs table button.inline'));
   await until(()=>$('.engine-line.selected'));

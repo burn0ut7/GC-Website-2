@@ -31,7 +31,7 @@ internal static class ServerLogChecks
                 "23:59:40.000 ENGINE       : CLI Params: -config server.json -password TEST-CREDENTIAL",
                 "23:59:41.000 DEFAULT      : FPS: 60, frame time (avg: 16ms)",
                 "23:59:42.000   NETWORK      : ### Updating player: PlayerId=7, Name=River, rplIdentity=0x0000000A, IdentityId=TEST-IDENTITY",
-                "23:59:43.000 RPL          : ServerImpl event: disconnected (identity=0x0000000A), group=1, reason=1",
+                "23:59:43.000 RPL          : ServerImpl event: disconnected (identity=0x0000000A), group=1, reason=2",
                 "23:59:43.013 NETWORK      : Player disconnected: connectionID=10",
                 "23:59:45.000 DEFAULT   (W): FPS: 4, frame time (avg: 250ms)",
                 "23:59:47.000 WORLD        : First mission",
@@ -39,10 +39,10 @@ internal static class ServerLogChecks
                 "00:00:05.000 SCRIPT    (E): Example issue <img src=x onerror=alert(1)>",
                 "00:00:05.010   NETWORK      : ### Updating player: PlayerId=7, Name=Stone, rplIdentity=0x0000000A, IdentityId=TEST-IDENTITY",
                 "00:00:06.000 NETWORK      : Player disconnected: connectionID=10",
-                "00:00:06.100 RPL          : ServerImpl event: disconnected (identity=0x0000000A), group=1, reason=3",
+                "00:00:06.100 RPL          : Server event Disconnected (identity=0x0000000A, group=1, reason=4)",
                 "00:00:07.000 RPL          : ServerImpl event: disconnected (identity=0x0000000B), group=99, reason=41",
                 "00:00:08.000 NETWORK      : Player disconnected: connectionID=13",
-                "00:00:08.100 RPL          : ServerImpl event: disconnected (identity=0x0000000E), group=1, reason=8",
+                "00:00:08.100 RPL          : Server event Disconnected (identity=0x0000000E, group=1, reason=9)",
                 "00:00:09.000 DEFAULT      : "+new string('x',24000)
             };
             lines.AddRange(Enumerable.Range(1,108).Select(n=>"00:00:10.000 SCRIPT       : Record "+n));
@@ -81,6 +81,21 @@ internal static class ServerLogChecks
             Check((await ServerLogArchive.Collect(worker,archive,server,[root.FullName],opened,default)).Added==0,"Archived a running process");
             var result=await ServerLogArchive.Collect(worker,archive,server,[root.FullName],null,default);
             Check(result==(1,0) && (await ServerLogArchive.Collect(worker,archive,server,[root.FullName],null,default)).Added==0,"Missing or duplicate ZIP "+result);
+            // Simulate a legacy archive where the NETWORK line was recognized
+            // but its paired 1.9 RPL cause and an RPL-only event were missed.
+            await using(var old=owner.CreateCommand($"""
+                UPDATE gc.server_log_sets SET reasons_indexed=false WHERE server_id='{server}';
+                UPDATE gc.server_disconnects SET line_number=11,reason_group=NULL,reason_code=NULL
+                    WHERE server_id='{server}' AND line_number=12;
+                DELETE FROM gc.server_disconnects WHERE server_id='{server}' AND line_number=15;
+                """))await old.ExecuteNonQueryAsync();
+            Check(await ServerLogArchive.RecoverReasons(worker,archive,server,default)==0 &&
+                await ServerLogArchive.RecoverReasons(worker,archive,server,default)==0,"Archive re-read failed");
+            await using(var verified=owner.CreateCommand($"""
+                SELECT count(*)=5 AND count(*) FILTER(WHERE line_number=11 AND reason_code=4 AND flagged)=1
+                    AND count(*) FILTER(WHERE line_number=15 AND reason_code=9 AND NOT flagged)=1
+                FROM gc.server_disconnects WHERE server_id='{server}'
+                """))Check(await verified.ExecuteScalarAsync() is true,"Missing or duplicate recovered RPL cause");
             var prefix=$"/api/admin/workspace/sessions/{server}/";
             var a=prefix+first;var b=prefix+second;
             foreach(var route in new[]{a+"/console",b+"/logs.zip"})

@@ -159,8 +159,8 @@ public static class ServerLogArchive
             await using var write=new NpgsqlCommand("""
                 WITH saved AS (
                     INSERT INTO gc.server_log_sets(server_id,log_id,opened_at,closed_at,expires_at,file_count,source_bytes,
-                        zip_bytes,console_lines,warnings,errors,crash_log,sha256)
-                    VALUES($1,$2,$3,$4,$4+interval '1440 hours',$5,$6,$7,$8,$9,$10,$11,$12)
+                        zip_bytes,console_lines,warnings,errors,crash_log,sha256,reasons_indexed)
+                    VALUES($1,$2,$3,$4,$4+interval '1440 hours',$5,$6,$7,$8,$9,$10,$11,$12,true)
                     ON CONFLICT(server_id,opened_at) DO NOTHING RETURNING server_id,log_id
                 ), departures AS (
                     INSERT INTO gc.server_disconnects(server_id,log_id,line_number,observed_at,player_name,reason_group,reason_code)
@@ -182,6 +182,63 @@ public static class ServerLogArchive
             return true;
         }
         finally { if(File.Exists(staged))File.Delete(staged); }
+    }
+
+    // Existing ZIPs are immutable. Fill missing causes by matching the exact
+    // NETWORK line retained before the newer server event was recognized.
+    // Keep captured times, names and all previously recorded reasons intact.
+    public static async Task<int> RecoverReasons(NpgsqlDataSource db,string archive,Guid server,CancellationToken ct)
+    {
+        var pending=new List<(Guid Id,DateTime Opened,long Bytes,byte[] Hash)>();
+        await using(var query=db.CreateCommand("""
+            SELECT log_id,opened_at,zip_bytes,sha256 FROM gc.server_log_sets
+            WHERE server_id=$1 AND NOT reasons_indexed AND removed_at IS NULL AND expires_at>now()
+            ORDER BY expires_at LIMIT 2
+            """))
+        {
+            query.Parameters.AddWithValue(server);
+            await using var rows=await query.ExecuteReaderAsync(ct);
+            while(await rows.ReadAsync(ct))pending.Add((rows.GetGuid(0),rows.GetDateTime(1),rows.GetInt64(2),rows.GetFieldValue<byte[]>(3)));
+        }
+        int deferred=0;
+        foreach(var item in pending)
+        {
+            try
+            {
+                await using var file=Open(archive,server,item.Id,item.Bytes);
+                if(!(await SHA256.HashDataAsync(file,ct)).SequenceEqual(item.Hash)){deferred++;continue;}
+                file.Position=0;
+                using var zip=new ZipArchive(file,ZipArchiveMode.Read,true);
+                var entry=zip.Entries.FirstOrDefault(e=>e.FullName.Equals("console.log",StringComparison.OrdinalIgnoreCase));
+                if(entry==null){deferred++;continue;}
+                var console=new ServerConsole(item.Opened);
+                await using(var input=entry.Open())await ServerConsole.Read(input,null,console.Observe,ct);
+                await using var enrich=db.CreateCommand("""
+                    WITH claimed AS (
+                        UPDATE gc.server_log_sets SET reasons_indexed=true
+                        WHERE server_id=$1 AND log_id=$2 AND NOT reasons_indexed AND removed_at IS NULL AND expires_at>now()
+                        RETURNING server_id,log_id
+                    )
+                    INSERT INTO gc.server_disconnects AS stored
+                        (server_id,log_id,line_number,observed_at,player_name,reason_group,reason_code)
+                    SELECT s.server_id,s.log_id,coalesce(old.line_number,d.line),d.at,d.player,d."group",d.code
+                    FROM claimed s CROSS JOIN jsonb_to_recordset($3) AS d(
+                        line int,at timestamptz,player text,"group" int,code int,"networkLine" int)
+                    LEFT JOIN gc.server_disconnects old ON old.server_id=s.server_id AND old.log_id=s.log_id
+                        AND old.line_number=d."networkLine" AND old.reason_group IS NULL
+                    WHERE d."group" IS NOT NULL
+                    ON CONFLICT(server_id,log_id,line_number) DO UPDATE
+                        SET reason_group=EXCLUDED.reason_group,reason_code=EXCLUDED.reason_code
+                        WHERE stored.reason_group IS NULL
+                    """);
+                enrich.Parameters.AddWithValue(server);
+                enrich.Parameters.AddWithValue(item.Id);
+                enrich.Parameters.AddWithValue(NpgsqlDbType.Jsonb,JsonSerializer.Serialize(console.Departures,JsonSerializerOptions.Web));
+                await enrich.ExecuteNonQueryAsync(ct);
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException){deferred++;}
+        }
+        return deferred;
     }
 
     // Only generated archives named by an expired row and matching its digest
