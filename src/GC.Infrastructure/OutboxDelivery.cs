@@ -29,8 +29,8 @@ public static class OutboxDelivery
         if(localLaunchProfile)
         {
             await using var bind=database.CreateCommand("""
-                UPDATE gc.mission_launch_requests SET aar_capture_server=$1 WHERE server_id=$2 AND aar_replay_enabled
-                AND aar_status IS NOT NULL AND aar_capture_server IS NULL AND status IN ('running','completed')
+                UPDATE gc.mission_launch_requests SET aar_capture_server=$1 WHERE server_id=$2
+                AND aar_capture_server IS NULL AND status IN ('running','completed')
                 AND claimed_at>now()-interval '1 day'
                 """);
             bind.Parameters.AddWithValue(server);

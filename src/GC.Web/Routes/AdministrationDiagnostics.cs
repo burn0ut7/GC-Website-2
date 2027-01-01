@@ -257,6 +257,8 @@ internal static class AdministrationDiagnostics
             indexed=counts.GetInt64(3),withOrders=counts.GetInt64(4),withMarkers=counts.GetInt64(5),withSlots=counts.GetInt64(6)};
         await counts.CloseAsync();
         Mark("events");
+        var missionAudit=await MissionReporting.Audit(db,ct);
+        Mark("missionReporting");
         var admin=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),ct);
         var missions=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"dist","missions.html"),ct);
         var archive=admin.Contains("href=\"/missions/archive\"") && admin.Contains("id=\"workspace\"");
@@ -266,7 +268,7 @@ internal static class AdministrationDiagnostics
             && assets && publicDirectory && personalRank!=false && gmHistory!=false &&
             (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerStats,publicDirectory,personalRank,gmHistory,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,missionAudit,playerStats,publicDirectory,personalRank,gmHistory,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

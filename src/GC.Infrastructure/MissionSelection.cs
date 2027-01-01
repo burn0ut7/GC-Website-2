@@ -89,7 +89,7 @@ public static class MissionSelection
     public static async Task<string> QueueStatus(NpgsqlDataSource db, Guid server, Launch request, CancellationToken ct, bool managedLauncher=false, bool fromVote=false, bool? postToDiscord=null,Guid? eventId=null,
         Func<NpgsqlConnection,NpgsqlTransaction,Task<string>>? eventSnapshot=null, LaunchMods? modSelection=null)
     {
-        if (request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
+        if (fromVote!=(request.RequesterIdentity==VoteRequester) || request.RequestId == Guid.Empty || request.MissionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.RequesterIdentity) || request.RequesterIdentity.Length > 128)
             throw new ArgumentException("Invalid request");
         await using var connection = await db.OpenConnectionAsync(ct);

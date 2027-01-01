@@ -488,5 +488,9 @@ Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected
     !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic "+smoke.GetProperty("playerStats"));
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");
 settings.Username="gc_worker";
-await using(var worker=Database.Open(settings.ConnectionString))await PlatformChecks.Run(db,worker);
+await using(var worker=Database.Open(settings.ConnectionString))
+{
+    await PlatformChecks.Run(db,worker);
+    await MissionReportingChecks.Run(db,admin,worker);
+}
 await app.StopAsync();
