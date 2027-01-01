@@ -116,17 +116,30 @@ public static class PlayerProfileRoutes
         if (!publicProfile)routes.MapGet("/participation", ReadParticipation);
     }
 
-    private static void MapGameplay(RouteGroupBuilder routes,bool publicProfile=false)
+    private static void MapGameplay(RouteGroupBuilder routes,bool publicProfile=false,bool staff=false)
     {
         static bool Invalid(string identity,long? since,long? before) =>
-            string.IsNullOrWhiteSpace(identity) || identity.Length>256 || since is <0 or >253402300799 ||
+            string.IsNullOrWhiteSpace(identity) || identity.Length>256 || identity.Contains('\0') || since is <0 or >253402300799 ||
             before is <0 or >253402300799 || since>=before;
         routes.MapGet("/player",async Task<IResult> (string identity,long? since,long? before,Guid? server,Guid? session,
-            NpgsqlDataSource db,CancellationToken ct)=>{
+            NpgsqlDataSource db,IConfiguration config,CancellationToken ct)=>{
             if (Invalid(identity,since,before) || server.HasValue!=session.HasValue ||
                 (session.HasValue && (since.HasValue || before.HasValue))) return Results.BadRequest();
-            var player=await GameRecords.Player(db,identity,ct,since,before,server,session,publicProfile:publicProfile);
+            var sections=await GameRecords.Sections(db,identity,since,before,server,session,publicProfile,staff,
+                config["Discord:GuildId"]??"",ct);
+            var player=await GameRecords.Player(db,identity,ct,since,before,server,session,publicProfile:publicProfile,sections:sections);
             return player is null ? Results.NotFound() : Results.Ok(player);
+        });
+        routes.MapGet("/player/gm-events",async Task<IResult> (string identity,long? since,long? before,Guid? server,Guid? session,
+            string? action,string? outcome,string? search,string? cursor,HttpContext http,
+            NpgsqlDataSource db,IConfiguration config,CancellationToken ct)=>{
+            if(Invalid(identity,since,before))return Results.BadRequest();
+            http.Response.Headers.CacheControl="private, no-store";
+            var audit=http.User.Identity?.IsAuthenticated==true &&
+                (await http.RequestServices.GetRequiredService<IAuthorizationService>()
+                    .AuthorizeAsync(http.User,http,SessionReadRequirement.Policy)).Succeeded;
+            return await GameRecords.GmEvents(db,identity,since,before,server,session,action,outcome,search,cursor,
+                audit,config["Discord:GuildId"]??"",ct) is {} page ? Results.Ok(page):Results.BadRequest();
         });
         routes.MapGet("/player/activity",async Task<IResult> (string identity,string? kind,string? search,string? cursor,string? opponent,
             long? since,long? before,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
@@ -145,7 +158,7 @@ public static class PlayerProfileRoutes
     private static void MapReads(RouteGroupBuilder routes, bool admin)
     {
         MapDirectory(routes,admin);
-        MapGameplay(routes);
+        MapGameplay(routes,staff:admin);
         routes.MapGet("/player/media", async Task<IResult> (string identity,HttpContext http,NpgsqlDataSource db,CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl="no-store";

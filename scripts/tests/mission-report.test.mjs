@@ -231,6 +231,21 @@ test('roster filters survive viewing a player and private links follow permissio
   assert.ok($('[aria-label="Include routine admin actions"]'));
 });
 
+test('an authorized GM link starts at the matching action and can clear the selection',async t=>{
+  const {$,calls,w}=await boot(t,route+'#admin?sequence=310',u=>{
+    if(u.pathname===api)return Response.json({...report,adminEvents:true,summary:{...report.summary,eventTypes:{admin:42}}});
+    if(u.pathname===path+'/events')return Response.json({events:[{sequence:310,sessionSeconds:90,type:'admin',
+      actor:'one',detail:'gm-spawn | unit | applied'}]});
+  });
+  const events=()=>calls.filter(c=>c.u.pathname===path+'/events').at(-1).u.searchParams;
+  assert.equal(events().get('afterSequence'),'309');assert.equal(events().get('type'),'admin');
+  assert.equal(events().get('significantAdminOnly'),null);
+  assert.ok($('.timeline-result tr[aria-current=true]'));
+  $('[aria-label="Clear selected event"]').click();
+  await until(()=>!$('.surface[aria-busy=true]'));
+  assert.equal(events().get('afterSequence'),'0');assert.ok(!w.location.hash.includes('sequence='));
+  assert.equal($('.timeline-result tr[aria-current]'),null);
+});
 test('stale or malformed player links cannot replace a newer screen or request another identity',async t=>{
   let release;
   const pending=new Promise(resolve=>{release=resolve;});

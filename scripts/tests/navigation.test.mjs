@@ -1,11 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const {JSDOM}=createRequire(import.meta.url)('jsdom');
 const source=readFileSync(new URL('../../dist/navigation.js',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const adminPages=[{href:'/',label:'Home'},{href:'/account/player',label:'My stats'},{href:'/admin',label:'Administration'},{href:'/diagnostics',label:'Diagnostics'}];
+
+test('page templates and scripts leave Back navigation to browser history',()=>{
+  for(const directory of ['../../dist/','../../src/GC.Web/Pages/']){
+    const base=new URL(directory,import.meta.url);
+    for(const name of readdirSync(base).filter(name=>/\.(?:html|js|mjs)$/.test(name))){
+      const body=readFileSync(new URL(name,base),'utf8');
+      assert.doesNotMatch(body,/\bhistory\.(?:back\s*\(|go\s*\(\s*-1\s*\))|data-icon=["']back["']|aria-label=["']Back(?: to [^"']*)?["']/i,name);
+      if(name.endsWith('.html')){
+        const page=JSDOM.fragment(body);
+        for(const item of page.querySelectorAll('a,button'))
+          assert.doesNotMatch(item.textContent.trim(),/^(?:←|Back(?: to\b|$))/i,name);
+      }
+    }
+  }
+});
 
 test('Explore keeps the same order across cached and refreshed menus with the brand as the only home link',async t=>{
   const {window:w}=new JSDOM('<header class="quiet-header"></header>',{url:'https://example.org/server-mods',runScripts:'outside-only'});

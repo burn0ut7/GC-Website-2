@@ -32,9 +32,8 @@ function playerHeader({people,s},selected,section,p){
     if(section===key)tab.setAttribute('aria-current','page');
     tabs.append(tab);
   }
-  const back=link('Players','#players','text-link','back');
   const details=[selected.job,selected.unit].filter(Boolean).join(' · ');
-  const name=el('div','player-name',back,el('h2','',selected.name),actions(details?muted(details):null,coverage(p)));
+  const name=el('div','player-name',el('h2','',selected.name),actions(details?muted(details):null,coverage(p)));
   return el('div','player-context',el('div','player-heading',name,controls),tabs);
 }
 
@@ -57,7 +56,6 @@ async function report(){
   const at=s.startedAt??meta.startedAt??streams.stats?.metadata?.startedAt;
   const when=at==null?null:new Date(at*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   $('title').textContent=name;
-  $('context').replaceChildren(link('Play history','/sessions','text-link','back'));
   const status=s.status||meta.status;
   const incomplete=total.coverage.partial||Object.values(streams).some(v=>v.available&&(v.droppedRecords||v.allBatchesPresent===false||v.sourceComplete===false));
   $('byline').replaceChildren(...[status?note(statusLabels[status]||status):null,

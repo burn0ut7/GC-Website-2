@@ -2,7 +2,6 @@
 .player .identity {min-width:0;max-width:100%;overflow-wrap:anywhere}
 .player .admin-title {align-items:flex-end;margin-bottom:24px}
 .player .admin-title h1 {font-size:clamp(32px,3.3vw,46px)}
-.player #context:not(:empty) {margin-bottom:10px}
 .player #byline:not(:empty) {margin-top:9px;gap:8px 14px}
 .player #controls {gap:8px;max-width:100%}
 .player #controls .dates {gap:8px}
@@ -168,7 +167,20 @@
 .player .combat-activity .event-time {font-variant-numeric:tabular-nums;white-space:nowrap}
 .player .combat-activity .hit-location {white-space:nowrap;font-weight:550}
 .player .combat-results .grid-wrap+.grid-wrap {margin-top:12px}
-.player .combat-activity .pager:has(button[hidden]):has(.muted:empty) {display:none}
+.player :is(.combat-activity,.gm-history) .pager:has(button[hidden]):has(.muted:empty) {display:none}
+.player .gm-history {display:grid;gap:20px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.player .gm-history>div:empty {display:none}
+.player .gm-history .toolbar select {max-width:min(100%,265px);text-overflow:ellipsis}
+.player .gm-history :is(.gm-when,.gm-elapsed) {font-variant-numeric:tabular-nums;white-space:nowrap}
+.player .gm-results td {overflow-wrap:anywhere}
+.player .gm-results .grid-wrap+.grid-wrap {margin-top:16px}
+.player .gm-results .actions {gap:8px}
+@media(max-width:860px){
+  .player .gm-history .toolbar .search-input {flex-basis:100%;max-width:none}
+  .player .gm-history .toolbar select {flex:1 1 125px;min-width:0;max-width:none}
+  .player .gm-results tbody tr {grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+  .player .gm-results td:is(:has(.stack),:has(.actions),[data-label="Target"]) {grid-column:auto}
+}
 @media(max-width:530px){
   .player .combat-activity .toolbar select {width:100%}
   .player .combat-activity .hit-location {white-space:normal}

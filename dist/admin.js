@@ -218,12 +218,11 @@ function playerActivity(trend,category,bucket,platforms,context,p){
       a.title=label;a.setAttribute('aria-label',label);
       return a;
     };
-    const back=jump('Back to unique players','back',null);
     const heading=el('h2','',context.label||time(detail.start));
     const controls=actions(bucket>0?jump('Previous '+period,'earlier',bucket-1):null,
       bucket<bins.length-1?jump('Next '+period,'later',bucket+1):null);
     const chart=context.chart??=el('div','player-timeline',el('div','day-loading'));
-    const box=surface(el('div','section-title',actions(back,heading),controls),chart);
+    const box=surface(el('div','section-title',heading,controls),chart);
     box.classList.add('player-day');
     context.heading=heading;
     scope.append(box);

@@ -139,8 +139,7 @@ export async function investigate(view,params,work,signal,navigate){
   const {session:s,frames,phases,history:intervals,resources=[]}=report;
   const duration=Math.max(1,s.end-s.start,Math.ceil(intervals.at(-1)?.at||0));
   const available=frames.length||intervals.length||resources.length;
-  const back=link(standalone?'Overview':'Sessions',admin(standalone?'overview':'sessions'),'text-link','back');
-  const related=actions(back);
+  const related=actions();
   if(standalone){
     if(Date.now()/1000-s.start<90*86400)related.append(link('Earlier',admin('server',{server,end:s.start})));
     if(s.end<Date.now()/1000-30)related.append(link('Later',admin('server',{server,end:Math.min(s.end+3600,Math.floor(Date.now()/1000))})),link('Latest',admin('server',{server})));

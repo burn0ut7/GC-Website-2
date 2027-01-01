@@ -45,7 +45,7 @@ const paths={
   refresh:'M20 6v5h-5m5 0a8 8 0 1 0-2 7',
   download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   book:'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
-  play:'M7 4v16l13-8z',back:'M20 12H4m7-7-7 7 7 7',next:'M4 12h16m-7-7 7 7-7 7',
+  play:'M7 4v16l13-8z',next:'M4 12h16m-7-7 7 7-7 7',
   earlier:'M15 5l-7 7 7 7',later:'M9 5l7 7-7 7',
   minus:'M5 12h14',plus:'M5 12h14M12 5v14',
   expand:'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',

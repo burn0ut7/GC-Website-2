@@ -29,6 +29,16 @@ Signed-in players open [My stats](https://new.globalconflicts.net/account/player
 - Participation uses Discord colors for badges and goals. New Guy shows lifetime progress toward Member (20 eligible hours). Voter requires Member and 3 eligible hours in the last 30 days. Changing the selected dates leaves both goals alone.
 - A dash indicates an unavailable measurement. A zero indicates an observed counter. Open Data coverage for mixed versions, partial snapshots and missing event batches. Survival includes only complete final records with an observed end state.
 
+## GM events
+
+Open a player's **GM events** tab to see actions they initiated. The tab appears only when the selected period or mission contains matching events. Media and Records also depend on visible content. Staff who can write a first record can use the plus button in the header. Use browser history to return from a mission to the same filters.
+
+The table shows local date and time, mission, elapsed session time, action, target when available, and result. Search by mission or filter by action and result. Action counts cover the matching missions and result across all pages. A request or a recorded event by itself does not establish that the action succeeded.
+
+The source is the Lobby session log. The website matches the original actor's game identity, including GMs without a slot. It includes Game Master actions and the focused administration events used by Lobby and Discord. It skips automatic grants, chat, routine slot changes and deleted sessions. Multiple batches for a mission share one session clock. Personal history continues to work after replay expiry.
+
+Public summaries omit chat, coordinates, moderation targets, private reasons, account links and raw audit fields. Readers with mission audit access can open the corresponding entry and, when available, the Discord message. Discord still enforces channel membership. Viewing a profile never sends a message.
+
 ## Mission reports
 
 [Play history](https://new.globalconflicts.net/sessions) opens a report at `/sessions/{server}/{mission}`. The overview shows the outcome, player count, match duration, highlights and combat activity. Match time adds the GAME phases. The session clock also covers preparation and after action. Each activity bar opens the same half-open time interval in the timeline.
@@ -69,6 +79,7 @@ Public reads live under `/api/session-data/game`. The public `/players` result i
 - `GET /api/session-data/game/leaderboard` accepts optional Unix seconds `since` and `before`. It streams projected mission rows grouped by game identity, using the profile accumulator. It never reads replays or raw events. The website caches serialized responses for up to a minute within 16 MiB, serializes cache misses one at a time and invalidates standings after a session deletion. Changing a sort, comparison, filter or search within a period needs no further request. No game server changes or extra telemetry are needed.
 
 - `GET /player?identity=…` accepts optional Unix seconds `since` and `before`, or a `server` and `session` pair. Only the latter reads indexed player damage events and checks the event stream for gaps.
+- `GET /player/gm-events?identity=…` uses the same scope and accepts `action`, `outcome`, mission `search` and `cursor`. It returns up to 40 events in descending time, server, mission and sequence order. The profile checks availability with an indexed lookup and requests the history only when the tab opens.
 - `GET /player/activity?identity=…` returns up to 25 combat events, newest first. The cursor carries the statistics clock, server, mission and sequence. The route enforces the same identity and date scope as the profile. An opponent filter can isolate one player or AI within a mission.
 - `GET /api/session-data/game/sessions/{server}/{mission}?report=true` adds a compact roster and activity bins. The child routes `/player` and `/player/activity` require a participant identity and always use the mission in the path. Account names, other missions and patient identities stay private.
 - `GET /api/session-data/missions/{server}/{mission}/hit-locations` serves the optional sequence index. The sibling `/events` supports participant, type, search and elapsed time filters, with admin visibility enforced by the server.

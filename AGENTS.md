@@ -6,6 +6,10 @@ This repository owns the website and its offline map extractor. Website source, 
 
 Do not link source files from sibling projects or bundle MCP into the website. Optional developer tools may be used through an explicitly defined API; they are not application dependencies. Existing API data contracts are allowed.
 
+# Page navigation
+
+Do not add Back buttons, return arrows, parent-page links styled as back navigation, or calls to `history.back()` on any website page. Use the web browser's built-in Back button. Preserve normal browser history for drill-downs and keep filters in the URL where practical. Previous and next controls for pagination, media, and timeline playback still belong to their respective views.
+
 # Website launch on the game host
 
 The operator reported that Arma Reforger was already running when the website launch stalled during managed PostgreSQL setup. The operator resolved the issue, and the cause remains unconfirmed. If this recurs, check whether the game server is running and review `data/postgres.log` and `data/postgres-diagnostic.log` before retrying. Keep the game server running unless the operator has authorized an interruption.

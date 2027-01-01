@@ -37,7 +37,6 @@ export async function openBriefing({canvas,world,screen,markerBounds,mapScale,re
   const tools=byId('authorTools');
   const save=byId('saveBriefing');
   hydrate(byId('briefingTools'));
-  byId('eventBack').href=eventPath;
   canvas.setAttribute('aria-label','Faction briefing map. Drag to pan or draw. Scroll to zoom.');
   let data;
   try {

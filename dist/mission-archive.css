@@ -1,6 +1,5 @@
 .archive{max-width:1240px;padding-bottom:64px}
 .archive h1{margin:14px 0 10px}
-.archive .back{font-size:15px}
 .archive p{margin:0}
 #archiveFilters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:26px;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
 #archiveFilters label{display:grid;gap:6px;flex:1 1 165px;font-size:14px;color:var(--muted);min-width:0}

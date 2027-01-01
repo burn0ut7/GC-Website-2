@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GC.Infrastructure;
 using Npgsql;
 
 namespace GC.Web;
@@ -179,8 +180,7 @@ internal sealed class AdminActionFeed(NpgsqlDataSource db, IHttpClientFactory cl
         // Entity resources identify the unit or item. The full audit retains engine IDs and coordinates.
         if (code is "gm-take-control" or "gear-spawn" or "vehicle-spawn")
         {
-            var prefab=Regex.Match(target,@"\bprefab=(?:\{[^}]+\})?([^\s\]]+)");
-            if(prefab.Success) target=Path.GetFileNameWithoutExtension(prefab.Groups[1].Value).Replace('_',' ');
+            if(GameRecords.AdminPrefab(target) is {} prefab)target=prefab;
         }
         var subject="**"+Escape(Shorten(row.GetString(3),64))+"**";
         if (row.GetString(2)=="Website") subject="Website · "+subject;

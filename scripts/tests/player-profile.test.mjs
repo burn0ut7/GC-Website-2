@@ -115,12 +115,123 @@ test('overview carries the mission and weapon, charts and stat finder work',asyn
   text.value='longest kill distance';text.oninput();assert.match($('.stat-results a').href,new RegExp(match.session));
   text.value='smoke';text.oninput();$('.stat-results a').click();
   await until(()=>document.activeElement?.id==='stat-explosives-smoke-grenades-thrown');
-  for(const key of ['combat','medical','mobility','roles','weapons','participation','discord','media','records']){
+  for(const key of ['combat','medical','mobility','roles','weapons','participation','discord']){
     await go(key);assert.equal($('#notice').textContent,'',key);assert.ok($('#workspace').children.length,key);
     for(const b of all('button'))assert.ok(b.textContent.trim()||b.getAttribute('aria-label'),'Unlabelled button');
   }
   assert.equal(calls.filter(c=>c.u.pathname.endsWith('/player')).length,1);
   assert.ok(!$('.record-editor'));
+});
+test('empty profile tabs stay out of both pickers, including a stale GM link',async t=>{
+  const {$,calls}=await boot(t,path+'#gm');
+  for(const key of ['gm','media','records']){
+    assert.equal($('#sections [data-section='+key+']'),null);
+    assert.equal($('#section-picker option[value='+key+']'),null);
+  }
+  assert.equal($('#sections [aria-current]').dataset.section,'overview');
+  assert.equal($('#section-picker').value,'overview');
+  assert.ok(!calls.some(c=>/\/player\/(gm-events|records|media)$/.test(c.u.pathname)));
+  assert.equal($('.admin-title a[href*="account"]'),null);
+});
+test('the first record is reachable without showing an empty Records tab',async t=>{
+  const {$,w}=await boot(t,'/players?identity='+identity,()=>null,true);
+  assert.equal($('#sections [data-section=records]'),null);
+  const add=$('#controls [aria-label="Add record"]');
+  assert.equal(add.hidden,false);add.click();
+  await until(()=>$('.record-editor[open]'));
+  const form=$('.record-editor form');
+  form.querySelector('textarea').value='First entry';
+  await form.onsubmit({preventDefault(){}});
+  assert.equal($('#sections [aria-current]').dataset.section,'records');
+  assert.equal($('#section-picker').value,'records');
+  assert.equal(add.hidden,true);
+  assert.equal(w.location.hash,'#records');
+});
+test('records and media with content are lazy, with the same choices on mobile',async t=>{
+  const {$,calls,go}=await boot(t,path,u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{records:true,mediaCreator:server}});
+    if(u.pathname==='/api/media')return Response.json({items:[],total:0});
+    if(u.pathname==='/api/media/creators')return Response.json([]);
+    if(u.pathname==='/api/media/me')return Response.json({});
+  });
+  assert.ok(!calls.some(c=>c.u.pathname.startsWith('/api/media')||c.u.pathname.endsWith('/records')));
+  for(const key of ['media','records']){
+    assert.ok($('#section-picker option[value='+key+']'));await go(key);
+    assert.equal($('#notice').textContent,'');
+  }
+  assert.ok(calls.some(c=>c.u.pathname==='/api/media'&&c.u.searchParams.get('creator')===server));
+});
+const gmRow={server,session:match.session,mission:'Operation Range',sequence:310,seconds:3803,occurredAt:1798588800000,
+  action:'gm-take-control',target:'<b>Rifleman</b>',outcome:'applied',discord:null};
+function gmPage(changes={}){
+  return Response.json({events:[gmRow],total:1,missions:1,blocked:0,actions:{'gm-take-control':1},audit:false,next:null,...changes});
+}
+test('GM history loads only on demand, preserves filters and shows plain-text mission and target',async t=>{
+  const {$,all,w,calls,go}=await boot(t,'/players?identity='+identity+'&period=7',u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{gmEvents:true}});
+    if(!u.pathname.endsWith('/gm-events'))return null;
+    if(u.searchParams.has('cursor'))return gmPage({events:[{...gmRow,sequence:308,outcome:'blocked'}],total:2});
+    if(u.searchParams.has('outcome'))return gmPage({events:[],total:0,actions:{},missions:0});
+    return gmPage({actions:{'gm-move':1,'gm-take-control':2},total:2,next:'more'});
+  },false,{public:'true'});
+  assert.ok(!calls.some(c=>c.u.pathname.endsWith('/gm-events')));
+  assert.ok($('#section-picker option[value=gm]'));
+  await go('gm');
+  const log=()=>calls.filter(c=>c.u.pathname.endsWith('/gm-events')).at(-1).u;
+  assert.equal(log().pathname,'/api/session-data/game/player/gm-events');
+  assert.equal(log().searchParams.get('identity'),identity);assert.ok(log().searchParams.has('since'));
+  assert.equal($('.gm-results a').getAttribute('href'),'/sessions/'+server+'/'+match.session);
+  assert.equal($('.gm-elapsed').textContent,'1:03:23');
+  assert.equal($('.gm-when time').dateTime,new Date(gmRow.occurredAt).toISOString());
+  assert.match($('.gm-results').textContent,/Take control/);assert.equal($('.gm-results b'),null);
+  assert.equal($('[aria-label="GM action"] option:nth-child(2)').textContent,'Take control · 2');
+  $('.gm-history .pager button').click();
+  await until(()=>all('.gm-results tr[aria-current],.gm-results tbody tr').length===2);
+  assert.equal(log().searchParams.get('cursor'),'more');
+  assert.equal($('.gm-results .bad').textContent,'Blocked');
+  const action=$('[aria-label="GM action"]');
+  action.value='gm-take-control';action.onchange();
+  await until(()=>!$('.surface[aria-busy]'));
+  const search=$('[aria-label="Find a mission"]');search.value='Range';search.onkeydown({key:'Enter'});
+  await until(()=>!$('.surface[aria-busy]'));
+  const outcome=$('[aria-label="Result"]');outcome.value='failed';outcome.onchange();
+  await until(()=>$('.gm-results .empty'));
+  assert.ok(!log().searchParams.has('cursor'));
+  assert.equal(log().searchParams.get('action'),'gm-take-control');
+  assert.equal(log().searchParams.get('search'),'Range');
+  assert.equal(log().searchParams.get('outcome'),'failed');
+  assert.equal(w.location.hash,'#gm?action=gm-take-control&outcome=failed&search=Range');
+  assert.equal(action.value,'gm-take-control');
+});
+test('GM history links to an exact audit event and an existing Discord post only',async t=>{
+  const discord='https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333';
+  const {$,all,calls}=await boot(t,path+'&server='+server+'&session='+match.session+'#gm?action=gm-take-control',u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{gmEvents:true}});
+    if(u.pathname.endsWith('/gm-events'))return gmPage({audit:true,events:[{...gmRow,discord},{...gmRow,discord:'https://other.test/'}]});
+  });
+  assert.equal($('.gm-results a').hash,'#admin?sequence=310');
+  assert.equal(all('[aria-label="Open Discord log"]').length,1);
+  assert.equal($('[aria-label="Open Discord log"]').href,discord);
+  const req=calls.find(c=>c.u.pathname.endsWith('/gm-events')).u;
+  assert.equal(req.pathname,'/api/account/game/player/gm-events');
+  assert.equal(req.searchParams.get('session'),match.session);
+  assert.equal(req.searchParams.get('action'),'gm-take-control');
+  assert.equal($('[aria-label="Period"]'),null);
+});
+test('leaving GM events cancels outstanding requests without replacing the selected view',async t=>{
+  let resolve;
+  const waiting=new Promise(r=>{resolve=r;});
+  const {$,calls,go}=await boot(t,path+'#gm',u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{gmEvents:true}});
+    if(u.pathname.endsWith('/gm-events'))return u.searchParams.has('search')?waiting:gmPage();
+  });
+  const field=$('[aria-label="Find a mission"]');field.value='slow';field.onkeydown({key:'Enter'});
+  const pending=calls.at(-1);
+  await go('combat');
+  assert.ok(pending.opts.signal.aborted);
+  resolve(gmPage());await new Promise(r=>setTimeout(r,5));
+  assert.equal($('.gm-history'),null);
+  assert.equal($('#sections [aria-current]').dataset.section,'combat');
 });
 test('mission page loads lazily and offers only available playback',async t=>{
   const {$,all,calls}=await boot(t,path+'#sessions');
@@ -396,8 +507,7 @@ test('guest directory is the default, with public status and no account or votin
 
 test('public profile only uses gameplay reads and preserves the leaderboard return',async t=>{
   const {$,all,calls,go}=await boot(t,boardURL+'&category=players&identity='+identity+'#records',()=>null,false,{public:'true'});
-  assert.equal($('#context a').search,'?view=leaderboard&category=players');
-  assert.equal($('#context a').textContent,'Leaderboard');
+  assert.equal($('#context'),null);
   assert.equal($('#sections [aria-current]').textContent,'Overview');
   assert.equal($('#recent-link'),null);
   assert.equal($('[href="#participation"]'),null);

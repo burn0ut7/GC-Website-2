@@ -10,16 +10,21 @@ const api=own?'/api/account/game':publicProfile?'/api/session-data/game':'/api/a
 const ranked=!own&&params.get('view')==='leaderboard';
 const server=params.get('server'),session=params.get('session'),single=!!(server&&session);
 const personal=!!identity,workspace=$('workspace'),notice=$('notice'),controls=$('controls');
-const views=Object.keys(headings).filter(k=>
+const mayWrite=!own&&!single&&!publicProfile&&document.body.dataset.write==='true';
+const available=Object.keys(headings).filter(k=>
   (!single||k!=='sessions')&&(!(single||publicProfile)||!['participation','records','discord','media'].includes(k)));
+const optional={gm:'gmEvents',records:'records',media:'mediaCreator'};
+let views=[];
 const current=()=>{
-  const section=location.hash.slice(1).split('/')[0];
-  return views.includes(section)?section:'overview';
+  const section=location.hash.slice(1).split(/[/?]/)[0];
+  return views.includes(section)||(mayWrite&&section==='records')?section:'overview';
 };
-const mobile=select('Profile section',views.map(k=>[k,headings[k]]),current());
+const mobile=select('Profile section',[]);
 mobile.id='section-picker';
 mobile.onchange=()=>{location.hash=mobile.value;};
 const refresh=compact('Refresh','refresh',()=>render(true));
+const addRecord=compact('Add record','plus',()=>{location.hash='records';});
+addRecord.hidden=true;
 const finder=compact('Find a stat','search',()=>{if(data)findStat(data,openMatch);});
 const period=select('Period',[['all','All time'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],
   ['year','This year'],['custom','Custom dates']],params.get('period'));
@@ -90,24 +95,35 @@ function openMatch(m,content){
   return link(content,url.pathname+url.search+url.hash,'record-link');
 }
 
+function syncViews(sections){
+  const next=available.filter(k=>!optional[k]||sections?.[optional[k]]);
+  const nav=$('sections');
+  if(next.join()!==views.join()){
+    views=next;
+    nav.replaceChildren(...views.map(key=>{
+      const a=link(headings[key],'#'+key,'',symbols[key]);
+      a.dataset.section=key;return a;
+    }));
+    mobile.replaceChildren(...views.map(k=>new Option(headings[k],k)));
+    nav.hidden=false;
+  }
+  const section=current();
+  addRecord.hidden=!mayWrite||!!sections?.records||section==='records';
+  mobile.value=section;
+  for(const a of nav.children){
+    if(a.dataset.section===section)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  }
+  period.hidden=['records','discord','media'].includes(section);
+  dates.hidden=period.hidden||period.value!=='custom';
+  return section;
+}
+
 function setup(){
   if(personal){
     $('layout').className='admin-layout';
-    const nav=$('sections');
-    nav.hidden=false;
-    for(const key of views){
-      const a=link(headings[key],'#'+key,'',symbols[key]);
-      a.dataset.section=key;nav.append(a);
-    }
-    const back=new URL(location.href);
-    back.searchParams.delete('server');back.searchParams.delete('session');
-    const list=new URL(back);
-    list.searchParams.delete('identity');
-    const parent=single?link('Profile',back.pathname+back.search+'#sessions','text-link','back'):
-      own?link('Account','/account.html','text-link','back'):
-      link(ranked?'Leaderboard':'Players','/players'+list.search,'text-link','back');
-    $('context').append(parent);
+    syncViews();
     controls.append(mobile,finder);
+    if(mayWrite)controls.append(addRecord);
     if(!single&&!ranked)controls.append(rankLink());
     finder.disabled=true;
   }else if(!own){
@@ -149,8 +165,9 @@ async function records(signal){
       ],rows,{noRows:'No records.',pageSize:rows.length||50}));
     }finally{more.disabled=false;}
   }
-  if(!own&&document.body.dataset.write==='true'){
+  if(mayWrite){
     const edit=el('details','record-editor',el('summary','','Add record'));
+    edit.open=!data.sections?.records;
     const form=el('form'),kind=select('Type',Object.entries(kinds)),message=el('textarea');
     message.required=true;message.maxLength=2000;
     const check=el('input');check.type='checkbox';
@@ -167,6 +184,9 @@ async function records(signal){
       submit.disabled=true;feedback.textContent='';
       try{
         await write(path,{kind:kind.value,message:message.value,adminOnly:check.checked});
+        if(signal.aborted)return;
+        data.sections={...data.sections,records:true};
+        syncViews(data.sections);
         form.reset();sync();edit.open=false;
         await load();
       }catch(error){feedback.textContent=error.message;}
@@ -210,8 +230,7 @@ function participation(p,colors){
     factList(facts)));
 }
 async function media(signal){
-  const {creatorId}=await get(api+'/player/media?'+query({identity}),signal);
-  if(!creatorId)return surface(empty('No media.'));
+  const creatorId=data.sections.mediaCreator;
   const {preview}=await import('./media-gallery.mjs');
   const box=el('div');
   if(!signal.aborted)await preview(box,{creator:creatorId},true);
@@ -246,7 +265,8 @@ function recentContent(){
 }
 async function render(force=false,refreshRecent=force){
   active?.abort();active=new AbortController();
-  const {signal}=active,section=current();
+  const {signal}=active;
+  let section=current();
   notice.textContent='';
   if(!personal){
     if(own){location.replace('/players');return;}
@@ -269,12 +289,6 @@ async function render(force=false,refreshRecent=force){
   }
   const scoped=single?{identity,server,session}:{identity,...range};
   if(force){profileRequest?.abort();profile=null;data=null;finder.disabled=true;byline();}
-  mobile.value=section;
-  for(const a of $('sections').children){
-    if(a.dataset.section===section)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
-  }
-  period.hidden=['records','discord','media'].includes(section);
-  dates.hidden=period.hidden||period.value!=='custom';
   workspace.setAttribute('aria-busy','true');
   if(!data)workspace.replaceChildren(el('div','skeleton'));
   const view=[];
@@ -286,12 +300,17 @@ async function render(force=false,refreshRecent=force){
     const player=await profile;
     if(signal.aborted)return;
     data=player;finder.disabled=false;
+    section=syncViews(player.sections);
     if(player.name)setTitle(player.name);
     byline();
     if(section==='sessions'){
       const heading=title('Missions');
       if(own)heading.append(link('My play history','/sessions?mine=true','text-link','external'));
       view.push(heading,historyGrid(api,scoped,signal,openMatch));
+    }else if(section==='gm'){
+      const {gmEvents}=await import('./player-gm.mjs');
+      if(signal.aborted)return;
+      view.push(await gmEvents(api,scoped,signal));
     }else if(section==='records')view.push(await records(signal));
     else if(section==='discord')view.push(await discordRoles(signal));
     else if(section==='media')view.push(await media(signal));

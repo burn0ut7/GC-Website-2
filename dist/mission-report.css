@@ -48,6 +48,7 @@
 .reports .event-detail dd {white-space:pre-wrap;word-break:break-word}
 .reports .timeline-result .stack small {overflow-wrap:anywhere;max-width:68ch;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .reports .timeline-result .grid-wrap+.grid-wrap {margin-top:16px}
+.reports .timeline-result tr[aria-current] {background:#363c2a;box-shadow:inset 3px 0 var(--accent)}
 .reports .segmented {display:inline-flex}
 .reports .segmented button {border-radius:0}
 .reports .segmented button:first-child {border-radius:5px 0 0 5px}

@@ -37,10 +37,11 @@ public static partial class GameRecords
     }
 
     public static async Task<object?> Player(NpgsqlDataSource db,string identity,CancellationToken ct,
-        long? since=null,long? before=null,Guid? server=null,Guid? session=null,bool publicMission=false,bool publicProfile=false)
+        long? since=null,long? before=null,Guid? server=null,Guid? session=null,bool publicMission=false,bool publicProfile=false,
+        ProfileSections? sections=null)
     {
         if(publicMission && (server==null || session==null || since!=null || before!=null))throw new ArgumentException("Mission required");
-        // No event scan, replay decode, Discord lookup or database write on the profile path.
+        // Profiles use the compact projections. A GM without stats gets a name from their indexed log.
         await using var q=db.CreateCommand($"""
             SELECT a.name,a.server_id,a.mission_id,a.started_at,a.finished,a.source_complete,
                 coalesce(nullif(e.fields->>'missionName',''),nullif(h.header::json->>'missionName',''),a.world),
@@ -97,11 +98,13 @@ public static partial class GameRecords
                     out var span) && double.IsFinite(span)) duration=span;
             }
         }
-        if (name is null && (session.HasValue || (since is null && before is null))) return null;
         await r.CloseAsync();
+        if (name is null && sections?.GmEvents==true)
+            name=await GmActorName(db,identity,since,before,server,session,ct);
+        if (name is null && (session.HasValue || (since is null && before is null))) return null;
         var log=server is Guid hostId && session is Guid missionId && recordedIdentity!=null
             ? await PlayerLog(db,hostId,missionId,recordedIdentity,revision,duration,stats.Regions,ct) : null;
-        return stats.Result(identity,name,accountName,log);
+        return stats.Result(identity,name,accountName,log,sections);
     }
 
     // Hit regions are damage notifications, never additional kills or an accuracy

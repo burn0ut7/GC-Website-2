@@ -368,11 +368,11 @@ internal sealed class PlayerService(bool scoreboard=false,bool ranking=false)
         };
     }
 
-    internal object Result(string identity,string? name,string? accountName,object? log)
+    internal object Result(string identity,string? name,string? accountName,object? log,GameRecords.ProfileSections? sections)
     {
         Finish();
         return new {
-            identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,ratios=Ratios(),
+            identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,ratios=Ratios(),sections,
             regions=Regions.Values,regionMissions=Regions.Missions,
             coverage=new {observed,partial,unversioned,recovered,partialLogs,openLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
             endings=new {conscious,unconscious,dead},

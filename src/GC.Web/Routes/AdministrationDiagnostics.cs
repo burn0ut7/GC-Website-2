@@ -44,7 +44,7 @@ internal static class AdministrationDiagnostics
         // issuing a session, returning an account identifier or exporting results.
         var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),ct);
         var assets=page.Contains("/player.mjs") && page.Contains("id=\"sections\"") &&
-            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player.css",
+            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player-gm.mjs","player.css",
                 "game-record.js","mission-panels.mjs","mission-report.css","combat-activity.mjs","hit-locations.mjs",
                 "hit-silhouette.mjs","playback-unit-activity.mjs","leaderboard.mjs","leaderboard-stats.mjs","leaderboard-dialogs.mjs"}
                 .All(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,"dist",name)));
@@ -107,6 +107,30 @@ internal static class AdministrationDiagnostics
             }
         }
         var guild=config["Discord:GuildId"]??"";
+        Mark("profiles");
+        bool? gmHistory=null;
+        await using(var sample=db.CreateCommand("""
+            SELECT e.actor FROM gc.session_events e
+            WHERE e.event_type='admin' AND e.actor<>'' AND e.actor<>'00000000-0000-0000-0000-000000000000'
+              AND split_part(e.detail::json->>'detail',' | ',1) ~ '^(gm-[a-z0-9-]+|game-master)$'
+              AND EXISTS (SELECT FROM gc.mission_batches b WHERE b.server_id=e.server_id
+                  AND b.mission_id=e.mission_id AND b.stream='session')
+              AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
+            LIMIT 1
+            """))
+        {
+            if(await sample.ExecuteScalarAsync(ct) is string actor)
+            {
+                var sections=await GameRecords.Sections(db,actor,null,null,null,null,true,false,guild,ct);
+                var summary=await GameRecords.GmEvents(db,actor,null,null,null,null,null,null,null,null,false,guild,ct);
+                var audit=await GameRecords.GmEvents(db,actor,null,null,null,null,null,null,null,null,true,guild,ct);
+                gmHistory=sections is {GmEvents:true,Records:false,MediaCreator:null} &&
+                    summary is {Audit:false,Total:>0,Missions:>0,Events.Count:>0 and <=40} &&
+                    summary.Events.All(e=>e.Discord==null) && audit is {Audit:true,Total:>0,Events.Count:>0 and <=40} &&
+                    audit.Events.All(e=>e.Sequence>0 && e.Seconds>=0);
+            }
+        }
+        Mark("gmHistory");
         // Verify the same scoped read as Participation without returning a player's time or roles.
         var participation=subject!=null && roles!=null ?
             await PlayerProfileRoutes.ParticipationPage(db,roles,guild,subject,ct) : null;
@@ -238,9 +262,10 @@ internal static class AdministrationDiagnostics
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
-            && assets && publicDirectory && personalRank!=false && (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
+            && assets && publicDirectory && personalRank!=false && gmHistory!=false &&
+            (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerStats,publicDirectory,personalRank,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerStats,publicDirectory,personalRank,gmHistory,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

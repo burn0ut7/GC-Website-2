@@ -1,6 +1,5 @@
 <div id="briefingTools">
 <div class="brief-tools">
-<a id="eventBack" href="/events" aria-label="Event roster" data-icon="back"></a>
 <button id="openOrders" type="button" aria-label="Briefing pages" data-icon="text" hidden></button>
 <button id="openAccess" type="button" aria-label="Briefing access" data-icon="users" hidden></button>
 <button id="saveBriefing" class="primary" type="button" aria-label="Save briefing" data-icon="save" hidden disabled></button>
@@ -9,7 +8,7 @@
 <strong id="briefingFaction"></strong>
 <p id="briefingStatus" role="status">Loading briefing…</p>
 <dialog id="orderDialog" class="brief-dialog" aria-labelledby="ordersTitle">
-<header><h2 id="ordersTitle">Briefing</h2><button type="button" data-close data-icon="close" aria-label="Back to map"></button></header>
+<header><h2 id="ordersTitle">Briefing</h2><button type="button" data-close data-icon="close" aria-label="Close briefing"></button></header>
 <div class="order-grid">
 <div><div id="orderPages" aria-label="Pages"></div><button type="button" id="addPage" data-icon="add" aria-label="Add page" hidden></button></div>
 <section id="orderFields" hidden>
@@ -22,7 +21,7 @@
 <button id="saveOrders" type="button" class="primary" data-icon="save" aria-label="Save briefing" hidden disabled></button>
 </footer></dialog>
 <dialog id="accessDialog" class="brief-dialog" aria-labelledby="accessTitle">
-<header><h2 id="accessTitle">Briefing access</h2><button type="button" data-close data-icon="close" aria-label="Back to map"></button></header>
+<header><h2 id="accessTitle">Briefing access</h2><button type="button" data-close data-icon="close" aria-label="Close briefing access"></button></header>
 <div class="access-tools"><input type="search" id="accessSearch" placeholder="Player, role or squad" aria-label="Search players, roles and squads">
 <button type="button" data-icon="command" id="resetCommand" aria-label="Restore mission commander" hidden></button></div>
 <p id="accessNote" role="status"></p><div id="accessList"></div></dialog>

@@ -403,12 +403,17 @@ test('a day replaces the bars, filters the roster and opens the exact session cl
   assert.equal($('.day-values strong').textContent,'1');
   assert.equal($('table[aria-label=Players] .strong').textContent,'Lark');
   assert.equal($('select[aria-label="Player statistics"]').value,'team');
-  await click($('a[aria-label="Back to unique players"]'));
+  assert.equal($('a[aria-label="Back to unique players"]'),null);
+  // Browser history restores the original chart after the platform filter and drill-down.
+  const changed=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));
+  w.history.go(-2);
+  await changed;
+  await until(()=>all('.bucket').length===7);
   assert.equal(all('.bucket').length,7);
   assert.equal($('.day-plot'),null);
   assert.equal(new URLSearchParams(location.search).has('bucket'),false);
   assert.equal(new URLSearchParams(location.search).has('at'),false);
-  assert.match(location.search,/platform=console/);
+  assert.equal(new URLSearchParams(location.search).has('platform'),false);
   assert.equal(reads('players').length,1);
 });
 

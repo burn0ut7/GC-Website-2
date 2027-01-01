@@ -216,6 +216,92 @@ internal static class PlayerStatisticsChecks
             log.GetProperty("stream").GetProperty("dropped").GetInt32()==3 &&
             !log.GetProperty("stream").GetProperty("continuous").GetBoolean() && p.GetProperty("log").ValueKind==JsonValueKind.Null,
             "mission damage or stream coverage");
+        var url=publicGame+"/player/gm-events?identity="+id;
+        const string ownGm="/api/account/game/player/gm-events?identity="+id;
+        const string staffGm="/api/admin/game/player/gm-events?identity="+id;
+        var absent=(await Get(guest,publicGame+"/player?identity="+id)).GetProperty("sections");
+        Check(!absent.GetProperty("gmEvents").GetBoolean() && !absent.GetProperty("records").GetBoolean() &&
+            absent.GetProperty("mediaCreator").ValueKind==JsonValueKind.Null,"empty and private sections stay hidden");
+        var noSlot=Guid.NewGuid();
+        const string editor="abcdef01-1223-4567-89ab-cdef01234567";
+        const string guild="111111111111111111";
+        await sql($$$"""
+            INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+            VALUES ('{{{server}}}','{{{mission}}}','session',3,'{}','Everon',470,true,true,0),
+                ('{{{server}}}','{{{noSlot}}}','session',1,'{}','Arland',600,true,true,0);
+            INSERT INTO gc.session_events(server_id,mission_id,sequence,session_seconds,event_type,actor,target,detail)
+            VALUES
+              ('{{{server}}}','{{{mission}}}',33,55,'admin','{{{id}}}','','{"detail":"auto-admin | grant | accepted"}'),
+              ('{{{server}}}','{{{mission}}}',34,56,'admin','{{{id}}}','','{"detail":"chat-pm | private-patient | applied","adminVisible":true}'),
+              ('{{{server}}}','{{{mission}}}',35,57,'admin','{{{id}}}','','{"detail":"gm-spawn | entity=[prefab={1234567890ABCDEF}Vehicles/BTR_70.et] pos=private-patient | applied","adminVisible":false}'),
+              ('{{{server}}}','{{{mission}}}',36,58.25,'admin','{{{id}}}','second-medic','{"detail":"gm-move | private-patient | rejected-not-logged-in","target":"second-medic"}'),
+              ('{{{server}}}','{{{mission}}}',37,59,'admin','{{{id}}}','','{"detail":"gm-delete | private-patient | failed","targetName":"identity=private-patient"}'),
+              ('{{{server}}}','{{{mission}}}',38,60,'admin','{{{id}}}','','{"detail":"game-master | EDIT | dispatched"}'),
+              ('{{{server}}}','{{{mission}}}',39,61,'admin','{{{id}}}','second-medic','{"detail":"player-warn | private-patient | Warning dispatched.","targetName":"Medic"}'),
+              ('{{{server}}}','{{{noSlot}}}',1,1,'admin','{{{id}}}','{{{id}}}','{"detail":"gm-enter | mode=EDIT | applied","actorName":"Eagle","targetName":"Eagle"}'),
+              ('{{{server}}}','{{{noSlot}}}',2,2,'admin','{{{editor.ToUpperInvariant()}}}','{{{id}}}','{"detail":"gm-teleport | location=private-patient | applied","actorName":"Controller","targetName":"Eagle"}'),
+              ('{{{server}}}','{{{noSlot}}}',3,3,'admin','','{{{id}}}','{"detail":"gm-heal | unknown | applied","actorName":"Eagle"}');
+            INSERT INTO gc.session_events(server_id,mission_id,sequence,session_seconds,event_type,actor,target,detail)
+            SELECT '{{{server}}}','{{{mission}}}',n,62,'admin','{{{id}}}','','{"detail":"gm-heal | count=1 | applied","targetName":"Rifleman"}'
+            FROM generate_series(40,80) n;
+            INSERT INTO gc.admin_action_channel(guild,channel) VALUES ('{{{guild}}}','222222222222222222');
+            INSERT INTO gc.admin_action_posts(source_key,origin,actor,action,target,message_id)
+            VALUES ('game/{{{server}}}/{{{mission}}}/35','Game','Eagle','gm-spawn','BTR 70','333333333333333333');
+            INSERT INTO gc.player_records(identity,author,author_name,kind,admin_only,message)
+            SELECT '{{{id}}}',id,'Staff','note',true,'private-patient' FROM gc.users LIMIT 1;
+            """);
+        var gmSections=(await Get(owner,profile)).GetProperty("sections");
+        Check(gmSections.GetProperty("gmEvents").GetBoolean() && !gmSections.GetProperty("records").GetBoolean() &&
+            gmSections.GetProperty("mediaCreator").ValueKind==JsonValueKind.String &&
+            (await Get(staff,"/api/admin/game/player?identity="+id)).GetProperty("sections").GetProperty("records").GetBoolean(),
+            "staff notes and media visibility");
+        Check(!(await Get(guest,publicGame+"/player?identity=second-medic")).GetProperty("sections").GetProperty("gmEvents").GetBoolean()
+            && !(await Get(owner,profile+"&before=527")).GetProperty("sections").GetProperty("gmEvents").GetBoolean(),
+            "target, routine access and chat are not GM actions");
+        var onlyEditor=await Get(guest,publicGame+"/player?identity="+editor);
+        Check(onlyEditor.GetProperty("name").GetString()=="Controller" && onlyEditor.GetProperty("sessions").GetInt32()==0 &&
+            onlyEditor.GetProperty("sections").GetProperty("gmEvents").GetBoolean(),"GM without a player slot or stats row");
+        var firstGm=await Get(guest,url);
+        var nextGm=await Get(guest,url+"&cursor="+firstGm.GetProperty("next").GetString());
+        var allActions=firstGm.GetProperty("events").EnumerateArray().Concat(nextGm.GetProperty("events").EnumerateArray()).ToArray();
+        JsonElement Action(string code)=>allActions.Single(e=>e.GetProperty("action").GetString()==code);
+        Check(firstGm.GetProperty("total").GetInt32()==47 && firstGm.GetProperty("missions").GetInt32()==2 &&
+            firstGm.GetProperty("events").GetArrayLength()==40 && firstGm.GetProperty("blocked").GetInt32()==1 &&
+            firstGm.GetProperty("actions").GetProperty("gm-heal").GetInt32()==41 && allActions.Length==47 &&
+            allActions.Skip(1).Select(r=>r.GetProperty("sequence").GetInt32()).SequenceEqual(Enumerable.Range(35,46).Reverse()),
+            "stable GM pagination with tied clocks, repeated batches and multiple missions");
+        var moved=Action("gm-move");
+        Check(moved.GetProperty("target").GetString()=="Medic" && moved.GetProperty("mission").GetString()=="Operation Range" &&
+            moved.GetProperty("occurredAt").GetInt64()==528250 && moved.GetProperty("seconds").GetDouble()==58.25 &&
+            moved.GetProperty("outcome").GetString()=="blocked" && Action("gm-delete").GetProperty("outcome").GetString()=="failed" &&
+            Action("game-master").GetProperty("outcome").GetString()=="requested" && Action("gm-spawn").GetProperty("target").GetString()=="BTR 70" &&
+            Action("gm-enter").GetProperty("target").ValueKind==JsonValueKind.Null &&
+            Action("player-warn").GetProperty("target").ValueKind==JsonValueKind.Null &&
+            !firstGm.GetProperty("audit").GetBoolean() && allActions.All(r=>r.GetProperty("discord").ValueKind==JsonValueKind.Null),
+            "GM results, clock, target names, legacy prefabs and private Discord links");
+        var applied=await Get(owner,ownGm+"&action=gm-heal&outcome=applied&search=RANGE");
+        Check(applied.GetProperty("total").GetInt32()==41 && applied.GetProperty("missions").GetInt32()==1 &&
+            (await Get(guest,url+"&since=528&before=529")).GetProperty("total").GetInt32()==1 &&
+            (await Get(guest,url+"&search=missing")).GetProperty("total").GetInt32()==0 &&
+            (await Get(guest,url+"&server="+server+"&session="+noSlot)).GetProperty("total").GetInt32()==1,
+            "GM action, result, mission and time filters");
+        var reader=await Get(staff,staffGm+"&action=player-warn");
+        Check(reader.GetProperty("audit").GetBoolean() && reader.GetProperty("events")[0].GetProperty("target").GetString()=="Medic",
+            "authorized mission audit");
+        var post=await GameRecords.GmEvents(db,id,null,null,server,mission,"gm-spawn",null,null,null,true,guild,default);
+        Check(post?.Events.Single().Discord=="https://discord.com/channels/"+guild+"/222222222222222222/333333333333333333",
+            "exact Discord post, independent of player display name");
+        Check((await other.GetAsync(ownGm)).StatusCode==HttpStatusCode.Forbidden &&
+            (await guest.GetAsync(ownGm)).StatusCode==HttpStatusCode.Unauthorized,"GM account ownership");
+        foreach(var invalid in new[]{"&since=10&before=2","&server="+server,"&server="+server+"&session="+mission+"&since=1",
+            "&cursor=invalid","&outcome=typo","&action=Bad%20Action","&search="+new string('x',121)})
+            Check((await guest.GetAsync(url+invalid)).StatusCode==HttpStatusCode.BadRequest,"invalid GM filter "+invalid);
+        await sql($"""
+            DELETE FROM gc.admin_action_posts WHERE source_key='game/{server}/{mission}/35';
+            DELETE FROM gc.admin_action_channel WHERE guild='{guild}';
+            DELETE FROM gc.player_records WHERE identity='{id}' AND message='private-patient';
+            """);
+        Console.WriteLine("PASS GM history, mission clocks, role scopes, Discord links and stable pagination");
         // Two listed scenarios share the path "path" in the catalog fixture.
         // A conflicting or ambiguous key must not silently open the wrong mission.
         async Task<Guid?> Catalog(string scenario,string world)
@@ -236,6 +322,9 @@ internal static class PlayerStatisticsChecks
         Check(await Catalog("{1111AAAA2222AAAA}path","{2222AAAA1111CCCC}Other.ent")==birch,"scenario precedence");
         await sql($"INSERT INTO gc.deleted_sessions(server_id,mission_id,deleted_by) VALUES ('{server}','{mission}','{Guid.NewGuid()}')");
         var cleared=await Get(guest,publicGame+"/leaderboard");
+        Check((await Get(guest,url+"&server="+server+"&session="+mission)).GetProperty("total").GetInt32()==0 &&
+            !(await Get(owner,profile+"&before=600")).GetProperty("sections").GetProperty("gmEvents").GetBoolean(),
+            "deleted sessions disappear from GM summaries and tabs");
         var after=cleared.GetProperty("players").EnumerateArray().Single(r=>r.GetProperty("identity").GetString()==id);
         Check(after.GetProperty("sessions").GetInt32()==52 &&
             !after.GetProperty("bests").TryGetProperty("longestPlayerKillMetres",out _),"deletion invalidates warm standings");
