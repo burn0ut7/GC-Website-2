@@ -104,7 +104,7 @@ public static class Missions
         {
             if(players.Count==50){more=true;break;}
             using var doc=JsonDocument.Parse(reader.GetString(3));cursor=reader.GetString(0);
-            players.Add(new{identity=cursor,name=reader.GetString(1),revision=reader.GetInt32(2),counters=doc.RootElement.Clone(),details=reader.IsDBNull(4)?(JsonElement?)null:JsonSerializer.Deserialize<JsonElement>(reader.GetString(4))});
+            players.Add(new{identity=cursor,name=reader.GetString(1),revision=reader.GetInt32(2),counters=doc.RootElement.Clone(),details=MissionDetails.Report(reader.IsDBNull(4)?null:reader.GetString(4))});
         }
         return new{players,nextAfter=more?cursor:null,semantics="Latest cumulative statistics snapshot, not a sum of revisions. Missing optional counters remain absent. Restart pagination if the mission stats revision changes."};
     }

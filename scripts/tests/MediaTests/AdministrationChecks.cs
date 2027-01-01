@@ -27,7 +27,7 @@ internal static class AdministrationChecks
         Check((await siteAdmin.GetStringAsync("/admin")).Contains("href=\"/missions/archive\""),"Archive missing on signed-in page");
         var navigation=await Get("/api/navigation");
         Check(navigation.EnumerateArray().Select(p=>p.GetProperty("href").GetString()).SequenceEqual(
-            new[]{"/events","/missions","/server-mods","/aar","/media","/donations.html","/account.html","/admin"}),
+            new[]{"/events","/missions","/server-mods","/aar","/media","/donations.html","/account/player","/account.html","/admin"}),
             "Signed-in Explore order");
         var calls=discord.AdminReads;
         Check(await access.HasAnyRole("88",["93","96"],default,false) && !await access.HasAnyRole("88",["95"],default,false)

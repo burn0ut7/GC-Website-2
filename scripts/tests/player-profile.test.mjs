@@ -1,0 +1,199 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {statGroups,duration,distance,resource} from '../../dist/player-stats.mjs';
+
+const {JSDOM}=createRequire(import.meta.url)('jsdom');
+const html=readFileSync(new URL('../../src/GC.Web/Pages/player.html',import.meta.url),'utf8');
+const identity='61111111-aaaa-eeee-bbbb-111111111111',server='11111111-eeee-bbbb-aaaa-111111111111';
+const path='/account/player?identity='+identity;
+const recent=Array.from({length:12},(_,i)=>({
+  match:{server,session:server.slice(0,-2)+String(11-i).padStart(2,'0'),startedAt:1798588800-i*86400,
+    name:['Operation Silver Birch','High Tide','Eastern Approach','The Last Crossing'][i%4]},
+  seconds:[2400,3500,1600,1980,780,3340,2850,1320,3610,980,2600,1530][i],kills:3,aiKills:2,sessionDeaths:1,
+  players:3,ai:2,longest:i>4?null:425-i*8,assists:3,treatments:6,deaths:1,
+  complete:true,finished:true,state:'conscious'
+}));
+const match=recent[0].match;
+const data={
+  identity,name:'Raven',accountName:'Raven',sessions:48,coverage:{observed:[48,48,48]},
+  totals:{playSeconds:149400,walkMetres:130600,leaderMissions:9,commanderMissions:3,radioSecondsClientReported:915,
+    kills:65,aiKills:188,shots:11550,deaths:28,grenades:38,teamKills:1,bandagesOthers:51,driveMetres:34500,pilotMetres:8290},
+  service:{enemyPlayerKills:64,enemyAIKills:188,matchShots:10700,matchDeaths:27,headshotKills:52,longestKillStreak:9,
+    friendlyBandages:39,friendlySaline:11,friendlyMorphine:8,friendlyTourniquets:4,selfBandages:24,selfTourniquets:7,
+    selfMorphine:1,selfSaline:0,unconsciousTreatments:12,patients:23,casualtiesLoaded:3,killAssists:22,aiKillAssists:34,
+    smokeThrows:17,fragThrows:20,otherThrows:1,rocketLauncherShots:3,grenadeLauncherShots:16,chargesPlaced:2,minesPlaced:0,
+    friendlyPlayerKills:1,friendlyAIKills:0,enemyIncapacitations:10,enemyAIIncapacitations:3,vehicleKills:3,
+    deathsToEnemyPlayers:17,deathsToEnemyAI:9,firstKill:3,firstPlayerKill:2,explosiveKills:14,meleeKills:1,closeQuartersKills:7,
+    longRangeKills:11,damageDealt:12874,damageReceived:2845,vehicleAssists:4,adsSeconds:5170,aliveSeconds:83311,
+    incapacitations:12,recoveries:7,unconsciousSeconds:416,passengerSeconds:4389,passengerMetres:30430,driverSeconds:910,
+    pilotSeconds:960,gunnerSeconds:2100,transportedPlayerMetres:82700,sprintMetres:51200,vehiclesRepaired:3,vehiclesRefueled:2},
+  endings:{conscious:23,unconscious:1,dead:24},
+  bests:{longestPlayerShotMetres:{match,weapon:'Rifle_M16A2_M203.et',value:424},longestPlayerKillMetres:{match,value:425},
+    longestAIShotMetres:{match,weapon:'Rifle_AK74.et',value:372},longestAIKillMetres:{match,value:373},longestKillStreak:{match,value:9}},
+  recent,assignments:[],factions:[{faction:'US',seconds:7200},{faction:'USSR',seconds:4500}],
+  roles:['Rifleman','Medic','Squad Leader','Machine Gunner'].map((name,i)=>({name,seconds:65000/(i+1),selections:16-i*3})),
+  weapons:['Rifle_M16A2_M203.et','Rifle_AK74.et','MG_M60.et','Launcher_RPG7.et'].map((weapon,i)=>({
+    weapon,players:23-i*5,ai:72-i*19,rounds:6600-i*2100,ammo:[{projectile:'Projectile_M855.et',magazine:'Magazine_STANAG.et',rounds:120}]
+  }))
+};
+const person={identity,name:'Raven',playSeconds:36000,votingSeconds:9300,lifetimeEligible:100000,eligibleSeconds:10200,
+  sessions:12,status:'Member',linked:true,lastSeen:match.startedAt,...data.totals};
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function until(condition){
+  for(let n=0;n<80;n++){if(condition())return;await delay(4);}
+  assert.fail('Profile did not settle. '+document.querySelector('main').textContent.slice(0,260));
+}
+let version=0;
+async function boot(t,page=path,respond=()=>null,write=false){
+  const dom=new JSDOM(html,{url:'https://example.test'+page,pretendToBeVisual:true});
+  const w=dom.window,d=w.document,calls=[];
+  if(write)d.body.dataset.write='true';
+  const $=s=>d.querySelector(s),all=s=>[...d.querySelectorAll(s)];
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const fetch=async (input,opts={})=>{
+    const u=new URL(input,w.location),p=u.pathname;
+    calls.push({u,opts});
+    const custom=respond(u,opts);if(custom)return custom;
+    if(p.endsWith('/player'))return Response.json(data);
+    if(p.endsWith('/player/roles'))return Response.json({roles:[{name:'Member'}]});
+    if(p.endsWith('/player/records'))return opts.method==='POST'?new Response(null,{status:204}):Response.json({items:[],next:null});
+    if(p.endsWith('/player/media'))return Response.json({creatorId:null});
+    if(p==='/api/auth/csrf')return Response.json({token:'test-token'});
+    if(p.endsWith('/player/sessions'))return Response.json({sessions:recent.slice(0,4).map(({match:m},i)=>({
+      serverId:m.server,sessionId:m.session,missionName:m.name,startedAt:m.startedAt,outcome:'Completed',
+      counters:{kills:i,aiKills:i+2,deaths:1,playSeconds:2160},recordings:i===0?['abc']:[]
+    })),nextOffset:u.searchParams.get('offset')==='0'?50:null});
+    if(p.endsWith('/participation')||p.endsWith('/players'))return Response.json({players:[person],total:1,nextOffset:null});
+    return new Response(null,{status:404});
+  };
+  const overrides={document:d,window:w,location:w.location,history:w.history,Option:w.Option,fetch,setInterval:()=>0};
+  const previous=Object.fromEntries(Object.keys(overrides).map(k=>[k,globalThis[k]]));
+  Object.assign(globalThis,overrides);t.after(()=>{w.close();Object.assign(globalThis,previous);});
+  await import('../../dist/player.mjs?test='+ ++version);
+  await until(()=>!$('#workspace[aria-busy]')&&!$('.surface[aria-busy=true]'));
+  const go=async key=>{
+    w.location.hash=key;
+    await until(()=>$('[aria-current=page]')?.dataset.section===key&&!$('#workspace[aria-busy]')&&!$('.surface[aria-busy=true]'));
+  };
+  return {$,all,calls,w,go,dom};
+}
+
+test('formatted units, prefab names and missing measurements',()=>{
+  assert.equal(duration(3599),'59m 59s');assert.equal(distance(1310),'1.31 km');
+  assert.equal(resource('{1234}Prefabs/Weapons/Rifle_M16A2_M203.et'),'M16A2 M203');
+  const groups=statGroups({...data,service:{smokeThrows:0},bests:{}});
+  const rows=groups.find(g=>g.title==='Explosives').rows;
+  assert.equal(rows[0].value,'—');assert.equal(rows[1].value,'0');
+  assert.ok(!JSON.stringify(groups).toLowerCase().includes('revive'));
+});
+test('overview carries the mission and weapon, charts and stat finder work',async t=>{
+  const {$,all,calls,go}=await boot(t);
+  assert.equal($('h1').textContent,'Raven');
+  assert.equal(all('.sample').length,12);
+  assert.match($('.best-row').textContent,/425 m/);
+  assert.match($('.best-row').closest('a').href,new RegExp(match.session));
+  assert.match(all('.best-row')[1].textContent,/M16A2 M203/);
+  $('[aria-label="Chart statistic"]').value='kills';$('[aria-label="Chart statistic"]').onchange();
+  assert.equal($('.trend-caption strong').textContent,'5');
+  const trend=$('[aria-label="Chart statistic"]');
+  trend.value='longest';trend.onchange();
+  assert.equal($('.trend-caption strong').textContent,'425 m');
+  assert.equal(all('.column.unknown').length,7);
+  trend.value='treatments';trend.onchange();assert.equal($('.trend-caption strong').textContent,'6');
+  $('button[aria-label="Find a stat"]').click();
+  const text=$('#inspector input');text.value='smoke';text.oninput();
+  assert.equal($('.stat-results strong').textContent,'17');
+  assert.equal($('.stat-results a').hash,'#combat/stat-explosives-smoke-grenades-thrown');
+  text.value='ADS';text.oninput();assert.match($('.stat-results a').textContent,/Aiming down sights/);
+  text.value='longest kill distance';text.oninput();assert.match($('.stat-results a').href,new RegExp(match.session));
+  text.value='smoke';text.oninput();$('.stat-results a').click();
+  await until(()=>document.activeElement?.id==='stat-explosives-smoke-grenades-thrown');
+  for(const key of ['combat','medical','mobility','roles','weapons','participation','discord','media','records']){
+    await go(key);assert.equal($('#notice').textContent,'',key);assert.ok($('#workspace').children.length,key);
+    for(const b of all('button'))assert.ok(b.textContent.trim()||b.getAttribute('aria-label'),'Unlabelled button');
+  }
+  assert.equal(calls.filter(c=>c.u.pathname.endsWith('/player')).length,1);
+  assert.ok(!$('.record-editor'));
+});
+test('mission page loads lazily and offers only available playback',async t=>{
+  const {$,all,calls}=await boot(t,path+'#sessions');
+  assert.equal(calls.filter(c=>c.u.pathname.endsWith('sessions')).length,1);
+  assert.equal(all('a[aria-label=Playback]').length,1);
+  assert.ok($('a[aria-label=Playback]').href.includes('recording=abc'));
+  assert.ok($('.record-link').href.includes('server='+server));
+  $('button[aria-label="Next page"]').click();
+  await until(()=>$('button[aria-label="Previous page"]').disabled===false);
+  const {u}=calls.findLast(c=>c.u.pathname.endsWith('sessions'));
+  assert.equal(u.searchParams.get('offset'),'50');assert.equal(u.searchParams.get('compact'),'true');
+});
+test('safe weapon names, search and ammunition',async t=>{
+  const {$,all}=await boot(t,path+'#weapons',url=>url.pathname.endsWith('/player')?Response.json({...data,name:'<img src=x>'}):null);
+  assert.equal($('h1 img'),null);
+  const input=$('input[type=search]');input.value='M16A2';input.oninput();
+  assert.equal(all('tbody tr').length,1);
+  $('.armory button.inline').click();assert.match($('#inspector').textContent,/M855/);
+  $('#inspector button').click();$('button[aria-label="Find a stat"]').click();
+  const find=$('#inspector input');find.value='M855';find.oninput();
+  $('.stat-weapon').click();assert.match($('#inspector h2').textContent,/M16A2/);
+});
+test('directory filters, profile access and staff record posting',async t=>{
+  const {$,calls}=await boot(t,'/players?period=7');
+  assert.equal($('h1').textContent,'Player directory');
+  assert.equal($('#context a').search,'?view=players');
+  const status=$('[aria-label="Community status"]');status.value='Member';status.onchange();
+  await until(()=>calls.some(c=>c.u.searchParams.get('status')==='Member'));
+  assert.ok(calls.at(-1).u.searchParams.has('since'));
+  assert.match($('td a').href,/players\?identity=/);
+  const mode=$('[aria-label="Player columns"]');mode.value='combat';mode.onchange();
+  await until(()=>calls.some(c=>c.u.searchParams.get('sort')==='kills'));
+  assert.match($('thead').textContent,/Grenades/);
+  assert.equal(calls.at(-1).u.searchParams.get('status'),'Member');
+});
+test('write permissions and CSRF for staff records',async t=>{
+  const {$,calls}=await boot(t,'/players?identity='+identity+'#records',()=>null,true);
+  const form=$('.record-editor form');form.querySelector('select').value='note';form.querySelector('select').onchange();
+  form.querySelector('input').checked=true;form.querySelector('textarea').value='Test';
+  await form.onsubmit({preventDefault(){}});
+  const post=calls.find(c=>c.opts.method==='POST');
+  assert.equal(post.opts.headers['X-CSRF-TOKEN'],'test-token');assert.equal(JSON.parse(post.opts.body).adminOnly,true);
+});
+test('legacy and empty dates never imply zero enemy kills',async t=>{
+  const {$,calls}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
+    service:{},bests:{},coverage:{observed:[0,0,0]},sessions:u.searchParams.has('since')?0:4}):null);
+  assert.match($('.metrics').textContent,/Player kills · session/);
+  const period=$('[aria-label=Period]');period.value='7';period.onchange();
+  await until(()=>$('.empty'));assert.match($('.empty').textContent,/No missions/);
+  assert.equal(calls.filter(c=>c.u.pathname.endsWith('/player')).length,2);
+});
+test('aborted request cannot replace a newer period or error state',async t=>{
+  let resolve;
+  const slow=new Promise(done=>resolve=done);
+  const {$,calls}=await boot(t,path,u=>u.pathname.endsWith('/player')&&u.searchParams.has('since')?slow:null);
+  const period=$('[aria-label=Period]');period.value='7';period.onchange();
+  period.value='all';period.onchange();
+  await until(()=>!$('#workspace[aria-busy]'));
+  assert.equal(calls.find(c=>c.u.pathname.endsWith('/player')&&c.u.searchParams.has('since')).opts.signal.aborted,true);
+  resolve(Response.json({...data,name:'Stale'}));await delay(10);
+  assert.equal($('h1').textContent,'Raven');
+});
+test('mission impacts stay separate from headshot kills and show gaps',async t=>{
+  const {$}=await boot(t,path+'&server='+server+'&session='+match.session+'#combat',u=>u.pathname.endsWith('/player')?
+    Response.json({...data,sessions:1,log:{revision:2,duration:300,
+      stream:{closed:true,continuous:false,dropped:2,startedAt:match.startedAt,through:250},
+      regions:{head:{dealt:3,received:1}}}}):null);
+  assert.equal($('.hit-map dd').textContent,'3');
+  assert.equal($('.hit-map svg').children.length,7);
+  const select=$('[aria-label="Hit direction"]');select.value='received';select.onchange();
+  assert.equal($('.hit-map dd').textContent,'1');
+  $('button.coverage').click();assert.match($('#inspector').textContent,/Events dropped2/);
+});
+test('legacy ammunition is readable without untracked kill columns',async t=>{
+  const {$}=await boot(t,path+'#weapons',u=>u.pathname.endsWith('/player')?
+    Response.json({...data,coverage:{observed:[0,0,0]},service:{},bests:{}}):null);
+  assert.doesNotMatch($('.armory').textContent,/kills/i);
+  assert.match($('.armory').textContent,/Rounds/);
+  $('.armory button.inline').click();assert.doesNotMatch($('#inspector').textContent,/kills/i);
+});

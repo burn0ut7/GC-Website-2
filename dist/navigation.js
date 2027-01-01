@@ -19,6 +19,7 @@
   const icons={
     '/':'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
     '/server-mods':'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+    '/account/player':'M3 19h18M5 15v-5m7 5V3m7 12V7',
     '/account.html':'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
     '/events':'M3 5h18v16H3ZM3 10h18M8 3v4m8-4v4',
     '/missions':'M2 5l7-2 6 3 7-2v15l-7 2-6-3-7 2ZM9 3v15m6-12v15',
@@ -67,6 +68,7 @@
   let marker=scope(),checked=0,pending,version=0;
   function show(hints){
     const pages=publicPages.map(p=>p.href==='/account.html' && hints?.guest?{...p,label:'Sign in'}:p);
+    if(hints?.stats)pages.splice(pages.length-1,0,{label:'My stats',href:'/account/player'});
     if(hints?.admin)pages.push({label:'Administration',href:'/admin'});
     render(pages);
   }
@@ -96,7 +98,7 @@
       if(id!==version || signal.aborted)return;
       if(marker && marker!==scope()){restore();return;}
       checked=Date.now();marker=scope();
-      const hints={at:checked,marker,admin:pages.some(p=>p.href==='/admin'),
+      const hints={at:checked,marker,stats:pages.some(p=>p.href==='/account/player'),admin:pages.some(p=>p.href==='/admin'),
         guest:pages.some(p=>p.href==='/account.html'&&p.label==='Sign in')};
       show(hints);
       for(const key of ['sessionStorage','localStorage']){

@@ -40,6 +40,7 @@ public static class SiteNavigation
     public static readonly Page[] Pages = [
         new("Events", "/events"), new("Missions", "/missions"), new("Mods", "/server-mods"),
         new("After Action Report", "/aar"), new("Media", "/media"), new("Donations", "/donations.html"),
+        new("My stats", "/account/player", SignedIn: true),
         new("Account", "/account.html", AnonymousLabel: "Sign in"),
         new("Administration", "/admin", ReportReadRequirement.Policy)
     ];

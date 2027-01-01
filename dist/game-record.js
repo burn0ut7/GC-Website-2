@@ -4,8 +4,7 @@ import {slotLabel, leadershipStatLabels} from './mission-presentation.mjs?v=meta
 
 const $ = id => document.getElementById(id);
 const record = $('record');
-const ownProfile = location.pathname === '/account/player';
-const api = ownProfile ? '/api/account/game' : location.pathname.startsWith('/sessions') ? '/api/session-data/game' : '/api/admin/game';
+const api = '/api/session-data/game';
 const params = new URLSearchParams(location.search);
 const enc = encodeURIComponent;
 const playerUrl = identity => '/players?identity=' + enc(identity);
@@ -35,10 +34,6 @@ function stats(parent,counters){
   if(dl.children.length)parent.append(dl);else parent.append(el('p','No counters recorded.'));
 }
 function assignments(details){return [...new Set((details?.assignments||[]).map(a=>[a.faction,a.groupName,a.role?slotLabel({prefab:a.role}):null].filter(Boolean).join(' / ')).filter(Boolean))].join(' · ');}
-function breakdown(counters,details){
-  const d=el('details');d.append(el('summary','Stats & roles'));playerStats(d,counters,details);
-  return d;
-}
 function playerStats(d,counters,details){
   stats(d,counters);
   const a=assignments(details);if(a)d.append(el('p',a));
@@ -62,205 +57,10 @@ async function paginate(parent,load,render,empty,options={}){
     return pending;
   }
   more.onclick=()=>page().catch(e=>{$('status').textContent=e.message;});
-  const controls=GCTables.local(table,{...options,label:parent.closest('section')?.querySelector('h2')?.textContent.toLowerCase() || (parent.closest('.player-profile')?'records':'players'),
+  const controls=GCTables.local(table,{...options,label:parent.closest('section')?.querySelector('h2')?.textContent.toLowerCase() || 'players',
     prepare:async()=>{while(!finished && table.isConnected)await page();}});
   await page();
   if(options.input?.value && table.isConnected)await controls.refresh();
-}
-function communityStatus({status:value,linked,statusColor}){
-  const badge=el('span',value);
-  badge.className='community-status';
-  badge.dataset.status=value;
-  if(value==='Arma GM' && Number.isInteger(statusColor) && statusColor>0 && statusColor<=0xffffff)
-    badge.style.color='#'+statusColor.toString(16).padStart(6,'0');
-  if(value==='New Guy')badge.title=linked?'No Member, Voter or Arma GM role on Discord.':'No verified Discord link. See Discord roles on the player profile.';
-  return badge;
-}
-function timeFilters(parent,directory,change){
-  const controls=$('timeFilters').content.firstElementChild.cloneNode(true);
-  const [period,from,through,status]=controls.querySelectorAll('select,input');
-  const key=directory?'players-period':'profile-period';
-  const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-  const now=new Date(),start=new Date(now);
-  start.setDate(start.getDate()-29);
-  let saved={};
-  try{saved=JSON.parse(localStorage.getItem(key))||{};}catch{}
-  period.value=(directory&&params.get('period'))||saved.period||(directory?'all':'30');
-  if(!period.value)period.value='all';
-  from.value=(directory&&params.get('from'))||saved.from||localDay(start);
-  through.value=(directory&&params.get('through'))||saved.through||localDay(now);
-  status.parentElement.hidden=!directory;
-  if(directory)status.value=params.get('status')||'';
-  function sync(){
-    from.parentElement.hidden=through.parentElement.hidden=period.value!=='custom';
-    through.min=from.value;
-    from.max=through.value;
-    try{localStorage.setItem(key,JSON.stringify({period:period.value,from:from.value,through:through.value}));}catch{}
-  }
-  controls.onchange=()=>{sync();change();};
-  sync();parent.append(controls);
-  return (query,address)=>{
-    if(period.value!=='all')address?.set('period',period.value);
-    if(status.value){query.set('status',status.value);address?.set('status',status.value);}
-    if(period.value==='custom'){
-      if(!from.value||!through.value||from.value>through.value)throw Error('Choose a valid start and end date.');
-      const end=new Date(through.value+'T00:00:00');
-      end.setDate(end.getDate()+1);
-      query.set('since',new Date(from.value+'T00:00:00').getTime()/1000);
-      query.set('before',end.getTime()/1000);
-      address?.set('from',from.value);address?.set('through',through.value);
-    }else if(period.value==='year')query.set('since',new Date(new Date().getFullYear(),0,1).getTime()/1000);
-    else if(period.value!=='all')query.set('since',Math.floor(Date.now()/1000)-Number(period.value)*86400);
-  };
-}
-function recentPlay(identity,box){
-  let pending=false,updated=0;
-  return async function refresh(){
-    if(box.hidden||document.hidden||pending||Date.now()-updated<60000)return;
-    pending=true;
-    try{
-      const since=Math.floor(Date.now()/1000)-30*86400;
-      const data=await get(api+'/participation?'+new URLSearchParams({identity,since}));
-      const player=data.players[0];
-      if(!player)throw Error('No recorded playtime.');
-      const title=el('div');
-      title.append(el('strong','Last 30 days'),communityStatus(player));
-      const stats=el('dl');
-      for(const [label,value] of [['Time played',duration(player.playSeconds)],
-          ['Eligible time',duration(player.votingSeconds)],['Missions played',number(player.sessions)]]){
-        const item=el('div');
-        item.append(el('dt',label),el('dd',value));stats.append(item);
-      }
-      box.replaceChildren(title,stats);
-      updated=Date.now();
-    }catch{
-      const retry=el('button','Retry');
-      retry.type='button';retry.onclick=refresh;
-      box.replaceChildren(el('span','Last 30 days unavailable'),retry);
-    }finally{pending=false;}
-  };
-}
-function participationProfile(view,identity){
-  const community=el('div'),summary=el('div'),feedback=el('p');
-  summary.className='participation-totals';
-  community.className='participation-status';feedback.setAttribute('role','status');
-  view.append(community,el('h3','Playtime'));
-  const filters=timeFilters(view,false,load);
-  view.append(summary,feedback);
-  const hint=el('small','Voter time includes briefing, gameplay and post-game. Member time counts gameplay only. Both require an assignment on a dedicated server with at least three connected players. Current mission reflects the latest server report.');
-  view.append(hint);
-  let version=0;
-  async function load(){
-    const request=++version;
-    feedback.textContent='Loading playtime...';
-    try{
-      const query=new URLSearchParams({identity});
-      filters(query);
-      const data=await get(api+'/participation?'+query);
-      if(request!==version)return;
-      const p=data.players[0];
-      if(!p)throw Error('No recorded playtime.');
-      community.replaceChildren();
-      const title=el('h3','Community status ');
-      title.append(communityStatus(p));community.append(title);
-      if(p.status==='New Guy'){
-        community.append(el('p',p.linked?'Earn Member with 20 eligible hours.':'Link Steam and Discord to receive roles.'));
-      }else if(p.status==='Unknown')community.append(el('p','Discord status is temporarily unavailable.'));
-      function progress(label,value,goal,detail){
-        const group=el('div'),bar=el('progress');
-        bar.max=goal;bar.value=Math.min(value,goal);bar.setAttribute('aria-label',label);
-        group.append(el('strong',label),el('span',duration(value)+' / '+duration(goal)),bar,el('small',detail));
-        community.append(group);
-      }
-      if(p.status==='New Guy')progress('Member',p.lifetimeEligible,72000,'Lifetime eligible time');
-      if(p.status==='New Guy'){
-        const locked=el('p','Voting unlocks with Member. Eligible time in the last 30 days · '+duration(p.votingSeconds));
-        locked.className='muted';community.append(locked);
-      }else if(p.status==='Unknown')community.append(el('p','Eligible time in the last 30 days · '+duration(p.votingSeconds)));
-      else progress('Voter',p.votingSeconds,10800,'Eligible time in the last 30 days · Requires Member');
-      summary.replaceChildren();
-      cards(summary,[['Total time',duration(p.playSeconds)],
-        ['Missions played',number(p.sessions)],['Current mission',duration(p.currentSeconds)]]);
-      feedback.textContent='';
-    }catch(e){if(request===version){summary.replaceChildren();feedback.textContent=e.message;}}
-  }
-  return load;
-}
-async function showPlayers(){
-  heading('Player stats','');$('subtitle').hidden=true;
-  const panel=el('div');panel.id='player-directory';panel.className='mission-catalog-panel session-catalog';record.append(panel);
-  const form=$('playerFilters').content.firstElementChild.cloneNode(true);
-  const search=form.elements.search;
-  search.value=params.get('search')||'';
-  const kilometres=n=>n==null?'—':number(n/1000);
-  const compactTime=n=>n==null?'—':n<60?Math.floor(n)+'s':(n>=3600?Math.floor(n/3600)+'h ':'')+Math.floor(n/60)%60+'m';
-  const fields=[
-    ['name','Player',p=>link(p.name||p.identity,playerUrl(p.identity))],
-    ['status','Status',communityStatus],
-    ['playSeconds','Total time',p=>compactTime(p.playSeconds)],
-    ['votingSeconds','Eligible · 30 days',p=>compactTime(p.votingSeconds)],['sessions','Missions played'],
-    ['leaderMissions',leadershipStatLabels.leaderMissions],['kills','Kills'],['deaths','Deaths'],
-    ['shots','Shots fired'],['grenades','Grenades'],['bandagesOthers','Bandages'],
-    ['walkMetres','On foot (km)',p=>kilometres(p.walkMetres)],['driveMetres','Driven (km)',p=>kilometres(p.driveMetres)],
-    ['lastSeen','Last played',p=>p.lastSeen==null?'—':new Date(p.lastSeen*1000).toLocaleDateString()]];
-  const keys=fields.map(([key])=>key);
-  const requested=params.get('sort')==='aiKills'?'kills':params.get('sort');
-  const sort=keys.includes(requested)?requested:'playSeconds';
-  const direction=params.get('direction')==='asc'?'asc':'desc';
-  panel.append(form);
-  const filters=timeFilters(form,true,()=>load(0));
-  form.classList.add('participation-search');
-  const hint=el('p','The Voter role requires Member and 3 eligible hours in the last 30 days. Changing the period only affects mission statistics and total time.');
-  hint.className='participation-hint';panel.append(hint);
-  const body=table(panel,fields.map(([,label])=>label));
-  const heads=body.closest('table').tHead.rows[0].cells;
-  heads[keys.indexOf('leaderMissions')].title='Missions in which the player led a group (once per play)';
-  heads[keys.indexOf('bandagesOthers')].title='Teammates bandaged';
-  const pager=$('playerPager').content.firstElementChild.cloneNode(true);
-  const size=pager.querySelector('select'),range=pager.querySelector('[role=status]');
-  const [previous,next]=pager.querySelectorAll('button');
-  const retry=el('button','Retry');retry.hidden=true;
-  panel.append(pager,retry);
-  const state=GCTables.controls(body.closest('table'),{keys,input:search,state:{sort,direction},change:()=>load(0)});
-  let version=0,offset=0;
-  async function load(start,refresh=0){
-    const request=++version,pageSize=Number(size.value);
-    const address=new URLSearchParams();
-    if(search.value.trim())address.set('search',search.value.trim());
-    if(state.sort!=='playSeconds')address.set('sort',state.sort);
-    if(state.direction!=='desc')address.set('direction',state.direction);
-
-    const query=new URLSearchParams({search:search.value.trim(),sort:state.sort,direction:state.direction,offset:start,pageSize});
-    previous.disabled=next.disabled=true;retry.hidden=true;
-    range.textContent='Loading…';
-    try{
-      filters(query,address);
-      window.history.replaceState(null,'','/players'+(address.size?'?'+address:''));
-      const data=await get(api+'/players?'+query);
-      if(request!==version)return;
-      if(start && start>=data.total)return load(Math.max(0,Math.ceil(data.total/pageSize)-1)*pageSize);
-      offset=start;
-      body.replaceChildren();
-      for(const p of data.players){
-        row(body,fields.map(([key,,render])=>render?render(p):number(p[key])));
-      }
-      const end=offset+data.players.length;
-      range.textContent=data.total?number(offset+1)+'–'+number(end)+' of '+number(data.total):'0 of 0';
-      if(!end)row(body,[search.value.trim()?'No matching players.':'No players recorded.']).cells[0].colSpan=fields.length;
-      previous.disabled=offset===0;next.disabled=data.nextOffset==null;
-      if(data.refreshPending && refresh<25){
-        range.textContent+=' · Updating Discord statuses…';
-        setTimeout(()=>{if(request===version && panel.isConnected && !document.hidden)load(start,refresh+1);},1200);
-      }
-    }catch(e){
-      if(request!==version)return;
-      body.replaceChildren();range.textContent=e.message;retry.hidden=false;retry.onclick=()=>load(start);
-    }
-  }
-  previous.onclick=()=>load(Math.max(0,offset-Number(size.value)));
-  next.onclick=()=>load(offset+Number(size.value));
-  size.onchange=()=>load(0);
-  await load(0);
 }
 function sessionOutcome(meta,status){
   const winners=(meta.winningFactions||[]).map(key=>{
@@ -402,190 +202,6 @@ async function showSessions(){
   function reload(){void load(true);}
   all.onclick=()=>{mine=false;reload();};my.onclick=()=>{mine=true;reload();};
   more.onclick=()=>void load();await load(true);
-}
-function profileTable(parent,columns,label,keys){
-  const panel=el('div');panel.className='mission-catalog-panel profile-table';parent.append(panel);
-  const body=table(panel,columns),pager=$('playerPager').content.firstElementChild.cloneNode(true);
-  pager.setAttribute('aria-label',label+' pages');
-  pager.querySelector('label').firstChild.textContent='Rows per page ';
-  panel.append(pager);
-  const controls=GCTables.local(body.closest('table'),{label,keys,pager});
-  return {body,panel,refresh:controls.refresh};
-}
-
-async function loadProfileRows(container,columns,label,load,render,empty,keys){
-  const status=el('p','Loading…');status.setAttribute('role','status');container.append(status);
-  const grid=profileTable(container,columns,label,keys);grid.panel.hidden=true;
-  let cursor=null;
-  do{
-    const page=await load(cursor);
-    for(const item of page.items)render(grid.body,item);
-    cursor=page.next;
-  }while(cursor!=null);
-  status.textContent=grid.body.rows.length?'':empty;
-  status.hidden=!!grid.body.rows.length;
-  await grid.refresh();grid.panel.hidden=false;
-}
-
-async function showPlayer(identity){
-  const p=await get(api+'/player?identity='+enc(identity));
-  heading(p.name||identity,'');$('subtitle').hidden=true;
-  record.classList.add('player-profile');
-  if(!ownProfile)record.append(link('All player stats','/players'));
-  if(p.accountName){const tags=el('div');tags.className='mission-tags';tags.append(el('span','Website account · '+p.accountName));record.append(tags);}
-  const recent=el('div','Loading the last 30 days…');
-  recent.className='recent-play';recent.setAttribute('role','group');recent.setAttribute('aria-label','Last 30 days');
-  record.append(recent);
-  const refreshRecent=recentPlay(identity,recent);
-  const {kills,aiKills,deaths,playSeconds}=p.totals;
-  const totalKills=kills==null && aiKills==null?null:(kills??0)+(aiKills??0);
-  cards(record,[['Missions played',number(p.sessions)],['All-time playtime',duration(playSeconds)],['Kills',number(totalKills)],['Deaths',number(deaths)]]);
-  const tabs=el('div');tabs.className='session-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Player profile');record.append(tabs);
-  const panels=[];
-  function panel(label){
-    const button=el('button',label),content=section(label);
-    content.firstChild.className='visually-hidden';
-    panels.push([button,content]);tabs.append(button);
-    button.onclick=()=>{for(const [tab,view] of panels){view.hidden=tab!==button;tab.setAttribute('aria-pressed',String(tab===button));}};
-    return content;
-  }
-  const overall=panel('Overall stats'),history=panel('Missions played'),records=panel('Records');
-  if(ownProfile){
-    void get('/api/mission-launch/access').then(access=>{
-      if(access.records)history.querySelector('h2').after(link('Browse my play history','/sessions?mine=true'));
-    }).catch(()=>{});
-  }
-  const roles=panel('Discord roles'),roleList=el('p','Loading roles…'),changed=el('small');
-  roles.append(roleList,changed);
-  let loadingRoles=false,roleGrid=null,roleSnapshot=null;
-  const roleTable=el('div');roles.append(roleTable);
-  async function refreshRoles(){
-    if(loadingRoles||roles.hidden||document.hidden)return;
-    loadingRoles=true;
-    try{
-      const data=await get(api+'/player/roles?identity='+enc(identity));
-      const statuses={unlinked:data.detail||'No linked Discord account.',not_member:'This player is outside the community Discord server.',unavailable:data.detail||'Discord roles are temporarily unavailable.'};
-      const assigned=data.roles||[],message=statuses[data.status]??(assigned.length?'':'No assigned roles.');
-      roleList.textContent=message;roleList.hidden=!message;roleTable.hidden=!!message;
-      if(!message){
-        roleGrid??=profileTable(roleTable,['Role'],'roles');
-        const names=JSON.stringify(assigned.map(role=>role.name));
-        if(names!==roleSnapshot){
-          roleGrid.body.replaceChildren();
-          for(const role of assigned)row(roleGrid.body,[role.name]);
-          await roleGrid.refresh();roleSnapshot=names;
-        }
-      }
-      changed.textContent=data.changedAt?'Last observed change · '+new Date(data.changedAt).toLocaleString():'';
-    }catch(error){roleList.hidden=false;roleList.textContent=error.message;roleTable.hidden=true;changed.textContent='';}
-    finally{loadingRoles=false;}
-  }
-  panels.at(-1)[0].addEventListener('click',refreshRoles);
-  document.addEventListener('visibilitychange',refreshRoles);
-  setInterval(refreshRoles,20000);
-  const participation=panel('Participation'),participationTab=panels.at(-1)[0];
-  const refreshParticipation=participationProfile(participation,identity);
-  participationTab.addEventListener('click',refreshParticipation);
-  const media=panel('Media'),mediaTab=panels.at(-1)[0];
-  mediaTab.addEventListener('click',async()=>{
-    if(media.dataset.ready)return;
-    media.dataset.ready='true';
-    const container=el('div');media.append(container);
-    try{
-      const {creatorId}=await get(api+'/player/media?identity='+enc(identity));
-      if(!creatorId){container.textContent='No media';return;}
-      const {preview}=await import('./media-gallery.mjs');
-      await preview(container,{creator:creatorId},true);
-    }catch{container.remove();delete media.dataset.ready;$('status').textContent='Media unavailable.';}
-  });
-  const lifetime=record.querySelector('.mission-stats');
-  for(const [tab] of panels)tab.addEventListener('click',()=>{
-    lifetime.hidden=tab===participationTab;
-    recent.hidden=tab===participationTab;
-    void refreshRecent();
-  });
-  document.addEventListener('visibilitychange',refreshRecent);
-  setInterval(()=>{
-    if(document.hidden)return;
-    if(participation.hidden)void refreshRecent();
-    else void refreshParticipation();
-  },60000);
-  const statsGrid=profileTable(overall,['Statistic','Category','Total'],'statistics');
-  const totals=statsGrid.body;
-  for(const [group,fields] of groups){
-    for(const [key,label] of Object.entries(fields)){
-      const value=p.totals[key];if(value==null)continue;
-      const tr=row(totals,[label,group,key.includes('Seconds')?duration(value):number(value)+(key.endsWith('Metres')?' m':'')]);
-      tr.cells[2].dataset.sort=value;
-    }
-  }
-  await statsGrid.refresh();
-  if(!totals.rows.length)overall.append(el('p','No recorded statistics.'));
-  async function sessions(view){
-    await loadProfileRows(view,['Played','Mission','Player kills','AI kills','Deaths','Play time','Performance'],'Missions played',
-      async offset=>{const data=await get(api+'/player/sessions?'+new URLSearchParams({identity,offset:offset??0}));return {items:data.sessions,next:data.nextOffset};},
-      (body,s)=>{
-        const tr=row(body,[ownProfile?date(s.startedAt):link(date(s.startedAt),sessionUrl(s)),s.catalogId?link(s.missionName,missionUrl(s.catalogId)):s.missionName,number(s.counters.kills),number(s.counters.aiKills),number(s.counters.deaths),duration(s.counters.playSeconds),breakdown(s.counters,s.details)]);
-        tr.cells[0].dataset.sort=s.startedAt??'';tr.cells[5].dataset.sort=s.counters.playSeconds??'';
-      },'No missions played.',['date','mission','kills','aiKills','deaths','playSeconds',null]);
-  }
-  for(const [index,load] of [[1,sessions],[2,view=>playerRecords(view,identity)]]){
-    const [button,view]=panels[index];let started=false;
-    button.addEventListener('click',async()=>{
-      if(started)return;
-      started=true;
-      const container=el('div');view.append(container);
-      try{await load(container);}
-      catch(error){container.remove();started=false;$('status').textContent=error.message;}
-    });
-  }
-  if(location.hash==='#participation')participationTab.click();
-  else if(location.hash==='#media')mediaTab.click();
-  else panels[location.hash==='#sessions'?1:0][0].click();
-}
-
-async function playerRecords(panel,identity){
-  const endpoint=api+'/player/records?identity='+enc(identity);
-  const list=el('div');panel.append(list);
-  async function refresh(){
-    list.replaceChildren();
-    await loadProfileRows(list,['Date','Type','Record','Added by'],'records',async cursor=>get(endpoint+(cursor?'&before='+cursor:'')),(body,item)=>{
-      const stamp=new Date(item.createdAt);
-      const labels={warning:'Warning',ban:'Ban record',note:'Note'};
-      const tr=row(body,[stamp.toLocaleString(),item.adminOnly?'Staff-only note':labels[item.kind],item.message,item.author]);
-      tr.cells[0].dataset.sort=stamp.getTime();
-    },'No records.');
-  }
-  if(!ownProfile&&document.body.dataset.write==='true'){
-    const editor=el('details');editor.className='record-editor';
-    editor.append(el('summary','Add record'));panel.prepend(editor);
-    const form=el('form');
-    const kind=el('select');
-    for(const [key,label] of [['warning','Warning'],['ban','Ban record'],['note','Note']])kind.add(new Option(label,key));
-    const kindLabel=el('label','Type');kind.id='recordType';kindLabel.htmlFor=kind.id;
-    const message=el('textarea');message.required=true;message.maxLength=2000;message.rows=3;
-    const messageLabel=el('label','Details');messageLabel.append(message);
-    const privacy=el('label'),check=el('input');check.type='checkbox';
-    privacy.append(check,' Staff-only note');privacy.hidden=true;
-    const visibility=el('small','Visible to the player.');
-    function update(){privacy.hidden=kind.value!=='note';if(privacy.hidden)check.checked=false;
-      visibility.textContent=check.checked?'Visible to staff only.':kind.value==='ban'?'Visible to the player. Records a ban without changing access.':'Visible to the player.';}
-    kind.onchange=check.onchange=update;
-    const submit=el('button','Add record'),error=el('p');error.setAttribute('role','alert');
-    form.append(kindLabel,kind,messageLabel,privacy,visibility,submit,error);editor.append(form);
-    form.onsubmit=async event=>{
-      event.preventDefault();if(submit.disabled)return;submit.disabled=true;error.textContent='';
-      try {
-        const csrf=await get('/api/auth/csrf');
-        const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.token},
-          body:JSON.stringify({kind:kind.value,message:message.value,adminOnly:check.checked})});
-        if(!response.ok)throw Error('Could not add this record.');
-        form.reset();update();editor.open=false;
-        await refresh();
-      }catch(e){error.textContent=e.message;editor.open=true;}finally{submit.disabled=false;}
-    };
-  }
-  await refresh();
 }
 function canManageSessions(){
   return fetch('/api/session-management/access',{cache:'no-store'}).then(r=>r.status===204).catch(()=>false);
@@ -791,10 +407,10 @@ async function showSession(server,id){
     },player=>{
       const name=player.name||player.identity,button=el('button',name);button.className='session-inspect';
       button.setAttribute('aria-haspopup','dialog');
-      button.onclick=()=>inspect(name,p=>{if(permissions.records)p.append(link('View player profile',playerUrl(player.identity)));playerStats(p,player.counters,player.details);});
+      button.onclick=()=>inspect(name,p=>{if(permissions.records)p.append(link('Player profile',playerUrl(player.identity)),' · ',link('Mission stats',playerUrl(player.identity)+'&'+new URLSearchParams({server,session:id})));playerStats(p,player.counters,player.details);});
       row(body,[button,duration(player.counters?.playSeconds)]).cells[1].dataset.sort=player.counters?.playSeconds??'';
     },'No players recorded.');
   });
   await first.onclick();
 }
-(async()=>{try{const path=location.pathname.replace(/\/$/,'');if(path==='/sessions'){await showSessions();return;}else if(path.startsWith('/sessions/')){const [, ,server,id]=path.split('/');await showSession(server,id);}else if(params.has('identity'))await showPlayer(params.get('identity'));else await showPlayers();$('status').textContent='';}catch(e){$('status').textContent=e.message;}})();
+(async()=>{try{const path=location.pathname.replace(/\/$/,'');if(path==='/sessions'){await showSessions();return;}else if(path.startsWith('/sessions/')){const [, ,server,id]=path.split('/');await showSession(server,id);}$('status').textContent='';}catch(e){$('status').textContent=e.message;}})();

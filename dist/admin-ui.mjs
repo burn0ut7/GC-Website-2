@@ -10,6 +10,17 @@ export function el(tag,cls='',...children){
   return node;
 }
 const paths={
+  weapon:'M2 18l4-5 4 1 8-8 2 2-8 8 1 4-2 1-2-4-5 3zM19 7l3-3M11 11l-2-2 4-4 2 2m0 6 3 3-2 2-3-3',
+  medal:'M8 13 3 3h6l3 6 3-6h6l-5 10M17 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 14v4m-2-2h4',
+  medical:'M8 6V4h8v2M3 7h18v13H3zM9 13h6m-3-3v6',
+  vehicle:'M3 12l2-6h14l2 6v6H3zM3 12h18M6 15h2m8 0h2M5 18v2m14-2v2',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2',
+  help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.5 9a2.5 2.5 0 1 1 3.8 2.1Q12 12 12 13.5M12 17h.01',
+  shield:'M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 11l4 3 4-3M8 8l4 3 4-3',
+  range:'M2 6v12h20V6zM6 6v5m4-5v3m4-3v5m4-5v3',
+  chat:'M3 4h18v13H9l-6 4zM7 9h10M7 13h5',
+  bars:'M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z',
+  calendar:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
   desktop:'M3 4h18v13H3zM12 17v4m-5 0h10',
   gamepad:'M8 6h8q4 0 5 5l1 6q0 4-3 2l-3-3H8l-3 3q-3 2-3-2l1-6q1-5 5-5ZM6 11h4m-2-2v4m7-1h.1m2-2h.1',
   overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',

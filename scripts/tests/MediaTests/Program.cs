@@ -243,6 +243,7 @@ Check((await owner.GetFromJsonAsync<JsonElement>(profilePath)).GetProperty("crea
     "Game profile is missing the creator");
 await Expect(member.GetAsync(profilePath),HttpStatusCode.Forbidden);
 await Expect(visitor.GetAsync(profilePath),HttpStatusCode.Unauthorized);
+await PlayerStatisticsChecks.Run(visitor,owner,member,staff,db,Sql);
 await Expect(staff.GetAsync(profilePath),HttpStatusCode.Forbidden);
 await Expect(staff.GetAsync("/api/media/missions?search=Birch"),HttpStatusCode.OK);
 await Expect(member.GetAsync("/api/media/missions"),HttpStatusCode.Forbidden);
@@ -471,6 +472,7 @@ Check((await staff.GetStringAsync(notePath)).Contains("Staff review fixture"),"S
 await Expect(other.GetAsync(notePath),HttpStatusCode.Forbidden);
 var smoke=await AdministrationDiagnostics.Check(db,config,default,roles:app.Services.GetRequiredService<AccountRoles>());
 Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
+    smoke.GetProperty("playerStats").EnumerateObject().All(x=>x.Value.GetBoolean()) &&
     !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic");
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");
 settings.Username="gc_worker";

@@ -6,6 +6,10 @@ namespace GC.Infrastructure;
 
 public static class MissionProjection
 {
+    private static readonly string[] CounterNames=["playSeconds","walkMetres","driveMetres","pilotMetres",
+        "radioSecondsClientReported","shots","grenades","bandagesOthers","kills","deaths","commanderMissions",
+        "leaderMissions","teamKills","aiKills","deathsByPlayers","deathsByAI"];
+
     public static async Task<bool> ProjectNext(NpgsqlDataSource database,string archive,CancellationToken token)
     {
         await using var work=await ProjectionWork.Next(database,["stats","session","history"],token);
@@ -121,14 +125,19 @@ public static class MissionProjection
             if(latestRevision is not int previous||batch.Revision>previous)
             {
                 await using(var remove=Command(work,"DELETE FROM gc.mission_players WHERE server_id=$1 AND mission_id=$2",work.Server,batch.Id))await remove.ExecuteNonQueryAsync(token);
+                // Bound transient buffers and round trips without committing a partial roster.
+                // Every batch belongs to the same receipt transaction and savepoint.
+                await using var writes=new NpgsqlBatch(work.Connection,work.Transaction);
+                var counters=new Dictionary<string,JsonElement>(CounterNames.Length);
+                int pending=0;
                 foreach(var player in root.GetProperty("players").EnumerateArray())
                 {
                     if (player.TryGetProperty("steamId", out var steam))
                     {
                         if (steam.ValueKind != JsonValueKind.String) throw new InvalidDataException("Invalid Steam ID.");
                         if (!string.IsNullOrEmpty(steam.GetString()))
-                            await SteamAccounts.Observe(work.Connection,work.Transaction,work.Server,batch.Id,
-                                player.GetProperty("identity").GetString()!,steam.GetString()!,token,work.FromGameServer);
+                            writes.BatchCommands.Add(SteamAccounts.Observation(work.Server,batch.Id,
+                                player.GetProperty("identity").GetString()!,steam.GetString()!,work.FromGameServer));
                     }
                     // Only the dedicated server can supply a platform attribution.
                     string? platform=null;
@@ -140,15 +149,32 @@ public static class MissionProjection
                             platform="steam";
                     }
                     // Optional counters remain absent, not invented zeroes.
-                    var counterNames=new[]{"playSeconds","walkMetres","driveMetres","pilotMetres","radioSecondsClientReported","shots","grenades","bandagesOthers","kills","deaths","commanderMissions","leaderMissions","teamKills","aiKills","deathsByPlayers","deathsByAI"};
-                    var counters=JsonSerializer.Serialize(player.EnumerateObject().Where(p=>counterNames.Contains(p.Name,StringComparer.Ordinal))
-                        .ToDictionary(p=>p.Name,p=>p.Value));
-                    var details=JsonSerializer.Serialize(player.EnumerateObject().Where(p=>p.Name is "assignments" or "roles").ToDictionary(p=>p.Name,p=>p.Value));
-                    await using var insert=Command(work,"INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
-                        work.Server,batch.Id,batch.Revision,player.GetProperty("identity").GetString()!,player.GetProperty("name").GetString()!,counters,details);
+                    counters.Clear();
+                    foreach(var key in CounterNames)
+                        if(player.TryGetProperty(key,out var value)) counters.Add(key,value);
+                    var details=MissionDetails.Snapshot(player);
+                    var insert=new NpgsqlBatchCommand("""
+                        INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform)
+                        VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)
+                        """);
+                    insert.Parameters.AddWithValue(work.Server);
+                    insert.Parameters.AddWithValue(batch.Id);
+                    insert.Parameters.AddWithValue(batch.Revision);
+                    insert.Parameters.AddWithValue(player.GetProperty("identity").GetString()!);
+                    insert.Parameters.AddWithValue(player.GetProperty("name").GetString()!);
+                    insert.Parameters.AddWithValue(JsonSerializer.Serialize(counters));
+                    insert.Parameters.AddWithValue(details);
                     insert.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)platform??DBNull.Value);
-                    await insert.ExecuteNonQueryAsync(token);
+                    writes.BatchCommands.Add(insert);
+                    pending+=details.Length;
+                    if (writes.BatchCommands.Count>=128 || pending>=512*1024)
+                    {
+                        await writes.ExecuteNonQueryAsync(token);
+                        writes.BatchCommands.Clear();
+                        pending=0;
+                    }
                 }
+                if (writes.BatchCommands.Count>0) await writes.ExecuteNonQueryAsync(token);
             }
         }
         var header=JsonSerializer.Serialize(root.EnumerateObject().Where(p=>p.Name is not("players" or "events" or "deaths"))

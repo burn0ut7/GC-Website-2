@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GC.Infrastructure;
 using Npgsql;
 
@@ -45,6 +46,24 @@ foreach (var stream in new[]{"session","stats","history"})
     permanent.Add(await Seed(server,old,0,90,stream));
 await Sql($"INSERT INTO gc.session_events VALUES ('{server}','{old}',1,10,'kill','a','b','kill event')");
 await Sql($"INSERT INTO gc.mission_batches VALUES ('{server}','{old}','stats',0,'{{}}','world',0,true,true,0,null,null,null,null)");
+const string player="player-retention";
+await Sql($$$"""
+    UPDATE gc.telemetry_batches SET record_count=1 WHERE recording_id='{{{old}}}';
+    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
+    VALUES ('{{{server}}}','{{{old}}}',0,'{{{player}}}','Player','{"kills":3}',
+        '{"assignments":[{"service":{"version":3,"enemyPlayerKills":2,"longestPlayerKillMetres":425}}]}');
+    """);
+async Task VerifyProfile(bool replay)
+{
+    var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,player,0,default,compact:true));
+    var row=records.GetProperty("sessions").EnumerateArray().Single();
+    var profile=JsonSerializer.SerializeToElement(await GameRecords.Player(db,player,default));
+    if(row.GetProperty("sessionId").GetGuid()!=old || row.GetProperty("recordings").EnumerateArray().Any(r=>r.GetGuid()==old)!=replay ||
+       profile.GetProperty("bests").GetProperty("longestPlayerKillMetres").GetProperty("Value").GetDouble()!=425 ||
+       profile.GetProperty("service").GetProperty("enemyPlayerKills").GetInt32()!=2)
+        throw new Exception("Replay availability must be independent of the player record");
+}
+await VerifyProfile(true);
 await Sql("GRANT USAGE ON SCHEMA gc TO gc_worker; GRANT SELECT ON gc.ingest_receipts TO gc_worker");
 await using var worker = Database.Open($"Host=127.0.0.1;Port={port};Database=postgres;Username=postgres;Options=-c role=gc_worker");
 async Task Run(long retired,int cleared,int deferred)
@@ -53,6 +72,7 @@ async Task Run(long retired,int cleared,int deferred)
     if(result!=(retired,cleared,deferred)) throw new Exception($"Unexpected cleanup {result}");
 }
 await Run(2,0,0);
+await VerifyProfile(false);
 if (!File.Exists(first) || await Sql("SELECT count(*) FROM gc.telemetry_batches") is not 3L) throw new Exception("Grace period or recording isolation");
 File.WriteAllText(first+".ready","ready");
 File.WriteAllText(last,"changed");
@@ -69,6 +89,7 @@ if (File.Exists(first)||File.Exists(last)||permanent.Any(path=>!File.Exists(path
     await Sql("SELECT detail FROM gc.session_events") is not "kill event" ||
     await Sql("SELECT stream FROM gc.mission_batches") is not "stats")
     throw new Exception("Retention boundary failed");
+await VerifyProfile(false);
 var reimported = await Seed(server,old,0,61);
 await Run(1,0,0);
 await Seed(server,old,0,0);

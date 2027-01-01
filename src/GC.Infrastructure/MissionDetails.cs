@@ -1,9 +1,31 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 namespace GC.Infrastructure;
 
 public static class MissionDetails
 {
+    // The private snapshot keeps recipient identities for distinct counts across roles.
+    // A play report must never publish a patient's identity, even for older rows.
+    internal static JsonNode? Report(string? json)
+    {
+        if (json is null) return null;
+        var details=JsonNode.Parse(json);
+        if (details is JsonObject root && root["assignments"] is JsonArray assignments)
+            foreach (var item in assignments)
+                if (item is JsonObject assignment && assignment["service"] is JsonObject service)
+                    service.Remove("patients");
+        return details;
+    }
+
+    internal static string Snapshot(JsonElement player)
+    {
+        var detail=new Dictionary<string,JsonElement>(2);
+        if(player.TryGetProperty("assignments",out var assignments)) detail["assignments"]=assignments;
+        if(player.TryGetProperty("roles",out var roles)) detail["roles"]=roles;
+        return JsonSerializer.Serialize(detail);
+    }
+
     // Recover details from immutable validated snapshots; never add revisions together.
     public static async Task Backfill(NpgsqlDataSource db,string archive,CancellationToken ct)
     {
@@ -23,7 +45,7 @@ public static class MissionDetails
             await using var connection=await db.OpenConnectionAsync(ct);await using var tx=await connection.BeginTransactionAsync(ct);
             foreach(var p in batch.Root.GetProperty("players").EnumerateArray())
             {
-                var details=JsonSerializer.Serialize(p.EnumerateObject().Where(v=>v.Name is "roles" or "assignments").ToDictionary(v=>v.Name,v=>v.Value));
+                var details=Snapshot(p);
                 await using var q=new NpgsqlCommand("UPDATE gc.mission_players SET details=$5::jsonb WHERE server_id=$1 AND mission_id=$2 AND revision=$3 AND identity=$4 AND details IS NULL",connection,tx);
                 q.Parameters.AddWithValue(item.Server);q.Parameters.AddWithValue(item.Mission);q.Parameters.AddWithValue(item.Revision);q.Parameters.AddWithValue(p.GetProperty("identity").GetString()!);q.Parameters.AddWithValue(details);await q.ExecuteNonQueryAsync(ct);
             }

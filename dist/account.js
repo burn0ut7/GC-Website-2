@@ -157,7 +157,7 @@ async function loadSteam(){
 
   const profileLink=$('#playerStatsLink');
   profileLink.hidden=connection.status!=='matched';
-  if(!profileLink.hidden)profileLink.href='/players?identity='+encodeURIComponent(connection.armaIdentity);
+  if(!profileLink.hidden)profileLink.href='/account/player?identity='+encodeURIComponent(connection.armaIdentity);
   const sessions=$('#playedSessionsLink');
   if(sessions.getAttribute('href')!=='/sessions?mine=true'){
     sessions.hidden=profileLink.hidden;

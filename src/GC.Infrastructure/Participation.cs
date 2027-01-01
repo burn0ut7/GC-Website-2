@@ -53,16 +53,24 @@ public static class Participation
             "driveMetres" => "drive_metres", "leaderMissions" => "leader_missions",
             "eligibleSeconds" => "eligible", "votingSeconds" => "voting", _ => "played"
         };
+        // Expand assignment ranges only for the selected Steam account. For the
+        // directory materialize them once, even if the planner chooses nested loops.
+        var account=identity==null ? "" :
+            "WHERE steam_id=(SELECT steam_id FROM gc.verified_game_identities WHERE identity::text=lower($3))";
+        var subject=Guid.TryParseExact(identity,"D",out _) ? "lower(p.identity)=lower($3)" :
+            "($3::text IS NULL OR p.identity=$3)";
         // Filter only the requested statistics. Current roles and the rolling window
         // are always measured at query time, including when browsing past dates.
         await using var query = db.CreateCommand($"""
             WITH bounds AS (
                 SELECT coalesce(to_timestamp($1::bigint),'-infinity') AS lo,
                        least(to_timestamp($2::bigint),now()) AS hi
+            ), credits AS MATERIALIZED (
+                SELECT steam_id,periods,voting_periods FROM gc.eligible_play {account}
             ), appearances AS (
-                SELECT p.identity,p.name,b.started_at,b.server_id,b.mission_id,
-                       p.counters::jsonb AS counters,
-                       (p.counters::jsonb->>'playSeconds')::float8 AS seconds,
+                SELECT coalesce($3::text,p.identity) identity,p.name,b.started_at,b.server_id,b.mission_id,
+                       decoded.counters AS counters,
+                       (decoded.counters->>'playSeconds')::float8 AS seconds,
                        NOT b.finished AND EXISTS (
                            SELECT FROM jsonb_array_elements(p.details->'assignments') a
                            WHERE (a->>'untilSeconds')::float8 >= (b.header::jsonb->>'durationSeconds')::float8 - 1
@@ -72,7 +80,7 @@ public static class Participation
                        ) AS active,
                        CASE WHEN to_timestamp(b.started_at)>=lo
                              AND to_timestamp(b.started_at+(b.header::jsonb->>'durationSeconds')::float8)<=hi
-                            THEN (p.counters::jsonb->>'playSeconds')::float8
+                            THEN (decoded.counters->>'playSeconds')::float8
                             WHEN to_timestamp(b.started_at)>=hi OR to_timestamp(b.started_at+
                                 (b.header::jsonb->>'durationSeconds')::float8)<=lo THEN 0
                             WHEN jsonb_array_length(p.details->'assignments')>0 THEN (
@@ -83,11 +91,14 @@ public static class Participation
                                           FROM jsonb_array_elements(p.details->'assignments') a) parts
                                     WHERE greatest(lo,ts)<least(hi,te)
                                 )) span)
-                            WHEN to_timestamp(b.started_at)>=lo THEN (p.counters::jsonb->>'playSeconds')::float8 END AS selected
+                            WHEN to_timestamp(b.started_at)>=lo THEN (decoded.counters->>'playSeconds')::float8 END AS selected
                 FROM gc.mission_players p JOIN gc.mission_batches b USING(server_id,mission_id,revision)
                 CROSS JOIN bounds
-                WHERE b.stream='stats' AND ($3::text IS NULL OR p.identity=$3)
+                CROSS JOIN LATERAL (SELECT p.counters::jsonb AS counters OFFSET 0) decoded
+                WHERE b.stream='stats' AND {subject}
                   AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+                -- Keep the date clip below the aggregates without spooling the roster.
+                OFFSET 0
             ), filtered AS (
                 SELECT *,CASE WHEN selected>0 OR ($1 IS NULL AND $2 IS NULL) THEN counters END AS stats
                 FROM appearances
@@ -121,7 +132,7 @@ public static class Participation
                 LEFT JOIN gc.external_identities d ON d.user_id=s.user_id AND d.provider='discord'
                 LEFT JOIN gc.discord_member_roles r ON r.guild_id=$5 AND r.user_id=d.user_id AND r.subject=d.subject
                 LEFT JOIN gc.playtime_roles v ON v.guild_id=$5
-                LEFT JOIN gc.eligible_play e ON e.steam_id=g.steam_id
+                LEFT JOIN credits e ON e.steam_id=g.steam_id
                 LEFT JOIN LATERAL (
                     SELECT sum(extract(epoch FROM greatest(interval '0',least(hi,upper(span))-greatest(lo,lower(span)))))::float8 eligible,
                            sum(extract(epoch FROM upper(span)-lower(span)))::float8 lifetime,

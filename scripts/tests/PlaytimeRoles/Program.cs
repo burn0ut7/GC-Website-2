@@ -51,7 +51,11 @@ async Task<Participation.Player> Profile(string status, long? from=null, long? t
 {
     var page = await Participation.Read(db,"1","10",null,from,to,"tes",status,"eligibleSeconds",false,0,50,default);
     if(page.Total!=1 || page.Players.Single().Status!=status) throw new Exception($"Expected {status}");
-    return page.Players.Single();
+    var directory=page.Players.Single();
+    var own=await Participation.Read(db,"1","10",directory.Identity.ToUpperInvariant(),from,to,"",null,null,false,0,50,default);
+    if(own.Players.Single() with { Identity=directory.Identity } != directory)
+        throw new Exception("Single-player participation disagreed with directory");
+    return directory;
 }
 if ((await Profile("New Guy")).EligibleSeconds!=71999) throw new Exception("Unexpected pre-promotion hours");
 await Sql("UPDATE gc.mission_batches SET header=replace(header,'73199','73200') WHERE stream='history'");
@@ -70,6 +74,20 @@ await using(var start=db.CreateCommand("SELECT started_at FROM gc.mission_batche
     var period=await Profile("Voter",at+500,at+2500);
     if(period.PlaySeconds!=2000 || period.EligibleSeconds!=1000 || period.VotingSeconds!=78000)
         throw new Exception(period.ToString());
+}
+// Neither stream may fall back to a superseded revision when the latest
+// checkpoint is incomplete, even if the other stream is unchanged.
+foreach(var stream in new[]{"history","stats"})
+{
+    await Sql($"""
+        INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
+        SELECT server_id,mission_id,stream,2,header,world,started_at,true,false,0
+        FROM gc.mission_batches WHERE stream='{stream}' AND revision=1
+        """);
+    var incomplete=await Profile("Voter");
+    if(incomplete.LifetimeEligible!=0 || incomplete.VotingSeconds!=0)
+        throw new Exception("Credited an incomplete "+stream+" checkpoint");
+    await Sql($"DELETE FROM gc.mission_batches WHERE stream='{stream}' AND revision=2");
 }
 await Check();
 fake.Assigned.Remove("10"); // Explicit later moderation is respected.

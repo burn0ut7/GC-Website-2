@@ -84,16 +84,19 @@ internal static class MissionSessionLinks
                 SELECT m.id,m.listed,1 AS priority,'scenario-guid' AS reason
                 FROM gc.catalog_missions m WHERE m.scenario_guid=h.scenario_guid
                 UNION ALL
-                SELECT m.id,m.listed,match.priority,match.reason
+                -- Choose the strongest evidence per candidate without sorting a
+                -- three-row table for every mission and catalog entry.
+                SELECT m.id,m.listed,match.priority,CASE match.priority
+                    WHEN 2 THEN 'exact-scenario-path' WHEN 3 THEN 'unique-world-guid'
+                    WHEN 4 THEN 'exact-world-resource' END
                 FROM catalog m CROSS JOIN LATERAL (
-                    SELECT priority,reason FROM (VALUES
-                        (2,'exact-scenario-path',h.scenario_path = m.scenario_key),
-                        (3,'unique-world-guid',m.world_guid=h.world_guid),
-                        (4,'exact-world-resource',h.world_guid IS NULL AND
-                            (m.aliases ? h.world_resource OR h.world_path IN
-                                (m.world_key,m.resolved_key)))
-                    ) AS evidence(priority,reason,matched) WHERE matched ORDER BY priority LIMIT 1
-                ) match WHERE h.scenario_guid IS NULL
+                    SELECT CASE
+                        WHEN h.scenario_path=m.scenario_key THEN 2
+                        WHEN m.world_guid=h.world_guid THEN 3
+                        WHEN h.world_guid IS NULL AND (m.aliases ? h.world_resource OR
+                            h.world_path IN (m.world_key,m.resolved_key)) THEN 4
+                    END AS priority
+                ) match WHERE h.scenario_guid IS NULL AND match.priority IS NOT NULL
             ) candidates ORDER BY priority,listed DESC LIMIT 1
         ) c ON true
         """;

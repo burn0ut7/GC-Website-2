@@ -1,0 +1,268 @@
+import {$,el,link,button,compact,select,actions,field,metrics,title,surface,empty,muted,num,query,get,write,table} from './admin-ui.mjs';
+import {date,duration,headings,mission,symbols} from './player-stats.mjs';
+import {coverage,factList,findStat,focusStat,help,statsView} from './player-panels.mjs';
+import {directory,historyGrid,statusBadge} from './player-tables.mjs';
+
+const params=new URLSearchParams(location.search),identity=params.get('identity');
+const own=location.pathname==='/account/player',api=own?'/api/account/game':'/api/admin/game';
+const server=params.get('server'),session=params.get('session'),single=!!(server&&session);
+const personal=!!identity,workspace=$('workspace'),notice=$('notice'),controls=$('controls');
+const views=Object.keys(headings).filter(k=>!single||!['sessions','participation','records','discord','media'].includes(k));
+const current=()=>{
+  const section=location.hash.slice(1).split('/')[0];
+  return views.includes(section)?section:'overview';
+};
+const mobile=select('Profile section',views.map(k=>[k,headings[k]]),current());
+mobile.id='section-picker';
+mobile.onchange=()=>{location.hash=mobile.value;};
+const refresh=compact('Refresh','refresh',()=>render(true));
+const finder=compact('Find a stat','search',()=>{if(data)findStat(data,openMatch);});
+const period=select('Period',[['all','All time'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],
+  ['year','This year'],['custom','Custom dates']],params.get('period'));
+const localDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const from=el('input'),to=el('input');
+from.type=to.type='date';
+from.value=params.get('from')||localDate(new Date(Date.now()-29*86400000));
+to.value=params.get('through')||localDate(new Date());
+const dates=actions(field('From',from),field('Through',to));
+dates.classList.add('dates');
+let range={},data,active,profile,profileRequest,community,communityAt=0,communityRequest;
+const setTitle=name=>{$('title').textContent=name;document.title=name+' · Global Conflicts';};
+function setRange(){
+  dates.hidden=period.value!=='custom';
+  to.min=from.value;from.max=to.value;
+  range={};
+  if(period.value==='custom'){
+    if(!from.value||!to.value||from.value>to.value)return false;
+    const end=new Date(to.value+'T00:00:00');end.setDate(end.getDate()+1);
+    range={since:new Date(from.value+'T00:00:00').getTime()/1000,before:end.getTime()/1000};
+  }else if(period.value==='year')range.since=new Date(new Date().getFullYear(),0,1).getTime()/1000;
+  else if(period.value!=='all')range.since=Math.floor(Date.now()/1000)-Number(period.value)*86400;
+  return true;
+}
+function changeDates(){
+  if(!setRange()){notice.textContent='Choose valid dates.';return;}
+  const url=new URL(location.href);
+  for(const key of ['from','through','offset','missionOffset','period'])url.searchParams.delete(key);
+  if(period.value!=='all')url.searchParams.set('period',period.value);
+  if(period.value==='custom'){url.searchParams.set('from',from.value);url.searchParams.set('through',to.value);}
+  history.replaceState(null,'',url);render(true,false);
+}
+period.onchange=from.onchange=to.onchange=changeDates;
+function openMatch(m,content){
+  const url=new URL(location.href);
+  url.searchParams.set('server',m.server);url.searchParams.set('session',m.session);
+  url.hash='overview';
+  if(single)return link(content,'/sessions/'+encodeURIComponent(m.server)+'/'+encodeURIComponent(m.session),'record-link');
+  return link(content,url.pathname+url.search+url.hash,'record-link');
+}
+
+function setup(){
+  if(personal){
+    $('layout').className='admin-layout';
+    const nav=$('sections');
+    nav.hidden=false;
+    for(const key of views){
+      const a=link(headings[key],'#'+key,'',symbols[key]);
+      a.dataset.section=key;nav.append(a);
+    }
+    const back=new URL(location.href);
+    back.searchParams.delete('server');back.searchParams.delete('session');
+    const parent=single?link('Profile',back.pathname+back.search+'#sessions','text-link','back'):
+      own?link('Account','/account.html','text-link','back'):link('Players','/players','text-link','back');
+    $('context').append(parent);
+    controls.append(mobile,finder);
+    finder.disabled=true;
+  }else if(!own){
+    setTitle('Player directory');
+    $('context').append(link('Administration','/admin?view=players','text-link','back'));
+  }
+  if(!single)controls.append(period,dates);
+  controls.append(refresh);
+  if(!setRange()){period.value='all';setRange();}
+}
+
+async function discordRoles(signal){
+  const data=await get(api+'/player/roles?'+query({identity}),signal);
+  const labels={unlinked:data.detail||'No linked Discord account.',not_member:'Not on the community server.',
+    unavailable:data.detail||'Discord roles unavailable.'};
+  return surface(title('Discord roles',data.changedAt?muted('Updated '+new Date(data.changedAt).toLocaleString()):null),
+    data.roles?.length?table('Discord roles',[{key:'name',label:'Role',asc:true}],data.roles):
+      empty(labels[data.status]||'No assigned roles.'));
+}
+async function records(signal){
+  const path=api+'/player/records?'+query({identity}),panel=surface(title('Records')),list=el('div');
+  const feedback=el('p','feedback');
+  feedback.setAttribute('role','alert');
+  const rows=[];
+  const more=button('More',()=>load(cursor).catch(e=>feedback.textContent=e.message),'small','plus');
+  let cursor;
+  const kinds={warning:'Warning',ban:'Ban record',note:'Note'};
+  async function load(before){
+    more.disabled=true;
+    try{
+      const result=await get(path+(before?'&before='+before:''),signal);
+      if(!before)rows.length=0;
+      rows.push(...result.items);
+      cursor=result.next;more.hidden=cursor==null;
+      list.replaceChildren(table('Player records',[
+        {key:'createdAt',label:'Date',cell:r=>new Date(r.createdAt).toLocaleString()},
+        {key:'kind',label:'Type',cell:r=>r.adminOnly?'Staff-only note':kinds[r.kind]},
+        {key:'message',label:'Details'},{key:'author',label:'Author'}
+      ],rows,{noRows:'No records.',pageSize:rows.length||50}));
+    }finally{more.disabled=false;}
+  }
+  if(!own&&document.body.dataset.write==='true'){
+    const edit=el('details','record-editor',el('summary','','Add record'));
+    const form=el('form'),kind=select('Type',Object.entries(kinds)),message=el('textarea');
+    message.required=true;message.maxLength=2000;
+    const check=el('input');check.type='checkbox';
+    const privacy=el('label','',check,' Staff only'),visibility=muted('');
+    function sync(){
+      privacy.hidden=kind.value!=='note';if(privacy.hidden)check.checked=false;
+      visibility.textContent=check.checked?'Staff only':kind.value==='ban'?'Visible to player · no access change':'Visible to player';
+    }
+    kind.onchange=check.onchange=sync;sync();
+    const submit=button('Add record',null,'accent','plus');submit.type='submit';
+    form.append(actions(kind,privacy,visibility),field('Details',message),submit);
+    form.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled||!message.value.trim())return;
+      submit.disabled=true;feedback.textContent='';
+      try{
+        await write(path,{kind:kind.value,message:message.value,adminOnly:check.checked});
+        form.reset();sync();edit.open=false;
+        await load();
+      }catch(error){feedback.textContent=error.message;}
+      finally{submit.disabled=false;}
+    };
+    edit.append(form);panel.append(edit);
+  }
+  panel.append(feedback,list,more);await load();
+  return panel;
+}
+function participation(p){
+  if(!p)return surface(empty('No recorded playtime.'));
+  const progress=(label,amount,goal,description)=>{
+    const meter=el('progress');meter.max=goal;meter.value=Math.min(amount,goal);meter.setAttribute('aria-label',label);
+    return el('div','progress-track',el('div','spread',label,duration(amount)+' / '+duration(goal)),meter,muted(description));
+  };
+  const membership=p.status==='New Guy';
+  return el('div','participation',metrics([
+    ['Play time',duration(p.playSeconds)],['Missions',num(p.sessions)],['Member time',duration(p.eligibleSeconds)],['Current mission',duration(p.currentSeconds)]
+  ]),surface(title('Community',statusBadge(p)),
+    help('Participation','Member time covers gameplay. Voting also includes briefing and post-game. Both require an assignment on a dedicated server with three or more connected players.'),
+    membership?progress('Member',p.lifetimeEligible,72000,'Lifetime eligible time'):null,
+    membership&&!p.linked?(own?link('Link Steam and Discord','/account.html#connections','text-link','external'):muted('Unlinked account')):null,
+    progress('Voter',p.votingSeconds,10800,'Last 30 days · requires Member'),
+    factList([['Lifetime eligible',duration(p.lifetimeEligible)],['Last played',date(p.lastSeen)]])));
+}
+async function media(signal){
+  const {creatorId}=await get(api+'/player/media?'+query({identity}),signal);
+  if(!creatorId)return surface(empty('No media.'));
+  const {preview}=await import('./media-gallery.mjs');
+  const box=el('div');
+  if(!signal.aborted)await preview(box,{creator:creatorId},true);
+  return box;
+}
+async function recent(force=false){
+  if(!personal||single||document.hidden||(!force&&Date.now()-communityAt<60000))return;
+  communityAt=Date.now();
+  communityRequest?.abort();
+  const {signal}=communityRequest=new AbortController();
+  try{
+    const since=Math.floor(Date.now()/1000)-30*86400;
+    const response=await get(api+'/participation?'+query({identity,since}),signal);
+    if(signal.aborted)return;
+    community=response.players[0];
+    if(community)byline();
+  }catch{if(!signal.aborted)communityAt=0;}
+}
+function byline(){
+  const nodes=[];
+  if(community)nodes.push(statusBadge(community));
+  if(data?.accountName&&data.accountName!==data.name)nodes.push(muted(data.accountName));
+  if(data?.sessions)nodes.push(coverage(data));
+  if(single&&data?.recent.length)nodes.push(muted(mission(data.recent[0].match.name)));
+  $('byline').replaceChildren(...nodes);
+  const recentLink=$('recent-link');
+  if(recentLink&&community)recentLink.replaceChildren(...recentContent());
+}
+function recentContent(){
+  return [el('strong','','Last 30 days'),el('span','',duration(community.playSeconds)+' played'),
+    el('span','',duration(community.votingSeconds)+' eligible'),el('span','',num(community.sessions)+' missions')];
+}
+async function render(force=false,refreshRecent=force){
+  active?.abort();active=new AbortController();
+  const {signal}=active,section=current();
+  notice.textContent='';
+  if(!personal){
+    if(own){location.replace('/players');return;}
+    workspace.replaceChildren(directory(range,signal,()=>render()));workspace.removeAttribute('aria-busy');return;
+  }
+  const scoped=single?{identity,server,session}:{identity,...range};
+  if(force){profileRequest?.abort();profile=null;data=null;finder.disabled=true;byline();}
+  mobile.value=section;
+  for(const a of $('sections').children){
+    if(a.dataset.section===section)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  }
+  period.hidden=['records','discord','media'].includes(section);
+  dates.hidden=period.hidden||period.value!=='custom';
+  workspace.setAttribute('aria-busy','true');
+  if(!data)workspace.replaceChildren(el('div','skeleton'));
+  const view=[];
+  try{
+    if(!profile){
+      profileRequest=new AbortController();
+      profile=get(api+'/player?'+query(scoped),profileRequest.signal);
+    }
+    const player=await profile;
+    if(signal.aborted)return;
+    data=player;finder.disabled=false;
+    if(player.name)setTitle(player.name);
+    byline();
+    if(section==='sessions'){
+      const heading=title('Missions');
+      if(own)heading.append(link('My play history','/sessions?mine=true','text-link','external'));
+      view.push(heading,historyGrid(api,scoped,signal,openMatch));
+    }else if(section==='records')view.push(await records(signal));
+    else if(section==='discord')view.push(await discordRoles(signal));
+    else if(section==='media')view.push(await media(signal));
+    else if(section==='participation'){
+      const response=await get(api+'/participation?'+query(scoped),signal);
+      if(signal.aborted)return;
+      const row=response.players[0];
+      if(row){
+        if(period.value==='30'){community=row;communityAt=Date.now();}
+        if(!community)$('byline').prepend(statusBadge(row));
+      }
+      view.push(participation(row));
+    }else{
+      view.push(...statsView(player,section,openMatch,single));
+      if(section==='overview'&&!single){
+        const entry=link('','#participation','recent-strip');entry.id='recent-link';entry.setAttribute('aria-label','Participation in the last 30 days');
+        if(community)entry.append(...recentContent());
+        view.push(entry);
+      }
+    }
+    if(!signal.aborted){
+      workspace.replaceChildren(...view.filter(Boolean));
+      focusStat();
+    }
+  }catch(error){
+    if(signal.aborted)return;
+    if(!data)profile=null;
+    workspace.replaceChildren();
+    notice.append(actions(error.message,button('Retry',()=>render(true),'small','refresh')));
+  }finally{if(!signal.aborted)workspace.removeAttribute('aria-busy');}
+  if(!signal.aborted&&section==='overview'&&data)void recent(refreshRecent);
+}
+setup();
+window.addEventListener('hashchange',()=>render());
+function updateVisible(){
+  if(document.hidden||!personal||active?.signal.aborted)return;
+  if(current()==='discord'&&!workspace.querySelector(':focus'))void render();
+  else if(current()==='overview')void recent();
+}
+document.addEventListener('visibilitychange',updateVisible);
+if(personal)setInterval(()=>{if(current()==='discord')updateVisible();},20000);
+void render();

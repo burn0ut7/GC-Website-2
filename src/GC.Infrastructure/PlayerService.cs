@@ -1,0 +1,247 @@
+using System.Text.Json;
+
+namespace GC.Infrastructure;
+
+// One accumulator per requested player and time window. Only the private sets contain
+// patient identities. Never return an assignment or a raw service object from this API.
+internal sealed class PlayerService
+{
+    internal sealed record Match(Guid Server,Guid Session,long StartedAt,string? Name);
+    private sealed record Best(double Value,Match Match,string? Weapon);
+    private sealed class Weapon
+    {
+        public double? Players { get; set; }
+        public double? Ai { get; set; }
+        public double? Rounds { get; set; }
+        public Dictionary<(string Projectile,string Magazine),double> Ammo { get; }=[];
+    }
+    private sealed class Role
+    {
+        public string? Name { get; set; }
+        public double Seconds { get; set; }
+        public double Selections { get; set; }
+    }
+
+    // Version is per assignment. Zero-fill sparse counts only once their version
+    // has been observed. A missing range is never a measured zero-metre kill.
+    private static readonly string[][] Counters=[
+        ["aliveSeconds","unconsciousSeconds","incapacitations","recoveries",
+         "enemyPlayerKills","enemyAIKills","friendlyAIKills","deathsToFriendlyPlayers",
+         "fragThrows","smokeThrows","otherThrows","grenadeLauncherShots","rocketLauncherShots",
+         "selfBandages","selfTourniquets","selfSaline","selfMorphine",
+         "friendlyBandages","friendlyTourniquets","friendlySaline","friendlyMorphine","unconsciousTreatments",
+         "driverSeconds","pilotSeconds","gunnerSeconds","passengerSeconds","passengerMetres","transportedPlayerMetres"],
+        ["matchShots","matchDeaths","friendlyPlayerKills","deathsToEnemyPlayers","deathsToEnemyAI","deathsToFriendlyAI",
+         "minesPlaced","chargesPlaced","vehiclesRepaired","vehiclesRefueled","casualtiesLoaded"],
+        ["killAssists","aiKillAssists","headshotKills","explosiveKills","meleeKills","closeQuartersKills","longRangeKills",
+         "vehicleKills","vehicleAssists","friendlyVehiclesDestroyed","enemyIncapacitations","enemyAIIncapacitations",
+         "damageDealt","damageReceived","friendlyDamageDealt","friendlyDamageReceived","sprintMetres","adsSeconds"]
+    ];
+    private static readonly Dictionary<string,int> Introduced=Counters
+        .SelectMany((group,i)=>group.Select(key=>(key,version:i+1))).ToDictionary(item=>item.key,item=>item.version);
+    private readonly Dictionary<string,double> totals=[], service=[];
+    private readonly Dictionary<string,Best> bests=[];
+    private readonly Dictionary<string,Weapon> weapons=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,Role> roles=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,double> factions=[];
+    private readonly HashSet<string> patients=new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<object> recent=[];
+    private readonly List<object> assignments=[];
+    private readonly int[] observed=new int[Counters.Length];
+    private int sessions,partial,unversioned,mixed,conscious,unconscious,dead;
+    private bool patientsIncomplete, supportIncomplete, weaponKillsIncomplete, invalid;
+    private const int MaxGroups=2048;
+    private int ammoGroups;
+
+    private static JsonElement Field(JsonElement e,string name)=>
+        e.ValueKind==JsonValueKind.Object && e.TryGetProperty(name,out var value) ? value : default;
+    private static string? Text(JsonElement e,string name)=>
+        Field(e,name) is {ValueKind:JsonValueKind.String} v && v.GetString() is {Length:>0 and <=1024} s ? s : null;
+    private static double? Number(JsonElement value)=>
+        value.ValueKind==JsonValueKind.Number && value.TryGetDouble(out var n) && n is >=0 and <=1e20 ? n : null;
+    private static double? Count(JsonElement e,string key)=>Number(Field(e,key));
+    private static bool Flag(JsonElement e,string name)=>Field(e,name).ValueKind==JsonValueKind.True;
+    private static IEnumerable<JsonElement> Items(JsonElement e,string name)=>
+        Field(e,name) is {ValueKind:JsonValueKind.Array} a ? a.EnumerateArray() : [];
+    private static void Add(Dictionary<string,double> values,string key,double value)=>
+        values[key]=values.GetValueOrDefault(key)+value;
+
+    private Weapon? Arm(string key)
+    {
+        if (weapons.TryGetValue(key,out var weapon)) return weapon;
+        if (weapons.Count>=MaxGroups) { weaponKillsIncomplete=true; return null; }
+        return weapons[key]=new();
+    }
+
+    private void Ammunition(JsonElement assignment)
+    {
+        foreach(var item in Items(assignment,"ammo"))
+        {
+            if (Count(item,"rounds") is not double rounds) continue;
+            var weapon=Arm(Text(item,"weapon")??"");
+            if (weapon is null) continue;
+            weapon.Rounds=(weapon.Rounds??0)+rounds;
+            var key=(Text(item,"projectile")??"",Text(item,"magazine")??"");
+            if (!weapon.Ammo.ContainsKey(key))
+            {
+                if (ammoGroups>=MaxGroups) { weaponKillsIncomplete=true; continue; }
+                ammoGroups++;
+            }
+            weapon.Ammo[key]=weapon.Ammo.GetValueOrDefault(key)+rounds;
+        }
+    }
+
+    private void Breakdown(JsonElement s,int version,Match match)
+    {
+        if (version<2) return;
+        supportIncomplete|=Flag(s,"supportIncomplete");
+        patientsIncomplete|=Flag(s,"patientsIncomplete");
+        foreach(var item in Items(s,"patients"))
+        {
+            if (Text(item,"identity") is {} id && !string.IsNullOrWhiteSpace(id)) patients.Add(id);
+            else patientsIncomplete=true;
+        }
+        if (version<3) return;
+        weaponKillsIncomplete|=Flag(s,"weaponKillsIncomplete");
+        foreach (var item in Items(s,"weaponKills"))
+        {
+            if (Text(item,"weapon") is not {} name || Arm(name) is not {} weapon ||
+                Count(item,"players") is not double players || Count(item,"ai") is not double ai)
+            {
+                weaponKillsIncomplete=true;
+                continue;
+            }
+            weapon.Players=(weapon.Players??0)+players;
+            weapon.Ai=(weapon.Ai??0)+ai;
+        }
+        BestOf("longestPlayerKillMetres");
+        BestOf("longestAIKillMetres");
+        BestOf("longestPlayerShotMetres","longestPlayerShotWeapon");
+        BestOf("longestAIShotMetres","longestAIShotWeapon");
+        BestOf("longestKillStreak");
+        void BestOf(string key,string? weapon=null)
+        {
+            if (Count(s,key) is not double value || value<=0) return;
+            if (!bests.TryGetValue(key,out var old) || value>old.Value)
+                bests[key]=new(value,match,weapon==null?null:Text(s,weapon));
+        }
+    }
+
+    internal void Include(Match match,JsonElement counters,JsonElement details,bool finished,bool complete,bool single)
+    {
+        sessions++;
+        if (!finished || !complete) partial++;
+        if (counters.ValueKind==JsonValueKind.Object)
+            foreach (var field in counters.EnumerateObject())
+                if (Number(field.Value) is double n) Add(totals,field.Name,n);
+        foreach (var r in Items(details,"roles"))
+        {
+            string key=Text(r,"prefab")??Text(r,"name")??"";
+            if (!roles.TryGetValue(key,out var role))
+            {
+                if (roles.Count>=MaxGroups) { invalid=true; continue; }
+                roles[key]=role=new();
+            }
+            role.Name??=Text(r,"name");
+            role.Seconds+=Count(r,"seconds")??0;
+            role.Selections+=Count(r,"selections")??0;
+        }
+        int highest=0,lowest=int.MaxValue;
+        bool first=false,firstPlayer=false;
+        string? state=null;
+        double last=-1,playerKills=0,aiKills=0,deaths=0,assists=0,treatments=0,longest=0;
+        foreach (var a in Items(details,"assignments"))
+        {
+            var s=Field(a,"service");
+            int version=Field(s,"version") is {ValueKind:JsonValueKind.Number} v && v.TryGetInt32(out var number)
+                && number is >=1 and <=3 ? number : 0;
+            highest=Math.Max(highest,version);
+            lowest=Math.Min(lowest,version);
+            var from=Count(a,"fromSeconds");
+            var until=Count(a,"untilSeconds");
+            var faction=Text(a,"faction");
+            if (faction!=null && Count(a,"playSeconds") is double seconds && seconds>0)
+            {
+                if (factions.Count<MaxGroups || factions.ContainsKey(faction)) Add(factions,faction,seconds);
+                else invalid=true;
+            }
+            if (single)
+                assignments.Add(new {from,until,faction,group=Text(a,"groupName"),role=Text(a,"role"),
+                    seconds=Count(a,"playSeconds"),version});
+            Ammunition(a);
+            if (version==0) continue;
+            foreach (var field in s.EnumerateObject())
+            {
+                var key=field.Name;
+                if (!Introduced.TryGetValue(key,out var min) || version<min) continue;
+                if (Number(field.Value) is not double n) { invalid=true;continue; }
+                Add(service,key,n);
+                if (recent.Count>=12) continue;
+                switch(key)
+                {
+                    case "enemyPlayerKills": playerKills+=n; break;
+                    case "enemyAIKills": aiKills+=n; break;
+                    case "matchDeaths": deaths+=n; break;
+                    case "killAssists" or "aiKillAssists": assists+=n; break;
+                    case "friendlyBandages" or "friendlyTourniquets" or "friendlySaline" or "friendlyMorphine":
+                        treatments+=n;
+                        break;
+                }
+            }
+            if (version>=3)
+            {
+                if (recent.Count<12)
+                    longest=Math.Max(longest,Math.Max(Count(s,"longestPlayerKillMetres")??0,Count(s,"longestAIKillMetres")??0));
+                first|=Flag(s,"firstKill");
+                firstPlayer|=Flag(s,"firstPlayerKill");
+            }
+            if (finished && complete && Text(s,"endState") is "conscious" or "unconscious" or "dead"
+                && (until??0)>=last)
+            {
+                last=until??0;
+                state=Text(s,"endState");
+            }
+            Breakdown(s,version,match);
+        }
+        if (highest==0) unversioned++;
+        else if (lowest!=highest) mixed++;
+        for (int i=0;i<highest;i++) observed[i]++;
+        if (first) Add(service,"firstKill",1);
+        if (firstPlayer) Add(service,"firstPlayerKill",1);
+        switch(state)
+        {
+            case "conscious": conscious++; break;
+            case "unconscious": unconscious++; break;
+            case "dead": dead++; break;
+        }
+        if (recent.Count<12)
+            recent.Add(new {match,finished,complete,state,version=highest,seconds=Count(counters,"playSeconds"),
+                players=highest>0?(double?)playerKills:null,ai=highest>0?(double?)aiKills:null,
+                assists=highest>=3?(double?)assists:null,treatments=highest>0?(double?)treatments:null,
+                longest=longest>0?(double?)longest:null,deaths=highest>=2?(double?)deaths:null,kills=Count(counters,"kills"),aiKills=Count(counters,"aiKills"),
+                sessionDeaths=Count(counters,"deaths")});
+    }
+
+    internal object Result(string identity,string? name,string? accountName,object? log)
+    {
+        for (int i=0;i<Counters.Length && observed[i]>0;i++)
+            foreach (var key in Counters[i]) service.TryAdd(key,0);
+        if (observed[1]>0) service["patients"]=patients.Count;
+        if (observed[2]>0)
+        {
+            service.TryAdd("firstKill",0);
+            service.TryAdd("firstPlayerKill",0);
+            service["longestKillStreak"]=bests.GetValueOrDefault("longestKillStreak")?.Value??0;
+        }
+        return new {
+            identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,
+            coverage=new {observed,partial,unversioned,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
+            endings=new {conscious,unconscious,dead},
+            roles=roles.Select(p=>new {prefab=p.Key,p.Value.Name,p.Value.Seconds,p.Value.Selections}).OrderByDescending(r=>r.Seconds),
+            factions=factions.Select(p=>new {faction=p.Key,seconds=p.Value}).OrderByDescending(f=>f.seconds),
+            weapons=weapons.Select(p=>new {weapon=p.Key,p.Value.Players,p.Value.Ai,p.Value.Rounds,
+                ammo=p.Value.Ammo.Select(a=>new {projectile=a.Key.Projectile,magazine=a.Key.Magazine,rounds=a.Value})
+                    .OrderByDescending(a=>a.rounds)}).OrderByDescending(w=>(w.Players??0)+(w.Ai??0)).ThenByDescending(w=>w.Rounds)
+        };
+    }
+}

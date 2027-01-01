@@ -40,6 +40,37 @@ internal static class AdministrationDiagnostics
         }
         var players=await AdminStatistics.Players(db,7,null,null,ct);
         Mark("players");
+        // Check the published assets and all three private read models without
+        // issuing a session, returning an account identifier or exporting results.
+        var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),ct);
+        var assets=page.Contains("/player.mjs") && page.Contains("id=\"sections\"") &&
+            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player.css"}
+                .All(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,"dist",name)));
+        await using var probe=db.CreateCommand("""
+            SELECT p.identity FROM gc.mission_players p
+            JOIN gc.mission_batches b USING(server_id,mission_id,revision)
+            WHERE b.stream='stats' AND p.identity<>''
+              AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
+            LIMIT 1
+            """);
+        var subject=await probe.ExecuteScalarAsync(ct) as string;
+        bool profile=false,history=false,breakdown=false;
+        if(subject!=null)
+        {
+            var summary=await GameRecords.Player(db,subject,ct);
+            profile=summary!=null && JsonSerializer.SerializeToElement(summary).GetProperty("sessions").GetInt32()>0;
+            var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,subject,0,ct,compact:true))
+                .GetProperty("sessions");
+            history=records.GetArrayLength() is >0 and <=50;
+            if(history)
+            {
+                var detail=await GameRecords.Player(db,subject,ct,server:records[0].GetProperty("serverId").GetGuid(),
+                    session:records[0].GetProperty("sessionId").GetGuid());
+                breakdown=detail!=null && JsonSerializer.SerializeToElement(detail).GetProperty("sessions").GetInt32()==1;
+            }
+        }
+        var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown};
+        Mark("playerStats");
         var guild=config["Discord:GuildId"]??"";
         var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
             .ToDictionary(group=>group.Key,group=>group.Count());
@@ -151,9 +182,10 @@ internal static class AdministrationDiagnostics
         var archive=admin.Contains("href=\"/missions/archive\"") && admin.Contains("id=\"workspace\"");
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
-        var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log);
+        var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
+            && assets && (subject==null || profile && history && breakdown);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerStats,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

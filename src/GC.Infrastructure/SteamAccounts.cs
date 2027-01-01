@@ -65,17 +65,24 @@ public static class SteamAccounts
     public static async Task Observe(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid server, Guid mission,
         string identity, string steam, CancellationToken token, bool fromGameServer=false)
     {
+        await using var batch=new NpgsqlBatch(connection,transaction);
+        batch.BatchCommands.Add(Observation(server,mission,identity,steam,fromGameServer));
+        await batch.ExecuteNonQueryAsync(token);
+    }
+
+    internal static NpgsqlBatchCommand Observation(Guid server,Guid mission,string identity,string steam,bool fromGameServer)
+    {
         if (!ValidId(steam) || !Guid.TryParse(identity, out var uid) || uid == Guid.Empty)
             throw new InvalidDataException("Invalid server Steam identity observation.");
-        await using var command = new NpgsqlCommand("""
+        var command = new NpgsqlBatchCommand("""
             INSERT INTO gc.game_identity_observations AS o(identity,steam_id,server_id,mission_id,from_game_server) VALUES($1,$2,$3,$4,$5)
             ON CONFLICT(identity,steam_id,server_id) DO UPDATE SET last_seen_at=now(),mission_id=excluded.mission_id,
                 from_game_server=o.from_game_server OR excluded.from_game_server
-            """, connection, transaction);
+            """);
         command.Parameters.AddWithValue(uid); command.Parameters.AddWithValue(steam);
         command.Parameters.AddWithValue(server); command.Parameters.AddWithValue(mission);
         command.Parameters.AddWithValue(fromGameServer);
-        await command.ExecuteNonQueryAsync(token);
+        return command;
     }
 
     public sealed record GameAccount(Guid UserId, string DiscordId, string SteamId, Guid ArmaIdentity);
