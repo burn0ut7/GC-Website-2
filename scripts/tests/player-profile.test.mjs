@@ -226,12 +226,13 @@ test('unmeasured combat records stay visible and searchable across sections',asy
 });
 test('event log records link to their mission and explain partial coverage',async t=>{
   const {$,go}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
-    coverage:{observed:[0,0,0],recovered:2,partialLogs:1},service:{enemyPlayerKills:1,enemyAIKills:0},
+    coverage:{observed:[0,0,0],recovered:2,partialLogs:1,openLogs:1},service:{enemyPlayerKills:1,enemyAIKills:0},
     bests:{longestPlayerKillMetres:{match,value:486.5,fromLog:true}}}):null);
   assert.match($('.best-row').textContent,/Player · Event log486.5 m/);
   assert.match($('.best-row').closest('a').href,new RegExp(match.session));
   assert.match($('#workspace').textContent,/Teammates bandaged51/);
   $('button.coverage').click();assert.match($('#inspector').textContent,/Event log summaries2/);
+  assert.match($('#inspector').textContent,/Finished matches with open logs1/);
   $('#inspector button').click();await go('combat');
   assert.match($('.metrics').textContent,/Enemy kills1Kill assists—Headshot kills—Longest kill486.5 m/);
   assert.equal($('#stat-enemy-players-longest-kill a').textContent,'486.5 m');

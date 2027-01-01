@@ -45,15 +45,16 @@ public static class RecordedCombat
         if (players.Count==0) { await tx.CommitAsync(ct); return true; }
 
         var windows=new List<(double Start,double End)>();
-        bool complete=false;
+        bool complete=false,open=false;
         await using (var period=Query("""
             WITH events AS (
-                SELECT min(started_at) AS base,count(*)=max(revision)::bigint+1 AND max(dropped_records)=0 AS intact
+                SELECT min(started_at) AS base,count(*)=max(revision)::bigint+1 AND max(dropped_records)=0 AS intact,
+                    bool_or(finished) AS closed
                 FROM gc.mission_batches WHERE server_id=$1 AND mission_id=$2 AND stream='session'
             )
-            SELECT h.started_at-events.base,h.header,h.source_complete AND events.intact
+            SELECT h.started_at-events.base,h.header,h.source_complete AND events.intact,NOT events.closed
             FROM gc.mission_batches h CROSS JOIN events
-            WHERE h.server_id=$1 AND h.mission_id=$2 AND h.stream='history' AND h.finished
+            WHERE h.server_id=$1 AND h.mission_id=$2 AND h.stream='history'
             ORDER BY h.revision DESC LIMIT 1
             """))
         await using (var row=await period.ExecuteReaderAsync(ct))
@@ -63,6 +64,7 @@ public static class RecordedCombat
                 using var header=JsonDocument.Parse(row.GetString(1));
                 windows=GameWindows(header.RootElement,row.GetInt64(0));
                 complete=row.GetBoolean(2);
+                open=row.GetBoolean(3);
             }
         }
         if (windows.Count>0)
@@ -121,7 +123,7 @@ public static class RecordedCombat
                 command.Parameters.AddWithValue(server);
                 command.Parameters.AddWithValue(mission);
                 command.Parameters.AddWithValue(identity);
-                command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)player.Snapshot(game.Complete)??DBNull.Value);
+                command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)player.Snapshot(game.Complete,open)??DBNull.Value);
                 command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)player.Longest??DBNull.Value);
                 batch.BatchCommands.Add(command);
                 if (batch.BatchCommands.Count>=128)
@@ -186,7 +188,7 @@ public static class RecordedCombat
             if (!weapons.TryGetValue(name,out var counts) && weapons.Count>=32) { capped=true; return; }
             weapons[name]=ai?(counts.Players,counts.Ai+1):(counts.Players+1,counts.Ai);
         }
-        internal string? Snapshot(bool complete)
+        internal string? Snapshot(bool complete,bool open)
         {
             if (totals.Count==0) return null;
             if (!complete)
@@ -196,7 +198,7 @@ public static class RecordedCombat
                 totals.Remove("firstPlayerKill");
                 totals.Remove("longestKillStreak");
             }
-            return JsonSerializer.Serialize(new {totals,partial=!complete,weaponKillsIncomplete=capped,
+            return JsonSerializer.Serialize(new {totals,partial=!complete,open,weaponKillsIncomplete=capped,
                 weaponKills=weapons.Select(w=>new {weapon=w.Key,players=w.Value.Players,ai=w.Value.Ai})});
         }
     }

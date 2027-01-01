@@ -48,7 +48,7 @@ internal sealed class PlayerService
     private readonly List<object> recent=[];
     private readonly List<object> assignments=[];
     private readonly int[] observed=new int[Counters.Length];
-    private int sessions,partial,unversioned,recovered,partialLogs,mixed,conscious,unconscious,dead;
+    private int sessions,partial,unversioned,recovered,partialLogs,openLogs,mixed,conscious,unconscious,dead;
     private bool patientsIncomplete, supportIncomplete, weaponKillsIncomplete, invalid;
     private const int MaxGroups=2048;
     private int ammoGroups;
@@ -235,6 +235,7 @@ internal sealed class PlayerService
         {
             recovered++;
             if (!fullLog) partialLogs++;
+            if (Flag(recorded,"open")) openLogs++;
             var values=Field(recorded,"totals");
             // Assignment counters always win, including a sparse, measured zero.
             foreach (var field in values.EnumerateObject())
@@ -293,7 +294,7 @@ internal sealed class PlayerService
         }
         return new {
             identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,
-            coverage=new {observed,partial,unversioned,recovered,partialLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
+            coverage=new {observed,partial,unversioned,recovered,partialLogs,openLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
             endings=new {conscious,unconscious,dead},
             roles=roles.Select(p=>new {prefab=p.Key,p.Value.Name,p.Value.Seconds,p.Value.Selections}).OrderByDescending(r=>r.Seconds),
             factions=factions.Select(p=>new {faction=p.Key,seconds=p.Value}).OrderByDescending(f=>f.seconds),

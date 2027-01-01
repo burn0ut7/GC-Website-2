@@ -48,7 +48,6 @@ public static class MissionProjection
         var finished=root.GetProperty(batch.Stream=="stats"?"final":"closed").GetBoolean();
         var complete=batch.Stream!="session"&&root.GetProperty("complete").GetBoolean();
         var drops=batch.Stream=="session"?root.GetProperty("droppedRecords").GetInt32():0;
-        bool lateSession=false;
         await using(var peers=Command(work,"""
             SELECT revision,world,started_at,finished FROM gc.mission_batches
             WHERE server_id=$1 AND mission_id=$2 AND stream=$3
@@ -58,7 +57,6 @@ public static class MissionProjection
             while(await reader.ReadAsync(token))
             {
                 var revision=reader.GetInt32(0);
-                if (batch.Stream=="session" && reader.GetBoolean(3) && revision>batch.Revision) lateSession=true;
                 if(reader.GetString(1)!=world||reader.GetInt64(2)!=started||
                     (revision<batch.Revision&&reader.GetBoolean(3))||(revision>batch.Revision&&finished))
                     throw new InvalidDataException("Mission metadata or closure conflict.");
@@ -186,13 +184,17 @@ public static class MissionProjection
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records,
                 first_sequence,last_sequence,first_seconds,last_seconds)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+            RETURNING CASE WHEN stream='stats' THEN finished ELSE EXISTS (
+                SELECT FROM gc.mission_batches b WHERE b.server_id=$1 AND b.mission_id=$2 AND b.stream='stats' AND b.finished
+            ) END
             """,work.Server,batch.Id,batch.Stream,batch.Revision,header,world,started,finished,complete,drops);
         metadata.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)first??DBNull.Value);
         metadata.Parameters.AddWithValue(NpgsqlDbType.Integer,(object?)last??DBNull.Value);
         metadata.Parameters.AddWithValue(NpgsqlDbType.Double,(object?)from??DBNull.Value);
         metadata.Parameters.AddWithValue(NpgsqlDbType.Double,(object?)until??DBNull.Value);
-        await metadata.ExecuteNonQueryAsync(token);
-        if (finished || lateSession)
+        // The final stats snapshot, POSTGAME history and last combat events can
+        // arrive in any order. No extra round trip until stats are final.
+        if (await metadata.ExecuteScalarAsync(token) is true)
         {
             await using var queue=Command(work,"""
                 INSERT INTO gc.combat_backfill(server_id,mission_id,started_at,revision)

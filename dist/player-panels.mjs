@@ -350,6 +350,7 @@ export function coverage(p){
   const show=()=>inspect('Data coverage',
     factList([['Missions',num(p.sessions)],['Match activity',num(basic)],['Detailed support',num(expanded)],
       ['Full combat tracking',num(combat)],['Event log summaries',num(c.recovered??0)],['Without match counters',num(c.unversioned)],['Unfinished or incomplete',num(c.partial)]]),
+    c.openLogs?factList([['Finished matches with open logs',num(c.openLogs)]]):null,
     log?factList([['Stats start',new Date(p.recent[0].match.startedAt*1000).toLocaleString()],
       ['Stats duration',duration(log.duration)],['Snapshot revision',num(log.revision)],
       ['Event log',stream?stream.closed?'Closed':'Open':'Unavailable'],
@@ -357,7 +358,7 @@ export function coverage(p){
       ['Last event',duration(stream?.through)],['Events dropped',num(stream?.dropped)],
       ['Event batches',stream?stream.continuous?'Continuous':'Gaps':dash]]):null,
     el('p','','A dash means no measurement. Zero means the statistic was tracked. Session totals can include friendly fire and other phases. Dates use mission start time.'),
-    c.recovered?el('p','','Older mission logs supply recorded kills, assists and damage. Distances require a matching hit. Only the game can confirm headshots and shots from launch.'):null,
+    c.recovered?el('p','','Older mission logs supply recorded kills, assists and damage. Distances require a matching hit. Late events can update open logs. Only the game can confirm headshots and shots from launch.'):null,
     partial?el('p','','Some records are incomplete. Counts marked ≥ are minimums.'):null);
   const control=button(label,show,'coverage',partial?'warning':'help');
   control.setAttribute('aria-label',label==='Data coverage'?label:'Data coverage · '+label);

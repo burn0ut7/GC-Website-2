@@ -23,11 +23,11 @@ internal static class RecordedCombatChecks
         await sql($$$"""
             INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
             VALUES ('{{{server}}}','{{{mission}}}','history',2,
-                    '{"missionName":"Harbour","phases":[{"sessionSeconds":0,"phase":"BRIEFING"},{"sessionSeconds":20,"phase":"GAME"},{"sessionSeconds":140,"phase":"POSTGAME"}]}',
-                    'Everon',1010,true,true,0),
-                   ('{{{server}}}','{{{mission}}}','session',1,'{}','Everon',1000,true,false,0);
+                    '{"missionName":"Harbour","status":"completed","phases":[{"sessionSeconds":0,"phase":"BRIEFING"},{"sessionSeconds":20,"phase":"GAME"},{"sessionSeconds":140,"phase":"POSTGAME"}]}',
+                    'Everon',1010,false,true,0),
+                   ('{{{server}}}','{{{mission}}}','session',1,'{}','Everon',1000,false,false,0);
             """);
-        int seq=0;
+        int seq=1;
         async Task Event(double seconds,string type,string actor,string target,string body,int relation=8,
             double range=0,int hit=0,double damage=10,int damageType=3,string? life=null)
         {
@@ -100,15 +100,20 @@ internal static class RecordedCombatChecks
             && await MissionProjection.ProjectNext(worker,archive,default),"intake");
         Check(await RecordedCombat.ProjectNext(worker,default),"projection not enqueued");
         var p=await owner.GetFromJsonAsync<JsonElement>(profile);
-        Check(p.GetProperty("coverage").GetProperty("partialLogs").GetInt32()==1 &&
+        Check(p.GetProperty("coverage").GetProperty("openLogs").GetInt32()==1 &&
+            p.GetProperty("coverage").GetProperty("partialLogs").GetInt32()==1 &&
             !p.GetProperty("service").TryGetProperty("firstKill",out _) &&
             !p.GetProperty("bests").TryGetProperty("longestKillStreak",out _),"gapped stream overclaim");
-        await sql($$$"""
-            INSERT INTO gc.mission_batches(server_id,mission_id,stream,revision,header,world,started_at,finished,source_complete,dropped_records)
-            VALUES ('{{{server}}}','{{{mission}}}','session',0,'{}','Everon',1000,false,false,0);
-            INSERT INTO gc.combat_backfill(server_id,mission_id,started_at,revision)
-            SELECT * FROM gc.closed_combat_sources WHERE server_id='{{{server}}}';
-            """);
+        // A late event batch can arrive without closing the world. Production
+        // emits final stats and POSTGAME while both other streams are still open.
+        var late=JsonSerializer.SerializeToUtf8Bytes(new {
+            kind="sessionEvents",schemaVersion=1,sessionId=mission,world="Everon",startedAt=1000,
+            revision=0,closed=false,droppedRecords=0,
+            events=new[]{new {sequence=1,sessionSeconds=1,type="shot",actor=id,actorName="Fixture",target="",targetName="",
+                weapon="",projectile="",magazine="",detail="",reportedDamage=0,damageType=-1,distanceMetres=-1}}
+        });
+        Check(await Intake.Receive(db,archive,server,"session",mission,0,late,default,true) &&
+            await MissionProjection.ProjectNext(worker,archive,default),"late session intake");
         Check(await RecordedCombat.ProjectNext(worker,default) && !await RecordedCombat.ProjectNext(worker,default),"queue drainage");
         p=await owner.GetFromJsonAsync<JsonElement>(profile);
         var service=p.GetProperty("service");
