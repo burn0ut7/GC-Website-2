@@ -33,7 +33,7 @@ Signed-in players open [My stats](https://new.globalconflicts.net/account/player
 
 Open a player's **GM events** tab to see actions they initiated. The tab appears only when the selected period or mission contains matching events. Media and Records also depend on visible content. Staff who can write a first record can use the plus button in the header. Use browser history to return from a mission to the same filters.
 
-The table shows local date and time, mission, elapsed session time, action, target when available, and result. Search by mission or filter by action and result. Action counts cover the matching missions and result across all pages. A request or a recorded event by itself does not establish that the action succeeded.
+The table shows local date and time, mission, elapsed session time, action, target when available, and result. Search by mission or filter by action and result. Choose **Game Master only** to isolate editor actions and GM mode requests from other administration. Action counts cover the matching missions and result across all pages. **Viewed** identifies a log or tools panel that actually opened. A request or a recorded event by itself does not establish that the action succeeded.
 
 The source is the Lobby session log. The website matches the original actor's game identity, including GMs without a slot. It includes Game Master actions and the focused administration events used by Lobby and Discord. It skips automatic grants, chat, routine slot changes and deleted sessions. Multiple batches for a mission share one session clock. Personal history continues to work after replay expiry.
 

@@ -203,6 +203,24 @@ test('GM history loads only on demand, preserves filters and shows plain-text mi
   assert.equal(w.location.hash,'#gm?action=gm-take-control&outcome=failed&search=Range');
   assert.equal(action.value,'gm-take-control');
 });
+test('Game Master only separates editor actions and requests from general administration',async t=>{
+  const {$,calls,w}=await boot(t,path+'#gm',u=>{
+    if(u.pathname.endsWith('/player'))return Response.json({...data,sections:{gmEvents:true}});
+    if(!u.pathname.endsWith('/gm-events'))return null;
+    const editor=u.searchParams.get('action')==='gm-*';
+    return gmPage({actions:{'admin-tools':6,'game-master':2,'gm-take-control':3},total:editor?5:11,
+      events:editor?[gmRow]:[{...gmRow,action:'admin-tools',outcome:'viewed',target:null}]});
+  });
+  assert.equal($('.gm-results .tag').textContent,'Viewed');
+  const action=$('[aria-label="GM action"]');
+  assert.equal(action.options[1].textContent,'Game Master only · 5');
+  action.value='gm-*';action.onchange();
+  await until(()=>!$('.surface[aria-busy]'));
+  assert.equal(calls.filter(c=>c.u.pathname.endsWith('/gm-events')).at(-1).u.searchParams.get('action'),'gm-*');
+  assert.equal(w.location.hash,'#gm?action=gm-*');
+  assert.equal($('.gm-history .metrics div:nth-child(3) strong').textContent,'2');
+  assert.equal($('.gm-results .tag').textContent,'Applied');
+});
 test('GM history links to an exact audit event and an existing Discord post only',async t=>{
   const discord='https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333';
   const {$,all,calls}=await boot(t,path+'&server='+server+'&session='+match.session+'#gm?action=gm-take-control',u=>{

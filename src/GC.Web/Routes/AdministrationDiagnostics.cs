@@ -112,6 +112,7 @@ internal static class AdministrationDiagnostics
         await using(var sample=db.CreateCommand("""
             SELECT e.actor FROM gc.session_events e
             WHERE e.event_type='admin' AND e.actor<>'' AND e.actor<>'00000000-0000-0000-0000-000000000000'
+              AND gc.profile_gm_event(e.detail::jsonb)
               AND split_part(e.detail::json->>'detail',' | ',1) ~ '^(gm-[a-z0-9-]+|game-master)$'
               AND EXISTS (SELECT FROM gc.mission_batches b WHERE b.server_id=e.server_id
                   AND b.mission_id=e.mission_id AND b.stream='session')

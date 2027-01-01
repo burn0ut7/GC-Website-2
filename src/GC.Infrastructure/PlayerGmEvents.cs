@@ -34,11 +34,7 @@ public static partial class GameRecords
           AND ($3::bigint IS NULL OR clock.started_at+e.session_seconds < $3)
           AND ($5::uuid IS NULL OR (e.server_id=$5 AND e.mission_id=$6::uuid))
           AND NOT EXISTS(SELECT FROM gc.deleted_sessions d WHERE d.server_id=e.server_id AND d.mission_id=e.mission_id)
-          AND fields.action ~ '^[a-z][a-z0-9-]{0,63}$'
-          AND fields.action NOT IN ('auto-admin','linked-auto-admin','slot-self-select','jip')
-          AND fields.action NOT LIKE 'chat-%'
-          AND (fields.action LIKE 'gm-%' OR fields.action='game-master'
-               OR gc.visible_admin_event(e.detail::jsonb))
+          AND gc.profile_gm_event(e.detail::jsonb)
         """;
 
     private static void GmParameters(NpgsqlCommand q,string identity,long? since,long? before,Guid? server,Guid? session)
@@ -92,8 +88,8 @@ public static partial class GameRecords
             server.HasValue!=session.HasValue || session.HasValue && (since.HasValue || before.HasValue) ||
             since is <0 or >253402300799 || before is <0 or >253402300799 || since>=before ||
             search?.Length>120 || search?.Contains('\0')==true ||
-            action!=null && !Regex.IsMatch(action,@"\A[a-z][a-z0-9-]{0,63}\z") ||
-            outcome is not (null or "applied" or "requested" or "blocked" or "failed" or "recorded"))return null;
+            action is not (null or "gm-*") && !Regex.IsMatch(action,@"\A[a-z][a-z0-9-]{0,63}\z") ||
+            outcome is not (null or "applied" or "requested" or "blocked" or "failed" or "viewed" or "recorded"))return null;
         long at=long.MaxValue;
         Guid host=default,mission=default;
         int sequence=0;
@@ -111,6 +107,7 @@ public static partial class GameRecords
                       WHEN lower(fields.result) ~ '^(rejected|blocked|denied|unauthorized|forbidden|admin login required|an active admin login is required)' THEN 'blocked'
                       WHEN lower(fields.result) ~ '^(fail|error|cancel|invalid|unable)' THEN 'failed'
                       WHEN lower(fields.result) ~ '^(pending|dispatched|requested|website-launch-accepted)' THEN 'requested'
+                      WHEN fields.action IN ('admin-tools','session-log') AND fields.result='view opened' THEN 'viewed'
                       WHEN gc.discord_game_action_applied(fields.action,split_part(log.detail,' | ',2),fields.result)
                         OR lower(fields.result) ~ '^(applied |accepted$)' THEN 'applied'
                       ELSE 'recorded' END AS outcome
@@ -129,7 +126,8 @@ public static partial class GameRecords
                 WHERE ($7::text IS NULL OR s.outcome=$7)
                   AND ($8='' OR strpos(lower(n.name),lower($8))>0)
             ), filtered AS MATERIALIZED (
-                SELECT * FROM candidates WHERE ($9::text IS NULL OR action=$9)
+                SELECT * FROM candidates WHERE $9::text IS NULL OR action=$9
+                    OR ($9='gm-*' AND (action LIKE 'gm-%' OR action='game-master'))
             ), page AS (
                 SELECT * FROM filtered
                 WHERE (occurred,server_id,mission_id,sequence)<($10,$11,$12,$13)

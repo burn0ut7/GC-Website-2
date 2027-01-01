@@ -288,6 +288,18 @@ internal static class PlayerStatisticsChecks
         var reader=await Get(staff,staffGm+"&action=player-warn");
         Check(reader.GetProperty("audit").GetBoolean() && reader.GetProperty("events")[0].GetProperty("target").GetString()=="Medic",
             "authorized mission audit");
+        await sql($$$"""
+            INSERT INTO gc.session_events(server_id,mission_id,sequence,session_seconds,event_type,actor,target,detail)
+            VALUES ('{{{server}}}','{{{mission}}}',81,63,'admin','{{{id}}}','','{"detail":"admin-tools | workspace | view opened"}'),
+                ('{{{server}}}','{{{mission}}}',82,64,'admin','{{{id}}}','','{"detail":"spectator-follow | user | view opened","adminVisible":false}');
+            """);
+        var controls=await Get(guest,url+"&action=gm-*");
+        Check(controls.GetProperty("total").GetInt32()==46 && controls.GetProperty("actions").GetProperty("admin-tools").GetInt32()==1 &&
+            controls.GetProperty("events").EnumerateArray().All(e=>e.GetProperty("action").GetString()!.StartsWith("gm-")) &&
+            (await Get(guest,url+"&outcome=viewed")).GetProperty("total").GetInt32()==1 &&
+            (await Get(guest,url)).GetProperty("total").GetInt32()==48 &&
+            (await guest.GetAsync(url+"&action=player-*")).StatusCode==HttpStatusCode.BadRequest,
+            "editor filter retains mode requests, separates log views and excludes routine actions");
         var post=await GameRecords.GmEvents(db,id,null,null,server,mission,"gm-spawn",null,null,null,true,guild,default);
         Check(post?.Events.Single().Discord=="https://discord.com/channels/"+guild+"/222222222222222222/333333333333333333",
             "exact Discord post, independent of player display name");
