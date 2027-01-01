@@ -94,7 +94,7 @@ export function mountReviews(root, missionId) {
     (note.hidden?find('[data-vote="'+selected+'"]'):body).focus();
   });
   discard.addEventListener('click',()=>{
-    if(busy || !current?.revision || !view.confirm('Delete your vote and comment permanently? You can’t review this mission again.'))return;
+    if(busy || !selected || !current?.revision || !view.confirm('Delete your vote and comment permanently?'))return;
     void save({vote:'delete',revision:current.revision});
   });
   body.addEventListener('input',()=>{confirm.disabled=busy || (selected==='comment' && !body.value.trim());});
@@ -113,7 +113,8 @@ export function mountReviews(root, missionId) {
     anonymous.labels[0].hidden=note.hidden=!selected || !(current?.revision ? current.canEditComment : current?.canComment);
     body.placeholder=selected==='comment'?'Write a comment':'Optional comment';
     anonymous.disabled=body.disabled=busy || note.hidden;
-    edit.hidden=discard.hidden=!current?.revision || !!selected;
+    edit.hidden=!current?.revision || !!selected;
+    discard.hidden=!current?.revision || !selected;
     edit.disabled=discard.disabled=busy;
     add.hidden=state!=='reviewed' || !current?.canComment || !!current.revision || !!selected;
     add.disabled=busy;
@@ -144,7 +145,7 @@ export function mountReviews(root, missionId) {
       confirm.setAttribute('aria-label',confirm.title);
     }
     status.textContent = message || (selected && !note.hidden ? '' :
-      selected ? 'One review per mission.' : current?.deleted ? 'Review removed' :
+      selected ? 'One review per mission.' : current?.deleted && state!=='ready' ? 'Review removed' :
       state==='reviewed' ? (current.mine ? (current.anonymous?'Reviewed anonymously':'Reviewed') : 'Already reviewed') :
       state==='restricted' ? 'Reviews unavailable' : '');
   }

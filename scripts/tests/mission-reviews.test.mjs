@@ -127,7 +127,8 @@ test('anonymous create, edit and delete keep one owner-only review',async t=>{
     writes.push(JSON.parse(options.body));
     if(writes.length===1)return Response.json(saved,{status:201});
     if(writes.length===2)return Response.json({...saved,revision:'v2',mine:'down',myComment:'Changed'});
-    return Response.json({...ready,state:'reviewed',deleted:true});
+    if(writes.length===3)return Response.json({...ready,canComment:true,deleted:true});
+    return Response.json(saved,{status:201});
   });
   t.after(()=>window.close());
   find('[data-vote=up]').click();
@@ -154,14 +155,22 @@ test('anonymous create, edit and delete keep one owner-only review',async t=>{
   find('textarea').value='Changed';
   find('.review-confirm').click(); await tick();
   assert.deepEqual(writes[1],{vote:'edit-down',revision:'v1',anonymous:true,comment:'Changed'});
+  assert.equal(find('.review-delete').hidden,true);
+  find('.review-edit').click();
+  assert.equal(find('.review-delete').hidden,false);
   find('.review-delete').click();
   assert.equal(writes.length,2);
   window.confirm=()=>true;
   find('.review-delete').click();await tick();
   assert.deepEqual(writes[2],{vote:'delete',revision:'v2'});
   assert.equal(find('.review-edit').hidden,true);
-  assert.equal(find('[data-vote=down]').disabled,true);
+  assert.equal(find('.review-delete').hidden,true);
+  assert.equal(find('[data-vote=down]').disabled,false);
+  find('[data-vote=up]').click();
   assert.equal(find('textarea').value,'');
+  assert.equal(find('.review-anonymous').checked,false);
+  find('.review-confirm').click();await tick();
+  assert.deepEqual(writes[3],{vote:'up'});
 });
 
 test('admins can remove an anonymous review without an author link or edit control',async t=>{

@@ -92,6 +92,16 @@ internal static class MissionReviews
                     WHERE $3 IN ('up','down') AND a.allowed AND a.discord AND a.steam_id IS NOT NULL
                         AND ($5::text IS NULL OR a.can_publish)
                     ON CONFLICT DO NOTHING RETURNING catalog_id,user_id
+                ), restored AS (
+                    UPDATE gc.mission_reviews r SET revision=gen_random_uuid(),positive=$3='up',
+                        anonymous=coalesce($6,false),source=$4,created_at=now()
+                    FROM mission m,account a
+                    WHERE (r.catalog_id=m.id OR r.scenario_guid=m.scenario)
+                      AND r.user_id=a.user_id AND r.steam_id=a.steam_id AND a.discord AND a.allowed
+                      AND r.positive IS NULL AND $3 IN ('up','down') AND ($5 IS NULL OR a.can_publish)
+                      AND NOT EXISTS (SELECT FROM gc.mission_review_comments c
+                          WHERE c.catalog_id=r.catalog_id AND c.user_id=r.user_id AND c.removed_by<>r.user_id)
+                    RETURNING r.catalog_id,r.user_id
                 ), changed AS (
                     UPDATE gc.mission_reviews r SET revision=gen_random_uuid(),
                         positive=CASE WHEN $3='delete' THEN NULL WHEN $3='comment' THEN r.positive ELSE $3='edit-up' END,
@@ -111,11 +121,16 @@ internal static class MissionReviews
                                 WHERE c.catalog_id=r.catalog_id AND c.user_id=r.user_id AND c.removed_by<>r.user_id))))))
                     RETURNING r.catalog_id,r.user_id,a.can_publish
                 ), saved AS (
-                    SELECT * FROM inserted UNION ALL SELECT catalog_id,user_id FROM changed
+                    SELECT * FROM inserted UNION ALL SELECT * FROM restored
+                    UNION ALL SELECT catalog_id,user_id FROM changed
                 ), published AS (
-                    INSERT INTO gc.mission_review_comments(catalog_id,user_id,body,source)
+                    INSERT INTO gc.mission_review_comments AS old(catalog_id,user_id,body,source)
                     SELECT catalog_id,user_id,$5,$4 FROM saved WHERE $5 IS NOT NULL
-                    ON CONFLICT (catalog_id,user_id) DO UPDATE SET body=excluded.body,removed_at=NULL,removed_by=NULL
+                    ON CONFLICT (catalog_id,user_id) DO UPDATE SET body=excluded.body,removed_at=NULL,removed_by=NULL,
+                        id=CASE WHEN old.removed_at IS NULL THEN old.id ELSE excluded.id END,
+                        anonymous_id=CASE WHEN old.removed_at IS NULL THEN old.anonymous_id ELSE excluded.anonymous_id END,
+                        created_at=CASE WHEN old.removed_at IS NULL THEN old.created_at ELSE excluded.created_at END,
+                        source=CASE WHEN old.removed_at IS NULL THEN old.source ELSE excluded.source END
                 ), withdrawn AS (
                     UPDATE gc.mission_review_comments c SET body=NULL,removed_at=now(),removed_by=c.user_id
                     FROM changed r WHERE c.catalog_id=r.catalog_id AND c.user_id=r.user_id
@@ -156,7 +171,9 @@ internal static class MissionReviews
                 SELECT count(*) FILTER (WHERE positive)::int AS up,
                        count(*) FILTER (WHERE NOT positive)::int AS down,
                        bool_or(positive) FILTER (WHERE r.user_id=a.user_id) AS mine,
-                       coalesce(bool_or(r.steam_id=a.steam_id OR r.user_id=a.user_id),false) AS used,
+                       coalesce(bool_or((r.steam_id=a.steam_id OR r.user_id=a.user_id) AND
+                           (r.positive IS NOT NULL OR r.steam_id<>a.steam_id OR r.user_id<>a.user_id
+                            OR c.removed_by<>r.user_id)),false) AS used,
                        count(c.id) FILTER (WHERE c.removed_at IS NULL AND owner.moderation_state='active')::int AS comments,
                        coalesce(bool_or(r.steam_id=a.steam_id AND c.id IS NULL AND r.positive IS NOT NULL AND NOT r.anonymous)
                            FILTER (WHERE r.user_id=a.user_id),false) AS may_add

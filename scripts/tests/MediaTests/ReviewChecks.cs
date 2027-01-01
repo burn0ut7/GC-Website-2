@@ -189,6 +189,15 @@ static class ReviewChecks
         var theirReview=await Summary(member);
         await Expect(member.PostAsJsonAsync(path,new {vote="delete",theirReview.Revision}),HttpStatusCode.OK);
         Check(await Summary(visitor) is {Up:0,Down:0,Comments:0},"Website deletion");
+        Check(await Summary(member) is {State:"ready",CanComment:true,Revision:null},"Owner cannot review again");
+        await Expect(member.PostAsJsonAsync(path,new {vote="down",comment="Fresh feedback"}),HttpStatusCode.Created);
+        var replacement=await Summary(member);
+        Check(replacement is {Down:1,Up:0,Comments:1,Anonymous:false,MyComment:"Fresh feedback",Revision:not null}
+            && replacement.Revision!=theirReview.Revision,"Replacement review");
+        await Expect(member.PostAsJsonAsync(path,new {vote="delete",theirReview.Revision}),HttpStatusCode.Conflict);
+        await Expect(member.PostAsJsonAsync(path,new {vote="up"}),HttpStatusCode.Conflict);
+        await Expect(administrator.DeleteAsync(path+"/moderation/"+posted.Items[0].Id),HttpStatusCode.NotFound);
+        await Expect(member.PostAsJsonAsync(path,new {vote="delete",replacement.Revision}),HttpStatusCode.OK);
         await sql("""
             INSERT INTO gc.external_identities(provider,subject,user_id,display_name)
               SELECT 'steam','76561198000000079',user_id,'Test79' FROM gc.external_identities WHERE provider='discord' AND subject='79';
