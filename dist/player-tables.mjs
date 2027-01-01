@@ -1,5 +1,5 @@
 import {el,link,button,compact,select,actions,surface,stack,num,search,query,playerUrl,recordUrl,missionUrl,playbackUrl,get} from './admin-ui.mjs';
-import {duration,distance,mission,date} from './player-stats.mjs';
+import {duration,distance,metres,mission,date} from './player-stats.mjs';
 import {help,iconLink} from './player-panels.mjs';
 
 export function statusBadge(player){
@@ -110,14 +110,16 @@ function remoteGrid({label,url,prefix,columns,extra,filters,signal,initial,scope
 export function directory(scope,signal,refresh){
   const params=new URLSearchParams(location.search);
   const status=select('Community status',[['','All statuses'],...['New Guy','Member','Voter','Arma GM','Unknown'].map(v=>[v,v])],params.get('status'));
+  const period=query({period:params.get('period'),from:params.get('from'),through:params.get('through')});
+  const profileUrl=p=>playerUrl(p.identity)+(period?'&'+period:'');
   const sections={
     overview:['name','status','playSeconds','votingSeconds','sessions','lastSeen'],
-    combat:['name','sessions','kills','deaths','shots','grenades'],
+    combat:['name','sessions','kills','deaths','shots','grenades','longestKillMetres'],
     field:['name','sessions','leaderMissions','bandagesOthers','walkMetres','driveMetres']
   };
   const mode=select('Player columns',[['overview','Overview'],['combat','Combat'],['field','Fieldwork']],params.get('columns'));
   const columns=[
-    {key:'name',label:'Player',asc:true,cell:p=>link(p.name||p.identity,playerUrl(p.identity),'strong')},
+    {key:'name',label:'Player',asc:true,cell:p=>link(p.name||p.identity,profileUrl(p),'strong')},
     {key:'status',label:'Status',asc:true,cell:statusBadge},
     {key:'playSeconds',label:'Play time',cell:p=>duration(p.playSeconds)},
     {key:'votingSeconds',label:'Eligible · 30d',cell:p=>duration(p.votingSeconds)},
@@ -126,10 +128,12 @@ export function directory(scope,signal,refresh){
     {key:'grenades',label:'Grenades'},{key:'bandagesOthers',label:'Bandages'},
     {key:'walkMetres',label:'On foot',cell:p=>distance(p.walkMetres)},
     {key:'driveMetres',label:'Driven',cell:p=>distance(p.driveMetres)},
+    {key:'longestKillMetres',label:'Longest kill',cell:p=>p.longestKillMetres==null?metres(null):
+      link(metres(p.longestKillMetres),profileUrl(p)+'#combat','text-link')},
     {key:'lastSeen',label:'Last played',cell:p=>date(p.lastSeen)}
   ];
   for(const c of columns.slice(2))c.cls='numeric';
-  const info=help('Player directory','Current status and 30-day voting eligibility stay fixed. Play time follows the selected dates. Session kills include AI and friendly targets.');
+  const info=help('Player directory','Current status and 30-day voting eligibility stay fixed. Play time follows the selected dates. Session kills include AI and friendly targets. Longest kill uses enemy impacts only.');
   const visible=sections[mode.value]||sections.overview;
   const panel=remoteGrid({label:'players',url:'/api/admin/game/players',
     initial:mode.value==='combat'?'kills':mode.value==='field'?'sessions':'playSeconds',
@@ -153,6 +157,7 @@ export function historyGrid(api,scope,signal,open){
     ...[['kills','Player kills'],['aiKills','AI kills'],['deaths','Deaths'],['playSeconds','Play time']].map(([key,label])=>({
       key,label,cls:'numeric',cell:r=>key==='playSeconds'?duration(r.counters[key]):num(r.counters[key])
     })),
+    {key:'longestKillMetres',label:'Longest kill',cls:'numeric',cell:r=>metres(r.longestKillMetres)},
     {label:'',cls:'end',cell:r=>{
       const record=recordUrl({server:r.serverId,session:r.sessionId});
       return actions(r.catalogId?iconLink('Mission page','map',missionUrl(r.catalogId)):null,
@@ -161,7 +166,7 @@ export function historyGrid(api,scope,signal,open){
           playbackUrl({server:r.serverId,recording:r.recordings[0]})):null);
     }}
   ];
-  const info=help('Mission history','Select a mission for your complete breakdown. These columns use session totals, including friendly kills. The play icon appears when playback is available.');
+  const info=help('Mission history','Select a mission for your complete breakdown. Kill totals include friendly targets. Longest kill uses enemy impacts only. The play icon appears when playback is available.');
   return remoteGrid({label:'missions',url:api+'/player/sessions',prefix:'mission',columns,extra:[info],
     filters:()=>({}),signal,initial:'date',scope});
 }

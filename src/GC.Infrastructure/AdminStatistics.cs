@@ -207,7 +207,7 @@ public static class AdminStatistics
             """;
         await using var query=db.CreateCommand($"""
             WITH sessions AS ({source}), appearances AS MATERIALIZED (
-                SELECT s.server_id,s.mission_id,s.started_at,p.name,lower(p.identity) AS identity,p.platform,p.counters::jsonb c
+                SELECT s.server_id,s.mission_id,s.started_at,p.name,lower(p.identity) AS identity,p.platform,p.counters::jsonb c,p.longest_kill_metres
                     {(since.HasValue?",activity.spans,activity.first_at":"")}
                 FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
                 {(since.HasValue?presence:"")}
@@ -228,7 +228,9 @@ public static class AdminStatistics
                     sum((c->>'bandagesOthers')::bigint) AS aid,sum((c->>'leaderMissions')::bigint) AS led,
                     sum((c->>'commanderMissions')::bigint) AS commanded,
                     sum((c->>'walkMetres')::float8) AS walked,sum((c->>'driveMetres')::float8) AS driven,
-                    sum((c->>'pilotMetres')::float8) AS flown
+                    sum((c->>'pilotMetres')::float8) AS flown,max(longest_kill_metres) AS longest,
+                    (array_agg(json_build_array(server_id,mission_id) ORDER BY longest_kill_metres DESC,
+                        started_at DESC,server_id,mission_id) FILTER (WHERE longest_kill_metres>0))[1] AS longest_match
                 FROM appearances GROUP BY identity
             )
             SELECT coalesce(jsonb_agg((to_jsonb(t)-'first_at') || jsonb_build_object('account',e.user_id,

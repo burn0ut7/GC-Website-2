@@ -35,20 +35,20 @@ export function statGroups(p){
     all.push({section,title,hint,rows:rows.map(([label,n,format=num,match])=>({label,value:format(n),match}))});
   }
   group('combat','Enemy players',[
-    ['Kills',s.enemyPlayerKills],['Assists',s.killAssists],['Incapacitations caused',s.enemyIncapacitations],
+    ['Kills',s.enemyPlayerKills],['Kill assists',s.killAssists],['Incapacitations caused',s.enemyIncapacitations],
     ['Deaths to players',s.deathsToEnemyPlayers],['Longest kill',...best('longestPlayerKillMetres')],
     ['Longest shot',...best('longestPlayerShotMetres')],['First player kills',s.firstPlayerKill]
   ],'First player kills count missions where you were first to kill an enemy player.');
   group('combat','Enemy AI',[
-    ['Kills',s.enemyAIKills],['Assists',s.aiKillAssists],['Incapacitations caused',s.enemyAIIncapacitations],
+    ['Kills',s.enemyAIKills],['Kill assists',s.aiKillAssists],['Incapacitations caused',s.enemyAIIncapacitations],
     ['Deaths to AI',s.deathsToEnemyAI],['Longest kill',...best('longestAIKillMetres')],
     ['Longest shot',...best('longestAIShotMetres')]
   ]);
   group('combat','Kill details',[
     ['Headshot kills',s.headshotKills],['Explosive kills',s.explosiveKills],['Melee kills',s.meleeKills],
     ['Close range · under 10 m',s.closeQuartersKills],['Long range · over 300 m',s.longRangeKills],
-    ['First kills',s.firstKill],['Best streak',s.longestKillStreak,num,bests.longestKillStreak?.match]
-  ],'Player and AI kills. Headshots require a confirmed lethal head hit. First kills count missions. Streaks span one life.');
+    ['First kill of the mission',s.firstKill],['Longest kill streak',s.longestKillStreak,num,bests.longestKillStreak?.match]
+  ],'Player and AI kills. Headshots require a confirmed lethal head hit. First kill counts missions where you scored the opening enemy kill. Streaks span one life.');
   group('combat','Explosives',[
     ['Frag grenades thrown',s.fragThrows],['Smoke grenades thrown',s.smokeThrows],['Other throws',s.otherThrows],
     ['Grenade launcher shots',s.grenadeLauncherShots],['Rockets fired',s.rocketLauncherShots],
@@ -56,11 +56,11 @@ export function statGroups(p){
   ],'Launcher rounds count toward match shots. Throws are separate. Placements count completed actions.');
   group('combat','Damage & losses',[
     ['Damage dealt',s.damageDealt,n=>num(n,1)],['Damage received',s.damageReceived,n=>num(n,1)],
-    ['Match deaths',s.matchDeaths],['Vehicle kills',s.vehicleKills],['Vehicle assists',s.vehicleAssists],
+    ['Match deaths',s.matchDeaths],['Vehicles destroyed',s.vehicleKills],['Vehicle destruction assists',s.vehicleAssists],
     ['Shots fired',s.matchShots],['Aiming down sights',s.adsSeconds,duration]
   ],'Damage includes overkill, multiple hit zones and friendly damage. Deaths include all causes during the match.');
   group('combat','Friendly fire',[
-    ['Player kills',s.friendlyPlayerKills],['AI kills',s.friendlyAIKills],['Vehicles destroyed',s.friendlyVehiclesDestroyed],
+    ['Player kills',s.friendlyPlayerKills],['AI kills',s.friendlyAIKills],['Friendly vehicles destroyed',s.friendlyVehiclesDestroyed],
     ['Damage dealt',s.friendlyDamageDealt,n=>num(n,1)],['Damage received',s.friendlyDamageReceived,n=>num(n,1)],
     ['Deaths to players',s.deathsToFriendlyPlayers],['Deaths to AI',s.deathsToFriendlyAI]
   ]);
@@ -85,7 +85,7 @@ export function statGroups(p){
     ['Survival rate',e.conscious+e.unconscious,n=>percent(n,seen)]
   ],'Only complete final snapshots with a known end state count. Both conscious and unconscious players survived.');
   group('mobility','Distance',[
-    ['On foot',t.walkMetres,distance],['Sprinting',s.sprintMetres,distance],['Driving',t.driveMetres,distance],
+    ['On foot',t.walkMetres,distance],['Sprint distance',s.sprintMetres,distance],['Driving',t.driveMetres,distance],
     ['Piloting',t.pilotMetres,distance],['As a passenger',s.passengerMetres,distance]
   ],'Sampled distances. Sprinting is part of distance on foot.');
   group('mobility','Vehicle time',[

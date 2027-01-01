@@ -7,7 +7,7 @@ namespace GC.Infrastructure;
 internal sealed class PlayerService
 {
     internal sealed record Match(Guid Server,Guid Session,long StartedAt,string? Name);
-    private sealed record Best(double Value,Match Match,string? Weapon);
+    private sealed record Best(double Value,Match Match,string? Weapon,bool FromLog);
     private sealed class Weapon
     {
         public double? Players { get; set; }
@@ -48,7 +48,7 @@ internal sealed class PlayerService
     private readonly List<object> recent=[];
     private readonly List<object> assignments=[];
     private readonly int[] observed=new int[Counters.Length];
-    private int sessions,partial,unversioned,mixed,conscious,unconscious,dead;
+    private int sessions,partial,unversioned,recovered,partialLogs,mixed,conscious,unconscious,dead;
     private bool patientsIncomplete, supportIncomplete, weaponKillsIncomplete, invalid;
     private const int MaxGroups=2048;
     private int ammoGroups;
@@ -65,6 +65,23 @@ internal sealed class PlayerService
         Field(e,name) is {ValueKind:JsonValueKind.Array} a ? a.EnumerateArray() : [];
     private static void Add(Dictionary<string,double> values,string key,double value)=>
         values[key]=values.GetValueOrDefault(key)+value;
+
+    private static double Range(JsonElement s)=>
+        Math.Max(Count(s,"longestPlayerKillMetres")??0,Count(s,"longestAIKillMetres")??0);
+
+    internal static (bool Native,double? Metres) KillRange(JsonElement player)
+    {
+        bool native=false;
+        double longest=0;
+        foreach (var assignment in Items(player,"assignments"))
+        {
+            var record=Field(assignment,"service");
+            if (Count(record,"version")!=3) continue;
+            native=true;
+            longest=Math.Max(longest,Range(record));
+        }
+        return (native,longest>0 ? longest : null);
+    }
 
     private Weapon? Arm(string key)
     {
@@ -101,7 +118,12 @@ internal sealed class PlayerService
             if (Text(item,"identity") is {} id && !string.IsNullOrWhiteSpace(id)) patients.Add(id);
             else patientsIncomplete=true;
         }
-        if (version<3) return;
+        if (version>=3) Combat(s,match,false);
+    }
+
+    private void Combat(JsonElement s,Match match,bool fromLog)
+    {
+        var values=fromLog?Field(s,"totals"):s;
         weaponKillsIncomplete|=Flag(s,"weaponKillsIncomplete");
         foreach (var item in Items(s,"weaponKills"))
         {
@@ -121,13 +143,14 @@ internal sealed class PlayerService
         BestOf("longestKillStreak");
         void BestOf(string key,string? weapon=null)
         {
-            if (Count(s,key) is not double value || value<=0) return;
+            if (Count(values,key) is not double value || value<=0) return;
             if (!bests.TryGetValue(key,out var old) || value>old.Value)
-                bests[key]=new(value,match,weapon==null?null:Text(s,weapon));
+                bests[key]=new(value,match,weapon==null?null:Text(s,weapon),fromLog);
         }
     }
 
-    internal void Include(Match match,JsonElement counters,JsonElement details,bool finished,bool complete,bool single)
+    internal void Include(Match match,JsonElement counters,JsonElement details,JsonElement recorded,
+        bool finished,bool complete,bool single)
     {
         sessions++;
         if (!finished || !complete) partial++;
@@ -191,7 +214,7 @@ internal sealed class PlayerService
             if (version>=3)
             {
                 if (recent.Count<12)
-                    longest=Math.Max(longest,Math.Max(Count(s,"longestPlayerKillMetres")??0,Count(s,"longestAIKillMetres")??0));
+                    longest=Math.Max(longest,Range(s));
                 first|=Flag(s,"firstKill");
                 firstPlayer|=Flag(s,"firstPlayerKill");
             }
@@ -206,6 +229,40 @@ internal sealed class PlayerService
         if (highest==0) unversioned++;
         else if (lowest!=highest) mixed++;
         for (int i=0;i<highest;i++) observed[i]++;
+        bool logged=highest<3 && Field(recorded,"totals").ValueKind==JsonValueKind.Object;
+        bool fullLog=logged && !Flag(recorded,"partial");
+        if (logged)
+        {
+            recovered++;
+            if (!fullLog) partialLogs++;
+            var values=Field(recorded,"totals");
+            // Assignment counters always win, including a sparse, measured zero.
+            foreach (var field in values.EnumerateObject())
+            {
+                if (Introduced.TryGetValue(field.Name,out var version) && version>highest &&
+                    Number(field.Value) is double count) Add(service,field.Name,count);
+            }
+            if (fullLog)
+            {
+                foreach (var key in new[]{"enemyPlayerKills","enemyAIKills","matchDeaths","friendlyPlayerKills","friendlyAIKills",
+                    "killAssists","aiKillAssists","damageDealt","damageReceived","friendlyDamageDealt","friendlyDamageReceived"})
+                    service.TryAdd(key,0);
+                first=Count(values,"firstKill")==1;
+                firstPlayer=Count(values,"firstPlayerKill")==1;
+            }
+            Combat(recorded,match,true);
+            if (recent.Count<12)
+            {
+                longest=Range(values);
+                if (highest==0)
+                {
+                    playerKills=Count(values,"enemyPlayerKills")??0;
+                    aiKills=Count(values,"enemyAIKills")??0;
+                }
+                if (highest<2) deaths=Count(values,"matchDeaths")??0;
+                assists=(Count(values,"killAssists")??0)+(Count(values,"aiKillAssists")??0);
+            }
+        }
         if (first) Add(service,"firstKill",1);
         if (firstPlayer) Add(service,"firstPlayerKill",1);
         switch(state)
@@ -216,9 +273,10 @@ internal sealed class PlayerService
         }
         if (recent.Count<12)
             recent.Add(new {match,finished,complete,state,version=highest,seconds=Count(counters,"playSeconds"),
-                players=highest>0?(double?)playerKills:null,ai=highest>0?(double?)aiKills:null,
-                assists=highest>=3?(double?)assists:null,treatments=highest>0?(double?)treatments:null,
-                longest=longest>0?(double?)longest:null,deaths=highest>=2?(double?)deaths:null,kills=Count(counters,"kills"),aiKills=Count(counters,"aiKills"),
+                players=highest>0||fullLog||playerKills>0?(double?)playerKills:null,
+                ai=highest>0||fullLog||aiKills>0?(double?)aiKills:null,
+                assists=highest>=3||fullLog||assists>0?(double?)assists:null,treatments=highest>0?(double?)treatments:null,
+                longest=longest>0?(double?)longest:null,deaths=highest>=2||fullLog||deaths>0?(double?)deaths:null,kills=Count(counters,"kills"),aiKills=Count(counters,"aiKills"),
                 sessionDeaths=Count(counters,"deaths")});
     }
 
@@ -227,7 +285,7 @@ internal sealed class PlayerService
         for (int i=0;i<Counters.Length && observed[i]>0;i++)
             foreach (var key in Counters[i]) service.TryAdd(key,0);
         if (observed[1]>0) service["patients"]=patients.Count;
-        if (observed[2]>0)
+        if (observed[2]>0 || recovered>partialLogs)
         {
             service.TryAdd("firstKill",0);
             service.TryAdd("firstPlayerKill",0);
@@ -235,7 +293,7 @@ internal sealed class PlayerService
         }
         return new {
             identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,
-            coverage=new {observed,partial,unversioned,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
+            coverage=new {observed,partial,unversioned,recovered,partialLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
             endings=new {conscious,unconscious,dead},
             roles=roles.Select(p=>new {prefab=p.Key,p.Value.Name,p.Value.Seconds,p.Value.Selections}).OrderByDescending(r=>r.Seconds),
             factions=factions.Select(p=>new {faction=p.Key,seconds=p.Value}).OrderByDescending(f=>f.seconds),

@@ -39,7 +39,7 @@ const data={
   }))
 };
 const person={identity,name:'Raven',playSeconds:36000,votingSeconds:9300,lifetimeEligible:100000,eligibleSeconds:10200,
-  sessions:12,status:'Member',linked:true,lastSeen:match.startedAt,...data.totals};
+  sessions:12,longestKillMetres:425,status:'Member',linked:true,lastSeen:match.startedAt,...data.totals};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(condition){
   for(let n=0;n<80;n++){if(condition())return;await delay(4);}
@@ -64,7 +64,7 @@ async function boot(t,page=path,respond=()=>null,write=false){
     if(p==='/api/auth/csrf')return Response.json({token:'test-token'});
     if(p.endsWith('/player/sessions'))return Response.json({sessions:recent.slice(0,4).map(({match:m},i)=>({
       serverId:m.server,sessionId:m.session,missionName:m.name,startedAt:m.startedAt,outcome:'Completed',
-      counters:{kills:i,aiKills:i+2,deaths:1,playSeconds:2160},recordings:i===0?['abc']:[]
+      longestKillMetres:i===0?425:null,counters:{kills:i,aiKills:i+2,deaths:1,playSeconds:2160},recordings:i===0?['abc']:[]
     })),nextOffset:u.searchParams.get('offset')==='0'?50:null});
     if(p.endsWith('/participation')||p.endsWith('/players'))return Response.json({players:[person],total:1,nextOffset:null});
     return new Response(null,{status:404});
@@ -122,6 +122,7 @@ test('mission page loads lazily and offers only available playback',async t=>{
   const {$,all,calls}=await boot(t,path+'#sessions');
   assert.equal(calls.filter(c=>c.u.pathname.endsWith('sessions')).length,1);
   assert.equal(all('a[aria-label=Playback]').length,1);
+  assert.equal($('td[data-label="Longest kill"]').textContent,'425 m');
   assert.ok($('a[aria-label=Playback]').href.includes('recording=abc'));
   assert.ok($('.record-link').href.includes('server='+server));
   $('button[aria-label="Next page"]').click();
@@ -148,8 +149,10 @@ test('directory filters, profile access and staff record posting',async t=>{
   assert.ok(calls.at(-1).u.searchParams.has('since'));
   assert.match($('td a').href,/players\?identity=/);
   const mode=$('[aria-label="Player columns"]');mode.value='combat';mode.onchange();
-  await until(()=>calls.some(c=>c.u.searchParams.get('sort')==='kills'));
+  await until(()=>calls.some(c=>c.u.searchParams.get('sort')==='kills')&&!$('.surface[aria-busy=true]'));
   assert.match($('thead').textContent,/Grenades/);
+  assert.match($('thead').textContent,/Longest kill/);assert.equal($('td a[href$="#combat"]').textContent,'425 m');
+  assert.match($('td a[href$="#combat"]').search,/period=7/);
   assert.equal(calls.at(-1).u.searchParams.get('status'),'Member');
 });
 test('write permissions and CSRF for staff records',async t=>{
@@ -190,10 +193,46 @@ test('mission impacts stay separate from headshot kills and show gaps',async t=>
   assert.equal($('.hit-map dd').textContent,'1');
   $('button.coverage').click();assert.match($('#inspector').textContent,/Events dropped2/);
 });
-test('legacy ammunition is readable without untracked kill columns',async t=>{
+test('legacy weapon counts stay visible without inventing kill totals',async t=>{
   const {$}=await boot(t,path+'#weapons',u=>u.pathname.endsWith('/player')?
-    Response.json({...data,coverage:{observed:[0,0,0]},service:{},bests:{}}):null);
-  assert.doesNotMatch($('.armory').textContent,/kills/i);
+    Response.json({...data,coverage:{observed:[0,0,0]},service:{},bests:{},
+      weapons:[{weapon:'M16.et',rounds:42,ammo:[],players:null,ai:null}]}):null);
+  assert.match($('.armory').textContent,/Player killsAI killsEnemy kills/);
+  assert.match($('.armory tbody').textContent,/———42/);
   assert.match($('.armory').textContent,/Rounds/);
-  $('.armory button.inline').click();assert.doesNotMatch($('#inspector').textContent,/kills/i);
+  $('.armory button.inline').click();assert.match($('#inspector').textContent,/Player kills—AI kills—Rounds42/);
+});
+test('unmeasured combat records stay visible and searchable across sections',async t=>{
+  const {$,all,go}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
+    coverage:{observed:[0,0,0]},service:{},bests:{},weapons:[]}):null);
+  assert.equal(all('.best-row').length,3);
+  assert.equal(all('a .best-row').length,0);
+  assert.equal($('.best-row strong').textContent,'—');
+  await go('combat');
+  assert.match($('.metrics').textContent,/Longest kill—/);
+  assert.match($('#workspace').textContent,/Vehicle destruction assists—/);
+  $('button[aria-label="Find a stat"]').click();
+  const input=$('#inspector input');
+  for(const query of ['kill assists','confirmed headshot kills','longest kill distance','total damage dealt','total damage received',
+    'friendly damage received','friendly damage dealt','enemy incapacitations caused','vehicles destroyed',
+    'vehicle destruction assists','kills with explosives','first kill of the mission','longest kill streak','sprint distance','ADS','time spent aiming down sights','total damage dealt and received',
+    'friendly damage dealt and received','distance traveled while sprinting']){
+    input.value=query;input.oninput();
+    assert.equal($('.stat-results strong')?.textContent,'—',query);
+    assert.match($('.stat-results a').hash,/^#(combat|mobility)\/stat-/,query);
+  }
+  input.value='kills by individual weapon';input.oninput();assert.equal($('.stat-results a').hash,'#weapons');
+  input.value='revives';input.oninput();assert.equal($('.stat-results a'),null);
+});
+test('event log records link to their mission and explain partial coverage',async t=>{
+  const {$,go}=await boot(t,path,u=>u.pathname.endsWith('/player')?Response.json({...data,
+    coverage:{observed:[0,0,0],recovered:2,partialLogs:1},service:{enemyPlayerKills:1,enemyAIKills:0},
+    bests:{longestPlayerKillMetres:{match,value:486.5,fromLog:true}}}):null);
+  assert.match($('.best-row').textContent,/Player · Event log486.5 m/);
+  assert.match($('.best-row').closest('a').href,new RegExp(match.session));
+  assert.match($('#workspace').textContent,/Teammates bandaged51/);
+  $('button.coverage').click();assert.match($('#inspector').textContent,/Event log summaries2/);
+  $('#inspector button').click();await go('combat');
+  assert.match($('.metrics').textContent,/Enemy kills1Kill assists—Headshot kills—Longest kill486.5 m/);
+  assert.equal($('#stat-enemy-players-longest-kill a').textContent,'486.5 m');
 });

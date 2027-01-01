@@ -244,6 +244,8 @@ Check((await owner.GetFromJsonAsync<JsonElement>(profilePath)).GetProperty("crea
 await Expect(member.GetAsync(profilePath),HttpStatusCode.Forbidden);
 await Expect(visitor.GetAsync(profilePath),HttpStatusCode.Unauthorized);
 await PlayerStatisticsChecks.Run(visitor,owner,member,staff,db,Sql);
+await using(var combatWorker=Database.Open(new NpgsqlConnectionStringBuilder(settings.ConnectionString){Username="gc_worker"}.ConnectionString))
+    await RecordedCombatChecks.Run(owner,staff,db,combatWorker,Sql,()=>AdministrationDiagnostics.Check(db,config,default));
 await Expect(staff.GetAsync(profilePath),HttpStatusCode.Forbidden);
 await Expect(staff.GetAsync("/api/media/missions?search=Birch"),HttpStatusCode.OK);
 await Expect(member.GetAsync("/api/media/missions"),HttpStatusCode.Forbidden);

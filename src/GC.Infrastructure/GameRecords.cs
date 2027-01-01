@@ -47,9 +47,9 @@ public static class GameRecords
                  JOIN gc.external_identities e ON e.provider='steam' AND e.subject=g.steam_id
                  JOIN gc.account_preferences prefs ON prefs.user_id=e.user_id
                  WHERE g.identity::text=lower($1)),
-                a.counters,a.details,a.identity,a.revision,a.duration
+                a.counters,a.details,a.recorded_combat,a.identity,a.revision,a.duration
             FROM (SELECT p.name,p.server_id,p.mission_id,b.started_at,b.finished,b.source_complete,
-                         b.world,p.counters,p.details,p.identity,b.revision,
+                         b.world,p.counters,p.details,p.recorded_combat,p.identity,b.revision,
                          CASE WHEN $6::uuid IS NOT NULL THEN b.header::json->>'durationSeconds' END AS duration
                   {Appearances}
                   AND ($5::uuid IS NULL OR (p.server_id=$5 AND p.mission_id=$6::uuid))) a
@@ -82,12 +82,14 @@ public static class GameRecords
             accountName??=r.IsDBNull(7)?null:r.GetString(7);
             using var counters=JsonDocument.Parse(r.GetString(8));
             using var details=r.IsDBNull(9)?null:r.GetFieldValue<JsonDocument>(9);
-            stats.Include(match,counters.RootElement,details?.RootElement??default,finished,complete,session.HasValue);
+            using var recorded=r.IsDBNull(10)?null:r.GetFieldValue<JsonDocument>(10);
+            stats.Include(match,counters.RootElement,details?.RootElement??default,recorded?.RootElement??default,
+                finished,complete,session.HasValue);
             if (session.HasValue)
             {
-                recordedIdentity=r.GetString(10);
-                revision=r.GetInt32(11);
-                if (!r.IsDBNull(12) && double.TryParse(r.GetString(12),System.Globalization.CultureInfo.InvariantCulture,
+                recordedIdentity=r.GetString(11);
+                revision=r.GetInt32(12);
+                if (!r.IsDBNull(13) && double.TryParse(r.GetString(13),System.Globalization.CultureInfo.InvariantCulture,
                     out var span) && double.IsFinite(span)) duration=span;
             }
         }
@@ -144,7 +146,7 @@ public static class GameRecords
         var order=sort switch {
             "mission"=>"lower(title)", "kills"=>"(counters::json->>'kills')::bigint",
             "aiKills"=>"(counters::json->>'aiKills')::bigint", "deaths"=>"(counters::json->>'deaths')::bigint",
-            "playSeconds"=>"(counters::json->>'playSeconds')::float8", _=>"started_at"
+            "playSeconds"=>"(counters::json->>'playSeconds')::float8", "longestKillMetres"=>"longest_kill_metres", _=>"started_at"
         };
         var direction=ascending?"ASC":"DESC";
         // For normal browsing and counter sorts, match scenario names only on the
@@ -158,7 +160,7 @@ public static class GameRecords
                 SELECT p.server_id,p.mission_id,s.started_at,m.id,
                     coalesce(nullif(m.name,''),nullif(s.metadata->>'missionName',''),s.world_resource) title,
                     s.metadata->>'outcome' outcome,p.counters,CASE WHEN NOT $7 THEN p.details END details,
-                    s.metadata->>'serverName' host, s.metadata->>'map' terrain,s.play_status
+                    s.metadata->>'serverName' host, s.metadata->>'map' terrain,s.play_status,p.longest_kill_metres
                 FROM runs s JOIN gc.mission_players p USING(server_id,mission_id)
                 LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
                 WHERE lower(p.identity)=lower($1) AND (p.identity=$1 OR $4)
@@ -184,7 +186,7 @@ public static class GameRecords
             sessions.Add(new {serverId=r.GetGuid(0),sessionId=r.GetGuid(1),startedAt=r.GetInt64(2),
                 catalogId=r.IsDBNull(3)?(Guid?)null:r.GetGuid(3),missionName=Value(4),outcome=Value(5),
                 counters=Json(r,6),details=MissionDetails.Report(Value(7)),serverName=Value(8),map=Value(9),
-                status=Value(10),recordings=r.GetFieldValue<Guid[]>(11)});
+                status=Value(10),longestKillMetres=r.IsDBNull(11)?(double?)null:r.GetDouble(11),recordings=r.GetFieldValue<Guid[]>(12)});
         }
         return new {sessions,nextOffset=(int?)null};
     }

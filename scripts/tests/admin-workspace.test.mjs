@@ -325,11 +325,16 @@ function weekData(){
 
 test('a day replaces the bars, filters the roster and opens the exact session clock',async t=>{
   const {report,players,day,otherDay,when}=weekData();
+  players[0].longest=425.5;
+  players[0].longest_match=[server,'fixture'];
   const {$,all,w,calls,click,set}=await boot(t,'?view=players&stats=combat',url=>{
     if(url.pathname===base+'players')return Response.json(players);
     if(url.pathname===base+'players/timeline')return Response.json(report);
   });
   const reads=path=>calls.filter(c=>c.url.pathname===base+path);
+  assert.match($('thead').textContent,/Longest kill/);
+  assert.equal($('td a[href$="#combat"]').textContent,'425.5 m');
+  assert.equal(new URL($('td a[href$="#combat"]').href).searchParams.get('session'),'fixture');
   assert.equal(all('.player-activity .weekday').length,7);
   assert.equal(reads('players/timeline').length,0);
   assert.equal(all('.player-activity .bucket')[4].querySelector('.bar-count').textContent,'2');

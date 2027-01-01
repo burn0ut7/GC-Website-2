@@ -9,7 +9,7 @@ public static class Participation
         double EligibleSeconds, long Sessions, double LifetimeEligible, double VotingSeconds,
         double? CurrentSeconds, bool Linked, long? LastSeen, decimal? Kills, decimal? Deaths,
         decimal? Shots, decimal? Grenades, decimal? BandagesOthers, decimal? WalkMetres,
-        decimal? DriveMetres, decimal? LeaderMissions, int? StatusColor = null);
+        decimal? DriveMetres, decimal? LeaderMissions, int? StatusColor = null, double? LongestKillMetres = null);
     public sealed record Page(List<Player> Players, long Total, int? NextOffset, long PlayerCount, bool RefreshPending = false);
 
     // Scope display refreshes to the visible page. A status filter also needs stale
@@ -50,7 +50,7 @@ public static class Participation
             "name" => "lower(name)", "status" => "status", "sessions" => "sessions",
             "lastSeen" => "last_seen", "kills" => "kills", "deaths" => "deaths", "shots" => "shots",
             "grenades" => "grenades", "bandagesOthers" => "bandages", "walkMetres" => "walk_metres",
-            "driveMetres" => "drive_metres", "leaderMissions" => "leader_missions",
+            "longestKillMetres" => "longest_kill_metres", "driveMetres" => "drive_metres", "leaderMissions" => "leader_missions",
             "eligibleSeconds" => "eligible", "votingSeconds" => "voting", _ => "played"
         };
         // Expand assignment ranges only for the selected Steam account. For the
@@ -69,7 +69,7 @@ public static class Participation
                 SELECT steam_id,periods,voting_periods FROM gc.eligible_play {account}
             ), appearances AS (
                 SELECT coalesce($3::text,p.identity) identity,p.name,b.started_at,b.server_id,b.mission_id,
-                       decoded.counters AS counters,
+                       decoded.counters AS counters,p.longest_kill_metres,
                        (decoded.counters->>'playSeconds')::float8 AS seconds,
                        NOT b.finished AND EXISTS (
                            SELECT FROM jsonb_array_elements(p.details->'assignments') a
@@ -106,6 +106,7 @@ public static class Participation
                 SELECT identity,(array_agg(name ORDER BY started_at DESC,server_id,mission_id))[1] AS name,
                        coalesce(sum(selected),0) AS played,count(stats) AS sessions,
                        max(started_at) FILTER (WHERE stats IS NOT NULL) AS last_seen,
+                       max(longest_kill_metres) FILTER (WHERE stats IS NOT NULL) AS longest_kill_metres,
                        sum(coalesce((stats->>'kills')::numeric,0)+coalesce((stats->>'aiKills')::numeric,0))
                            FILTER (WHERE stats->>'kills' IS NOT NULL OR stats->>'aiKills' IS NOT NULL) AS kills,
                        sum((stats->>'shots')::numeric) AS shots,sum((stats->>'leaderMissions')::numeric) AS leader_missions,
@@ -145,7 +146,7 @@ public static class Participation
                   AND (name_match OR strpos(lower(identity),lower($4))>0 OR sessions::text=$4)
             )
             SELECT identity,name,status,played,eligible,sessions,lifetime,voting,current_seconds,linked,totals.n,
-                   last_seen,kills,deaths,shots,grenades,bandages,walk_metres,drive_metres,leader_missions,totals.people
+                   last_seen,kills,deaths,shots,grenades,bandages,walk_metres,drive_metres,leader_missions,totals.people,longest_kill_metres
             FROM (SELECT count(*) AS n,(SELECT count(*) FROM people) AS people FROM matches) totals LEFT JOIN (
                 SELECT * FROM matches ORDER BY {order} {(ascending?"ASC":"DESC")} NULLS LAST,lower(name),identity LIMIT $8 OFFSET $9
             ) page ON true ORDER BY {order} {(ascending?"ASC":"DESC")} NULLS LAST,lower(name),identity
@@ -173,7 +174,7 @@ public static class Participation
                 rows.GetDouble(3),rows.GetDouble(4),rows.GetInt64(5),rows.GetDouble(6),rows.GetDouble(7),
                 rows.IsDBNull(8)?null:rows.GetDouble(8),rows.GetBoolean(9),rows.IsDBNull(11)?null:rows.GetInt64(11),
                 Metric(12),Metric(13),Metric(14),Metric(15),Metric(16),Metric(17),Metric(18),Metric(19),
-                rows.GetString(2)=="Arma GM" ? gmColor : null));
+                rows.GetString(2)=="Arma GM" ? gmColor : null,rows.IsDBNull(21)?null:rows.GetDouble(21)));
         }
         return new(players,count,offset+limit<count ? offset+limit : null,playerCount);
     }

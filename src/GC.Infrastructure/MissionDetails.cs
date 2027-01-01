@@ -46,8 +46,17 @@ public static class MissionDetails
             foreach(var p in batch.Root.GetProperty("players").EnumerateArray())
             {
                 var details=Snapshot(p);
-                await using var q=new NpgsqlCommand("UPDATE gc.mission_players SET details=$5::jsonb WHERE server_id=$1 AND mission_id=$2 AND revision=$3 AND identity=$4 AND details IS NULL",connection,tx);
-                q.Parameters.AddWithValue(item.Server);q.Parameters.AddWithValue(item.Mission);q.Parameters.AddWithValue(item.Revision);q.Parameters.AddWithValue(p.GetProperty("identity").GetString()!);q.Parameters.AddWithValue(details);await q.ExecuteNonQueryAsync(ct);
+                var range=PlayerService.KillRange(p);
+                await using var q=new NpgsqlCommand("""
+                    UPDATE gc.mission_players SET details=$5::jsonb,
+                        longest_kill_metres=CASE WHEN $6 THEN $7 ELSE longest_kill_metres END,
+                        recorded_combat=CASE WHEN $6 THEN NULL ELSE recorded_combat END
+                    WHERE server_id=$1 AND mission_id=$2 AND revision=$3 AND identity=$4 AND details IS NULL
+                    """,connection,tx);
+                q.Parameters.AddWithValue(item.Server);q.Parameters.AddWithValue(item.Mission);q.Parameters.AddWithValue(item.Revision);q.Parameters.AddWithValue(p.GetProperty("identity").GetString()!);q.Parameters.AddWithValue(details);
+                q.Parameters.AddWithValue(range.Native);
+                q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)range.Metres??DBNull.Value);
+                await q.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct);
         }

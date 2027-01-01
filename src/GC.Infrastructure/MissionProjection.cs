@@ -48,6 +48,7 @@ public static class MissionProjection
         var finished=root.GetProperty(batch.Stream=="stats"?"final":"closed").GetBoolean();
         var complete=batch.Stream!="session"&&root.GetProperty("complete").GetBoolean();
         var drops=batch.Stream=="session"?root.GetProperty("droppedRecords").GetInt32():0;
+        bool lateSession=false;
         await using(var peers=Command(work,"""
             SELECT revision,world,started_at,finished FROM gc.mission_batches
             WHERE server_id=$1 AND mission_id=$2 AND stream=$3
@@ -57,6 +58,7 @@ public static class MissionProjection
             while(await reader.ReadAsync(token))
             {
                 var revision=reader.GetInt32(0);
+                if (batch.Stream=="session" && reader.GetBoolean(3) && revision>batch.Revision) lateSession=true;
                 if(reader.GetString(1)!=world||reader.GetInt64(2)!=started||
                     (revision<batch.Revision&&reader.GetBoolean(3))||(revision>batch.Revision&&finished))
                     throw new InvalidDataException("Mission metadata or closure conflict.");
@@ -154,8 +156,8 @@ public static class MissionProjection
                         if(player.TryGetProperty(key,out var value)) counters.Add(key,value);
                     var details=MissionDetails.Snapshot(player);
                     var insert=new NpgsqlBatchCommand("""
-                        INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform)
-                        VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)
+                        INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details,platform,longest_kill_metres)
+                        VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)
                         """);
                     insert.Parameters.AddWithValue(work.Server);
                     insert.Parameters.AddWithValue(batch.Id);
@@ -165,6 +167,7 @@ public static class MissionProjection
                     insert.Parameters.AddWithValue(JsonSerializer.Serialize(counters));
                     insert.Parameters.AddWithValue(details);
                     insert.Parameters.AddWithValue(NpgsqlDbType.Text,(object?)platform??DBNull.Value);
+                    insert.Parameters.AddWithValue(NpgsqlDbType.Double,(object?)PlayerService.KillRange(player).Metres??DBNull.Value);
                     writes.BatchCommands.Add(insert);
                     pending+=details.Length;
                     if (writes.BatchCommands.Count>=128 || pending>=512*1024)
@@ -189,6 +192,15 @@ public static class MissionProjection
         metadata.Parameters.AddWithValue(NpgsqlDbType.Double,(object?)from??DBNull.Value);
         metadata.Parameters.AddWithValue(NpgsqlDbType.Double,(object?)until??DBNull.Value);
         await metadata.ExecuteNonQueryAsync(token);
+        if (finished || lateSession)
+        {
+            await using var queue=Command(work,"""
+                INSERT INTO gc.combat_backfill(server_id,mission_id,started_at,revision)
+                SELECT * FROM gc.closed_combat_sources WHERE server_id=$1 AND mission_id=$2
+                ON CONFLICT DO NOTHING
+                """,work.Server,batch.Id);
+            await queue.ExecuteNonQueryAsync(token);
+        }
     }
 
     private static NpgsqlCommand Command(ProjectionWork work,string sql,params object[] values)

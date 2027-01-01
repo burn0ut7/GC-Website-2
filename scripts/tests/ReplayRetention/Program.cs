@@ -49,6 +49,9 @@ await Sql($"INSERT INTO gc.mission_batches VALUES ('{server}','{old}','stats',0,
 const string player="player-retention";
 await Sql($$$"""
     UPDATE gc.telemetry_batches SET record_count=1 WHERE recording_id='{{{old}}}';
+    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,recorded_combat,longest_kill_metres)
+    VALUES ('{{{server}}}','{{{old}}}',0,'archive-player','Early player','{"aiKills":1}',
+        '{"totals":{"longestAIKillMetres":385,"enemyAIKills":1}}',385);
     INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
     VALUES ('{{{server}}}','{{{old}}}',0,'{{{player}}}','Player','{"kills":3}',
         '{"assignments":[{"service":{"version":3,"enemyPlayerKills":2,"longestPlayerKillMetres":425}}]}');
@@ -58,6 +61,10 @@ async Task VerifyProfile(bool replay)
     var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,player,0,default,compact:true));
     var row=records.GetProperty("sessions").EnumerateArray().Single();
     var profile=JsonSerializer.SerializeToElement(await GameRecords.Player(db,player,default));
+    var archived=JsonSerializer.SerializeToElement(await GameRecords.Player(db,"archive-player",default));
+    var recovered=archived.GetProperty("bests").GetProperty("longestAIKillMetres");
+    if(!recovered.GetProperty("FromLog").GetBoolean() || recovered.GetProperty("Value").GetDouble()!=385)
+        throw new Exception("Recovered impact range was lost");
     if(row.GetProperty("sessionId").GetGuid()!=old || row.GetProperty("recordings").EnumerateArray().Any(r=>r.GetGuid()==old)!=replay ||
        profile.GetProperty("bests").GetProperty("longestPlayerKillMetres").GetProperty("Value").GetDouble()!=425 ||
        profile.GetProperty("service").GetProperty("enemyPlayerKills").GetInt32()!=2)

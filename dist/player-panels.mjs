@@ -22,6 +22,7 @@ export function factList(rows){
   for(const [key,value,id] of rows){
     const item=el('div','',el('dt','',key),el('dd','',value??dash));
     if(id){item.id=id;item.tabIndex=-1;}
+    if(value===dash){item.lastChild.title='Not recorded';item.lastChild.className='unmeasured';}
     list.append(item);
   }
   return list;
@@ -55,15 +56,19 @@ function personalBests(p,open){
   const items=[
     ['Longest kill',kill,kill===player?'Player':'AI','range'],
     ['Longest shot',shot,[shot===b.longestPlayerShotMetres?'Player':'AI',shot?.weapon?resource(shot.weapon):null].filter(Boolean).join(' · '),'missions'],
-    ['Best streak',b.longestKillStreak,'One life','medal']
+    ['Longest kill streak',b.longestKillStreak,'One life','medal']
   ];
-  const rows=items.filter(([,value])=>value).map(([label,best,kind,symbol])=>{
-    const a=open(best.match,el('div','best-row',icon(symbol),stack(label,kind),
+  const rows=items.map(([label,best,kind,symbol])=>{
+    if(!best){
+      const measured=symbol==='medal'&&p.service.longestKillStreak===0;
+      return el('div','record-link unavailable',el('div','best-row',icon(symbol),
+        stack(label,symbol==='range'?'At impact':symbol==='medal'?'One life':'From launch'),el('strong','',measured?'0':dash)));
+    }
+    const a=open(best.match,el('div','best-row',icon(symbol),stack(label,kind+(best.fromLog?' · Event log':'')),
       el('strong','',symbol==='medal'?num(best.value):metres(best.value)),icon('later')));
     a.title=mission(best.match.name)+' · '+date(best.match.startedAt);
     return a;
   });
-  if(!rows.length)return null;
   return surface(sectionHeading('Personal bests','Longest kill measures separation at impact, including explosives. Longest shot measures a confirmed lethal round from launch to impact. Select a record to see the mission.'),...rows);
 }
 
@@ -123,7 +128,7 @@ function recent(p,open){
 }
 function overview(p,open,single){
   const {service:s,totals:t}=p;
-  const modern=s.enemyPlayerKills!=null;
+  const modern=s.enemyPlayerKills!=null||s.enemyAIKills!=null;
   const top=metrics([
     ['Missions',num(p.sessions),'#sessions'],['Play time',duration(t.playSeconds),'#participation'],
     [modern?'Enemy players killed':'Player kills · session',num(modern?s.enemyPlayerKills:t.kills),'#combat'],
@@ -135,19 +140,19 @@ function overview(p,open,single){
       ['Shots'+(s.matchShots==null?' · session':''),num(s.matchShots??t.shots)],
       ['Grenades thrown · session',num(t.grenades)],
       ['On foot',distance(t.walkMetres)],
-      [modern?'Friendly treatments':'Teammates bandaged',num(modern?aid(s):t.bandagesOthers)]
+      [aid(s)!=null?'Friendly treatments':'Teammates bandaged',num(aid(s)??t.bandagesOthers)]
     ]));
-  const role=breakdown('Most played roles',p.roles.slice(0,4).map(r=>[slotLabel(r),r.seconds]),duration);
-  if(role)role.firstChild.append(link('Roles','#roles','text-link','later'));
   const panes=[];
   if(single){
+    const role=breakdown('Most played roles',p.roles.slice(0,4).map(r=>[slotLabel(r),r.seconds]),duration);
+    if(role)role.firstChild.append(link('Roles','#roles','text-link','later'));
     const r=p.recent[0];
     const play=surface(title('Mission',link('Play record',recordUrl(r.match),'text-link','external')),
       factList([['Played',date(r.match.startedAt)],['End state',r.state?({dead:'Dead',conscious:'Conscious',unconscious:'Unconscious'})[r.state]:dash],
         ['Time played',duration(r.seconds)],['Session player kills',num(t.kills)],['Session AI kills',num(t.aiKills)]]));
     panes.push(play,best,summary,role);
   }else{
-    panes.push(trend(p,open),best||summary,recent(p,open),best?summary:role);
+    panes.push(trend(p,open),best,recent(p,open),summary);
   }
   return [single?null:top,el('div','profile-split',...panes.filter(Boolean))];
 }
@@ -155,14 +160,13 @@ function overview(p,open,single){
 const weaponLabel=w=>resource(w.weapon,'Unknown weapon');
 const matchesWeapon=(w,q)=>!q||[weaponLabel(w),w.weapon,...w.ammo.flatMap(a=>[a.projectile,a.magazine])]
   .some(v=>v.toLowerCase().includes(q));
-function showWeapon(row,hasKills){
+function showWeapon(row){
   const list=table('Ammunition',[
     {key:'projectile',label:'Projectile',cell:r=>resource(r.projectile)},
     {key:'magazine',label:'Magazine',cell:r=>resource(r.magazine)},
     {key:'rounds',label:'Rounds',cls:'numeric',cell:r=>num(r.rounds)}
   ],row.ammo,{sort:'rounds',noRows:'No recorded ammunition.'});
-  const facts=[['Rounds',num(row.rounds)]];
-  if(hasKills)facts.unshift(['Player kills',num(row.players)],['AI kills',num(row.ai)]);
+  const facts=[['Player kills',num(row.players)],['AI kills',num(row.ai)],['Rounds',num(row.rounds)]];
   inspect(weaponLabel(row),factList(facts),
     el('h3','','Ammunition'),list,el('small','resource',row.weapon));
 }
@@ -170,17 +174,14 @@ function showWeapon(row,hasKills){
 function weapons(p){
   const {input,wrap}=search('Find a weapon');
   const body=el('div','armory');
-  const hasKills=p.coverage.observed[2]>0;
   const rows=p.weapons.map(w=>({...w,label:weaponLabel(w)}));
-  const show=w=>showWeapon(w,hasKills);
   const panel=surface(title('Weapons',actions(wrap,help('Weapons','Kills are confirmed enemy kills with a known weapon. Rounds come from recorded ammunition across phases. Open a weapon to see its magazines and projectiles.'))),body);
   input.oninput=()=>{
     const q=input.value.trim().toLowerCase();
     const filtered=rows.filter(w=>matchesWeapon(w,q));
     const max=Math.max(1,...rows.map(w=>sum(w.players,w.ai)??0));
     body.replaceChildren(table('Weapons',[
-      {key:'label',label:'Weapon',asc:true,cell:w=>button(w.label,()=>show(w),'inline','weapon')},
-      ...hasKills?[
+      {key:'label',label:'Weapon',asc:true,cell:w=>button(w.label,()=>showWeapon(w),'inline','weapon')},
       {key:'players',label:'Player kills',cls:'numeric',cell:w=>num(w.players)},
       {key:'ai',label:'AI kills',cls:'numeric',cell:w=>num(w.ai)},
       {key:'kills',label:'Enemy kills',value:w=>sum(w.players,w.ai),cell:w=>{
@@ -188,9 +189,9 @@ function weapons(p){
         if(count==null)return dash;
         const bar=el('i');bar.style.width=100*count/max+'%';
         return el('div','weapon-share',el('div','rail',bar),num(count));
-      }}]:[],
+      }},
       {key:'rounds',label:'Rounds',cls:'numeric',cell:w=>num(w.rounds)},
-      {label:'',cls:'end',cell:w=>compact('Ammunition for '+w.label,'later',()=>show(w))}
+      {label:'',cls:'end',cell:w=>compact('Ammunition for '+w.label,'later',()=>showWeapon(w))}
     ],filtered,{noRows:q?'No matching weapons.':'No weapons recorded.',pageSize:12}));
   };
   input.oninput();
@@ -256,15 +257,16 @@ export function statsView(p,section,open,single){
   if(!p.sessions)return [surface(empty('No missions in this period.'))];
   if(section==='overview')return overview(p,open,single);
   if(section==='weapons')return weapons(p);
-  const items=statGroups(p).filter(g=>g.section===section&&g.rows.some(row=>row.value!==dash));
+  const items=statGroups(p).filter(g=>g.section===section);
   const panels=items.length?[groups(items,open)]:[];
   if(section==='roles')panels.push(...roles(p));
   if(section==='combat'){
     if(p.log?.regions&&Object.keys(p.log.regions).length)panels.unshift(hitRegions(p.log.regions));
     const s=p.service;
-    if(s.enemyPlayerKills!=null)panels.unshift(metrics([
-      ['Enemy kills',num(sum(s.enemyPlayerKills,s.enemyAIKills))],['Assists',num(sum(s.killAssists,s.aiKillAssists))],
-      ['Headshot kills',num(s.headshotKills)],['Best streak',num(s.longestKillStreak)]
+    const range=Math.max(p.bests.longestPlayerKillMetres?.value||0,p.bests.longestAIKillMetres?.value||0);
+    panels.unshift(metrics([
+      ['Enemy kills',num(sum(s.enemyPlayerKills,s.enemyAIKills))],['Kill assists',num(sum(s.killAssists,s.aiKillAssists))],
+      ['Headshot kills',num(s.headshotKills)],['Longest kill',metres(range||null)]
     ]));
   }
   if(section==='medical'&&p.service.aliveSeconds!=null){
@@ -280,15 +282,17 @@ export function findStat(p,open){
   const all=statGroups(p).flatMap(group=>group.rows.map(row=>({...row,section:group.section,group:group.title})));
   input.oninput=()=>{
     const q=input.value.trim().toLowerCase();
-    const words=q.split(/\s+/);
-    const aliases={'Aiming down sights':'ADS','Longest kill':'distance range','Longest shot':'distance range',
-      'Casualties loaded':'rescues','Best streak':'killstreak kill streak','Sprinting':'sprint distance',
-      'Friendly fire':'teamkill','Headshot kills':'headshots','Frag grenades thrown':'explosive'};
+    const words=q.replace(/damage dealt and received/g,'damage').split(/\s+/);
+    const aliases={'Aiming down sights':'ADS time spent','Longest kill':'distance range','Longest shot':'distance range',
+      'Casualties loaded':'rescues','Longest kill streak':'killstreak best streak','Sprint distance':'sprinting traveled while',
+      'Friendly fire':'teamkill','Headshot kills':'confirmed headshots','Frag grenades thrown':'explosive',
+      'Explosive kills':'kills with explosives','Damage & losses':'total','Vehicle destruction assists':'vehicle assists',
+      'First kill of the mission':'first kills opening','Vehicles destroyed':'vehicle kills'};
     const matches=all.filter(r=>{
-      if(r.value===dash)return false;
       const tokens=[headings[r.section],r.group,r.label,aliases[r.label],aliases[r.group]].join(' ').toLowerCase().split(/[\s-]+/);
       return words.every(word=>tokens.some(token=>token.startsWith(word)));
     });
+    matches.sort((a,b)=>(a.value===dash)-(b.value===dash));
     results.replaceChildren(...matches.map(r=>{
       const node=r.match?open(r.match,''):link('','#'+r.section+'/'+statId(r.group,r.label));
       node.append(stack(r.label,headings[r.section]+' · '+r.group),el('strong','',r.value),icon('later'));
@@ -299,11 +303,17 @@ export function findStat(p,open){
       return node;
     }));
     if(q){
+      if(words.every(word=>'kills by individual weapon weapons per with'.split(' ').some(token=>token.startsWith(word)))){
+        const node=link('','#weapons');
+        node.append(stack('Kills by weapon','Weapons'),icon('weapon'),icon('later'));
+        node.onclick=()=>node.closest('dialog').close();
+        results.append(node);
+      }
       for(const w of p.weapons){
         if(!matchesWeapon(w,q)&&!['weapons','ammunition'].some(label=>label.startsWith(q)))continue;
         const node=button('',()=>{
           node.closest('dialog').close();
-          showWeapon(w,p.coverage.observed[2]>0);
+          showWeapon(w);
         },'stat-weapon');
         node.append(stack(weaponLabel(w),'Weapons · Rounds'),el('strong','',num(w.rounds)),icon('later'));
         results.append(node);
@@ -335,11 +345,11 @@ export function coverage(p){
   const c=p.coverage,[basic,expanded,combat]=c.observed;
   const lower=c.patientsIncomplete||c.supportIncomplete||c.weaponKillsIncomplete;
   const log=p.log,stream=log?.stream;
-  const partial=!!(c.partial||c.mixed||c.invalid||lower||(stream&&(!stream.closed||!stream.continuous||stream.dropped)));
-  const label=partial?'Partial data':!basic?'Session totals':combat<p.sessions?'Mixed coverage':'Data coverage';
+  const partial=!!(c.partial||c.partialLogs||c.mixed||c.invalid||lower||(stream&&(!stream.closed||!stream.continuous||stream.dropped)));
+  const label=partial?'Partial data':c.recovered?'Event log included':!basic?'Session totals':combat<p.sessions?'Mixed coverage':'Data coverage';
   const show=()=>inspect('Data coverage',
     factList([['Missions',num(p.sessions)],['Match activity',num(basic)],['Detailed support',num(expanded)],
-      ['Combat records',num(combat)],['Session totals only',num(c.unversioned)],['Unfinished or incomplete',num(c.partial)]]),
+      ['Full combat tracking',num(combat)],['Event log summaries',num(c.recovered??0)],['Without match counters',num(c.unversioned)],['Unfinished or incomplete',num(c.partial)]]),
     log?factList([['Stats start',new Date(p.recent[0].match.startedAt*1000).toLocaleString()],
       ['Stats duration',duration(log.duration)],['Snapshot revision',num(log.revision)],
       ['Event log',stream?stream.closed?'Closed':'Open':'Unavailable'],
@@ -347,6 +357,7 @@ export function coverage(p){
       ['Last event',duration(stream?.through)],['Events dropped',num(stream?.dropped)],
       ['Event batches',stream?stream.continuous?'Continuous':'Gaps':dash]]):null,
     el('p','','A dash means no measurement. Zero means the statistic was tracked. Session totals can include friendly fire and other phases. Dates use mission start time.'),
+    c.recovered?el('p','','Older mission logs supply recorded kills, assists and damage. Distances require a matching hit. Only the game can confirm headshots and shots from launch.'):null,
     partial?el('p','','Some records are incomplete. Counts marked ≥ are minimums.'):null);
   const control=button(label,show,'coverage',partial?'warning':'help');
   control.setAttribute('aria-label',label==='Data coverage'?label:'Data coverage · '+label);

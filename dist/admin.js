@@ -268,11 +268,16 @@ function players(rows,p,context){
   category.onchange=()=>{updateAddress({stats:category.value});players(rows,new URLSearchParams(location.search),context);};
   const groups={
     '':[],
-    combat:[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills'],['shots','Shots']],
+    combat:[['kills','Player kills'],['ai','AI kills'],['deaths','Deaths'],['friendly','Team kills'],['shots','Shots'],['longest','Longest kill']],
     team:[['aid','Bandages'],['led','Leadership'],['commanded','CO'],['friendly','Team kills']],
     travel:[['walked','Walked (km)'],['driven','Driven (km)'],['flown','Flown (km)']]
   };
   const distance=category.value==='travel';
+  const rangeLink=r=>{
+    if(r.longest==null)return dash;
+    const [server,session]=r.longest_match||[];
+    return link(num(r.longest,1)+' m','/players?'+query({identity:r.identity,server,session})+'#combat','text-link');
+  };
   const cols=[
     {key:'name',label:'Player',asc:true,cell:r=>stack(link(r.name||r.identity,playerUrl(r.identity),'strong'),
       r.account?link('Account',accountUrl(r.account)):null)},
@@ -280,8 +285,10 @@ function players(rows,p,context){
     {key:'sessions',label:'Sessions',cls:'numeric'},
     {key:'seconds',label:duration,exportLabel:duration+' (s)',cls:'numeric',cell:r=>r.seconds>=3600?hours(r.seconds):seconds(r.seconds)},
     ...groups[category.value].map(([key,label])=>({key,label:label+periodLabel,cls:'numeric',
+      exportLabel:key==='longest'?'Longest kill (m)'+periodLabel:undefined,
       export:r=>distance&&r[key]!=null?r[key]/1000:r[key],
-      cell:r=>distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
+      cell:r=>key==='longest'?rangeLink(r):
+        distance&&r[key]!=null?num(r[key]/1000,1):num(r[key])})),
     ...(!category.value?['first_seen','last_seen'].map(key=>({key,label:key==='first_seen'?'First seen':'Last seen',
       cell:r=>seen(r[key]),export:r=>r[key]?new Date(r[key]*1000).toISOString():''})):[]),
     ...canWrite()?[{label:'',cls:'end',cell:r=>button('Add record',async()=>{

@@ -32,10 +32,13 @@
 .player .stat-list [id]:focus {outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
 .player .stat-list dt,.player .rank span {color:#c0c7b5;font-size:14px}
 .player .stat-list dd {margin:0;text-align:right;font-weight:600;flex-shrink:0}
+.player .stat-list .unmeasured {color:var(--muted);font-weight:400}
 .player .stat-list dd .record-link {text-decoration:underline;text-underline-offset:4px;text-decoration-color:#998355}
 .player .stat-list dt,.player .stack,.player .rank span {min-width:0;overflow-wrap:anywhere}
 .player .surface>.record-link {display:grid;align-items:center;flex:1;min-height:60px;color:var(--ink);padding:10px 0}
-.player .surface>.record-link:is(:hover,:focus-visible) {color:var(--accent)}
+.player .surface>.unavailable .best-row {grid-template-columns:auto minmax(0,1fr) auto;padding-right:28px}
+.player .surface>.unavailable :is(.icon:first-child,strong) {color:var(--muted)}
+.player .surface>a.record-link:is(:hover,:focus-visible) {color:var(--accent)}
 .player .recent-line,.player .best-row,.player .stat-results :is(a,.stat-weapon) {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center}
 .player .best-row {grid-template-columns:auto minmax(0,1fr) auto auto}
 .player .best-row>.icon:first-child {color:var(--accent);width:22px;height:22px}
@@ -133,7 +136,7 @@
 }
 @media(max-width:390px){
   .player #controls select {flex-basis:calc(50% - 24px)}
-  .player #controls #section-picker {flex-basis:calc(100% - 54px)}
+  .player #controls:has(select[aria-label="Period"]:not([hidden])) #section-picker {flex-basis:calc(100% - 54px)}
   .player .section-title {gap:8px}
   .player .tick {font-size:11px}
 }

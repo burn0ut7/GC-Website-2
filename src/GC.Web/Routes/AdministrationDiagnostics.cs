@@ -51,25 +51,48 @@ internal static class AdministrationDiagnostics
             JOIN gc.mission_batches b USING(server_id,mission_id,revision)
             WHERE b.stream='stats' AND p.identity<>''
               AND NOT EXISTS (SELECT FROM gc.deleted_sessions d WHERE d.server_id=p.server_id AND d.mission_id=p.mission_id)
-            LIMIT 1
+            ORDER BY p.longest_kill_metres DESC NULLS LAST LIMIT 1
             """);
         var subject=await probe.ExecuteScalarAsync(ct) as string;
-        bool profile=false,history=false,breakdown=false;
+        bool profile=false,history=false,breakdown=false,rangeAvailable=false,rangeVerified=false,fromLog=false;
         if(subject!=null)
         {
             var summary=await GameRecords.Player(db,subject,ct);
-            profile=summary!=null && JsonSerializer.SerializeToElement(summary).GetProperty("sessions").GetInt32()>0;
-            var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,subject,0,ct,compact:true))
+            var player=JsonSerializer.SerializeToElement(summary,JsonSerializerOptions.Web);
+            profile=summary!=null && player.GetProperty("sessions").GetInt32()>0;
+            var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,subject,0,ct,compact:true,sort:"longestKillMetres"))
                 .GetProperty("sessions");
             history=records.GetArrayLength() is >0 and <=50;
             if(history)
             {
                 var detail=await GameRecords.Player(db,subject,ct,server:records[0].GetProperty("serverId").GetGuid(),
                     session:records[0].GetProperty("sessionId").GetGuid());
-                breakdown=detail!=null && JsonSerializer.SerializeToElement(detail).GetProperty("sessions").GetInt32()==1;
+                var single=JsonSerializer.SerializeToElement(detail,JsonSerializerOptions.Web);
+                breakdown=detail!=null && single.GetProperty("sessions").GetInt32()==1;
+                if (profile && breakdown && records[0].GetProperty("longestKillMetres") is {ValueKind:JsonValueKind.Number} range)
+                {
+                    rangeAvailable=true;
+                    var keys=new[]{"longestPlayerKillMetres","longestAIKillMetres"};
+                    bool Matches(JsonElement data)=>keys.Any(key=>data.GetProperty("bests").TryGetProperty(key,out var best)
+                        && best.GetProperty("value").GetDouble()==range.GetDouble());
+                    rangeVerified=Matches(player) && Matches(single) &&
+                        single.GetProperty("recent")[0].GetProperty("longest").GetDouble()==range.GetDouble();
+                    fromLog=single.GetProperty("coverage").GetProperty("recovered").GetInt32()>0;
+                }
             }
         }
         var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown};
+        await using var projection=db.CreateCommand("""
+            SELECT (SELECT count(started_at) FROM gc.combat_backfill),
+                count(*) FILTER (WHERE recorded_combat IS NOT NULL),
+                count(*) FILTER (WHERE recorded_combat IS NOT NULL AND longest_kill_metres>0)
+            FROM gc.mission_players
+            """);
+        await using var progress=await projection.ExecuteReaderAsync(ct);
+        await progress.ReadAsync(ct);
+        var combatRecords=new {rangeAvailable,rangeVerified,fromLog,pendingMissions=progress.GetInt64(0),
+            recoveredRows=progress.GetInt64(1),rowsWithRange=progress.GetInt64(2)};
+        await progress.CloseAsync();
         Mark("playerStats");
         var guild=config["Discord:GuildId"]??"";
         var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
@@ -183,9 +206,9 @@ internal static class AdministrationDiagnostics
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
-            && assets && (subject==null || profile && history && breakdown);
+            && assets && (subject==null || profile && history && breakdown) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerStats,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerStats,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

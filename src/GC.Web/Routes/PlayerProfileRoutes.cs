@@ -72,7 +72,7 @@ public static class PlayerProfileRoutes
                 status is not (null or "New Guy" or "Member" or "Voter" or "Arma GM" or "Unknown") ||
                 sort is not (null or "name" or "sessions" or "leaderMissions" or "playSeconds" or "deaths" or "grenades"
                     or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
-                    or "status" or "eligibleSeconds" or "votingSeconds") ||
+                    or "longestKillMetres" or "status" or "eligibleSeconds" or "votingSeconds") ||
                 offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200)) return Results.BadRequest();
             var lobby = await roles.Lobby(ct,db);
             var guild = config["Discord:GuildId"]??"";
@@ -118,7 +118,7 @@ public static class PlayerProfileRoutes
         routes.MapGet("/player/sessions",async Task<IResult> (string identity,int? offset,long? since,long? before,
             string? search,bool? compact,string? sort,string? direction,NpgsqlDataSource db,CancellationToken ct)=>{
             if (Invalid(identity,since,before) || offset is <0 or >100000 || search?.Length>200 ||
-                sort is not (null or "date" or "mission" or "kills" or "aiKills" or "deaths" or "playSeconds") ||
+                sort is not (null or "date" or "mission" or "kills" or "aiKills" or "deaths" or "longestKillMetres" or "playSeconds") ||
                 direction is not (null or "asc" or "desc")) return Results.BadRequest();
             return Results.Ok(await GameRecords.PlayerSessions(db,identity,offset??0,ct,since,before,search??"",
                 compact==true,sort,direction=="asc"));
