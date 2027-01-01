@@ -111,7 +111,7 @@ export function mountReviews(root, missionId) {
     choices.hidden = !current;
     retry.hidden = !!current || busy;
     confirm.hidden = cancel.hidden = !selected;
-    note.hidden=!selected || !(current?.revision ? current.canEditComment : current?.canComment);
+    anonymous.labels[0].hidden=note.hidden=!selected || !(current?.revision ? current.canEditComment : current?.canComment);
     body.placeholder=selected==='comment'?'Write a comment':'Optional comment';
     anonymous.disabled=body.disabled=busy || note.hidden;
     edit.hidden=discard.hidden=!current?.revision || !!selected;
@@ -144,7 +144,7 @@ export function mountReviews(root, missionId) {
       confirm.title=current?.revision?'Save changes':selected==='comment'?'Publish comment':'Confirm thumbs '+selected;
       confirm.setAttribute('aria-label',confirm.title);
     }
-    status.textContent = message || (selected && !note.hidden ? (anonymous.checked?'Public as Anonymous':'Public with your GC name') :
+    status.textContent = message || (selected && !note.hidden ? (anonymous.checked?'Public as Anonymous':'') :
       selected ? 'One review per mission.' : current?.deleted ? 'Review removed' :
       state==='reviewed' ? (current.mine ? (current.anonymous?'Reviewed anonymously':'Reviewed') : 'Already reviewed') :
       state==='restricted' ? 'Reviews unavailable' : '');

@@ -131,10 +131,14 @@ test('anonymous create, edit and delete keep one owner-only review',async t=>{
   });
   t.after(()=>window.close());
   find('[data-vote=up]').click();
-  find('.review-anonymous').click();
+  const privacy=find('.review-choices').nextElementSibling;
+  assert.equal(privacy.hidden,false);
+  assert.equal(find('.review-status').textContent,'');
+  privacy.click();
   assert.match(find('.review-status').textContent,/Anonymous/);
   find('textarea').value='Honest feedback';
   find('.review-confirm').click(); await tick();
+  assert.equal(privacy.hidden,true);
   assert.deepEqual(writes[0],{vote:'up',comment:'Honest feedback',anonymous:true});
   assert.equal(find('.review-edit').hidden,false);
   find('.review-edit').click();
