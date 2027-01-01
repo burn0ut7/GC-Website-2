@@ -24,6 +24,10 @@ export function sessionOutcome(meta,status){
     const name=meta.factions?.find(faction=>faction.key===key)?.name;
     return factionName(name,key);
   });
+  if(meta.outcomeLabel){
+    if(!winners.length)return ['Outcome',meta.outcomeLabel];
+    return ['Outcome',winners.join(' & ')+' · '+meta.outcomeLabel];
+  }
   if(winners.length)return [winners.length===1?'Winning team':'Winning teams',winners.join(' & ')];
   if(status==='idle' && (!meta.outcome||meta.outcome==='unknown'))return ['Outcome','Unrecorded'];
   if(status==='incomplete' && (!meta.outcome||meta.outcome==='unknown'))return ['Outcome','Incomplete'];

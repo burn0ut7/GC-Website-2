@@ -47,7 +47,7 @@ public static class Missions
             var header=doc.RootElement;
             var allowed=stream switch
             {
-                "history"=>new[]{"world","startedAt","endedAt","serverName","missionName","author","hostKind","scenarioPath","scenarioResource","description","commanders","observedSeconds","status","outcome","resultFactions","winningFactions","sessionPerformance","gamePerformance","phases","factions"},
+                "history"=>new[]{"world","startedAt","endedAt","serverName","missionName","author","hostKind","scenarioPath","scenarioResource","description","commanders","observedSeconds","status","outcome","outcomeLabel","factionResults","resultFactions","winningFactions","sessionPerformance","gamePerformance","phases","factions"},
                 "stats"=>new[]{"schemaVersion","world","startedAt","durationSeconds","playtimeBasis","minimumPlayersForPlaytime"},
                 _=>new[]{"world","startedAt"}
             };

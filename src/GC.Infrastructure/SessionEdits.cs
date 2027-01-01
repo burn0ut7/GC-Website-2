@@ -7,7 +7,7 @@ namespace GC.Infrastructure;
 public static class SessionEdits
 {
     public sealed record Commander(int? OriginalIndex, string Name, string? Identity, string? Faction);
-    public sealed record Edit(string EditTag, string? Outcome, string[]? WinningFactions, Commander[]? Commanders);
+    public sealed record Edit(string EditTag, string? Outcome, string[]? WinningFactions, Commander[]? Commanders, string? Grade = null);
     public enum Result { Saved, Missing, Conflict, Invalid }
 
     public static async Task<Result> Save(NpgsqlDataSource db, Guid server, Guid mission, Guid user, Edit edit, CancellationToken token)
@@ -23,6 +23,8 @@ public static class SessionEdits
             fields["outcome"] = edit.Outcome;
             fields["winningFactions"] = System.Text.Json.JsonSerializer.SerializeToNode(winners);
         }
+        if (edit.Grade != null && (edit.Grade is not ("normal" or "decisive" or "pyrrhic") ||
+            edit.Outcome is not ("victory" or "defeat"))) return Result.Invalid;
         if (edit.Commanders is { Length: > 128 } || (fields.Count == 0 && edit.Commanders == null)) return Result.Invalid;
         await using var connection = await db.OpenConnectionAsync(token);
         await using var tx = await connection.BeginTransactionAsync(token);
@@ -38,6 +40,23 @@ public static class SessionEdits
             if (!await reader.ReadAsync(token)) return Result.Missing;
             if (reader.GetString(1) != edit.EditTag) return Result.Conflict;
             meta = reader.IsDBNull(0) ? null : JsonNode.Parse(reader.GetString(0));
+        }
+        if (edit.Outcome != null)
+        {
+            // A corrected result supersedes the recorded grades. Commander-only edits leave them intact.
+            var prefix = edit.Grade switch { "decisive" => "Decisive ", "pyrrhic" => "Pyrrhic ", _ => "" };
+            var win = prefix == "" ? "Victory" : prefix + "victory";
+            var loss = prefix == "" ? "Defeat" : prefix + "defeat";
+            var labels = new JsonObject();
+            if (edit.Outcome is "victory" or "defeat" or "draw")
+            {
+                if (meta?["factionResults"] is JsonObject previous)
+                    foreach (var team in previous) labels[team.Key] = edit.Outcome == "draw" ? "Draw" : loss;
+                foreach (var key in edit.WinningFactions!) labels[key] = win;
+            }
+            fields["outcomeLabel"] = edit.Outcome switch { "victory" => win, "defeat" => loss, "draw" => "Draw", _ => null };
+            fields["factionResults"] = labels;
+            fields["endTitle"] = null;
         }
         if (edit.Commanders is {} commanders)
         {

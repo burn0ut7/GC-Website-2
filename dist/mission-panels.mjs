@@ -133,7 +133,9 @@ function activity({s,meta}){
 function missionBrief({meta,person},overview){
   const commanders=(meta.commanders??[]).map(c=>[faction(meta,c.faction)||'Commander',person(c.identity,c.name)]);
   const brief=surface(title('Mission',overview?link('Details','#details','text-link','later'):null));
-  if(meta.endTitle)brief.append(el('strong','result-title',meta.endTitle));
+  const results=Object.entries(meta.factionResults||{}).filter(([,label])=>typeof label==='string');
+  if(results.length)brief.append(el('h3','','Faction results'),factList(results.map(([key,label])=>[faction(meta,key),label])));
+  else if(meta.endTitle)brief.append(el('strong','result-title',meta.endTitle));
   if(meta.endMessage)brief.append(el('p','',meta.endMessage));
   if(meta.description)brief.append(el('p','synopsis',meta.description));
   if(commanders.length)brief.append(el('h3','','Commanders'),factList(commanders));

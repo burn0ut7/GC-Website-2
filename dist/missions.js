@@ -667,11 +667,11 @@ function playRow(play) {
   }
   const result=node('td');result.dataset.label='Outcome';
   for(const winner of play.winners || []) {
-    result.append(node('strong',winner.team+' won'));
+    result.append(node('strong',winner.verdict?winner.team+' · '+winner.verdict:winner.team+' won'));
     if(winner.commander)result.append(node('small','Commander · '+winner.commander));
   }
   if(!result.children.length)result.textContent=play.day?'Count only':play.status==='legacy'?(play.outcome || 'Unrecorded'):
-    outcomes[play.outcome] || (play.status==='running'?'Pending':'Unrecorded');
+    outcomes[play.outcome] || (['Draw','Defeat','Decisive defeat','Pyrrhic defeat','Victory','Decisive victory','Pyrrhic victory'].includes(play.outcome)?play.outcome:null) || (play.status==='running'?'Pending':'Unrecorded');
   row.append(result);return row;
 }
 

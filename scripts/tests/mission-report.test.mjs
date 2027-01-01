@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
-import {activityBins,combine,matchLength,participant,playersFor,range} from '../../dist/mission-stats.mjs';
+import {sessionOutcome,activityBins,combine,matchLength,participant,playersFor,range} from '../../dist/mission-stats.mjs';
 
 const {JSDOM}=createRequire(import.meta.url)('jsdom');
 const html=readFileSync(new URL('../../src/GC.Web/Pages/game-record.html',import.meta.url),'utf8');
@@ -16,6 +16,25 @@ const metadata={serverName:'Global Conflicts',missionName:match.name,world:'Worl
   factions:[{key:'US',name:'US Army'},{key:'USSR',name:'Soviet Army'}],observedSeconds:9199.7,
   phases:[{phase:'PREGAME',sessionSeconds:0},{phase:'SLOTTING',sessionSeconds:128.34},{phase:'BRIEFING',sessionSeconds:151.31},
     {phase:'GAME',sessionSeconds:154.7},{phase:'POSTGAME',sessionSeconds:5674.7}]};
+test('graded match results preserve the winning coalition and draw has no winner',()=>{
+  for(const grade of ['Decisive victory','Victory','Pyrrhic victory']){
+    const result={...metadata,winningFactions:['US','UK'],outcomeLabel:grade};
+    assert.deepEqual(sessionOutcome(result,'completed'),['Outcome','US Army & British Military · '+grade]);
+  }
+  assert.deepEqual(sessionOutcome({outcomeLabel:'Draw',winningFactions:[]},'completed'),['Outcome','Draw']);
+  assert.deepEqual(sessionOutcome(metadata,'completed'),['Winning team','US Army']);
+});
+
+test('the report gives each faction its own grade and replaces an older title',async t=>{
+  const record={...report,metadata:{...metadata,outcomeLabel:'Pyrrhic victory',endTitle:'Stale title',
+    factionResults:{US:'Pyrrhic victory',USSR:'Pyrrhic defeat'}}};
+  const {w}=await boot(t,route,u=>u.pathname===api?Response.json(record):null);
+  const text=w.document.body.textContent;
+  assert.match(text,/US Army.*Pyrrhic victory/s);
+  assert.match(text,/Soviet Army.*Pyrrhic defeat/s);
+  assert.doesNotMatch(text,/Stale title/);
+});
+
 const regions={head:{dealt:5,received:1,damageDealt:270,damageReceived:12.4,kills:2,deaths:0},
   upperTorso:{dealt:12,received:4,damageDealt:520,damageReceived:90,kills:2,deaths:1},
   leftArm:{dealt:2,received:0,damageDealt:30,damageReceived:0,kills:0,deaths:0},

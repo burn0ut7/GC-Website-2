@@ -395,11 +395,11 @@ public static class MissionCatalog
         var direction=descending?"DESC":"ASC";
         await using var query = db.CreateCommand($"""
             WITH legacy AS (SELECT * FROM gc.visible_legacy WHERE catalog_id=$1 AND $3 IN ('','legacy')),
-            plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,s.metadata->>'outcome' outcome,
+            plays AS (SELECT s.started_at,s.metadata->>'observedSeconds' seconds,s.play_status state,coalesce(s.metadata->>'outcomeLabel',s.metadata->>'outcome') outcome,
                 s.server_id,s.mission_id,
                 CASE WHEN EXISTS (SELECT 1 FROM gc.mission_batches b WHERE b.server_id=s.server_id AND b.mission_id=s.mission_id AND b.stream='stats')
                      THEN (SELECT count(*) FROM gc.mission_players p WHERE p.server_id=s.server_id AND p.mission_id=s.mission_id) END players,
-                (SELECT jsonb_agg(jsonb_build_object('team',coalesce($6::jsonb->>f.name,nullif(f.name,''),$6::jsonb->>w.key,w.key,'Unknown faction'),'commander',c.name))
+                (SELECT jsonb_agg(jsonb_build_object('team',coalesce($6::jsonb->>f.name,nullif(f.name,''),$6::jsonb->>w.key,w.key,'Unknown faction'),'commander',c.name,'verdict',s.metadata->'factionResults'->>w.key))
                  FROM jsonb_array_elements_text(s.metadata->'winningFactions') w(key)
                  LEFT JOIN LATERAL (SELECT CASE WHEN value->>'name' LIKE '#%' THEN $6::jsonb->>(value->>'name') ELSE value->>'name' END AS name FROM jsonb_array_elements(s.metadata->'factions')
                      WHERE value->>'key'=w.key LIMIT 1) f ON true
@@ -497,7 +497,7 @@ public static class MissionCatalog
                 LEFT JOIN LATERAL (SELECT value->>'name' AS name FROM jsonb_array_elements(s.metadata->'factions')
                     WHERE value->>'key'=w.key LIMIT 1) f ON true
             ) winner ON true
-            WHERE ($4='' OR strpos(lower(coalesce(m.name,s.metadata->>'missionName','') || ' ' || coalesce(map_identity.name,nullif(m.metadata->'data'->>'map',''),'') || ' ' || coalesce(s.metadata->>'outcome','') || ' ' || coalesce(winner.teams,'')),lower($4))>0)
+            WHERE ($4='' OR strpos(lower(coalesce(m.name,s.metadata->>'missionName','') || ' ' || coalesce(map_identity.name,nullif(m.metadata->'data'->>'map',''),'') || ' ' || coalesce(s.metadata->>'outcomeLabel',s.metadata->>'outcome','') || ' ' || coalesce(winner.teams,'')),lower($4))>0)
                 AND ($7::bigint IS NULL OR coalesce(s.started_at,b.started_at)>=$7)
                 AND ($8::bigint IS NULL OR coalesce(s.started_at,b.started_at)<$8)
                 AND ($9::text IS NULL OR s.play_status=$9)

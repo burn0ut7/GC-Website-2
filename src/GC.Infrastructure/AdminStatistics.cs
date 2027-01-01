@@ -49,7 +49,7 @@ public static class AdminStatistics
                     WHEN s.has_history THEN 'history' ELSE 'stats' END,
                 'mission',m.id,'name',coalesce(nullif(s.metadata->>'missionName',''),m.name,nullif(s.world_resource,''),'Unnamed session'),
                 'map',coalesce(nullif(m.metadata->'data'->>'map',''),nullif(regexp_replace(s.world_resource,'^.*[/\\]',''),'')),
-                'link',s.link_status,'status',coalesce(s.play_status,'incomplete'),'outcome',s.metadata->>'outcome',
+                'link',s.link_status,'status',coalesce(s.play_status,'incomplete'),'outcome',coalesce(s.metadata->>'outcomeLabel',s.metadata->>'outcome'),
                 'players',p.players,'seconds',p.seconds,'deaths',p.deaths,'kills',p.kills,
                 'peak',s.metadata->'sessionPerformance'->'peakSampledPlayers','ai',s.metadata->'sessionPerformance'->'peakSampledActiveAI',
                 'game',s.perf='gamePerformance','samples',f.stats->'samples',

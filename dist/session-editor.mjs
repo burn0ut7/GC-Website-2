@@ -18,12 +18,17 @@ function input(list,value=''){
 export function sessionEditor(view,meta,editTag,{players,save,done}){
   const form=element('form');form.className='session-edit-form';view.append(form);
   const outcome=element('select');
-  for(const [value,text] of Object.entries({unknown:'Unrecorded',victory:'Team victory',draw:'Draw',defeat:'Defeat',failed:'Mission failed',complete:'Mission complete'}))
+  for(const [value,text] of Object.entries({unknown:'Unrecorded',victory:'Victory',draw:'Draw',defeat:'Defeat',failed:'Mission failed',complete:'Mission complete'}))
     outcome.add(new Option(text,value));
   outcome.value=meta.winningFactions?.length?'victory':meta.outcome==='failure'?'failed':meta.outcome||'unknown';
   if(!outcome.value)outcome.value='unknown';
   const initialOutcome=outcome.value;
-  form.append(field('Outcome',outcome));
+  const grade=element('select');
+  for(const [value,text] of [['decisive','Decisive'],['normal','Normal'],['pyrrhic','Pyrrhic']])
+    grade.add(new Option(text,value));
+  grade.value=meta.outcomeLabel?.startsWith('Decisive ')?'decisive':meta.outcomeLabel?.startsWith('Pyrrhic ')?'pyrrhic':'normal';
+  const initialGrade=grade.value, gradeField=field('Result grade',grade);
+  form.append(field('Outcome',outcome),gradeField);
 
   const teams=element('datalist');teams.id='edit-session-teams';
   const names=new Map(),options=new Map();
@@ -45,6 +50,7 @@ export function sessionEditor(view,meta,editTag,{players,save,done}){
   }
   for(const key of meta.winningFactions||[])addWinner(key);
   function updateOutcome(){
+    gradeField.hidden=!['victory','defeat'].includes(outcome.value);
     winners.hidden=winners.disabled=outcome.value!=='victory';
     if(!winners.hidden&&!winnerRows.children.length)addWinner('');
   }
@@ -91,13 +97,14 @@ export function sessionEditor(view,meta,editTag,{players,save,done}){
   form.onsubmit=async e=>{
     e.preventDefault();if(submit.disabled)return;
     const keys=outcome.value==='victory'?[...winnerRows.querySelectorAll('input')].map(teamValue).filter(Boolean):[];
-    const resultChanged=outcome.value!==initialOutcome||JSON.stringify(keys)!==JSON.stringify(meta.winningFactions||[]);
+    const resultChanged=outcome.value!==initialOutcome||(!gradeField.hidden&&grade.value!==initialGrade)||JSON.stringify(keys)!==JSON.stringify(meta.winningFactions||[]);
     if(resultChanged&&outcome.value==='victory'&&(!keys.length||new Set(keys).size!==keys.length)){
       feedback.textContent='Enter each winning team once.';return;
     }
     const edit={editTag};
     if(resultChanged){
       edit.outcome=outcome.value;edit.winningFactions=keys;
+      if(!gradeField.hidden)edit.grade=grade.value;
     }
     const commanders=commanderValues();
     if(JSON.stringify(commanders)!==originalCommanders)edit.commanders=commanders;

@@ -171,7 +171,8 @@ public static partial class GameRecords
             matched AS (
                 SELECT p.server_id,p.mission_id,s.started_at,m.id,
                     coalesce(nullif(m.name,''),nullif(s.metadata->>'missionName',''),s.world_resource) title,
-                    s.metadata->>'outcome' outcome,p.counters,CASE WHEN NOT $7 THEN p.details END details,
+                    coalesce(s.metadata->'factionResults'->>(p.details->'assignments' -> -1 ->> 'faction'),
+                        s.metadata->>'outcomeLabel',s.metadata->>'outcome') outcome,p.counters,CASE WHEN NOT $7 THEN p.details END details,
                     s.metadata->>'serverName' host, s.metadata->>'map' terrain,s.play_status,p.longest_kill_metres
                 FROM runs s JOIN gc.mission_players p USING(server_id,mission_id)
                 LEFT JOIN gc.catalog_missions m ON m.id=s.catalog_id AND m.listed
