@@ -129,6 +129,7 @@ test('overview opens a time-filtered timeline and switches between recordings',a
   const pick=$('[aria-label="Choose recording"]');
   pick.value='south';pick.onchange();
   assert.match($('#playback .accent').href,/recording=south/);
+  assert.ok($('#workspace > .profile-split:last-child > .surface:last-child .activity-chart'));
   const type=$('[aria-label="Combat activity"]');
   type.value='damage';type.onchange();
   assert.equal($('.activity-caption strong').textContent,'74');
@@ -169,6 +170,7 @@ test('mission totals and weapons drill into named players and scoped individual 
   assert.ok(!$('#inspector').open);
   assert.ok(!$('.player-heading a[href^="/players"]'));
   assert.ok(!$('.hit-map'));
+  assert.ok($('#workspace > .combat-activity:last-child'));
   assert.match($('.combat-activity').textContent,/Killed byEagleLeft arm/);
   assert.match($('.combat-activity').textContent,/KilledRifleman · AI 275Upper torso/);
   $('.combat-activity .inline').click();
@@ -186,6 +188,7 @@ test('mission totals and weapons drill into named players and scoped individual 
   assert.equal($('.player-tabs [aria-current]').textContent,'Combat');
   assert.equal(calls.at(-1).u.searchParams.get('identity'),'two');
   await go(participant('two'));
+  assert.ok($('#workspace > .combat-activity:last-child'));
   assert.equal($('a[href="#player/two/roles"]').hash,participant('two','roles'));
   assert.ok(!$('#workspace a[href="#combat"]'));
   for(const key of ['weapons','medical','mobility','roles']){

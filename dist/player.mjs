@@ -255,7 +255,7 @@ async function render(force=false,refreshRecent=force){
       view.push(participation(row,response.roleColors));
     }else{
       view.push(...statsView(player,section,openMatch,single));
-      if(section==='combat'&&player.sessions)view.splice(view.length-1,0,combatActivity(api,scoped,signal));
+      if(section==='combat'&&player.sessions)view.push(combatActivity(api,scoped,signal));
       if(section==='overview'&&!single){
         const entry=link('','#participation','recent-strip');entry.id='recent-link';entry.setAttribute('aria-label','Participation in the last 30 days');
         if(community)entry.append(...recentContent());

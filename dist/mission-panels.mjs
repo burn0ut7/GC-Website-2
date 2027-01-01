@@ -159,7 +159,7 @@ export function overview(ctx){
   ];
   const field=surface(title('In the field',link('Combat','#combat','text-link','missions')),
     factList(facts.map(([k,value,section])=>[k,value===dash?dash:link(value,'#'+section,'text-link')])));
-  return [head,el('div','profile-split',activity(ctx),highlights(ctx),missionBrief(ctx,true),field)];
+  return [head,el('div','profile-split',missionBrief(ctx,true),highlights(ctx),field,activity(ctx))];
 }
 
 export function totals({people,total},section){

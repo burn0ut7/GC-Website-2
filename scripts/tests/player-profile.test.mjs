@@ -245,6 +245,7 @@ test('mission impacts stay separate from headshot kills and show gaps',async t=>
     Response.json({...data,sessions:1,log:{revision:2,duration:300,
       stream:{closed:true,continuous:false,dropped:2,startedAt:match.startedAt,through:250},
       regions:{head:{dealt:3,received:1}}}}):null);
+  assert.ok($('#workspace > .combat-activity:last-child'));
   assert.equal($('.hit-map dd').textContent,'3');
   assert.equal($('.hit-map svg').children.length,7);
   const select=$('[aria-label="Hit direction"]');select.value='received';select.onchange();
@@ -351,6 +352,7 @@ test('career Activity scopes a selected opponent to their mission and restores t
       region:'upperTorso',weapon:'Rifle_M16.et'}]}):null);
   const latest=()=>calls.filter(c=>c.u.pathname.endsWith('/player/activity')).at(-1).u.searchParams;
   assert.ok(latest().has('since'));
+  assert.ok($('#workspace > .combat-activity:last-child'));
   assert.match($('.combat-activity').textContent,/KilledFalconUpper torso/);
   $('.combat-activity button.inline').click();
   $('#inspector button.small').click();

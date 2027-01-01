@@ -111,10 +111,7 @@ async function report(){
         const url=key=>participant(identity,key);
         const open=(_,content)=>link(content,section==='combat'?'#timeline?'+query({identity}):url('combat'),'record-link');
         parts=[playerHeader(ctx,selected,section,p),...statsView(p,section,open,true,url).filter(Boolean)];
-        if(section==='overview'||section==='combat'){
-          const feed=combatActivity(base,{identity},signal,person);
-          parts.splice(section==='overview'?1:2,0,feed);
-        }
+        if(section==='overview'||section==='combat')parts.push(combatActivity(base,{identity},signal,person));
       }else if(view==='overview')parts=panels.overview(ctx);
       else if(view==='players')parts=[panels.roster(ctx)];
       else if(view==='weapons')parts=[panels.weapons(ctx)];
