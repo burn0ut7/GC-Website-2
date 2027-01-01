@@ -4,7 +4,7 @@ namespace GC.Infrastructure;
 
 // One accumulator per requested player and time window. Only the private sets contain
 // patient identities. Never return an assignment or a raw service object from this API.
-internal sealed class PlayerService(bool scoreboard=false)
+internal sealed class PlayerService(bool scoreboard=false,bool ranking=false)
 {
     internal HitRegions Regions { get; }=new();
     private double primarySeconds=-1;
@@ -57,6 +57,11 @@ internal sealed class PlayerService(bool scoreboard=false)
     private bool patientsIncomplete, supportIncomplete, weaponKillsIncomplete, invalid;
     private const int MaxGroups=2048;
     private int ammoGroups;
+    // K/D must use the same set of missions on both sides of each division.
+    private int pairedMissions;
+    private double pairedPlayers,pairedAI,pairedDeaths,pairedPlayerDeaths,pairedAIDeaths;
+    private object Ratios()=>new {missions=pairedMissions,players=pairedPlayers,ai=pairedAI,deaths=pairedDeaths,
+        playerDeaths=pairedPlayerDeaths,aiDeaths=pairedAIDeaths};
 
     private static JsonElement Field(JsonElement e,string name)=>
         e.ValueKind==JsonValueKind.Object && e.TryGetProperty(name,out var value) ? value : default;
@@ -176,6 +181,11 @@ internal sealed class PlayerService(bool scoreboard=false)
             role.Seconds+=Count(r,"seconds")??0;
             role.Selections+=Count(r,"selections")??0;
         }
+        var previousPlayers=service.GetValueOrDefault("enemyPlayerKills");
+        var previousAI=service.GetValueOrDefault("enemyAIKills");
+        var previousDeaths=service.GetValueOrDefault("matchDeaths");
+        var previousPlayerDeaths=service.GetValueOrDefault("deathsToEnemyPlayers");
+        var previousAIDeaths=service.GetValueOrDefault("deathsToEnemyAI");
         int highest=0,lowest=int.MaxValue;
         bool first=false,firstPlayer=false;
         string? state=null;
@@ -212,7 +222,7 @@ internal sealed class PlayerService(bool scoreboard=false)
                 if (!Introduced.TryGetValue(key,out var min) || version<min) continue;
                 if (Number(field.Value) is not double n) { invalid=true;continue; }
                 Add(service,key,n);
-                if (scoreboard || recent.Count>=12) continue;
+                if (scoreboard || ranking || recent.Count>=12) continue;
                 switch(key)
                 {
                     case "enemyPlayerKills": playerKills+=n; break;
@@ -227,7 +237,7 @@ internal sealed class PlayerService(bool scoreboard=false)
             }
             if (version>=3)
             {
-                if (recent.Count<12)
+                if (!scoreboard && !ranking && recent.Count<12)
                     longest=Math.Max(longest,Range(s));
                 first|=Flag(s,"firstKill");
                 firstPlayer|=Flag(s,"firstPlayerKill");
@@ -266,7 +276,7 @@ internal sealed class PlayerService(bool scoreboard=false)
                 firstPlayer=Count(values,"firstPlayerKill")==1;
             }
             Combat(recorded,match,true);
-            if (recent.Count<12)
+            if (!scoreboard && !ranking && recent.Count<12)
             {
                 longest=Range(values);
                 if (highest==0)
@@ -278,6 +288,18 @@ internal sealed class PlayerService(bool scoreboard=false)
                 assists=(Count(values,"killAssists")??0)+(Count(values,"aiKillAssists")??0);
             }
         }
+        // V2 introduced match deaths. A complete log can fill older assignments.
+        // For mixed versions, never divide some assignments' deaths into all kills.
+        if (!scoreboard && finished && complete &&
+            (highest>=2 && lowest>=2 || fullLog && (highest==0 || highest==1 && lowest==1)))
+        {
+            pairedMissions++;
+            pairedPlayers+=service.GetValueOrDefault("enemyPlayerKills")-previousPlayers;
+            pairedAI+=service.GetValueOrDefault("enemyAIKills")-previousAI;
+            pairedDeaths+=service.GetValueOrDefault("matchDeaths")-previousDeaths;
+            pairedPlayerDeaths+=service.GetValueOrDefault("deathsToEnemyPlayers")-previousPlayerDeaths;
+            pairedAIDeaths+=service.GetValueOrDefault("deathsToEnemyAI")-previousAIDeaths;
+        }
         if (first) Add(service,"firstKill",1);
         if (firstPlayer) Add(service,"firstPlayerKill",1);
         switch(state)
@@ -286,7 +308,7 @@ internal sealed class PlayerService(bool scoreboard=false)
             case "unconscious": unconscious++; break;
             case "dead": dead++; break;
         }
-        if (!scoreboard && recent.Count<12)
+        if (!scoreboard && !ranking && recent.Count<12)
             recent.Add(new {match,finished,complete,state,version=highest,seconds=Count(counters,"playSeconds"),
                 players=highest>0||fullLog||playerKills>0?(double?)playerKills:null,
                 ai=highest>0||fullLog||aiKills>0?(double?)aiKills:null,
@@ -325,11 +347,30 @@ internal sealed class PlayerService(bool scoreboard=false)
         };
     }
 
+    // Only gameplay aggregates are ever serialized for the public board. In particular,
+    // distinct patient IDs, match histories, Discord and account data are not part of a row.
+    internal object Standing(string identity,string name)
+    {
+        Finish();
+        return new {
+            identity,name,sessions,totals,service,ratios=Ratios(),endings=new {conscious,unconscious,dead},
+            bests=bests.ToDictionary(p=>p.Key,p=>new {p.Value.Value}),
+            coverage=new {patientsIncomplete,supportIncomplete,weaponKillsIncomplete,
+                partial=partial>0||partialLogs>0||mixed>0||invalid},
+            regions=Regions.Values,
+            roles=roles.Select(p=>new {prefab=p.Key,p.Value.Name,p.Value.Seconds,p.Value.Selections}),
+            factions=factions.Select(p=>new {faction=p.Key,seconds=p.Value}),
+            ammunition=weapons.Values.SelectMany(w=>w.Ammo).GroupBy(a=>a.Key)
+                .Select(g=>new {projectile=g.Key.Projectile,magazine=g.Key.Magazine,rounds=g.Sum(a=>a.Value)}),
+            weapons=weapons.Select(p=>new {weapon=p.Key,p.Value.Players,p.Value.Ai,p.Value.Rounds})
+        };
+    }
+
     internal object Result(string identity,string? name,string? accountName,object? log)
     {
         Finish();
         return new {
-            identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,
+            identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,ratios=Ratios(),
             regions=Regions.Values,regionMissions=Regions.Missions,
             coverage=new {observed,partial,unversioned,recovered,partialLogs,openLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
             endings=new {conscious,unconscious,dead},

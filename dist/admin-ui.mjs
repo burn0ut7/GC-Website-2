@@ -12,6 +12,10 @@ export function el(tag,cls='',...children){
 const paths={
   trash:'M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7',
   filter:'M3 4h18l-7 8v7l-4 2v-9z',
+  columns:'M3 4h18v16H3zM9 4v16m6-16v16',
+  sort:'M4 6h10M4 12h7M4 18h4M18 4v16m-4-4 4 4 4-4',
+  compare:'M10 5H3v14h7M14 5h7v14h-7M12 2v20',
+  up:'M12 20V4M5 11l7-7 7 7',down:'M12 4v16M5 13l7 7 7-7',
   weapon:'M2 18l4-5 4 1 8-8 2 2-8 8 1 4-2 1-2-4-5 3zM19 7l3-3M11 11l-2-2 4-4 2 2m0 6 3 3-2 2-3-3',
   medal:'M8 13 3 3h6l3 6 3-6h6l-5 10M17 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 14v4m-2-2h4',
   medical:'M8 6V4h8v2M3 7h18v13H3zM9 13h6m-3-3v6',

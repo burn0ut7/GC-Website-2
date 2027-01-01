@@ -71,6 +71,7 @@ using var cert=X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType
 builder.WebHost.ConfigureKestrel(o=>o.Listen(IPAddress.Loopback,0,l=>l.UseHttps(cert)));
 builder.Services.AddSingleton(db);
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PlayerLeaderboard>();
 MediaRoutes.Configure(builder.Services);
 Identity.Configure(builder);
 builder.Services.RemoveAll<IHostedService>();
@@ -481,6 +482,8 @@ Check((await staff.GetStringAsync(notePath)).Contains("Staff review fixture"),"S
 await Expect(other.GetAsync(notePath),HttpStatusCode.Forbidden);
 var smoke=await AdministrationDiagnostics.Check(db,config,default,roles:app.Services.GetRequiredService<AccountRoles>());
 Check(smoke.GetProperty("verified").GetBoolean() && smoke.GetProperty("inspected").GetBoolean() &&
+    smoke.GetProperty("publicDirectory").GetBoolean() &&
+    smoke.GetProperty("personalRank").ValueKind!=JsonValueKind.False &&
     smoke.GetProperty("playerStats").EnumerateObject().All(x=>x.Value.GetBoolean()) &&
     !smoke.ToString().Contains("Operation Aspen"),"Aggregate administration diagnostic "+smoke.GetProperty("playerStats"));
 Console.WriteLine("PASS packaged admin and creation templates, same read models, private rows excluded");

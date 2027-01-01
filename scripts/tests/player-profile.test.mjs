@@ -46,9 +46,10 @@ async function until(condition){
   assert.fail('Profile did not settle. '+document.querySelector('main').textContent.slice(0,260));
 }
 let version=0;
-async function boot(t,page=path,respond=()=>null,write=false){
+async function boot(t,page=path,respond=()=>null,write=false,dataset={}){
   const dom=new JSDOM(html,{url:'https://example.test'+page,pretendToBeVisual:true});
   const w=dom.window,d=w.document,calls=[];
+  Object.assign(d.body.dataset,dataset);
   if(write)d.body.dataset.write='true';
   const $=s=>d.querySelector(s),all=s=>[...d.querySelectorAll(s)];
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -188,7 +189,9 @@ test('directory filters, profile access and staff record posting',async t=>{
     Response.json({players:[person],total:1,nextOffset:null,roleColors}):null);
   assert.equal(tone($('td .tag bdi')),'#3498db');
   assert.equal($('h1').textContent,'Player directory');
-  assert.equal($('#context a').search,'?view=players');
+  assert.equal($('#context a'),null);
+  assert.equal($('.player-hub [aria-current]').textContent,'Directory');
+  assert.equal($('.player-hub a:last-child').search,'?view=leaderboard&period=7');
   const status=$('[aria-label="Community status"]');
   assert.equal(tone(status.querySelector('option[value="Voter"]')),'#9b59b6');
   status.value='Member';status.onchange();
@@ -200,7 +203,10 @@ test('directory filters, profile access and staff record posting',async t=>{
   await until(()=>calls.some(c=>c.u.searchParams.get('sort')==='kills')&&!$('.surface[aria-busy=true]'));
   assert.match($('thead').textContent,/Grenades/);
   assert.match($('thead').textContent,/Longest kill/);assert.equal($('td a[href$="#combat"]').textContent,'425 m');
-  assert.match($('td a[href$="#combat"]').search,/period=7/);
+  const profileURL=new URLSearchParams($('td a[href$="#combat"]').search);
+  assert.equal(profileURL.get('period'),'7');
+  assert.equal(profileURL.get('status'),'Member');
+  assert.equal(profileURL.get('columns'),'combat');
   assert.equal(calls.at(-1).u.searchParams.get('status'),'Member');
 });
 test('write permissions and CSRF for staff records',async t=>{
@@ -364,4 +370,177 @@ test('career Activity scopes a selected opponent to their mission and restores t
   $('[aria-label^="Clear opponent filter"]').click();
   assert.ok(latest().has('since')&&!latest().has('session'));
   await until(()=>!$('.combat-activity[aria-busy]'));
+});
+
+const rankedPlayers=Array.from({length:58},(_,i)=>({
+  ...data,name:['Raven','Sparrow','Eagle','Kestrel'][i]??'Soldier '+i,identity:i?'user-'+i:identity,
+  sessions:i===2?1:68-i,service:{...data.service,enemyAIKills:0,enemyPlayerKills:i<2?82:76-i,matchDeaths:i+1},
+  ratios:{players:i<2?82:76-i,ai:0,deaths:i+1,playerDeaths:i,aiDeaths:1,missions:1}
+}));
+const boardURL='/players?view=leaderboard';
+function boardData(u){
+  if(u.pathname==='/api/session-data/game/leaderboard')return Response.json({players:rankedPlayers});
+}
+
+test('guest directory is the default, with public status and no account or voting details',async t=>{
+  const {$,calls}=await boot(t,'/players',u=>u.pathname.endsWith('/players')?
+    Response.json({players:[{...person,status:'New Guy',linked:undefined}],total:1,nextOffset:null,roleColors}):null,false,{public:'true'});
+  assert.equal($('h1').textContent,'Player directory');
+  assert.equal($('#context a'),null);
+  assert.equal($('.player-hub a:last-child').search,'?view=leaderboard');
+  assert.equal(calls[0].u.pathname,'/api/session-data/game/players');
+  assert.ok(!calls.some(c=>c.u.pathname.includes('leaderboard')));
+  assert.ok(!$('thead').textContent.includes('Eligible'));
+  assert.equal($('td .tag').title,'');
+});
+
+test('public profile only uses gameplay reads and preserves the leaderboard return',async t=>{
+  const {$,all,calls,go}=await boot(t,boardURL+'&category=players&identity='+identity+'#records',()=>null,false,{public:'true'});
+  assert.equal($('#context a').search,'?view=leaderboard&category=players');
+  assert.equal($('#context a').textContent,'Leaderboard');
+  assert.equal($('#sections [aria-current]').textContent,'Overview');
+  assert.equal($('#recent-link'),null);
+  assert.equal($('[href="#participation"]'),null);
+  assert.deepEqual(all('#sections a').map(e=>e.dataset.section),['overview','combat','weapons','medical','mobility','roles','sessions']);
+  await go('combat');await go('sessions');
+  assert.ok(calls.every(c=>c.u.pathname.startsWith('/api/session-data/game/player')));
+  assert.ok(!calls.some(c=>/participation|media|records|roles/.test(c.u.pathname)));
+});
+
+test('leaderboard applies multi-sort, keeps global rank through search and compares across pages',async t=>{
+  const {$,all,calls,w}=await boot(t,boardURL,boardData,false,{public:'true',self:identity});
+  const row=i=>all('tbody tr')[i];
+  const cell=(i,j)=>row(i).cells[j].textContent;
+  assert.equal($('h1').textContent,'Leaderboard');
+  assert.equal($('.player-hub [aria-current]').textContent,'Leaderboard');
+  assert.equal(all('tbody tr').length,50);
+  assert.equal(cell(0,0),'1');assert.equal(cell(1,0),'1');assert.equal(cell(2,0),'3');
+  assert.match($('.board-summary').textContent,/Your rank #1/);
+  const sortDeaths=$('th [aria-label="Rank by Deaths"]');
+  sortDeaths.dispatchEvent(new w.MouseEvent('click',{shiftKey:true}));
+  assert.equal(cell(1,0),'2');assert.equal(row(0).querySelector('a').textContent,'Sparrow');
+  assert.deepEqual(new URLSearchParams(w.location.search).getAll('order'),['-enemyKills','-matchDeaths']);
+  row(0).querySelector('input').click();
+  $('[aria-label="Next page"]').click();
+  assert.equal(all('tbody tr').length,8);
+  assert.equal(cell(0,0),'51');
+  row(0).querySelector('input').click();
+  const find=$('.leaderboard input[type=search]');find.value='Soldier 56';find.onkeydown({key:'Enter'});
+  assert.equal(all('tbody tr').length,1);
+  assert.equal(cell(0,0),'57');
+  assert.equal(all('.board-chips button').length,2);
+  const compare=all('.leaderboard .toolbar button').find(b=>b.textContent==='Compare');
+  assert.ok(!compare.disabled);compare.click();
+  assert.deepEqual(all('#inspector thead th').map(th=>th.textContent),['Stat','Sparrow','Soldier 50']);
+  const q=$('#inspector input[type=search]');q.value='headshot';q.oninput();
+  assert.match($('#inspector tbody').textContent,/Headshot kills/);
+  $('#inspector [aria-label=Close]').click();
+  $('.board-summary .small').click();
+  assert.equal(find.value,'');assert.equal(w.document.activeElement.textContent,'Raven');
+  assert.equal(calls.length,1);
+});
+
+test('leaderboard picks stats, weapons and roles, reverses ties on touch and preserves periods',async t=>{
+  const {$,all,calls,w}=await boot(t,boardURL+'&period=30',boardData);
+  assert.ok(calls[0].u.searchParams.has('since'));
+  assert.equal($('.player-hub a').search,'?period=30');
+  const mode=$('[aria-label="Leaderboard category"]');
+  mode.value='weapons';mode.onchange();
+  const weapon=$('[aria-label="All weapons"]');
+  weapon.selectedIndex=1;weapon.onchange();
+  assert.match($('thead').textContent,/Player kills/);
+  assert.ok($('tbody .primary-stat').textContent!=='—');
+  mode.value='roles';mode.onchange();
+  const role=$('[aria-label="All roles"]');
+  role.selectedIndex=1;role.onchange();
+  assert.match($('thead').textContent,/Selections/);
+  mode.value='locations';mode.onchange();
+  const region=$('[aria-label="All regions"]');region.value='head';region.onchange();
+  assert.ok($('tbody .primary-stat').textContent==='—');
+  assert.equal($('tbody .place').textContent,'—');
+  const columns=all('.leaderboard .toolbar button').find(b=>b.textContent==='Columns');
+  columns.click();
+  const find=$('#inspector input[type=search]');find.value='sprint';find.oninput();
+  $('#inspector [aria-label="Rank by Sprint distance"]').click();
+  assert.equal(mode.value,'custom');
+  assert.match($('tbody .primary-stat').textContent,/51.2 km/);
+  $('[aria-label="Sort by multiple stats"]').click();
+  $('#inspector .pager button').click();
+  const direction=$('[aria-label="Direction 1"]');
+  direction.value='asc';direction.onchange();
+  $('#inspector .accent').click();
+  assert.equal($('th[aria-sort]').getAttribute('aria-sort'),'ascending');
+  assert.equal(new URLSearchParams(w.location.search).getAll('order').length,2);
+  const min=$('[aria-label="Minimum missions"]');min.value='20';min.onchange();
+  assert.equal($('.leaderboard .pager [role=status]').textContent,'1–48 of 48');
+  assert.match($('tbody a').getAttribute('href'),/category=custom/);
+  assert.equal(calls.length,1);
+  const period=$('[aria-label="Period"]');period.value='7';period.onchange();
+  await until(()=>!$('#workspace[aria-busy=true]'));
+  assert.equal(calls.length,2);
+  assert.equal($('[aria-label="Leaderboard category"]').value,'custom');
+  assert.equal($('th[aria-sort]').getAttribute('aria-sort'),'ascending');
+});
+
+test('unknown leaderboard options and empty results are safe',async t=>{
+  const {$,calls}=await boot(t,boardURL+'&category=custom&field=__proto__&order=-toString&minimum=no&offset=-3',
+    ()=>Response.json({players:[]}),false,{public:'true'});
+  assert.match($('.leaderboard tbody').textContent,/No missions/);
+  assert.equal($('th[aria-sort]').textContent,'Enemy kills');
+  assert.equal(calls.length,1);
+});
+
+test('numeric columns filter together and Reset restores all players',async t=>{
+  const {$,all,calls,w}=await boot(t,boardURL,boardData);
+  $('[aria-label="Filter by stat"]').click();
+  $('#inspector [aria-label="Minimum Enemy kills"]').value='76';
+  $('#inspector [aria-label="Maximum Deaths"]').value='1';
+  $('#inspector [aria-label="Minimum Longest kill (m)"]').value='300';
+  $('#inspector form').onsubmit({preventDefault(){}});
+  assert.equal(all('tbody tr').length,1);
+  assert.equal($('tbody a').textContent,'Raven');
+  assert.equal($('[aria-label="Filter by stat"]').getAttribute('aria-pressed'),'true');
+  assert.match(w.location.search,/min0=76/);
+  $('[aria-label="Remove filter for Deaths"]').click();
+  assert.equal(all('tbody tr').length,2);
+  $('[aria-label="Filter by stat"]').click();
+  $('#inspector .pager button.small').click();
+  assert.equal(all('tbody tr').length,50);
+  assert.equal(calls.length,1);
+});
+test('a personal profile links directly to a preselected row with the same dates',async t=>{
+  const {$}=await boot(t,path+'&period=30#combat');
+  const target=$('[aria-label="View on leaderboard"]');
+  assert.equal(target.pathname,'/players');
+  const query=new URLSearchParams(target.search);
+  assert.equal(query.get('period'),'30');
+  assert.equal(query.get('view'),'leaderboard');
+  assert.equal(query.get('focus'),identity);
+  assert.equal(query.get('compare'),identity);
+});
+test('leaderboard shortcuts open and focus the right page even outside the top 50',async t=>{
+  const {$,w}=await boot(t,boardURL+'&focus=user-56&compare=user-56',boardData);
+  assert.equal(w.document.activeElement.textContent,'Soldier 56');
+  assert.equal($('tbody .picked .place').textContent,'57');
+  assert.ok($('tbody .picked input').checked);
+  assert.ok(!w.location.search.includes('focus='));
+});
+
+test('a missing custom field cannot move a threshold to a different stat',async t=>{
+  const {$,w,all}=await boot(t,boardURL+'&category=custom&field=weapons.absent.kills&field=sessions&min0=900&min1=20',boardData);
+  assert.equal($('th[aria-sort]').textContent,'Missions');
+  assert.equal(all('tbody tr').length,48);
+  assert.equal(new URLSearchParams(w.location.search).get('min0'),'20');
+  assert.ok(!w.location.search.includes('900'));
+});
+test('a missing weapon cannot apply its filters to all weapons',async t=>{
+  const {$,all}=await boot(t,boardURL+'&category=weapons&subject=weapons.unknown&min0=900',boardData);
+  assert.equal($('[aria-label="All weapons"]').value,'');
+  assert.equal(all('tbody tr').length,50);
+  assert.equal($('[aria-label="Filter by stat"]').getAttribute('aria-pressed'),'false');
+});
+test('profile shortcuts match canonical game UUIDs regardless of letter case',async t=>{
+  const {$,w}=await boot(t,boardURL+'&focus='+identity.toUpperCase()+'&compare='+identity.toUpperCase(),boardData);
+  assert.equal(w.document.activeElement.textContent,'Raven');
+  assert.equal($('tbody .picked a').textContent,'Raven');
 });

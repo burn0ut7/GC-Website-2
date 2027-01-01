@@ -173,3 +173,113 @@
   .player .combat-activity .toolbar select {width:100%}
   .player .combat-activity .hit-location {white-space:normal}
 }
+
+/* Directory and rankings share the same header, periods and report controls. */
+.player .player-hub {display:inline-flex;margin-right:6px;max-width:100%}
+.player .player-hub a:first-child {border-radius:5px 0 0 5px}
+.player .player-hub a:last-child {border-radius:0 5px 5px 0;margin-left:-1px}
+.player .player-hub [aria-current] {background:#363c29;border-color:#817749;color:var(--accent);z-index:1}
+.player .leaderboard .toolbar {gap:10px;margin-bottom:12px;align-items:center}
+.player .leaderboard .toolbar .actions {margin-left:auto;gap:8px}
+.player .leaderboard .toolbar select {max-width:min(240px,100%);text-overflow:ellipsis}
+.player .leaderboard :is(.board-summary,.board-order),.player .board-chips {display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;min-width:0}
+.player .board-summary {min-height:36px;margin-bottom:9px;font-size:14px}
+.player .board-summary .small {margin-left:auto;color:var(--accent)}
+.player .board-order button.inline {white-space:normal;text-align:left}
+.player .board-order .icon {width:15px;height:15px;flex:none}
+.player .board-chips {gap:6px;margin:8px 0;max-height:150px;overflow:auto}
+.player .board-chips button {white-space:normal;overflow-wrap:anywhere;text-align:left;min-height:30px}
+.player .board-chips .icon {width:14px;height:14px;flex:none}
+.player .board-chips .muted {font-size:13px;margin-left:6px}
+.player :is(.standing-scroll,.comparison-scroll) {isolation:isolate;overflow:auto;max-width:100%;max-height:clamp(345px,calc(100dvh - 355px),880px);scroll-padding:54px 0 0 52px}
+.player :is(.standing-table,.compare-table) {display:table;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.player :is(.standing-table,.compare-table) thead {display:table-header-group}
+.player :is(.standing-table,.compare-table) tbody {display:table-row-group}
+.player :is(.standing-table,.compare-table) tr {display:table-row;padding:0}
+.player :is(.standing-table,.compare-table) :is(td,th) {display:table-cell;white-space:nowrap;border-bottom:1px solid var(--line);padding:11px 12px;vertical-align:middle}
+.player :is(.standing-table,.compare-table) :is(td,th).numeric {text-align:right}
+.player :is(.standing-table,.compare-table) thead th {position:sticky;top:0;z-index:2;background:var(--panel);padding-block:8px;box-shadow:inset 0 -1px var(--line)}
+.player .standing-table .place {width:56px;min-width:56px;text-align:center;padding-inline:5px;color:var(--muted)}
+.player .standing-table .place.podium {color:var(--accent);font-weight:650}
+.player .standing-table .player-col {min-width:175px;max-width:300px;text-align:left}
+.player .standing-table .board-name {display:flex;gap:12px;align-items:center;min-height:22px}
+.player .standing-table .board-name a {white-space:normal;overflow-wrap:anywhere;min-width:85px}
+.player .standing-table .board-name .self-label {color:var(--accent);font-size:12px;white-space:nowrap}
+.player .standing-table :is(.player-col,.place) {position:sticky;background:var(--panel);left:0;z-index:1}
+.player .standing-table .player-col {left:56px}
+.player .standing-table thead :is(.player-col,.place) {z-index:3}
+.player .standing-table tbody tr:is(:hover,.picked) td {background:#303728}
+.player .standing-table tbody .self td {background:#373927}
+.player .standing-table tbody .self .place {box-shadow:inset 3px 0 var(--accent)}
+.player .standing-table .primary-stat {font-weight:600;color:#f3dc9f}
+.player .standing-table th button.order {white-space:normal;text-align:right;min-width:65px;max-width:155px;line-height:1.3}
+.player .standing-table th[data-direction] .order {color:var(--accent)}
+.player .standing-table th[data-direction=ascending] .order::after {content:'↑';opacity:1}
+.player .standing-table th[data-direction=descending] .order::after {content:'↓';opacity:1}
+.player .standing-table .order small {font-variant-numeric:tabular-nums;border:1px solid #847953;border-radius:3px;min-width:16px;text-align:center}
+.player :is(.board-name,.stat-choice) input[type=checkbox] {flex:none;margin:0;min-height:17px;width:17px;height:17px;padding:0;accent-color:var(--accent);cursor:pointer}
+.player #inspector:has(.board-settings) {width:min(660px,calc(100% - 24px))}
+.player #inspector:has(.board-comparison) {width:min(970px,calc(100% - 24px))}
+.player .board-settings .toolbar,.player .board-comparison .toolbar {gap:8px;margin-bottom:10px}
+.player .stat-choices {max-height:min(48dvh,510px);overflow:auto;margin:6px 0;scrollbar-gutter:stable}
+.player #inspector .stat-choices h3 {color:var(--accent);font-size:14px;font-weight:550;margin:13px 0 3px}
+.player .stat-choice {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line)}
+.player .stat-choice label {display:flex;align-items:center;gap:12px;min-height:42px;cursor:pointer;flex:1;padding:5px 0;overflow-wrap:anywhere}
+.player .stat-choice label:has(:disabled) {color:var(--muted);cursor:default}
+.player .stat-choice button.compact {border:0;background:transparent;min-height:34px;width:34px;color:var(--muted)}
+.player .stat-choice button.compact:hover {color:var(--accent)}
+.player .sort-row {display:grid;grid-template-columns:minmax(0,1fr) 145px 40px;gap:8px;align-items:end;margin-bottom:14px}
+.player .sort-row label {display:grid;min-width:0;gap:5px;color:var(--muted);font-size:14px}
+.player .sort-row select {width:100%;font-size:15px;text-overflow:ellipsis}
+.player .comparison-scroll {max-height:60dvh;scroll-padding-left:155px}
+.player .compare-table th {white-space:normal;text-align:left;max-width:190px;min-width:132px;overflow-wrap:anywhere}
+.player .compare-table tr:not(.compare-group)>th:first-child {position:sticky;left:0;background:var(--panel);z-index:1}
+.player .compare-table thead tr>th:first-child {z-index:3}
+.player .compare-table .compare-group th {color:var(--accent);background:var(--soft);font-size:14px}
+.player .compare-table .largest {background:#373d2b;color:#f3dc9f;font-weight:600}
+@media(max-width:860px){
+  .player .standing-table .place {width:40px;min-width:40px;font-size:13px}
+  .player .standing-table .player-col {left:40px;min-width:128px;max-width:157px;padding-inline:4px 10px;box-shadow:2px 0 var(--line)}
+  .player .standing-table .board-name {gap:7px;flex-wrap:wrap}
+  .player .standing-table .board-name a {min-width:0;flex:1 1 74px;max-width:108px}
+  .player .standing-table .board-name .self-label {display:none}
+  .player .standing-table .numeric {padding-inline:9px}
+  .player .standing-scroll {max-height:62dvh;scroll-padding-left:199px}
+  .player .leaderboard .toolbar .search-input {max-width:none;flex-basis:100%}
+  .player .leaderboard .toolbar select {flex:1 1 125px;max-width:none;min-width:0}
+  .player .leaderboard .toolbar .actions {margin:0;width:100%}
+  .player .leaderboard .toolbar .actions button:not(.compact) {flex:1}
+  .player .leaderboard .toolbar .actions button {padding-inline:8px}
+  .player .leaderboard .pager {gap:8px}
+  .player .leaderboard .pager .actions {gap:6px}
+}
+@media(max-width:580px){
+  .player .player-hub {width:100%;margin:0}
+  .player .player-hub a {flex:1;padding-inline:6px}
+  .player .sort-row {grid-template-columns:minmax(0,1fr) 112px 35px;gap:5px}
+  .player .sort-row select {padding-inline:5px;font-size:14px}
+  .player .sort-row button.compact {width:35px}
+  .player .board-summary {gap:5px 10px}
+  .player .board-summary .small {margin-left:0}
+  .player .board-summary .board-order {flex-basis:100%;gap:6px 12px}
+  .player .leaderboard .toolbar .actions {gap:5px}
+  .player .compare-table tr:not(.compare-group)>th:first-child {min-width:107px;max-width:125px}
+  .player .compare-table th.numeric {min-width:100px}
+  .player .compare-table :is(td,th) {padding-inline:7px}
+}
+@media(max-width:400px){
+  .player .leaderboard .toolbar .actions button:not(.compact) .icon {display:none}
+}
+.player .leaderboard button[aria-pressed=true] {color:var(--accent);background:#363c29;border-color:#817749}
+.player .board-settings .thresholds {display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,25%) minmax(78px,25%);gap:8px 12px;align-items:center;font-size:14px}
+.player .thresholds>span {overflow-wrap:anywhere;min-width:0}
+.player .thresholds input {display:block;width:100%;font-variant-numeric:tabular-nums}
+.player .standing-table td.primary-stat {position:relative}
+.player .standing-table td.primary-stat::after {content:'';position:absolute;bottom:4px;right:12px;width:calc((100% - 24px)*var(--fraction,0));height:2px;border-radius:2px;background:var(--accent);opacity:.6}
+@media(max-width:480px){
+  .player .leaderboard .toolbar .actions {display:grid;grid-template-columns:minmax(0,1fr) 34px 34px minmax(0,1fr) 34px;gap:4px}
+  .player .leaderboard .toolbar .actions button {width:100%;font-size:13px;padding:5px 3px;gap:4px}
+  .player .leaderboard .toolbar .actions button:not(.compact) .icon {display:none}
+  .player .board-settings .thresholds {grid-template-columns:minmax(0,1fr) 68px 68px;gap:8px 5px;font-size:13px}
+  .player .thresholds input {padding-inline:5px}
+}

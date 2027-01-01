@@ -1,14 +1,17 @@
 import {$,el,link,button,compact,select,actions,field,metrics,title,surface,empty,muted,num,query,get,write,table} from './admin-ui.mjs';
 import {date,duration,headings,mission,symbols} from './player-stats.mjs';
-import {coverage,factList,findStat,focusStat,help,statsView} from './player-panels.mjs';
+import {coverage,factList,findStat,focusStat,help,iconLink,statsView} from './player-panels.mjs';
 import {directory,historyGrid,roleColor,roleLabel,statusBadge} from './player-tables.mjs';
 import {combatActivity} from './combat-activity.mjs';
 
 const params=new URLSearchParams(location.search),identity=params.get('identity');
-const own=location.pathname==='/account/player',api=own?'/api/account/game':'/api/admin/game';
+const own=location.pathname==='/account/player',publicProfile=!own&&document.body.dataset.public==='true';
+const api=own?'/api/account/game':publicProfile?'/api/session-data/game':'/api/admin/game';
+const ranked=!own&&params.get('view')==='leaderboard';
 const server=params.get('server'),session=params.get('session'),single=!!(server&&session);
 const personal=!!identity,workspace=$('workspace'),notice=$('notice'),controls=$('controls');
-const views=Object.keys(headings).filter(k=>!single||!['sessions','participation','records','discord','media'].includes(k));
+const views=Object.keys(headings).filter(k=>
+  (!single||k!=='sessions')&&(!(single||publicProfile)||!['participation','records','discord','media'].includes(k)));
 const current=()=>{
   const section=location.hash.slice(1).split('/')[0];
   return views.includes(section)?section:'overview';
@@ -39,7 +42,33 @@ function setRange(){
     range={since:new Date(from.value+'T00:00:00').getTime()/1000,before:end.getTime()/1000};
   }else if(period.value==='year')range.since=new Date(new Date().getFullYear(),0,1).getTime()/1000;
   else if(period.value!=='all')range.since=Math.floor(Date.now()/1000)-Number(period.value)*86400;
+  if(ranked&&!personal&&range.since&&period.value!=='custom')range.since-=range.since%60;
   return true;
+}
+function hubUrl(board){
+  const url=new URL('/players',location.origin);
+  if(board)url.searchParams.set('view','leaderboard');
+  for(const key of ['period','from','through']){
+    const value=new URL(location.href).searchParams.get(key);
+    if(value)url.searchParams.set(key,value);
+  }
+  return url.pathname+url.search;
+}
+function rankLink(){
+  const url=new URL(hubUrl(true),location.origin);
+  url.searchParams.set('compare',identity);
+  url.searchParams.set('focus',identity);
+  return iconLink('View on leaderboard','bars',url.pathname+url.search);
+}
+function hubLinks(){
+  const nav=el('nav','player-hub');
+  nav.setAttribute('aria-label','Players');
+  for(const [name,board,symbol] of [['Directory',false,'players'],['Leaderboard',true,'bars']]){
+    const a=link(name,hubUrl(board),'admin-button',symbol);
+    if(board===ranked)a.setAttribute('aria-current','page');
+    nav.append(a);
+  }
+  return nav;
 }
 function changeDates(){
   if(!setRange()){notice.textContent='Choose valid dates.';return;}
@@ -47,7 +76,10 @@ function changeDates(){
   for(const key of ['from','through','offset','missionOffset','period'])url.searchParams.delete(key);
   if(period.value!=='all')url.searchParams.set('period',period.value);
   if(period.value==='custom'){url.searchParams.set('from',from.value);url.searchParams.set('through',to.value);}
-  history.replaceState(null,'',url);render(true,false);
+  history.replaceState(null,'',url);
+  if(!personal)controls.querySelector('.player-hub')?.replaceWith(hubLinks());
+  else controls.querySelector('[aria-label="View on leaderboard"]')?.replaceWith(rankLink());
+  render(true,false);
 }
 period.onchange=from.onchange=to.onchange=changeDates;
 function openMatch(m,content){
@@ -69,14 +101,18 @@ function setup(){
     }
     const back=new URL(location.href);
     back.searchParams.delete('server');back.searchParams.delete('session');
+    const list=new URL(back);
+    list.searchParams.delete('identity');
     const parent=single?link('Profile',back.pathname+back.search+'#sessions','text-link','back'):
-      own?link('Account','/account.html','text-link','back'):link('Players','/players','text-link','back');
+      own?link('Account','/account.html','text-link','back'):
+      link(ranked?'Leaderboard':'Players','/players'+list.search,'text-link','back');
     $('context').append(parent);
     controls.append(mobile,finder);
+    if(!single&&!ranked)controls.append(rankLink());
     finder.disabled=true;
   }else if(!own){
-    setTitle('Player directory');
-    $('context').append(link('Administration','/admin?view=players','text-link','back'));
+    setTitle(ranked?'Leaderboard':'Player directory');
+    controls.append(hubLinks());
   }
   if(!single)controls.append(period,dates);
   controls.append(refresh);
@@ -182,7 +218,7 @@ async function media(signal){
   return box;
 }
 async function recent(force=false){
-  if(!personal||single||document.hidden||(!force&&Date.now()-communityAt<60000))return;
+  if(!personal||publicProfile||single||document.hidden||(!force&&Date.now()-communityAt<60000))return;
   communityAt=Date.now();
   communityRequest?.abort();
   const {signal}=communityRequest=new AbortController();
@@ -214,7 +250,22 @@ async function render(force=false,refreshRecent=force){
   notice.textContent='';
   if(!personal){
     if(own){location.replace('/players');return;}
-    workspace.replaceChildren(directory(range,signal,()=>render()));workspace.removeAttribute('aria-busy');return;
+    workspace.setAttribute('aria-busy','true');
+    try{
+      if(ranked){
+        workspace.replaceChildren(el('div','skeleton'));
+        const {leaderboard}=await import('./leaderboard.mjs');
+        if(signal.aborted)return;
+        const page=await leaderboard(range,signal);
+        if(!signal.aborted){
+          workspace.replaceChildren(page);
+          page.querySelector('[data-focus] a')?.focus();
+        }
+      }else workspace.replaceChildren(directory(range,signal,()=>render(),publicProfile));
+    }catch(error){
+      if(!signal.aborted)workspace.replaceChildren(surface(actions(error.message,button('Retry',()=>render(true),'small','refresh'))));
+    }finally{if(!signal.aborted)workspace.removeAttribute('aria-busy');}
+    return;
   }
   const scoped=single?{identity,server,session}:{identity,...range};
   if(force){profileRequest?.abort();profile=null;data=null;finder.disabled=true;byline();}
@@ -254,9 +305,9 @@ async function render(force=false,refreshRecent=force){
       }
       view.push(participation(row,response.roleColors));
     }else{
-      view.push(...statsView(player,section,openMatch,single));
+      view.push(...statsView(player,section,openMatch,single,null,publicProfile));
       if(section==='combat'&&player.sessions)view.push(combatActivity(api,scoped,signal));
-      if(section==='overview'&&!single){
+      if(section==='overview'&&!single&&!publicProfile){
         const entry=link('','#participation','recent-strip');entry.id='recent-link';entry.setAttribute('aria-label','Participation in the last 30 days');
         if(community)entry.append(...recentContent());
         view.push(entry);
@@ -282,5 +333,5 @@ function updateVisible(){
   else if(current()==='overview')void recent();
 }
 document.addEventListener('visibilitychange',updateVisible);
-if(personal)setInterval(()=>{if(current()==='discord')updateVisible();},20000);
+if(personal&&!publicProfile)setInterval(()=>{if(current()==='discord')updateVisible();},20000);
 void render();

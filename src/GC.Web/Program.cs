@@ -30,6 +30,7 @@ foreach (var (name, alias) in new[] { ("ClientId", "PATREON_ID"), ("ClientSecret
 }
 
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PlayerLeaderboard>();
 builder.Services.AddSingleton(new ServerModBandwidth(builder.Configuration));
 builder.Services.AddSingleton(new GameMissionCatalog(Integrations.GameServer(builder.Configuration) == MissionLaunchQueue.LocalLobby, TimeProvider.System));
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
@@ -123,6 +124,7 @@ SiteOperations.Configure(builder);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddConcurrencyLimiter("player-stats", limiter => { limiter.PermitLimit = 5; limiter.QueueLimit = 12; });
     options.AddConcurrencyLimiter("intake", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("admin-workspace", limiter => { limiter.PermitLimit = 5; limiter.QueueLimit = 4; });
     options.AddConcurrencyLimiter("game-admin", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });

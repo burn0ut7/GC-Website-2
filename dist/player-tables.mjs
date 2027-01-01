@@ -19,7 +19,7 @@ export function roleLabel(name,color){
 }
 export function statusBadge(player,colors){
   const badge=el('span','tag',roleLabel(player.status,player.statusColor??colors?.[player.status]));
-  if(player.status==='New Guy')badge.title=player.linked?'No Member, Voter or Arma GM role':'No verified Discord link';
+  if(player.status==='New Guy'&&player.linked!=null)badge.title=player.linked?'No Member, Voter or Arma GM role':'No verified Discord link';
   return badge;
 }
 
@@ -121,13 +121,19 @@ function remoteGrid({label,url,prefix,columns,extra,filters,signal,initial,scope
   return panel;
 }
 
-export function directory(scope,signal,refresh){
+export function directory(scope,signal,refresh,community=false){
   const params=new URLSearchParams(location.search);
   const status=select('Community status',[['','All statuses'],...['New Guy','Member','Voter','Arma GM','Unknown'].map(v=>[v,v])],params.get('status'));
-  const period=query({period:params.get('period'),from:params.get('from'),through:params.get('through')});
-  const profileUrl=p=>playerUrl(p.identity)+(period?'&'+period:'');
+  const profileUrl=p=>{
+    const url=new URL(playerUrl(p.identity),location.origin);
+    const current=new URLSearchParams(location.search);
+    for(const key of ['period','from','through','search','status','columns','sort','direction','size','offset']){
+      if(current.has(key))url.searchParams.set(key,current.get(key));
+    }
+    return url.pathname+url.search;
+  };
   const sections={
-    overview:['name','status','playSeconds','votingSeconds','sessions','lastSeen'],
+    overview:['name','status','playSeconds',...(community?[]:['votingSeconds']),'sessions','lastSeen'],
     combat:['name','sessions','kills','deaths','shots','grenades','longestKillMetres'],
     field:['name','sessions','leaderMissions','bandagesOthers','walkMetres','driveMetres']
   };
@@ -148,9 +154,11 @@ export function directory(scope,signal,refresh){
     {key:'lastSeen',label:'Last played',cell:p=>date(p.lastSeen)}
   ];
   for(const c of columns.slice(2))c.cls='numeric';
-  const info=help('Player directory','Current status and 30-day voting eligibility stay fixed. Play time follows the selected dates. Session kills include AI and friendly targets. Longest kill uses enemy impacts only.');
+  const info=help('Player directory',community?
+    'Status is current. Play time follows the selected dates. Session kills include AI and friendly targets. Longest kill uses enemy impacts only.':
+    'Current status and 30-day voting eligibility stay fixed. Play time follows the selected dates. Session kills include AI and friendly targets. Longest kill uses enemy impacts only.');
   const visible=sections[mode.value]||sections.overview;
-  const panel=remoteGrid({label:'players',url:'/api/admin/game/players',
+  const panel=remoteGrid({label:'players',url:community?'/api/session-data/game/players':'/api/admin/game/players',
     initial:mode.value==='combat'?'kills':mode.value==='field'?'sessions':'playSeconds',
     columns:columns.filter(c=>visible.includes(c.key)),extra:[mode,status,info],
     filters:()=>({status:status.value}),signal,scope,onPage:page=>{

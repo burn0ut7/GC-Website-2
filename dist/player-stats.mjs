@@ -25,83 +25,114 @@ export const headings={overview:'Overview',combat:'Combat',weapons:'Weapons',med
 export const symbols={overview:'overview',combat:'missions',weapons:'weapon',medical:'medical',mobility:'vehicle',roles:'shield',
   sessions:'calendar',participation:'clock',discord:'chat',media:'media',records:'book'};
 
-export function statGroups(p,onlyTitle){
-  const {service:s,totals:t,endings:e,coverage:c,bests}=p;
-  const flag=(n,partial)=>n==null?dash:(partial?'≥ ':'')+num(n);
-  const best=key=>[bests[key]?.value,metres,bests[key]?.match];
-  const seen=e.conscious+e.unconscious+e.dead;
+const ratio=n=>n==null?dash:n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+export function measurement(p,key){
+  if(key==='sessions')return p.sessions;
+  if(key.startsWith('total.'))return p.totals[key.slice(6)];
+  if(key==='survival'||key.startsWith('end.')){
+    const e=p.endings,seen=e.conscious+e.unconscious+e.dead;
+    if(!seen)return null;
+    return key==='survival'?(e.conscious+e.unconscious)/seen:e[key.slice(4)];
+  }
+  const r=p.ratios;
+  if(key==='pairedMissions')return r?.missions;
+  if(key==='kd')return r?.deaths?(r.players+r.ai)/r.deaths:null;
+  if(key==='playerKd')return r?.playerDeaths?r.players/r.playerDeaths:null;
+  if(key==='aiKd')return r?.aiDeaths?r.ai/r.aiDeaths:null;
+  return p.service[key]??p.bests[key]?.value;
+}
+
+function definitions(){
   const all=[];
   function group(section,title,rows,hint){
-    if(onlyTitle&&title!==onlyTitle)return;
-    all.push({section,title,hint,rows:rows.map(([label,n,format=num,match])=>({label,value:format(n),amount:n,match}))});
+    all.push({section,title,hint,rows:rows.map(([label,key,format=num,partial])=>({label,key,format,partial}))});
   }
   group('combat','Enemy players',[
-    ['Kills',s.enemyPlayerKills],['Kill assists',s.killAssists],['Incapacitations caused',s.enemyIncapacitations],
-    ['Deaths to players',s.deathsToEnemyPlayers],['Longest kill',...best('longestPlayerKillMetres')],
-    ['Longest shot',...best('longestPlayerShotMetres')],['First player kills',s.firstPlayerKill]
+    ['Kills','enemyPlayerKills'],['Kill assists','killAssists'],['Incapacitations caused','enemyIncapacitations'],
+    ['Deaths to players','deathsToEnemyPlayers'],['Longest kill','longestPlayerKillMetres',metres],
+    ['Longest shot','longestPlayerShotMetres',metres],['First player kills','firstPlayerKill']
   ],'First player kills count missions where you were first to kill an enemy player.');
   group('combat','Enemy AI',[
-    ['Kills',s.enemyAIKills],['Kill assists',s.aiKillAssists],['Incapacitations caused',s.enemyAIIncapacitations],
-    ['Deaths to AI',s.deathsToEnemyAI],['Longest kill',...best('longestAIKillMetres')],
-    ['Longest shot',...best('longestAIShotMetres')]
+    ['Kills','enemyAIKills'],['Kill assists','aiKillAssists'],['Incapacitations caused','enemyAIIncapacitations'],
+    ['Deaths to AI','deathsToEnemyAI'],['Longest kill','longestAIKillMetres',metres],
+    ['Longest shot','longestAIShotMetres',metres]
   ]);
   group('combat','Kill details',[
-    ['Headshot kills',s.headshotKills],['Explosive kills',s.explosiveKills],['Melee kills',s.meleeKills],
-    ['Close range · under 10 m',s.closeQuartersKills],['Long range · over 300 m',s.longRangeKills],
-    ['First kill of the mission',s.firstKill],['Longest kill streak',s.longestKillStreak,num,bests.longestKillStreak?.match]
+    ['Headshot kills','headshotKills'],['Explosive kills','explosiveKills'],['Melee kills','meleeKills'],
+    ['Close range · under 10 m','closeQuartersKills'],['Long range · over 300 m','longRangeKills'],
+    ['First kill of the mission','firstKill'],['Longest kill streak','longestKillStreak']
   ],'Player and AI kills. Headshots require a confirmed lethal head hit. First kill counts missions where you scored the opening enemy kill. Streaks span one life.');
+  group('combat','Kill ratios',[
+    ['K/D','kd',ratio],['Player K/D','playerKd',ratio],['AI K/D','aiKd',ratio],['Missions counted','pairedMissions']
+  ],'K/D counts enemy player and AI kills per match death. Player and AI ratios count only deaths to that enemy type. Only finished missions with both measurements count. No deaths means no ratio.');
   group('combat','Explosives',[
-    ['Frag grenades thrown',s.fragThrows],['Smoke grenades thrown',s.smokeThrows],['Other throws',s.otherThrows],
-    ['Grenade launcher shots',s.grenadeLauncherShots],['Rockets fired',s.rocketLauncherShots],
-    ['Mines placed',s.minesPlaced],['Charges placed',s.chargesPlaced]
+    ['Frag grenades thrown','fragThrows'],['Smoke grenades thrown','smokeThrows'],['Other throws','otherThrows'],
+    ['Grenade launcher shots','grenadeLauncherShots'],['Rockets fired','rocketLauncherShots'],
+    ['Mines placed','minesPlaced'],['Charges placed','chargesPlaced']
   ],'Launcher rounds count toward match shots. Throws are separate. Placements count completed actions.');
   group('combat','Damage & losses',[
-    ['Damage dealt',s.damageDealt,n=>num(n,1)],['Damage received',s.damageReceived,n=>num(n,1)],
-    ['Match deaths',s.matchDeaths],['Vehicles destroyed',s.vehicleKills],['Vehicle destruction assists',s.vehicleAssists],
-    ['Shots fired',s.matchShots],['Aiming down sights',s.adsSeconds,duration]
+    ['Damage dealt','damageDealt',n=>num(n,1)],['Damage received','damageReceived',n=>num(n,1)],
+    ['Match deaths','matchDeaths'],['Vehicles destroyed','vehicleKills'],['Vehicle destruction assists','vehicleAssists'],
+    ['Shots fired','matchShots'],['Aiming down sights','adsSeconds',duration]
   ],'Damage includes overkill, multiple hit zones and friendly damage. Deaths include all causes during the match.');
   group('combat','Friendly fire',[
-    ['Player kills',s.friendlyPlayerKills],['AI kills',s.friendlyAIKills],['Friendly vehicles destroyed',s.friendlyVehiclesDestroyed],
-    ['Damage dealt',s.friendlyDamageDealt,n=>num(n,1)],['Damage received',s.friendlyDamageReceived,n=>num(n,1)],
-    ['Deaths to players',s.deathsToFriendlyPlayers],['Deaths to AI',s.deathsToFriendlyAI]
+    ['Player kills','friendlyPlayerKills'],['AI kills','friendlyAIKills'],['Friendly vehicles destroyed','friendlyVehiclesDestroyed'],
+    ['Damage dealt','friendlyDamageDealt',n=>num(n,1)],['Damage received','friendlyDamageReceived',n=>num(n,1)],
+    ['Deaths to players','deathsToFriendlyPlayers'],['Deaths to AI','deathsToFriendlyAI']
   ]);
   group('combat','Session totals',[
-    ['Player kills',t.kills],['AI kills',t.aiKills],['Team kills',t.teamKills],['Deaths',t.deaths],
-    ['Deaths to players',t.deathsByPlayers],['Deaths to AI',t.deathsByAI],['Shots fired',t.shots],['Grenades thrown',t.grenades]
+    ['Player kills','total.kills'],['AI kills','total.aiKills'],['Team kills','total.teamKills'],['Deaths','total.deaths'],
+    ['Deaths to players','total.deathsByPlayers'],['Deaths to AI','total.deathsByAI'],['Shots fired','total.shots'],['Grenades thrown','total.grenades']
   ],'Original counters across recorded phases. Kills include friendly targets. These overlap the match breakdowns.');
   group('medical','Teammates',[
-    ['Confirmed revives',s.confirmedRevives],['Distinct patients',s.patients,n=>flag(n,c.patientsIncomplete)],['Bandages',s.friendlyBandages],
-    ['Tourniquets',s.friendlyTourniquets],['Saline',s.friendlySaline],['Morphine',s.friendlyMorphine],
-    ['Treatments while unconscious',s.unconsciousTreatments],['Casualties loaded',s.casualtiesLoaded,n=>flag(n,c.supportIncomplete)]
+    ['Confirmed revives','confirmedRevives'],['Distinct patients','patients',num,'patientsIncomplete'],['Bandages','friendlyBandages'],
+    ['Tourniquets','friendlyTourniquets'],['Saline','friendlySaline'],['Morphine','friendlyMorphine'],
+    ['Treatments while unconscious','unconsciousTreatments'],['Casualties loaded','casualtiesLoaded',num,'supportIncomplete']
   ],'Revives require explicit game credit. Repeat treatments on one player count as one distinct patient across the selected missions.');
   group('medical','Self-care',[
-    ['Bandages',s.selfBandages],['Tourniquets',s.selfTourniquets],['Saline',s.selfSaline],['Morphine',s.selfMorphine]
+    ['Bandages','selfBandages'],['Tourniquets','selfTourniquets'],['Saline','selfSaline'],['Morphine','selfMorphine']
   ]);
   group('medical','Condition',[
-    ['Alive',s.aliveSeconds,duration],['Unconscious',s.unconsciousSeconds,duration],['Incapacitations',s.incapacitations],
-    ['Recoveries',s.recoveries],['Bandages on others · session',t.bandagesOthers]
+    ['Alive','aliveSeconds',duration],['Unconscious','unconsciousSeconds',duration],['Incapacitations','incapacitations'],
+    ['Recoveries','recoveries'],['Bandages on others · session','total.bandagesOthers']
   ],'Alive time includes unconscious time. Recoveries are changes in your own condition.');
   group('medical','Mission endings',[
-    ['Conscious',seen?e.conscious:null],['Unconscious',seen?e.unconscious:null],['Dead',seen?e.dead:null],
-    ['Survival rate',e.conscious+e.unconscious,n=>percent(n,seen)]
+    ['Conscious','end.conscious'],['Unconscious','end.unconscious'],['Dead','end.dead'],
+    ['Survival rate','survival',n=>percent(n,1)]
   ],'Only complete final snapshots with a known end state count. Both conscious and unconscious players survived.');
   group('mobility','Distance',[
-    ['On foot',t.walkMetres,distance],['Sprint distance',s.sprintMetres,distance],['Driving',t.driveMetres,distance],
-    ['Piloting',t.pilotMetres,distance],['As a passenger',s.passengerMetres,distance]
+    ['On foot','total.walkMetres',distance],['Sprint distance','sprintMetres',distance],['Driving','total.driveMetres',distance],
+    ['Piloting','total.pilotMetres',distance],['As a passenger','passengerMetres',distance]
   ],'Sampled distances. Sprinting is part of distance on foot.');
   group('mobility','Vehicle time',[
-    ['Driver',s.driverSeconds,duration],['Pilot',s.pilotSeconds,duration],['Gunner',s.gunnerSeconds,duration],
-    ['Passenger',s.passengerSeconds,duration]
+    ['Driver','driverSeconds',duration],['Pilot','pilotSeconds',duration],['Gunner','gunnerSeconds',duration],
+    ['Passenger','passengerSeconds',duration]
   ],'Pilot time includes time on the ground. Passenger time excludes gunner seats.');
   group('mobility','Logistics',[
-    ['Passenger-kilometres',s.transportedPlayerMetres,n=>n==null?dash:num(n/1000,2)],
-    ['Vehicles repaired',s.vehiclesRepaired,n=>flag(n,c.supportIncomplete)],
-    ['Vehicles refueled',s.vehiclesRefueled,n=>flag(n,c.supportIncomplete)],
-    ['Casualties loaded',s.casualtiesLoaded,n=>flag(n,c.supportIncomplete)]
+    ['Passenger-kilometres','transportedPlayerMetres',n=>n==null?dash:num(n/1000,2)],
+    ['Vehicles repaired','vehiclesRepaired',num,'supportIncomplete'],
+    ['Vehicles refueled','vehiclesRefueled',num,'supportIncomplete'],
+    ['Casualties loaded','casualtiesLoaded',num,'supportIncomplete']
   ],'Passenger-kilometres multiply distance by the number of players carried. Repair, refuel and loading count each target once per mission.');
   group('roles','Command & comms',[
-    ['Missions played',p.sessions],['Time played',t.playSeconds,duration],['Group leader',t.leaderMissions],
-    ['Mission commander',t.commanderMissions],['Radio time',t.radioSecondsClientReported,duration]
+    ['Missions played','sessions'],['Time played','total.playSeconds',duration],['Group leader','total.leaderMissions'],
+    ['Mission commander','total.commanderMissions'],['Radio time','total.radioSecondsClientReported',duration]
   ],'Leadership counts once per mission. Radio time is reported by the client.');
   return all;
+}
+
+// One field list and one measurement rule for profiles, player breakdowns and standings.
+export const statCatalog=definitions();
+export function formatStat(definition,n,coverage){
+  if(n==null)return dash;
+  const prefix=definition.partial&&coverage?.[definition.partial]?'≥ ':'';
+  return prefix+definition.format(n);
+}
+export function statGroups(p,onlyTitle){
+  return statCatalog.filter(g=>(!onlyTitle||g.title===onlyTitle)&&(g.title!=='Kill ratios'||p.ratios)).map(group=>({
+    ...group,rows:group.rows.map(def=>{
+      const amount=measurement(p,def.key);
+      return {label:def.label,value:formatStat(def,amount,p.coverage),amount,match:p.bests[def.key]?.match};
+    })
+  }));
 }

@@ -127,11 +127,11 @@ function recent(p,open){
     return open(m,line);
   }));
 }
-function overview(p,open,single,sectionUrl){
+function overview(p,open,single,sectionUrl,community){
   const {service:s,totals:t}=p;
   const modern=s.enemyPlayerKills!=null||s.enemyAIKills!=null;
   const top=metrics([
-    ['Missions',num(p.sessions),'#sessions'],['Play time',duration(t.playSeconds),'#participation'],
+    ['Missions',num(p.sessions),'#sessions'],['Play time',duration(t.playSeconds),community?'#sessions':'#participation'],
     [modern?'Enemy players killed':'Player kills · session',num(modern?s.enemyPlayerKills:t.kills),'#combat'],
     [modern?'Enemy AI killed':'AI kills · session',num(modern?s.enemyAIKills:t.aiKills),'#combat']
   ]);
@@ -281,8 +281,8 @@ export function hitRegions(regions={},missions=null,showPlayers){
   return panel;
 }
 
-export function statsView(p,section,open,single,sectionUrl){
-  if(section==='overview')return p.sessions?overview(p,open,single,sectionUrl):
+export function statsView(p,section,open,single,sectionUrl,community=false){
+  if(section==='overview')return p.sessions?overview(p,open,single,sectionUrl,community):
     [surface(empty('No missions in this period.')),personalBests(p,open)];
   if(section==='weapons')return weapons(p);
   const items=statGroups(p).filter(g=>g.section===section);
@@ -311,7 +311,7 @@ export function findStat(p,open){
   input.oninput=()=>{
     const q=input.value.trim().toLowerCase();
     const words=q.replace(/damage dealt and received/g,'damage').split(/\s+/);
-    const aliases={'Aiming down sights':'ADS time spent','Longest kill':'distance range','Longest shot':'distance range',
+    const aliases={'K/D':'kd kills deaths ratio','Player K/D':'pvp kd','AI K/D':'pve kd','Aiming down sights':'ADS time spent','Longest kill':'distance range','Longest shot':'distance range',
       'Confirmed revives':'revival revived reviving','Casualties loaded':'rescues','Longest kill streak':'killstreak best streak','Sprint distance':'sprinting traveled while',
       'Friendly fire':'teamkill','Headshot kills':'confirmed headshots','Frag grenades thrown':'explosive',
       'Explosive kills':'kills with explosives','Damage & losses':'total','Vehicle destruction assists':'vehicle assists',

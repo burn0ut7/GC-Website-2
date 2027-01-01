@@ -1,6 +1,7 @@
 const names={head:'Head',upperTorso:'Upper torso',lowerTorso:'Lower torso',leftArm:'Left arm',
   rightArm:'Right arm',leftLeg:'Left leg',rightLeg:'Right leg'};
 
+export const regionKeys=Object.keys(names);
 export const regionName=key=>Object.hasOwn(names,key)?names[key]:null;
 
 // Playback and session sequences have different origins. Only the recorded

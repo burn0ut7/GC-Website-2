@@ -10,7 +10,17 @@ public static class PlayerProfileRoutes
 {
     public sealed record Entry(string Kind, string Message, bool AdminOnly);
 
-    public static void Map(WebApplication app)
+    // Never take the visitor's identity from a shared URL or a selected player's profile.
+    internal static async Task<string> Page(string source,NpgsqlDataSource db,bool staff,bool write,
+        Guid? rankedViewer,CancellationToken ct)
+    {
+        var flags=staff?(write?" data-write=\"true\"":""):" data-public=\"true\"";
+        if (rankedViewer is Guid user && (await SteamAccounts.Read(db,user,ct)).ArmaIdentity is Guid self)
+            flags+=$" data-self=\"{self:D}\"";
+        return source.Replace("<body ","<body"+flags+" ");
+    }
+
+    public static void Map(WebApplication app,RouteGroupBuilder community)
     {
         static async Task<IResult> MyProfile(HttpContext http, NpgsqlDataSource db)
         {
@@ -21,16 +31,15 @@ public static class PlayerProfileRoutes
         }
         app.MapGet("/players", async (HttpContext http, IAuthorizationService access, NpgsqlDataSource db) =>
         {
-            http.Response.Headers.CacheControl="no-store";
-            if ((await access.AuthorizeAsync(http.User,null,ReportReadRequirement.Policy)).Succeeded)
-            {
-                var write=(await access.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded;
-                http.Response.Headers.CacheControl="private, no-store";
-                var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),http.RequestAborted);
-                return Results.Content(write?page.Replace("<body ","<body data-write=\"true\" "):page,"text/html");
-            }
-            return await MyProfile(http,db);
-        }).WithMetadata(new Identity.ProtectedPage()).RequireAuthorization();
+            http.Response.Headers.CacheControl="private, no-store";
+            var signedIn=http.User.Identity?.IsAuthenticated==true;
+            var staff=signedIn && (await access.AuthorizeAsync(http.User,null,ReportReadRequirement.Policy)).Succeeded;
+            var write=staff && (await access.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded;
+            Guid? viewer=signedIn && http.Request.Query["view"]=="leaderboard" &&
+                Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)?user:null;
+            var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),http.RequestAborted);
+            return Results.Content(await Page(page,db,staff,write,viewer,http.RequestAborted),"text/html");
+        }).AllowAnonymous();
         app.MapGet("/account/player", async (HttpContext http,NpgsqlDataSource db) =>
         {
             http.Response.Headers.CacheControl="private, no-store";
@@ -56,6 +65,9 @@ public static class PlayerProfileRoutes
             if(context.HttpContext.RequestServices.GetService<NpgsqlDataSource>() is null)return Results.StatusCode(503);
             return await next(context);
         });
+        MapGameplay(community,publicProfile:true);
+        MapDirectory(community,admin:false,publicProfile:true);
+        community.MapGet("/leaderboard",PlayerLeaderboard.Read);
         MapReads(reports, true);
         MapReads(own, false);
         reports.MapPost("/player/records", Add).RequireAuthorization(ReportWriteRequirement.Policy);
@@ -63,12 +75,12 @@ public static class PlayerProfileRoutes
 
     internal static async Task<Participation.Page> ParticipationPage(NpgsqlDataSource db, AccountRoles roles, string guild,
         string? identity, CancellationToken ct, long? since=null, long? before=null, string search="", string? status=null,
-        string? sort=null, bool ascending=false, int offset=0, int limit=50)
+        string? sort=null, bool ascending=false, int offset=0, int limit=50, bool publicDirectory=false)
     {
         // Gateway events and bulk reconciliation maintain badges. Never read Discord per player.
         var lobby=await roles.Lobby(ct,db);
         var page=await Participation.Read(db,guild,lobby.Member,identity,since,before,search,status,sort,ascending,
-            offset,limit,ct,roles.FreshSince,lobby.ArmaGm?.Id,lobby.ArmaGm?.Color);
+            offset,limit,ct,roles.FreshSince,lobby.ArmaGm?.Id,lobby.ArmaGm?.Color,publicDirectory);
         // A single palette also covers goals the player has not earned yet.
         return page with { RoleColors = new Dictionary<string,int?> {
             ["Member"]=lobby.MemberColor, ["Voter"]=lobby.VoterColor,
@@ -76,23 +88,64 @@ public static class PlayerProfileRoutes
         }};
     }
 
-    private static void MapReads(RouteGroupBuilder routes, bool admin)
+    private static void MapDirectory(RouteGroupBuilder routes,bool admin,bool publicProfile=false)
     {
         async Task<IResult> ReadParticipation(string? identity, string? search, string? status,
             long? since, long? before, string? sort, string? direction, int? offset, int? pageSize,
             NpgsqlDataSource db, AccountRoles roles, IConfiguration config, CancellationToken ct)
         {
-            if ((!admin && string.IsNullOrEmpty(identity)) || identity?.Length is 0 or >256 || search?.Length>200 ||
+            if ((publicProfile && (identity!=null || sort is "votingSeconds" or "eligibleSeconds")) ||
+                (!publicProfile && !admin && string.IsNullOrEmpty(identity)) || identity?.Length is 0 or >256 || search?.Length>200 ||
                 since is <0 or >253402300799 || before is <0 or >253402300799 || since>=before ||
                 status is not (null or "New Guy" or "Member" or "Voter" or "Arma GM" or "Unknown") ||
+                direction is not (null or "asc" or "desc") ||
                 sort is not (null or "name" or "sessions" or "leaderMissions" or "playSeconds" or "deaths" or "grenades"
                     or "walkMetres" or "driveMetres" or "lastSeen" or "kills" or "shots" or "bandagesOthers"
                     or "longestKillMetres" or "status" or "eligibleSeconds" or "votingSeconds") ||
                 offset is <0 or >100000 || pageSize is not (null or 50 or 100 or 200)) return Results.BadRequest();
-            return Results.Ok(await ParticipationPage(db,roles,config["Discord:GuildId"]??"",identity,ct,
-                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50));
+            var page=await ParticipationPage(db,roles,config["Discord:GuildId"]??"",identity,ct,
+                since,before,search??"",status,sort,direction=="asc" || (direction is null && sort=="name"),offset??0,pageSize??50,publicProfile);
+            if (!publicProfile)return Results.Ok(page);
+            return Results.Ok(new {
+                page.Total,page.NextOffset,page.RoleColors,
+                players=page.Players.Select(p=>new {p.Identity,p.Name,p.Status,p.StatusColor,p.PlaySeconds,p.Sessions,p.LastSeen,
+                    p.Kills,p.Deaths,p.Shots,p.Grenades,p.BandagesOthers,p.WalkMetres,p.DriveMetres,p.LeaderMissions,p.LongestKillMetres})
+            });
         }
-        if (admin) routes.MapGet("/players", ReadParticipation);
+        if (admin || publicProfile)routes.MapGet("/players", ReadParticipation);
+        if (!publicProfile)routes.MapGet("/participation", ReadParticipation);
+    }
+
+    private static void MapGameplay(RouteGroupBuilder routes,bool publicProfile=false)
+    {
+        static bool Invalid(string identity,long? since,long? before) =>
+            string.IsNullOrWhiteSpace(identity) || identity.Length>256 || since is <0 or >253402300799 ||
+            before is <0 or >253402300799 || since>=before;
+        routes.MapGet("/player",async Task<IResult> (string identity,long? since,long? before,Guid? server,Guid? session,
+            NpgsqlDataSource db,CancellationToken ct)=>{
+            if (Invalid(identity,since,before) || server.HasValue!=session.HasValue ||
+                (session.HasValue && (since.HasValue || before.HasValue))) return Results.BadRequest();
+            var player=await GameRecords.Player(db,identity,ct,since,before,server,session,publicProfile:publicProfile);
+            return player is null ? Results.NotFound() : Results.Ok(player);
+        });
+        routes.MapGet("/player/activity",async Task<IResult> (string identity,string? kind,string? search,string? cursor,string? opponent,
+            long? since,long? before,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
+            await GameRecords.Activity(db,identity,ct,kind,search,cursor,since,before,server,session,opponent) is {} page
+                ? Results.Ok(page) : Results.BadRequest());
+        routes.MapGet("/player/sessions",async Task<IResult> (string identity,int? offset,long? since,long? before,
+            string? search,bool? compact,string? sort,string? direction,NpgsqlDataSource db,CancellationToken ct)=>{
+            if (Invalid(identity,since,before) || offset is <0 or >100000 || search?.Length>200 ||
+                sort is not (null or "date" or "mission" or "kills" or "aiKills" or "deaths" or "longestKillMetres" or "playSeconds") ||
+                direction is not (null or "asc" or "desc")) return Results.BadRequest();
+            return Results.Ok(await GameRecords.PlayerSessions(db,identity,offset??0,ct,since,before,search??"",
+                publicProfile||compact==true,sort,direction=="asc"));
+        });
+    }
+
+    private static void MapReads(RouteGroupBuilder routes, bool admin)
+    {
+        MapDirectory(routes,admin);
+        MapGameplay(routes);
         routes.MapGet("/player/media", async Task<IResult> (string identity,HttpContext http,NpgsqlDataSource db,CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl="no-store";
@@ -101,21 +154,6 @@ public static class PlayerProfileRoutes
                 ? await store.Creator(account.DiscordId,null,ct) : null;
             return Results.Ok(new {creatorId=creator});
         });
-        routes.MapGet("/participation", ReadParticipation);
-        static bool Invalid(string identity,long? since,long? before) =>
-            string.IsNullOrWhiteSpace(identity) || identity.Length>256 || since is <0 or >253402300799 ||
-            before is <0 or >253402300799 || since>=before;
-        routes.MapGet("/player",async Task<IResult> (string identity,long? since,long? before,Guid? server,Guid? session,
-            NpgsqlDataSource db,CancellationToken ct)=>{
-            if (Invalid(identity,since,before) || server.HasValue!=session.HasValue ||
-                (session.HasValue && (since.HasValue || before.HasValue))) return Results.BadRequest();
-            var player=await GameRecords.Player(db,identity,ct,since,before,server,session);
-            return player is null ? Results.NotFound() : Results.Ok(player);
-        });
-        routes.MapGet("/player/activity",async Task<IResult> (string identity,string? kind,string? search,string? cursor,string? opponent,
-            long? since,long? before,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
-            await GameRecords.Activity(db,identity,ct,kind,search,cursor,since,before,server,session,opponent) is {} page
-                ? Results.Ok(page) : Results.BadRequest());
         routes.MapGet("/player/roles", async (string identity, NpgsqlDataSource db, AccountRoles roles, CancellationToken ct) =>
         {
             if (!Guid.TryParse(identity, out var id)) return new AccountRoles.Snapshot("unlinked", []);
@@ -127,14 +165,6 @@ public static class PlayerProfileRoutes
                     _ => "No linked Discord account."
                 });
             return await roles.Read(db, account.DiscordId, ct);
-        });
-        routes.MapGet("/player/sessions",async Task<IResult> (string identity,int? offset,long? since,long? before,
-            string? search,bool? compact,string? sort,string? direction,NpgsqlDataSource db,CancellationToken ct)=>{
-            if (Invalid(identity,since,before) || offset is <0 or >100000 || search?.Length>200 ||
-                sort is not (null or "date" or "mission" or "kills" or "aiKills" or "deaths" or "longestKillMetres" or "playSeconds") ||
-                direction is not (null or "asc" or "desc")) return Results.BadRequest();
-            return Results.Ok(await GameRecords.PlayerSessions(db,identity,offset??0,ct,since,before,search??"",
-                compact==true,sort,direction=="asc"));
         });
         routes.MapGet("/player/records", async Task<IResult> (string identity, long? before,
             NpgsqlDataSource db, CancellationToken ct) =>

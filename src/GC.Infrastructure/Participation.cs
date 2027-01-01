@@ -44,7 +44,8 @@ public static class Participation
 
     public static async Task<Page> Read(NpgsqlDataSource db, string guild, string? memberId, string? identity,
         long? since, long? before, string search, string? status, string? sort, bool ascending, int offset,
-        int limit, CancellationToken ct, DateTime? freshSince = null, string? gmId = null, int? gmColor = null)
+        int limit, CancellationToken ct, DateTime? freshSince = null, string? gmId = null, int? gmColor = null,
+        bool publicDirectory = false)
     {
         var order = sort switch
         {
@@ -56,7 +57,9 @@ public static class Participation
         };
         // Expand assignment ranges only for the selected Steam account. For the
         // directory materialize them once, even if the planner chooses nested loops.
-        var account=identity==null ? "" :
+        // Public directory rows have no eligibility windows or live participation.
+        // Constant predicates let PostgreSQL skip both sources entirely.
+        var account=publicDirectory ? "WHERE FALSE" : identity==null ? "" :
             "WHERE steam_id=(SELECT steam_id FROM gc.verified_game_identities WHERE identity::text=lower($3))";
         var subject=Guid.TryParseExact(identity,"D",out _) ? "lower(p.identity)=lower($3)" :
             "($3::text IS NULL OR p.identity=$3)";
@@ -72,7 +75,7 @@ public static class Participation
                 SELECT coalesce($3::text,p.identity) identity,p.name,b.started_at,b.server_id,b.mission_id,
                        decoded.counters AS counters,p.longest_kill_metres,
                        (decoded.counters->>'playSeconds')::float8 AS seconds,
-                       NOT b.finished AND EXISTS (
+                       {(publicDirectory?"FALSE":"TRUE")} AND NOT b.finished AND EXISTS (
                            SELECT FROM jsonb_array_elements(p.details->'assignments') a
                            WHERE (a->>'untilSeconds')::float8 >= (b.header::jsonb->>'durationSeconds')::float8 - 1
                        ) AND EXISTS (
@@ -90,7 +93,9 @@ public static class Participation
                                     FROM (SELECT to_timestamp(b.started_at+(a->>'fromSeconds')::float8) ts,
                                                  to_timestamp(b.started_at+(a->>'untilSeconds')::float8) te
                                           FROM jsonb_array_elements(p.details->'assignments') a) parts
-                                    WHERE greatest(lo,ts)<least(hi,te)
+                                    -- PostgreSQL ignores NULL in greatest/least. An undated assignment
+                                    -- must not expand to the entire requested (possibly unbounded) window.
+                                    WHERE ts IS NOT NULL AND te IS NOT NULL AND greatest(lo,ts)<least(hi,te)
                                 )) span)
                             WHEN to_timestamp(b.started_at)>=lo THEN (decoded.counters->>'playSeconds')::float8 END AS selected
                 FROM gc.mission_players p JOIN gc.mission_batches b USING(server_id,mission_id,revision)

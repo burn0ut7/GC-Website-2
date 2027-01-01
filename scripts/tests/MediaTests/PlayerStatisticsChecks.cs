@@ -27,7 +27,7 @@ internal static class PlayerStatisticsChecks
                 '{"roles":[{"prefab":"rifle.et","name":"Rifleman","selections":2,"seconds":690}],
                   "assignments":[{"faction":"US","fromSeconds":0,"untilSeconds":300,"playSeconds":300,
                     "ammo":[{"weapon":"a.et","magazine":"m","projectile":"p","rounds":45}],
-                    "service":{"version":3,"firstKill":true,"confirmedRevives":2,"enemyPlayerKills":3,"longestKillStreak":3,"killAssists":1,"friendlyBandages":2,
+                    "service":{"version":3,"firstKill":true,"confirmedRevives":2,"enemyPlayerKills":3,"matchDeaths":2,"deathsToEnemyPlayers":1,"longestKillStreak":3,"killAssists":1,"friendlyBandages":2,
                     "longestPlayerShotMetres":755.7,"longestPlayerShotWeapon":"a.et","longestPlayerKillMetres":756,
                     "weaponKills":[{"weapon":"a.et","players":2,"ai":1}],"patients":[{"identity":"private-patient","treatments":3}]}},
                     {"faction":"US","fromSeconds":300,"untilSeconds":700,"playSeconds":400,
@@ -109,6 +109,52 @@ internal static class PlayerStatisticsChecks
                 new[]{"/account.html","/events","/server-mods","/aar","/media","/donations.html"}),"guest navigation");
         Check((await owner.GetStringAsync("/account/player?identity="+id)).Contains("/player.mjs") &&
             !(await staff.GetStringAsync("/players")).Contains("data-write="),"page or write access");
+        const string publicGame="/api/session-data/game";
+        var guestPage=await guest.GetStringAsync("/players");
+        var ownBoard=await owner.GetStringAsync("/players?view=leaderboard");
+        Check(guestPage.Contains("data-public=\"true\"") && !guestPage.Contains("data-write=") &&
+            !guestPage.Contains("data-self=") && ownBoard.Contains($"data-self=\"{id}\""),"directory audience and personal rank");
+        var directory=await Get(guest,publicGame+"/players?search=Eagle");
+        var listed=directory.GetProperty("players").EnumerateArray().Single(r=>r.GetProperty("identity").GetString()==id);
+        Check(listed.GetProperty("sessions").GetInt32()==53 && listed.TryGetProperty("status",out _) &&
+            !listed.TryGetProperty("linked",out _) && !listed.TryGetProperty("currentSeconds",out _) &&
+            !listed.TryGetProperty("lifetimeEligible",out _) && !listed.TryGetProperty("votingSeconds",out _),"safe directory fields");
+        Check((await guest.GetAsync(publicGame+"/players?sort=eligibleSeconds")).StatusCode==HttpStatusCode.BadRequest &&
+            (await guest.GetAsync(publicGame+"/leaderboard?since=4&before=4")).StatusCode==HttpStatusCode.BadRequest,
+            "private sorting and bad date range");
+        var publicPlayer=await Get(guest,publicGame+"/player?identity="+id);
+        Check(publicPlayer.GetProperty("accountName").ValueKind==JsonValueKind.Null &&
+            publicPlayer.GetProperty("service").GetRawText()==s.GetRawText(),"same public gameplay, no linked name");
+        var publicHistory=await Get(guest,publicGame+"/player/sessions?identity="+id+"&compact=false");
+        Check(publicHistory.GetProperty("sessions").EnumerateArray().All(row=>row.GetProperty("details").ValueKind==JsonValueKind.Null),
+            "public history cannot request assignment details");
+        foreach (var path in new[]{"player/records","player/roles","player/media","participation"})
+            Check(!(await guest.GetAsync(publicGame+"/"+path+"?identity="+id)).IsSuccessStatusCode,"private "+path);
+        Check((await guest.GetAsync("/api/admin/game/players")).StatusCode==HttpStatusCode.Unauthorized,
+            "anonymous reader cannot fetch the staff directory");
+        var rankings=await Get(guest,publicGame+"/leaderboard");
+        var eagle=rankings.GetProperty("players").EnumerateArray().Single(r=>r.GetProperty("identity").GetString()==id);
+        var measures=eagle.GetProperty("ratios");
+        Check(eagle.GetProperty("service").GetRawText()==s.GetRawText() && !eagle.TryGetProperty("accountName",out _) &&
+            !eagle.TryGetProperty("assignments",out _) && !eagle.TryGetProperty("recent",out _) &&
+            eagle.GetProperty("bests").GetProperty("longestPlayerKillMetres").GetProperty("value").GetInt32()==756 &&
+            eagle.GetProperty("weapons")[0].GetProperty("rounds").GetInt32()==89 &&
+            eagle.GetProperty("ammunition")[0].GetProperty("rounds").GetInt32()==89 &&
+            eagle.GetProperty("roles")[0].GetProperty("seconds").GetInt32()==690,"public leaderboard profile parity");
+        Check(measures.GetProperty("missions").GetInt32()==3 && measures.GetProperty("players").GetInt32()==4 &&
+            measures.GetProperty("ai").GetInt32()==0 && measures.GetProperty("deaths").GetInt32()==2 &&
+            measures.GetProperty("playerDeaths").GetInt32()==1,"matched K/D coverage excludes old and unfinished missions");
+        using(var request=new HttpRequestMessage(HttpMethod.Get,publicGame+"/leaderboard?since=500&before=501"))
+        {
+            request.Headers.AcceptEncoding.ParseAdd("gzip");
+            using var response=await guest.SendAsync(request);
+            Check(response.Content.Headers.ContentEncoding.Contains("gzip"),"compressed standings");
+            await using var stream=new System.IO.Compression.GZipStream(await response.Content.ReadAsStreamAsync(),System.IO.Compression.CompressionMode.Decompress);
+            var selected=(await JsonSerializer.DeserializeAsync<JsonElement>(stream)).GetProperty("players").EnumerateArray()
+                .Single(row=>row.GetProperty("identity").GetString()==id);
+            Check(selected.GetProperty("sessions").GetInt32()==1 && selected.GetProperty("service").GetProperty("patients").GetInt32()==1,
+                "date window and distinct patients");
+        }
         var reportPath=$"/api/session-data/game/sessions/{server}/{mission}";
         var report=await Get(guest,reportPath+"?report=true");
         var board=report.GetProperty("scoreboard");
@@ -140,6 +186,9 @@ internal static class PlayerStatisticsChecks
             !medics.ToString().Contains("private-patient"),"distinct patients across medical teams");
         Check((await Get(guest,eventsPath+"?search=hidden-action&type=admin")).GetProperty("events").GetArrayLength()==0,
             "private events cannot be recovered by search");
+        var publicActivity=await Get(guest,publicGame+"/player/activity?identity="+id+"&kind=all");
+        Check(!publicActivity.ToString().Contains("hidden-action") && publicActivity.GetProperty("events").GetArrayLength()==2,
+            "no administrative activity on a public profile");
         var activity="/api/account/game/player/activity?identity="+id;
         Check((await other.GetAsync(activity)).StatusCode==HttpStatusCode.Forbidden &&
             (await owner.GetAsync(activity+"&kind=admin")).StatusCode==HttpStatusCode.BadRequest &&
@@ -184,6 +233,13 @@ internal static class PlayerStatisticsChecks
         Check(await Catalog("path",world)==null,"ambiguous scenario paths");
         Check(await Catalog("{FF00FF00FF00FF00}path",world)==null,"unknown scenario GUID precedence");
         Check(await Catalog("{1111AAAA2222AAAA}path","{2222AAAA1111CCCC}Other.ent")==birch,"scenario precedence");
+        await sql($"INSERT INTO gc.deleted_sessions(server_id,mission_id,deleted_by) VALUES ('{server}','{mission}','{Guid.NewGuid()}')");
+        var cleared=await Get(guest,publicGame+"/leaderboard");
+        var after=cleared.GetProperty("players").EnumerateArray().Single(r=>r.GetProperty("identity").GetString()==id);
+        Check(after.GetProperty("sessions").GetInt32()==52 &&
+            !after.GetProperty("bests").TryGetProperty("longestPlayerKillMetres",out _),"deletion invalidates warm standings");
+        await sql($"DELETE FROM gc.deleted_sessions WHERE server_id='{server}'");
+        Console.WriteLine("PASS public leaderboard, paired ratios, privacy, compressed ranges and deletion");
         await sql($"DELETE FROM gc.session_events WHERE server_id='{server}'; DELETE FROM gc.mission_players WHERE server_id='{server}'; DELETE FROM gc.mission_batches WHERE server_id='{server}'");
         Console.WriteLine("PASS private player profile, service versions, records, mission history and patient redaction");
     }

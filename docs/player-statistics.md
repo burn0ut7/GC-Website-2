@@ -1,6 +1,22 @@
 # Player statistics
 
-Signed-in players open [My stats](https://new.globalconflicts.net/account/player). The account link resolves through the verified game identity. Missing links return the player to Connections. Report readers use [Players](https://new.globalconflicts.net/players) or the player links in Administration. Report writers retain the separate permission and CSRF checks for adding a record. A public play record does not grant profile access.
+Anyone can browse [Players](https://new.globalconflicts.net/players), the [leaderboard](https://new.globalconflicts.net/players?view=leaderboard) and gameplay profiles. The directory opens first and shows current community status. Guests can see game names, game identities, gameplay statistics, mission history and combat activity. Account links, eligibility, private Discord roles, media ownership and moderation records remain restricted.
+
+Signed-in players open [My stats](https://new.globalconflicts.net/account/player) for their own account details. A missing verified game link returns the player to Connections. Report readers keep the extra directory and profile fields. Adding a record requires report write permission and a valid CSRF token.
+
+## Leaderboard
+
+- Choose a category, then select a column to rank by it. Select it again to reverse. Shift-click adds a second or third sort. The sort button offers the same controls on touch screens. **Columns** searches profile stats and recorded weapons, ammunition, roles and factions. Pick up to eight columns or use the chart button to rank by a stat immediately.
+- Filter by period, minimum missions and numeric ranges on the selected columns. These filters change the ranking population. Searching for a player keeps their original rank. Equal values across all sort keys share a place and skip the following place. Missing primary measurements stay unranked at the bottom in either direction.
+- Select two to four players across pages and choose **Compare**. Search inside the comparison to see stats beyond the selected columns. Highlighting identifies the highest measured value, including for losses. Open a player to see the source missions. A verified account has a **Your rank** shortcut. A profile's leaderboard shortcut selects that player for comparison.
+- K/D divides enemy player and AI kills by all match deaths, including friendly and environmental deaths. Player K/D and AI K/D use kills and deaths against that enemy type only. Each ratio uses the same finished, complete missions for both counts. The **K/D missions** column shows the sample size. A zero denominator leaves a dash. Rank ties use the displayed precision for ratios and survival.
+- Service counters and historical combat summaries can have different coverage. A measured zero ranks ahead of missing data. Session totals include other phases. A role's time and selection count describe use of that role. They do not attribute all of a player's kills to it.
+
+### Design references
+
+[Battlefield 6](https://www.ea.com/games/battlefield/battlefield-6/news/battlefield-6-game-update-2-1-2-0) and [PUBG](https://www.pubg.com/en/news/11057) keep a player's standing available outside the top results. PUBG also supports weapon filters. That informed **Your rank** and the weapon breakdowns. [Tarkov Stats](https://tarkovstats.online/compare) places player comparison next to rankings. Here, selections stay available across searches and pages.
+
+[Reforger Ops](https://reforgerops.net/en/guides/arma-reforger-player-ranking-stats) separates team kills from scoring kills. [My Squad Stats](https://mysquadstats.com/season-leaderboards) surfaces support work, team kills and streaks alongside K/D. [HLL Rank](https://hllrank.com/about) breaks down roles and recent time windows. GC gives combat, medical, movement and role comparisons their own measures so players can choose what matters to them.
 
 ## Reading a profile
 
@@ -47,7 +63,9 @@ Only a named region on positive kinetic damage can populate the location. A kill
 
 ## Queries and verification
 
-The authenticated `/api/account/game` and report-authorized `/api/admin/game` groups expose the same profile queries.
+Public reads live under `/api/session-data/game`. The public `/players` result includes the status badge and gameplay columns. Public `/player`, `/player/activity` and `/player/sessions` omit account names, private records and raw assignment data. The authenticated `/api/account/game` and report-authorized `/api/admin/game` groups retain their separate identity and role checks.
+
+- `GET /api/session-data/game/leaderboard` accepts optional Unix seconds `since` and `before`. It streams projected mission rows grouped by game identity, using the profile accumulator. It never reads replays or raw events. The website caches serialized responses for up to a minute within 16 MiB, serializes cache misses one at a time and invalidates standings after a session deletion. Changing a sort, comparison, filter or search within a period needs no further request. No game server changes or extra telemetry are needed.
 
 - `GET /player?identity=…` accepts optional Unix seconds `since` and `before`, or a `server` and `session` pair. Only the latter reads indexed player damage events and checks the event stream for gaps.
 - `GET /player/activity?identity=…` returns up to 25 combat events, newest first. The cursor carries the statistics clock, server, mission and sequence. The route enforces the same identity and date scope as the profile. An opponent filter can isolate one player or AI within a mission.

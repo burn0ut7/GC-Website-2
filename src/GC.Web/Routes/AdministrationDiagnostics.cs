@@ -46,8 +46,28 @@ internal static class AdministrationDiagnostics
         var assets=page.Contains("/player.mjs") && page.Contains("id=\"sections\"") &&
             new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player.css",
                 "game-record.js","mission-panels.mjs","mission-report.css","combat-activity.mjs","hit-locations.mjs",
-                "hit-silhouette.mjs","playback-unit-activity.mjs"}
+                "hit-silhouette.mjs","playback-unit-activity.mjs","leaderboard.mjs","leaderboard-stats.mjs","leaderboard-dialogs.mjs"}
                 .All(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,"dist",name)));
+        // Exercise the guest and linked-reader views without minting a session or returning identifiers.
+        var guest=await PlayerProfileRoutes.Page(page,db,false,false,null,ct);
+        var publicDirectory=guest.Contains("data-public=\"true\"") && !guest.Contains("data-self=") && !guest.Contains("data-write=");
+        bool? personalRank=null;
+        await using(var sample=db.CreateCommand("""
+            SELECT e.user_id,v.identity FROM gc.external_identities e
+            JOIN gc.verified_game_identities v ON v.steam_id=e.subject
+            WHERE e.provider='steam' LIMIT 1
+            """))
+        await using(var linked=await sample.ExecuteReaderAsync(ct))
+        {
+            if(await linked.ReadAsync(ct))
+            {
+                var user=linked.GetGuid(0);
+                var identity=linked.GetGuid(1);
+                await linked.CloseAsync();
+                var view=await PlayerProfileRoutes.Page(page,db,false,false,user,ct);
+                personalRank=view.Contains($"data-self=\"{identity:D}\"") && !view.Contains("data-write=");
+            }
+        }
         await using var probe=db.CreateCommand("""
             SELECT p.identity FROM gc.mission_players p
             JOIN gc.mission_batches b USING(server_id,mission_id,revision)
@@ -218,9 +238,9 @@ internal static class AdministrationDiagnostics
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
-            && assets && (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
+            && assets && publicDirectory && personalRank!=false && (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
-            verified,archive,add,packs,events,playerStats,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
+            verified,archive,add,packs,events,playerStats,publicDirectory,personalRank,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },
             sampling=new {identified=Flag("identified"),resources=Flag("resources"),attached=Flag("attached"),
                 caughtUp=Flag("caughtUp"),logStats=Flag("logStats"),candidates=Count("candidates"),

@@ -37,7 +37,7 @@ public static partial class GameRecords
     }
 
     public static async Task<object?> Player(NpgsqlDataSource db,string identity,CancellationToken ct,
-        long? since=null,long? before=null,Guid? server=null,Guid? session=null,bool publicMission=false)
+        long? since=null,long? before=null,Guid? server=null,Guid? session=null,bool publicMission=false,bool publicProfile=false)
     {
         if(publicMission && (server==null || session==null || since!=null || before!=null))throw new ArgumentException("Mission required");
         // No event scan, replay decode, Discord lookup or database write on the profile path.
@@ -65,7 +65,7 @@ public static partial class GameRecords
         Scope(q,identity,since,before);
         q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)server??DBNull.Value);
         q.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
-        q.Parameters.AddWithValue(publicMission);
+        q.Parameters.AddWithValue(publicMission || publicProfile);
         await using var r=await q.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess,ct);
         var stats=new PlayerService();
         string? name=null,accountName=null;
