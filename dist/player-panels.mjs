@@ -1,6 +1,7 @@
 import {el,svg,icon,link,button,compact,select,actions,title,surface,muted,empty,note,stack,num,dash,metrics,table,search,recordUrl} from './admin-ui.mjs';
 import {duration,metres,distance,resource,mission,date,aid,sum,statGroups,headings} from './player-stats.mjs';
 import {factionName} from './faction-name.mjs';
+import {regions as anatomy,silhouetteRegion} from './hit-silhouette.mjs';
 import {slotLabel} from './mission-presentation.mjs';
 
 export function inspect(label,...children){
@@ -126,7 +127,7 @@ function recent(p,open){
     return open(m,line);
   }));
 }
-function overview(p,open,single){
+function overview(p,open,single,sectionUrl){
   const {service:s,totals:t}=p;
   const modern=s.enemyPlayerKills!=null||s.enemyAIKills!=null;
   const top=metrics([
@@ -135,7 +136,7 @@ function overview(p,open,single){
     [modern?'Enemy AI killed':'AI kills · session',num(modern?s.enemyAIKills:t.aiKills),'#combat']
   ]);
   const best=personalBests(p,open);
-  const summary=surface(title('In the field',link('Combat','#combat','text-link','missions')),
+  const summary=surface(title('In the field',link('Combat',sectionUrl?.('combat')??'#combat','text-link','missions')),
     factList([['Deaths'+(s.matchDeaths==null?' · session':''),num(s.matchDeaths??t.deaths)],
       ['Shots'+(s.matchShots==null?' · session':''),num(s.matchShots??t.shots)],
       ['Grenades thrown · session',num(t.grenades)],
@@ -145,9 +146,9 @@ function overview(p,open,single){
   const panes=[];
   if(single){
     const role=breakdown('Most played roles',p.roles.slice(0,4).map(r=>[slotLabel(r),r.seconds]),duration);
-    if(role)role.firstChild.append(link('Roles','#roles','text-link','later'));
+    if(role)role.firstChild.append(link('Roles',sectionUrl?.('roles')??'#roles','text-link','later'));
     const r=p.recent[0];
-    const play=surface(title('Mission',link('Play record',recordUrl(r.match),'text-link','external')),
+    const play=surface(title('Mission',sectionUrl?link('Overview','#overview','text-link','overview'):link('Play record',recordUrl(r.match),'text-link','external')),
       factList([['Played',date(r.match.startedAt)],['End state',r.state?({dead:'Dead',conscious:'Conscious',unconscious:'Unconscious'})[r.state]:dash],
         ['Time played',duration(r.seconds)],['Session player kills',num(t.kills)],['Session AI kills',num(t.aiKills)]]));
     panes.push(play,best,summary,role);
@@ -225,45 +226,70 @@ function roles(p){
   return panels;
 }
 
-function hitRegions(log){
-  const regions=log?.regions??{};
-  const recorded=Object.keys(regions).length>0;
-  const parts=[
-    ['head','Head','M43 4 Q50 -1 57 4 L60 11 59 21 54 28 46 28 41 21 40 11Z'],
-    ['upperTorso','Upper torso','M44 30 H56 L69 36 65 65 35 65 31 36Z'],
-    ['lowerTorso','Lower torso','M35 68H65L68 94 56 99 50 96 44 99 32 94Z'],
-    ['leftArm','Left arm','M72 37 Q79 38 80 49 L82 67 89 93 88 104 81 105 77 94 72 72 68 63Z'],
-    ['rightArm','Right arm','M28 37 Q21 38 20 49 L18 67 11 93 12 104 19 105 23 94 28 72 32 63Z'],
-    ['leftLeg','Left leg','M52 100 56 102 68 97 68 126 71 143 70 171 76 179 75 183 60 183 58 172 53 140Z'],
-    ['rightLeg','Right leg','M48 100 44 102 32 97 32 126 29 143 30 171 24 179 25 183 40 183 42 172 47 140Z']
-  ];
-  const figure=svg('svg',{viewBox:'0 0 100 188','aria-hidden':true});
-  const mode=select('Hit direction',[['dealt','Dealt'],['received','Received']]);
-  const list=el('div');
-  const chart=el('div','hit-map',figure,list);
-  const panel=surface(title('Hit locations',actions(mode,help('Hit locations',
-    'Recorded kinetic damage events, including friendly hits. One round can register in multiple regions. These counts do not measure accuracy or kills.'))),chart);
+export function hitRegions(regions={},missions=null,showPlayers){
+  const figure=svg('svg',{viewBox:'0 0 220 424','aria-hidden':true});
+  const direction=select('Hit direction',[['dealt','Dealt'],['received','Received']]);
+  const measure=select('Location statistic',[['hits','Hits'],['damage','Damage'],['kills','Kills']]);
+  const list=el('div','region-list'),total=el('strong'),caption=el('span','muted');
+  const chart=el('div','hit-map',el('div','region-body',figure),el('div','region-data',el('div','spread',caption,total),list));
+  const panel=surface(title('Hit locations',actions(measure,direction,help('Hit locations',
+    'Hits count kinetic damage events, including friendly hits. A round can hit several regions. Damage is the amount reported for those impacts. Kills and deaths require a matching enemy impact credited by the game, including delayed deaths. Only the game can confirm a headshot kill. Percentages use named regions only.'))),chart);
+  panel.classList.add('locations');
   function draw(){
-    const value=key=>recorded?(regions[key]?.[mode.value]??0):null;
-    const max=Math.max(1,...parts.map(([key])=>value(key)));
+    const given=direction.value==='dealt';
+    measure.options[2].text=given?'Kills':'Deaths';
+    const field=measure.value==='hits'?direction.value:measure.value==='damage'?(given?'damageDealt':'damageReceived'):(given?'kills':'deaths');
+    const recorded=anatomy.some(([key])=>regions[key]?.[field]!=null);
+    const values=anatomy.map(([key])=>recorded?(regions[key]?.[field]??0):null);
+    const count=values.reduce((a,b)=>a+(b??0),0),max=Math.max(...values,1e-9);
+    const fmt=n=>num(n,measure.value==='damage'?1:0);
+    caption.textContent=measure.options[measure.selectedIndex].text+' by region'+(missions?' · '+num(missions)+(missions===1?' mission':' missions'):'');
+    total.textContent=recorded?fmt(count):dash;
+    const facts=factList(anatomy.map(([,label],i)=>[label,fmt(values[i])]));
     figure.replaceChildren();
-    for(const [key,,d] of parts)figure.append(svg('path',{d,fill:value(key)?'var(--accent)':'#3b4636',
-      opacity:value(key)?0.35+0.65*value(key)/max:1}));
-    list.replaceChildren(factList(parts.map(([key,label])=>[label,num(value(key))])));
+    anatomy.forEach(([,label],i)=>{
+      const n=values[i],weight=n/max;
+      const tone=n?'hsl('+(52-30*weight)+' '+(34+49*weight)+'% '+(37+25*weight)+'%)':'#515e4b';
+      const part=silhouetteRegion(i,tone,label+' · '+fmt(n));
+      const row=facts.children[i],bar=el('i'),share=el('small','',count?num(100*n/count,1)+'%':dash);
+      bar.style.width=100*weight+'%';bar.style.background=tone;
+      row.firstChild.append(el('span','rail',bar),share);
+      const highlight=active=>{
+        part.classList.toggle('active',active);
+        row.classList.toggle('active',active);
+      };
+      for(const target of [row,part]){
+        target.onmouseenter=()=>highlight(true);
+        target.onmouseleave=()=>highlight(false);
+      }
+      if(showPlayers&&n>0){
+        const name=label+' · '+(measure.value==='kills'?measure.options[2].text:
+          measure.options[measure.selectedIndex].text+' '+direction.value);
+        const open=()=>showPlayers(name,anatomy[i][0],field,fmt);
+        const b=button(fmt(n),open,'inline report-value');
+        b.setAttribute('aria-label',name+' · '+fmt(n)+' · Show players');
+        b.setAttribute('aria-haspopup','dialog');
+        b.onfocus=()=>highlight(true);b.onblur=()=>highlight(false);
+        row.lastChild.replaceChildren(b);
+        part.onclick=open;part.classList.add('selectable');
+      }
+      figure.append(part);
+    });
+    list.replaceChildren(facts);
   }
-  mode.onchange=draw;draw();
+  direction.onchange=measure.onchange=draw;draw();
   return panel;
 }
 
-export function statsView(p,section,open,single){
-  if(section==='overview')return p.sessions?overview(p,open,single):
+export function statsView(p,section,open,single,sectionUrl){
+  if(section==='overview')return p.sessions?overview(p,open,single,sectionUrl):
     [surface(empty('No missions in this period.')),personalBests(p,open)];
   if(section==='weapons')return weapons(p);
   const items=statGroups(p).filter(g=>g.section===section);
   const panels=items.length?[groups(items,open)]:[];
   if(section==='roles')panels.push(...roles(p));
   if(section==='combat'){
-    if(single)panels.unshift(hitRegions(p.log));
+    if(!sectionUrl)panels.push(hitRegions(Object.keys(p.regions??{}).length?p.regions:p.log?.regions,single?null:p.regionMissions));
     const s=p.service;
     const range=Math.max(p.bests.longestPlayerKillMetres?.value||0,p.bests.longestAIKillMetres?.value||0);
     panels.unshift(metrics([

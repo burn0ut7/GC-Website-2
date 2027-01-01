@@ -26,9 +26,14 @@ public static class MissionRoutes
         });
         group.MapGet("/{mission:guid}/players",async(HttpContext context,Guid mission,string? after)=>Results.Ok(await Missions.Players(
             context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,after,context.RequestAborted)));
-        group.MapGet("/{mission:guid}/events",async(HttpContext context,Guid mission,int? afterSequence,string? type,bool? significantAdminOnly)=>Results.Ok(await Missions.Events(
+        group.MapGet("/{mission:guid}/hit-locations",async(HttpContext context,Guid mission)=>
+            await Missions.HitLocations(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,
+                context.RequestAborted) is {} locations ? Results.Ok(locations) : Results.Ok(new {}));
+        group.MapGet("/{mission:guid}/events",async(HttpContext context,Guid mission,int? afterSequence,string? type,bool? significantAdminOnly,
+            string? search,string? identity,double? fromSeconds,double? beforeSeconds)=>Results.Ok(await Missions.Events(
             context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server(context),mission,afterSequence??0,type,context.RequestAborted,significantAdminOnly==true,
             includeAdmin:!publicReport || (await context.RequestServices.GetRequiredService<IAuthorizationService>()
-                .AuthorizeAsync(context.User,context,SessionReadRequirement.Policy)).Succeeded)));
+                .AuthorizeAsync(context.User,context,SessionReadRequirement.Policy)).Succeeded,
+            search:search,identity:identity,fromSeconds:fromSeconds,beforeSeconds:beforeSeconds)));
     }
 }

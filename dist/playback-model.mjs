@@ -146,6 +146,7 @@ export function latest(rows, time) {
 export function buildModel(records, players = [], startMs) {
   const model = { startMs, actors: new Map(), riders: new Map(), mapStates: new Map(), shots: new Map(), pendingContacts: new Map(),
     shotTimeline: [], maxShotAge: 0, explosions: [], events: [], activity: [], deaths: [], gaps: [],
+    combatByUnit:new Map(), hitLocations:{},
     factions: new Set(), playerFactions: new Set(), playerActors: new Set(), previous: null,
     names: new Map(players.map(p => [p.identity, p.name])) };
   appendRecords(model, [...records].sort((a,b) => a.sequence - b.sequence));
@@ -328,6 +329,15 @@ export function appendRecords(model, rows) {
       if (row.type !== "impact" && row.type !== "gap") model.activity.push(row);
     }
     if (row.type === "death") model.deaths.push(row);
+    if (row.type === "death" || row.type === "damage") {
+      // Keep references only. Selecting a unit never rescans the recording.
+      const other = row.type === "death" ? d.killer : d.attacker;
+      for (const id of [d.entity, other === d.entity ? null : other]) {
+        if (!id) continue;
+        if (!model.combatByUnit.has(id)) model.combatByUnit.set(id, []);
+        model.combatByUnit.get(id).push(row);
+      }
+    }
     if (row.type === "gap") gaps.push(row);
   }
   model.previous = previous;

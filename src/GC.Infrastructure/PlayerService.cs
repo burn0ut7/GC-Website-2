@@ -4,8 +4,11 @@ namespace GC.Infrastructure;
 
 // One accumulator per requested player and time window. Only the private sets contain
 // patient identities. Never return an assignment or a raw service object from this API.
-internal sealed class PlayerService
+internal sealed class PlayerService(bool scoreboard=false)
 {
+    internal HitRegions Regions { get; }=new();
+    private double primarySeconds=-1;
+    private string? primaryRole,primaryGroup,primaryFaction;
     internal sealed record Match(Guid Server,Guid Session,long StartedAt,string? Name);
     private sealed record Best(double Value,Match Match,string? Weapon,bool FromLog);
     private sealed class Weapon
@@ -100,6 +103,7 @@ internal sealed class PlayerService
             var weapon=Arm(Text(item,"weapon")??"");
             if (weapon is null) continue;
             weapon.Rounds=(weapon.Rounds??0)+rounds;
+            if(scoreboard)continue;
             var key=(Text(item,"projectile")??"",Text(item,"magazine")??"");
             if (!weapon.Ammo.ContainsKey(key))
             {
@@ -159,6 +163,7 @@ internal sealed class PlayerService
         if (counters.ValueKind==JsonValueKind.Object)
             foreach (var field in counters.EnumerateObject())
                 if (Number(field.Value) is double n) Add(totals,field.Name,n);
+        if(!scoreboard)
         foreach (var r in Items(details,"roles"))
         {
             string key=Text(r,"prefab")??Text(r,"name")??"";
@@ -186,7 +191,12 @@ internal sealed class PlayerService
             var from=Count(a,"fromSeconds");
             var until=Count(a,"untilSeconds");
             var faction=Text(a,"faction");
-            if (faction!=null && Count(a,"playSeconds") is double seconds && seconds>0)
+            if(scoreboard && (Count(a,"playSeconds")??0)>primarySeconds)
+            {
+                primarySeconds=Count(a,"playSeconds")??0;
+                primaryRole=Text(a,"role");primaryGroup=Text(a,"groupName");primaryFaction=faction;
+            }
+            if (!scoreboard && faction!=null && Count(a,"playSeconds") is double seconds && seconds>0)
             {
                 if (factions.Count<MaxGroups || factions.ContainsKey(faction)) Add(factions,faction,seconds);
                 else invalid=true;
@@ -202,7 +212,7 @@ internal sealed class PlayerService
                 if (!Introduced.TryGetValue(key,out var min) || version<min) continue;
                 if (Number(field.Value) is not double n) { invalid=true;continue; }
                 Add(service,key,n);
-                if (recent.Count>=12) continue;
+                if (scoreboard || recent.Count>=12) continue;
                 switch(key)
                 {
                     case "enemyPlayerKills": playerKills+=n; break;
@@ -276,7 +286,7 @@ internal sealed class PlayerService
             case "unconscious": unconscious++; break;
             case "dead": dead++; break;
         }
-        if (recent.Count<12)
+        if (!scoreboard && recent.Count<12)
             recent.Add(new {match,finished,complete,state,version=highest,seconds=Count(counters,"playSeconds"),
                 players=highest>0||fullLog||playerKills>0?(double?)playerKills:null,
                 ai=highest>0||fullLog||aiKills>0?(double?)aiKills:null,
@@ -285,7 +295,9 @@ internal sealed class PlayerService
                 confirmedRevives,sessionDeaths=Count(counters,"deaths")});
     }
 
-    internal object Result(string identity,string? name,string? accountName,object? log)
+    internal bool ObservedPatients=>observed[1]>0;
+
+    private void Finish()
     {
         for (int i=0;i<Counters.Length && observed[i]>0;i++)
             foreach (var key in Counters[i]) service.TryAdd(key,0);
@@ -296,8 +308,29 @@ internal sealed class PlayerService
             service.TryAdd("firstPlayerKill",0);
             service["longestKillStreak"]=bests.GetValueOrDefault("longestKillStreak")?.Value??0;
         }
+    }
+
+    // Public, mission-local rows deliberately omit accounts, events, individual
+    // assignments and ammunition details. Reuse the same measurement rules as My Stats.
+    internal object Score(string identity,string name,HashSet<string> recipients)
+    {
+        Finish();
+        recipients.UnionWith(patients);
+        return new {
+            identity,name,totals,service,regions=Regions.Values,role=primaryRole,group=primaryGroup,faction=primaryFaction,
+            bests=bests.ToDictionary(p=>p.Key,p=>new {p.Value.Value,p.Value.Weapon}),
+            endings=new {conscious,unconscious,dead},
+            coverage=new {patientsIncomplete,supportIncomplete,weaponKillsIncomplete,partial=partial>0||partialLogs>0||invalid||mixed>0},
+            weapons=weapons.Select(p=>new {weapon=p.Key,p.Value.Players,p.Value.Ai,p.Value.Rounds})
+        };
+    }
+
+    internal object Result(string identity,string? name,string? accountName,object? log)
+    {
+        Finish();
         return new {
             identity,name,accountName,sessions,totals,service,bests,recent,assignments,log,
+            regions=Regions.Values,regionMissions=Regions.Missions,
             coverage=new {observed,partial,unversioned,recovered,partialLogs,openLogs,mixed,invalid,patientsIncomplete,supportIncomplete,weaponKillsIncomplete},
             endings=new {conscious,unconscious,dead},
             roles=roles.Select(p=>new {prefab=p.Key,p.Value.Name,p.Value.Seconds,p.Value.Selections}).OrderByDescending(r=>r.Seconds),

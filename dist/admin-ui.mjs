@@ -10,6 +10,8 @@ export function el(tag,cls='',...children){
   return node;
 }
 const paths={
+  trash:'M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7',
+  filter:'M3 4h18l-7 8v7l-4 2v-9z',
   weapon:'M2 18l4-5 4 1 8-8 2 2-8 8 1 4-2 1-2-4-5 3zM19 7l3-3M11 11l-2-2 4-4 2 2m0 6 3 3-2 2-3-3',
   medal:'M8 13 3 3h6l3 6 3-6h6l-5 10M17 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 14v4m-2-2h4',
   medical:'M8 6V4h8v2M3 7h18v13H3zM9 13h6m-3-3v6',

@@ -2,6 +2,7 @@ import {$,el,link,button,compact,select,actions,field,metrics,title,surface,empt
 import {date,duration,headings,mission,symbols} from './player-stats.mjs';
 import {coverage,factList,findStat,focusStat,help,statsView} from './player-panels.mjs';
 import {directory,historyGrid,roleColor,roleLabel,statusBadge} from './player-tables.mjs';
+import {combatActivity} from './combat-activity.mjs';
 
 const params=new URLSearchParams(location.search),identity=params.get('identity');
 const own=location.pathname==='/account/player',api=own?'/api/account/game':'/api/admin/game';
@@ -254,6 +255,7 @@ async function render(force=false,refreshRecent=force){
       view.push(participation(row,response.roleColors));
     }else{
       view.push(...statsView(player,section,openMatch,single));
+      if(section==='combat'&&player.sessions)view.splice(view.length-1,0,combatActivity(api,scoped,signal));
       if(section==='overview'&&!single){
         const entry=link('','#participation','recent-strip');entry.id='recent-link';entry.setAttribute('aria-label','Participation in the last 30 days');
         if(community)entry.append(...recentContent());

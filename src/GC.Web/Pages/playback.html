@@ -74,6 +74,15 @@
           <strong id="unitName"></strong>
           <p id="unitEvent" hidden></p>
           <div id="unitDetails"></div>
+          <div id="unitCombat" hidden>
+            <select id="unitCombatKind" aria-label="Selected unit activity">
+              <option value="outcomes">Kills &amp; deaths</option>
+              <option value="dealt">Hits dealt</option>
+              <option value="received">Hits received</option>
+            </select>
+            <div id="unitCombatEvents"></div>
+            <button id="unitCombatMore" data-icon="down" aria-label="More unit activity" hidden></button>
+          </div>
           <div id="unitStack" hidden>
             <button id="previousUnit" data-icon="left" aria-label="Previous overlapping unit"></button>
             <span id="stackPosition"></span>

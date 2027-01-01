@@ -112,6 +112,10 @@ public static class PlayerProfileRoutes
             var player=await GameRecords.Player(db,identity,ct,since,before,server,session);
             return player is null ? Results.NotFound() : Results.Ok(player);
         });
+        routes.MapGet("/player/activity",async Task<IResult> (string identity,string? kind,string? search,string? cursor,string? opponent,
+            long? since,long? before,Guid? server,Guid? session,NpgsqlDataSource db,CancellationToken ct)=>
+            await GameRecords.Activity(db,identity,ct,kind,search,cursor,since,before,server,session,opponent) is {} page
+                ? Results.Ok(page) : Results.BadRequest());
         routes.MapGet("/player/roles", async (string identity, NpgsqlDataSource db, AccountRoles roles, CancellationToken ct) =>
         {
             if (!Guid.TryParse(identity, out var id)) return new AccountRoles.Snapshot("unlinked", []);

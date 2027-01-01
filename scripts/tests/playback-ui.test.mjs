@@ -17,8 +17,8 @@ const spawn = (entity, faction, x) => ["spawn",{entity,kind:"player",playerIdent
 const rows = [
   [0,...layer("","Shared")],[0,...layer("Blue","Advance")],[0,...layer("Red","Defend")],
   [0,...spawn("Alpha","Blue",10)],[0,...spawn("Bravo","Red",40)],
-  [1000,"damage",{entity:"Alpha",attacker:"Bravo",reportedDamage:12}],
-  [2000,"death",{entity:"Bravo",killer:"Alpha",position:[40,0,20]}],
+  [1000,"damage",{entity:"Alpha",attacker:"Bravo",reportedDamage:12,sessionEventSequence:76}],
+  [2000,"death",{entity:"Bravo",killer:"Alpha",position:[40,0,20],sessionEventSequence:99}],
   [3000,"map-state",{faction:"Blue",markers:[],shapes:[]}],
   [6000,"death",{entity:"Alpha",position:[10,0,20]}],
 ].map(([ms,type,data],i)=>({type,data,timeMs:ms+50,sequence:i+1}));
@@ -65,6 +65,7 @@ test("recording link, team buttons, map drawing, timing, inspection, controls an
       return Response.json(summary,{headers:{"X-GC-Playback-Batches":"6"}});
     if (url.startsWith("/api/session-data/recordings?")) return Response.json({recordings:[record,tower],nextOffset:null});
     if (url==="/api/playback/maps") return Response.json([]);
+    if (url.endsWith("/hit-locations")) return Response.json({6:"head",7:"rightLeg",9:"head",76:"leftArm",99:"upperTorso"});
     if (url.includes("/players")) return Response.json({players:[],nextAfter:null});
     return new Response(null,{status:403});
   });
@@ -135,23 +136,34 @@ test("recording link, team buttons, map drawing, timing, inspection, controls an
   $("nextMoment").click();frame();
   assert.equal($("timeline").valueAsNumber,2050);
   assert.match($("unitName").textContent,/Bravo/);
-  assert.match($("unitEvent").textContent,/Alpha killed Bravo/);
+  assert.match($("unitEvent").textContent,/Alpha killed Bravo · Upper torso/);
+  assert.match($("unitCombatEvents").textContent,/Killed by Alpha · Upper torso/);
+  assert.match($("timelineCheckpoints").querySelector(".kill").getAttribute("aria-label"),/Upper torso/);
   $("timelineCheckpoints").querySelector(".kill").click();frame();
   assert.match($("unitName").textContent,/Alpha/);
   assert.equal(flags[2].lastChild.textContent,"0");
   $("nextMoment").click();
   assert.equal($("timeline").valueAsNumber,6050);
-  assert.match($("unitEvent").textContent,/Alpha died/);
+  assert.match($("unitEvent").textContent,/Alpha died$/);
+  assert.ok(!$("unitEvent").textContent.includes("Head"));
+  assert.match($("unitCombatEvents").textContent,/Killed Bravo · Upper torso/);
+  assert.equal(requests.filter(r=>r.endsWith("/hit-locations")).length,1);
   $("previousMoment").click();
   assert.equal($("timeline").valueAsNumber,2050);
   const drawer=id=>doc.querySelector('[data-drawer][aria-controls="'+id+'"]');
   drawer("activityPanel").click();
   assert.equal($("events").childElementCount,2);
+  assert.match($("events").firstElementChild.textContent,/Upper torso/);
+  assert.match($("events").lastElementChild.textContent,/Left arm/);
   $("events").lastElementChild.click();frame();
   assert.equal($("timeline").valueAsNumber,1050);
   assert.equal($("selection").hidden,false);
   assert.match($("unitName").textContent,/Alpha/);
   assert.match($("eventData").textContent,/reportedDamage/);
+  $("unitCombatKind").value="received";$("unitCombatKind").onchange();
+  assert.match($("unitCombatEvents").textContent,/Hit by Bravo · Left arm/);
+  $("unitCombatEvents").firstElementChild.click();frame();
+  assert.equal($("timeline").valueAsNumber,1050);
   drawer("rosterPanel").click();
   assert.ok($("activityPanel").hidden);
   assert.equal($("actors").childElementCount,2);

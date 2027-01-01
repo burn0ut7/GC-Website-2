@@ -3,6 +3,8 @@ import { landmarkMinimumScale } from "./playback-symbol-visibility.mjs";
 import { recordingCalendar } from "./playback-calendar.mjs";
 import { glyph, hydrate, icon } from "./event-controls.mjs";
 import { playbackTimeline } from "./playback-timeline.mjs";
+import { unitActivity } from "./playback-unit-activity.mjs";
+import { withLocation } from "./hit-locations.mjs";
 import { playbackControls, reviewPanels } from "./playback-controls.mjs";
 import { focusedMap, playerCounts, unitEmphasis, momentLink, readMoment, overlappingUnits, pickUnit } from "./playback-focus.mjs";
 import { playbackPreferences } from "./playback-preferences.mjs";
@@ -156,6 +158,7 @@ const time = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 const displayTime = (t) => time(t - (summary?.fromMs ?? 0));
+const showUnitActivity = unitActivity(displayTime,inspectEvent);
 const moments = playbackTimeline({timeLabel:displayTime, colorFor, factionLabel:key => factionNames.get(key) || key,
   jump:point => inspectEvent(point.event, point.id)});
 async function get(url, signal, maxBytes = 3 * 1024 * 1024, timeout = 15000) {
@@ -226,6 +229,7 @@ function controls(on) {
 }
 function resetReview() {
   focusedFaction = pendingMoment = selected = following = selectedEvent = null;
+  showUnitActivity(null,null);
   resetStack();
   teamOptionsKey = markerOptionsKey = "";
   teamButtons.clear();
@@ -417,7 +421,10 @@ async function load(recording, selectedSummary) {
       if (signal.aborted) return;
       const first = !model;
       const oldSize = model?.actors.size ?? 0;
-      if (first) model = buildModel([], players, info.fromMs);
+      if (first) {
+        model = buildModel([], players, info.fromMs);
+        if (recording.missionId) void loadHitLocations(recording,model,signal);
+      }
       const changesFrame = first || loadedUntil <= clock + 1000;
       appendRecords(model, part.rows);
       loadedUntil = part.until;
@@ -821,6 +828,23 @@ async function loadMap(info, recording, signal) {
   }
 }
 
+async function loadHitLocations(recording, target, signal) {
+  const url = "/api/session-data/missions/" + encodeURIComponent(recording.serverId) + "/" +
+    encodeURIComponent(recording.missionId) + "/hit-locations";
+  try {
+    const regions = await get(url, signal);
+    if (signal.aborted || target !== model || !regions || !Object.keys(regions).length) return;
+    model.hitLocations = regions;
+    moments.render(model, true);
+    eventNodes.clear();
+    $("events").replaceChildren();
+    renderEvents();
+    update();
+  } catch {
+    // Archived recordings remain playable without the optional session index.
+  }
+}
+
 async function loadPlayers(recording, signal) {
   try {
     const players = [];
@@ -837,6 +861,7 @@ async function loadPlayers(recording, signal) {
       after = page.nextAfter;
     } while (after);
     for (const player of players) if (player.name) model.names.set(player.identity, player.name);
+    showUnitActivity(null,null);
     moments.render(model, true);
     eventNodes.clear();
     $("events").replaceChildren();
@@ -1203,6 +1228,9 @@ function updateActorList() {
   $("emptyActors").hidden = count > 0;
 }
 function eventName(row) {
+  return withLocation(eventDescription(row),row,model.hitLocations);
+}
+function eventDescription(row) {
   const d = row.data,
     name = (id) => {
       const actor = model.actors.get(id);
@@ -1395,7 +1423,9 @@ function update() {
   $("selection").hidden = !actor;
   if (!actor) return;
   const event = selectedEvent;
-  const active = event && event.timeMs === clock && (event.data.entity === selected || event.data.killer === selected);
+  const active = event && event.timeMs === clock &&
+    (event.data.entity === selected || event.data.killer === selected || event.data.attacker === selected);
+  showUnitActivity(model,selected);
   $("unitEvent").hidden = !active;
   if (active) $("unitEvent").textContent = `${displayTime(clock)} · ${eventName(event)}`;
   const state = actorAt(model, actor, clock);

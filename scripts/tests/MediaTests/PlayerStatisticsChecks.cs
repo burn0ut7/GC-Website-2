@@ -107,6 +107,57 @@ internal static class PlayerStatisticsChecks
             !(await guest.GetStringAsync("/api/navigation")).Contains("/account/player"),"signed-in navigation");
         Check((await owner.GetStringAsync("/account/player?identity="+id)).Contains("/player.mjs") &&
             !(await staff.GetStringAsync("/players")).Contains("data-write="),"page or write access");
+        var reportPath=$"/api/session-data/game/sessions/{server}/{mission}";
+        var report=await Get(guest,reportPath+"?report=true");
+        var board=report.GetProperty("scoreboard");
+        var score=board.GetProperty("players")[0];
+        Check(!report.GetProperty("profiles").GetBoolean() && !report.GetProperty("adminEvents").GetBoolean() &&
+            report.GetProperty("profileIdentities").GetArrayLength()==0 && score.GetProperty("service").GetProperty("enemyPlayerKills").GetInt32()==4 &&
+            score.GetProperty("bests").GetProperty("longestPlayerKillMetres").GetProperty("value").GetInt32()==756 &&
+            board.GetProperty("patients").GetInt32()==1 && !score.TryGetProperty("assignments",out _),"public scoreboard");
+        var missionPlayer=await Get(guest,reportPath+"/player?identity="+id);
+        Check(missionPlayer.GetProperty("sessions").GetInt32()==1 && missionPlayer.GetProperty("accountName").ValueKind==JsonValueKind.Null &&
+            missionPlayer.GetProperty("service").GetProperty("confirmedRevives").GetInt32()==3,"public report scope");
+        Check((await guest.GetAsync(reportPath+"/player?identity=unrelated")).StatusCode==HttpStatusCode.NotFound &&
+            (await guest.GetAsync(reportPath+"/player")).StatusCode==HttpStatusCode.BadRequest,"require a participant");
+        var eventsPath=$"/api/session-data/missions/{server}/{mission}/events";
+        var filtered=await Get(guest,eventsPath+"?identity="+id+"&fromSeconds=38&beforeSeconds=41&search=head");
+        Check(filtered.GetProperty("events").GetArrayLength()==1 && (await Get(guest,eventsPath+"?identity="+id+"&search=absent"))
+            .GetProperty("events").GetArrayLength()==0,"timeline player, range and search");
+        Check((await guest.GetAsync(eventsPath+"?fromSeconds=50&beforeSeconds=10")).StatusCode==HttpStatusCode.BadRequest,"invalid timeline range");
+        await sql($$$"""
+            INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
+            VALUES ('{{{server}}}','{{{mission}}}',1,'second-medic','Medic','{}',
+                '{"assignments":[{"service":{"version":2,"patients":[{"identity":"private-patient","treatments":1}]}}]}');
+            INSERT INTO gc.session_events(server_id,mission_id,sequence,session_seconds,event_type,actor,target,detail)
+            VALUES ('{{{server}}}','{{{mission}}}',4,54,'admin','{{{id}}}','a','{"detail":"hidden-action"}');
+            """);
+        var medics=(await Get(guest,reportPath+"?report=true")).GetProperty("scoreboard");
+        Check(medics.GetProperty("patients").GetInt32()==1 && medics.GetProperty("players").GetArrayLength()==2 &&
+            medics.GetProperty("players").EnumerateArray().All(m=>m.GetProperty("service").GetProperty("patients").GetInt32()==1) &&
+            !medics.ToString().Contains("private-patient"),"distinct patients across medical teams");
+        Check((await Get(guest,eventsPath+"?search=hidden-action&type=admin")).GetProperty("events").GetArrayLength()==0,
+            "private events cannot be recovered by search");
+        var activity="/api/account/game/player/activity?identity="+id;
+        Check((await other.GetAsync(activity)).StatusCode==HttpStatusCode.Forbidden &&
+            (await owner.GetAsync(activity+"&kind=admin")).StatusCode==HttpStatusCode.BadRequest &&
+            (await owner.GetAsync(activity+"&cursor=garbage")).StatusCode==HttpStatusCode.BadRequest,"scoped activity filters");
+        Check((await Get(owner,activity+"&kind=all&before=500")).GetProperty("events").GetArrayLength()==0 &&
+            (await Get(guest,reportPath+"/player/activity?identity="+id+"&kind=all")).GetProperty("events").GetArrayLength()==2 &&
+            (await Get(guest,reportPath+"/player/activity?identity=third&kind=all")).GetProperty("events").GetArrayLength()==0,
+            "activity respects time period, public roster scope and restricted events");
+        await sql($$$"""
+            INSERT INTO gc.session_events(server_id,mission_id,sequence,session_seconds,event_type,actor,target,detail)
+            SELECT '{{{server}}}','{{{mission}}}',n,n,'damage','{{{id}}}','ai:345',
+              '{"damageType":3,"reportedDamage":12,"targetKind":"ai","hitRegion":"upperTorso"}'
+            FROM generate_series(5,32) n;
+            """);
+        var first=await Get(owner,activity+"&kind=dealt");
+        var second=await Get(owner,activity+"&kind=dealt&cursor="+first.GetProperty("next").GetString());
+        var pages=first.GetProperty("events").EnumerateArray().Concat(second.GetProperty("events").EnumerateArray()).ToArray();
+        Check(first.GetProperty("events").GetArrayLength()==25 && second.GetProperty("events").GetArrayLength()==3 &&
+            pages.Select(e=>e.GetProperty("sequence").GetInt32()).SequenceEqual(Enumerable.Range(5,28).Reverse()) &&
+            pages.All(e=>e.GetProperty("region").GetString()=="upperTorso"),"chronological hit activity pagination");
         var log=scoped.GetProperty("log");
         Check(log.GetProperty("regions").GetProperty("head").GetProperty("dealt").GetInt32()==1 &&
             log.GetProperty("regions").GetProperty("leftArm").GetProperty("received").GetInt32()==1 &&

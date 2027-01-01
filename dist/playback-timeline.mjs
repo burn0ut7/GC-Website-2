@@ -1,5 +1,6 @@
 import {combatCheckpoints} from "./playback-checkpoints.mjs";
 import {latest} from "./playback-model.mjs";
+import {withLocation} from "./hit-locations.mjs";
 
 const activityTypes = new Set(["shot", "grenade", "damage", "death", "detonation"]);
 
@@ -128,7 +129,8 @@ export function playbackTimeline({jump, timeLabel, colorFor, factionLabel}) {
         tick.style.left = (point.timeMs - start) / duration * 100 + "%";
         tick.dataset.faction = point.faction;
         tick.style.setProperty("--team", colorFor(point.faction));
-        tick.setAttribute("aria-label", `${timeLabel(point.timeMs)} · ${point.name} · ${point.kind === "kill" ? "Kill" : "Death"} · ${factionLabel(point.faction)}`);
+        const summary = `${timeLabel(point.timeMs)} · ${point.name} · ${point.kind === "kill" ? "Kill" : "Death"} · ${factionLabel(point.faction)}`;
+        tick.setAttribute("aria-label", withLocation(summary,point.event,model.hitLocations));
         tick.onclick = () => jump(point);
         fragment.append(tick);
       }

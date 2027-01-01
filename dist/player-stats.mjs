@@ -25,14 +25,15 @@ export const headings={overview:'Overview',combat:'Combat',weapons:'Weapons',med
 export const symbols={overview:'overview',combat:'missions',weapons:'weapon',medical:'medical',mobility:'vehicle',roles:'shield',
   sessions:'calendar',participation:'clock',discord:'chat',media:'media',records:'book'};
 
-export function statGroups(p){
+export function statGroups(p,onlyTitle){
   const {service:s,totals:t,endings:e,coverage:c,bests}=p;
   const flag=(n,partial)=>n==null?dash:(partial?'≥ ':'')+num(n);
   const best=key=>[bests[key]?.value,metres,bests[key]?.match];
   const seen=e.conscious+e.unconscious+e.dead;
   const all=[];
   function group(section,title,rows,hint){
-    all.push({section,title,hint,rows:rows.map(([label,n,format=num,match])=>({label,value:format(n),match}))});
+    if(onlyTitle&&title!==onlyTitle)return;
+    all.push({section,title,hint,rows:rows.map(([label,n,format=num,match])=>({label,value:format(n),amount:n,match}))});
   }
   group('combat','Enemy players',[
     ['Kills',s.enemyPlayerKills],['Kill assists',s.killAssists],['Incapacitations caused',s.enemyIncapacitations],

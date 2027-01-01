@@ -20,7 +20,8 @@ public static class Missions
         return new { serverId=server,missionIds=ids.Take(50),nextAfter=ids.Count>50?(Guid?)ids[49]:null };
     }
 
-    public static async Task<object?> Summary(NpgsqlDataSource database,Guid server,Guid mission,CancellationToken token)
+    public static async Task<object?> Summary(NpgsqlDataSource database,Guid server,Guid mission,CancellationToken token,
+        bool report=false,bool includeAdmin=true)
     {
         // One repeatable snapshot so latest headers, counts and completeness describe the same revision set.
         await using var connection=await database.OpenConnectionAsync(token);
@@ -71,21 +72,39 @@ public static class Missions
         }
         if(statuses.Count==0)return null;
         var types=new Dictionary<string,long>();
-        await using(var query=new NpgsqlCommand("SELECT event_type,count(*) FROM gc.session_events WHERE server_id=$1 AND mission_id=$2 GROUP BY event_type",connection,transaction))
+        // Count the clock bins and sequence coverage in one pass. The small
+        // joined subset has its own indexed lookup, independent of shot volume.
+        var activity=new List<object>();
+        long events=0,recordedJoiners=0;
+        int first=int.MaxValue,last=0;
+        await using(var query=new NpgsqlCommand("""
+            SELECT event_type,count(*),CASE WHEN $3 AND event_type IN ('shot','kill','aiKill','teamKill','death','damage')
+                AND session_seconds>=0 AND session_seconds<604800 THEN floor(session_seconds/60)::int END AS minute,
+                min(sequence),max(sequence),
+                (SELECT count(DISTINCT actor) FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
+                    AND event_type='joined' AND actor<>'')
+            FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
+            GROUP BY event_type,minute
+            """,connection,transaction))
         {
             query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(mission);
-            await using var reader=await query.ExecuteReaderAsync(token);while(await reader.ReadAsync(token))types.Add(reader.GetString(0),reader.GetInt64(1));
+            query.Parameters.AddWithValue(report);
+            await using var reader=await query.ExecuteReaderAsync(token);
+            while(await reader.ReadAsync(token))
+            {
+                var type=reader.GetString(0);var count=reader.GetInt64(1);
+                events+=count;
+                first=Math.Min(first,reader.GetInt32(3));
+                last=Math.Max(last,reader.GetInt32(4));
+                recordedJoiners=reader.GetInt64(5);
+                if(!includeAdmin && type=="admin")continue;
+                types[type]=types.GetValueOrDefault(type)+count;
+                if(!reader.IsDBNull(2))activity.Add(new {type,count,minute=reader.GetInt32(2)});
+            }
         }
-        await using var coverage=new NpgsqlCommand("""
-            SELECT count(*),min(sequence),max(sequence),count(DISTINCT actor) FILTER(WHERE event_type='joined' AND actor<>'')
-            FROM gc.session_events WHERE server_id=$1 AND mission_id=$2
-            """,connection,transaction);
-        coverage.Parameters.AddWithValue(server);coverage.Parameters.AddWithValue(mission);
-        await using var counts=await coverage.ExecuteReaderAsync(token);await counts.ReadAsync(token);
-        var events=counts.GetInt64(0);
-        return new {serverId=server,missionId=mission,streams,receipts=statuses,eventTypes=types,eventCount=events,
-            eventSequenceContiguous=events==0?(bool?)null:counts.GetInt32(1)==1&&events==counts.GetInt32(2),
-            recordedJoiners=counts.GetInt64(3),recordingIds=recordings.Take(50),moreRecordings=recordings.Count>50,
+        return new {serverId=server,missionId=mission,streams,receipts=statuses,eventTypes=types,eventCount=types.Values.Sum(),activity,
+            eventSequenceContiguous=events==0?(bool?)null:first==1&&events==last,
+            recordedJoiners,recordingIds=recordings.Take(50),moreRecordings=recordings.Count>50,
             completeness="Missing streams are unknown, not zero. Check closure, sourceComplete, revision/sequence coverage, drops and rejected/pending receipts together. Telemetry has its own recording completeness. Statistics and session clocks have different origins."};
     }
 
@@ -109,19 +128,44 @@ public static class Missions
         return new{players,nextAfter=more?cursor:null,semantics="Latest cumulative statistics snapshot, not a sum of revisions. Missing optional counters remain absent. Restart pagination if the mission stats revision changes."};
     }
 
-    public static async Task<object> Events(NpgsqlDataSource database,Guid server,Guid mission,int after,string? type,CancellationToken token,bool significantAdminOnly=false,bool includeAdmin=true)
+    public static async Task<JsonElement?> HitLocations(NpgsqlDataSource database,Guid server,Guid mission,CancellationToken token)
     {
-        if(after<0||type?.Length>32)throw new ArgumentException("Invalid event query.");
+        await using var query=database.CreateCommand("""
+            SELECT hit_locations FROM gc.mission_batches
+            WHERE server_id=$1 AND mission_id=$2 AND stream='stats'
+              AND NOT EXISTS(SELECT FROM gc.deleted_sessions WHERE server_id=$1 AND mission_id=$2)
+            ORDER BY revision DESC LIMIT 1
+            """);
+        query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(mission);
+        return await query.ExecuteScalarAsync(token) is string json?JsonSerializer.Deserialize<JsonElement>(json):null;
+    }
+
+    public static async Task<object> Events(NpgsqlDataSource database,Guid server,Guid mission,int after,string? type,CancellationToken token,bool significantAdminOnly=false,bool includeAdmin=true,
+        string? search=null,string? identity=null,double? fromSeconds=null,double? beforeSeconds=null)
+    {
+        if(after<0||type?.Length>32||identity?.Length>256||search?.Length>160||fromSeconds<0||beforeSeconds<0||
+            fromSeconds>=beforeSeconds || (fromSeconds.HasValue && !double.IsFinite(fromSeconds.Value)) ||
+            (beforeSeconds.HasValue && !double.IsFinite(beforeSeconds.Value)))throw new ArgumentException("Invalid event query.");
         await using var query=database.CreateCommand("""
             SELECT sequence,CASE WHEN event_type='admin' THEN gc.named_admin_event(server_id,mission_id,detail::jsonb)::text ELSE detail END FROM gc.session_events WHERE server_id=$1 AND mission_id=$2 AND sequence>$3
                 AND ($6 OR event_type<>'admin')
                 AND ($4::text IS NULL OR event_type=$4)
                 AND CASE WHEN $5 AND event_type='admin' THEN gc.visible_admin_event(detail::jsonb) ELSE true END
+                AND ($7::text IS NULL OR actor=$7 OR target=$7)
+                AND ($8::float8 IS NULL OR session_seconds>=$8) AND ($9::float8 IS NULL OR session_seconds<$9)
+                AND (cardinality($10::text[])=0 OR NOT EXISTS (
+                    SELECT FROM unnest($10::text[]) term WHERE strpos(lower(
+                        CASE WHEN event_type='admin' AND $6 THEN gc.named_admin_event(server_id,mission_id,detail::jsonb)::text
+                        ELSE detail END),lower(term))=0))
                 ORDER BY sequence LIMIT 101
             """);
         query.Parameters.AddWithValue(server);query.Parameters.AddWithValue(mission);query.Parameters.AddWithValue(after);
         query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)type??DBNull.Value);
         query.Parameters.AddWithValue(significantAdminOnly);query.Parameters.AddWithValue(includeAdmin);
+        query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)identity??DBNull.Value);
+        query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)fromSeconds??DBNull.Value);
+        query.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)beforeSeconds??DBNull.Value);
+        query.Parameters.AddWithValue((search??"").Split((char[]?)null,12,StringSplitOptions.RemoveEmptyEntries));
         var events=new List<JsonElement>();var size=0;var cursor=after;var more=false;
         await using var reader=await query.ExecuteReaderAsync(token);
         while(await reader.ReadAsync(token))

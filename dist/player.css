@@ -63,9 +63,26 @@
 .player .trend-caption span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .player .trend-caption strong {white-space:nowrap;font-weight:550;color:var(--accent)}
 .player .trend-caption[data-scope]::before {content:attr(data-scope);font-size:12px;color:var(--muted);flex-shrink:0}
-.player .hit-map {display:grid;grid-template-columns:1fr 2fr;align-items:center;gap:16px}
-.player .hit-map>svg {display:block;max-width:100%;height:220px;justify-self:center}
-.player .hit-map .stat-list>div {min-height:32px;padding:6px 0}
+.player .hit-map {display:grid;grid-template-columns:minmax(135px,1fr) minmax(0,2.2fr);align-items:center;gap:clamp(18px,4vw,70px);padding:6px 2%}
+.player .region-body {display:grid;place-items:center;background:radial-gradient(ellipse closest-side,#313b2a,transparent)}
+.player .region-body svg {display:block;max-width:100%;height:338px}
+.player .region-body path {stroke:rgb(225 234 215 / 25%);stroke-width:1;stroke-linejoin:round}
+.player .region-body path.active {stroke:var(--ink);stroke-width:2}
+.player .region-data>.spread {padding-bottom:9px}
+.player .region-data strong {font-size:20px}
+.player .region-list .stat-list>div {display:grid;grid-template-columns:minmax(92px,1fr) minmax(30px,3fr) 64px minmax(62px,1fr);min-height:34px;padding:8px 0}
+.player .region-list dt {display:grid;grid-column:1/4;grid-template-columns:subgrid;align-items:center}
+.player .region-list small {text-align:right}
+.player .region-list .active dt,.player .region-list .active dd {color:var(--accent)}
+.player .locations .actions {gap:6px}
+@media(max-width:650px){
+  .player .hit-map {grid-template-columns:1fr;padding:0;gap:12px}
+  .player .region-body svg {height:267px}
+  .player .region-list .stat-list>div {grid-template-columns:82px minmax(0,1fr) 51px minmax(44px,auto);gap:7px}
+  .player .region-list :is(dt,small,dd) {font-size:13px}
+  .player .locations .actions {width:100%;flex-wrap:nowrap}
+  .player .locations select {flex:1;padding-inline:7px}
+}
 .player .ranked {display:grid;gap:18px;align-content:center;flex:1}
 .player .rail {height:6px;overflow:hidden;background:#394232;border-radius:3px}
 .player .rail i {display:block;height:100%;background:#aebf87;border-radius:3px}
@@ -146,4 +163,13 @@
   .player #controls:has(select[aria-label="Period"]:not([hidden])) #section-picker {flex-basis:calc(100% - 54px)}
   .player .section-title {gap:8px}
   .player .tick {font-size:11px}
+}
+.player .combat-activity .toolbar {gap:10px}
+.player .combat-activity .event-time {font-variant-numeric:tabular-nums;white-space:nowrap}
+.player .combat-activity .hit-location {white-space:nowrap;font-weight:550}
+.player .combat-results .grid-wrap+.grid-wrap {margin-top:12px}
+.player .combat-activity .pager:has(button[hidden]):has(.muted:empty) {display:none}
+@media(max-width:530px){
+  .player .combat-activity .toolbar select {width:100%}
+  .player .combat-activity .hit-location {white-space:normal}
 }

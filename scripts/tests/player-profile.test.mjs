@@ -57,6 +57,7 @@ async function boot(t,page=path,respond=()=>null,write=false){
     const u=new URL(input,w.location),p=u.pathname;
     calls.push({u,opts});
     const custom=respond(u,opts);if(custom)return custom;
+    if(p.endsWith('/player/activity'))return Response.json({events:[],next:null});
     if(p.endsWith('/player'))return Response.json(data);
     if(p.endsWith('/player/roles'))return Response.json({roles:[{name:'Member'}]});
     if(p.endsWith('/player/records'))return opts.method==='POST'?new Response(null,{status:204}):Response.json({items:[],next:null});
@@ -309,4 +310,56 @@ test('event log records link to their mission and explain partial coverage',asyn
   $('#inspector button').click();await go('combat');
   assert.match($('.metrics').textContent,/Enemy kills1Kill assists—Headshot kills—Longest kill486.5 m/);
   assert.equal($('#stat-enemy-players-longest-kill a').textContent,'486.5 m');
+});
+test('career hit locations switch directions and metrics for the selected date range',async t=>{
+  const regions={head:{dealt:3,received:2,damageReceived:12.25,kills:2,deaths:1},
+    upperTorso:{dealt:9,received:2,damageReceived:30,kills:0,deaths:0}};
+  const {$,all}=await boot(t,path+'&period=30#combat',u=>u.pathname.endsWith('/player')?
+    Response.json({...data,regions:u.searchParams.has('since')?regions:{},regionMissions:4}):null);
+  assert.match($('.locations').textContent,/Hits by region · 4 missions/);
+  assert.equal(all('.region-body [data-region]').length,7);
+  assert.equal($('.region-list small').textContent,'25%');
+  const measure=$('[aria-label="Location statistic"]'),direction=$('[aria-label="Hit direction"]');
+  measure.value='kills';measure.onchange();
+  assert.equal($('.region-data strong').textContent,'2');
+  direction.value='received';direction.onchange();
+  assert.equal(measure.options[2].text,'Deaths');
+  assert.equal($('.region-data strong').textContent,'1');
+  measure.value='damage';measure.onchange();
+  assert.equal($('.region-data strong').textContent,'42.3');
+  assert.equal($('.region-list dd').textContent,'12.3');
+  assert.equal($('.region-list dd:last-child').textContent,'12.3');
+  assert.equal(all('.region-list dd').at(-1).textContent,'0');
+  $('.region-body [data-region]').onmouseenter();
+  assert.ok($('.region-list .active'));
+  $('.region-body [data-region]').onmouseleave();
+  assert.ok(!$('.region-list .active'));
+});
+
+test('unlocated damage and a session-only hit count are never invented as kill locations',async t=>{
+  const {$,all}=await boot(t,path+'#combat',u=>u.pathname.endsWith('/player')?
+    Response.json({...data,regions:{},regionMissions:0}):null);
+  assert.equal($('.region-data strong').textContent,'—');
+  assert.ok(all('.region-list dd').every(e=>e.textContent==='—'));
+  const measure=$('[aria-label="Location statistic"]');
+  measure.value='kills';measure.onchange();
+  assert.equal($('.region-data strong').textContent,'—');
+});
+test('career Activity scopes a selected opponent to their mission and restores the date filter',async t=>{
+  const {$,calls}=await boot(t,path+'&period=30#combat',u=>u.pathname.endsWith('/player/activity')?
+    Response.json({events:[{match,type:'kill',sequence:14,other:'rival',kind:'player',name:'Falcon',seconds:46,
+      region:'upperTorso',weapon:'Rifle_M16.et'}]}):null);
+  const latest=()=>calls.filter(c=>c.u.pathname.endsWith('/player/activity')).at(-1).u.searchParams;
+  assert.ok(latest().has('since'));
+  assert.match($('.combat-activity').textContent,/KilledFalconUpper torso/);
+  $('.combat-activity button.inline').click();
+  $('#inspector button.small').click();
+  assert.equal(latest().get('session'),match.session);
+  assert.equal(latest().get('opponent'),'rival');
+  assert.equal(latest().get('identity'),identity);
+  assert.ok(!latest().has('since'));
+  await until(()=>!$('.combat-activity[aria-busy]'));
+  $('[aria-label^="Clear opponent filter"]').click();
+  assert.ok(latest().has('since')&&!latest().has('session'));
+  await until(()=>!$('.combat-activity[aria-busy]'));
 });

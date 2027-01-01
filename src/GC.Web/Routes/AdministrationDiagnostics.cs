@@ -44,7 +44,9 @@ internal static class AdministrationDiagnostics
         // issuing a session, returning an account identifier or exporting results.
         var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","player.html"),ct);
         var assets=page.Contains("/player.mjs") && page.Contains("id=\"sections\"") &&
-            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player.css"}
+            new[]{"player.mjs","player-panels.mjs","player-stats.mjs","player-tables.mjs","player.css",
+                "game-record.js","mission-panels.mjs","mission-report.css","combat-activity.mjs","hit-locations.mjs",
+                "hit-silhouette.mjs","playback-unit-activity.mjs"}
                 .All(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,"dist",name)));
         await using var probe=db.CreateCommand("""
             SELECT p.identity FROM gc.mission_players p
@@ -54,7 +56,7 @@ internal static class AdministrationDiagnostics
             ORDER BY p.longest_kill_metres DESC NULLS LAST LIMIT 1
             """);
         var subject=await probe.ExecuteScalarAsync(ct) as string;
-        bool profile=false,history=false,breakdown=false,rangeAvailable=false,rangeVerified=false,fromLog=false;
+        bool profile=false,history=false,breakdown=false,combatActivity=false,rangeAvailable=false,rangeVerified=false,fromLog=false;
         if(subject!=null)
         {
             var summary=await GameRecords.Player(db,subject,ct);
@@ -69,6 +71,9 @@ internal static class AdministrationDiagnostics
                     session:records[0].GetProperty("sessionId").GetGuid());
                 var single=JsonSerializer.SerializeToElement(detail,JsonSerializerOptions.Web);
                 breakdown=detail!=null && single.GetProperty("sessions").GetInt32()==1;
+                var activity=await GameRecords.Activity(db,subject,ct,"outcomes",null,null);
+                combatActivity=activity!=null && JsonSerializer.SerializeToElement(activity,JsonSerializerOptions.Web)
+                    .GetProperty("events").GetArrayLength()<=25;
                 if (profile && breakdown && records[0].GetProperty("longestKillMetres") is {ValueKind:JsonValueKind.Number} range)
                 {
                     rangeAvailable=true;
@@ -85,20 +90,21 @@ internal static class AdministrationDiagnostics
         // Verify the same scoped read as Participation without returning a player's time or roles.
         var participation=subject!=null && roles!=null ?
             await PlayerProfileRoutes.ParticipationPage(db,roles,guild,subject,ct) : null;
-        var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown,
+        var playerStats=new {assets,sampled=subject!=null,profile,history,breakdown,combatActivity,
             eligibleTime=participation?.Players is [{LifetimeEligible:>=0,VotingSeconds:>=0}],
             memberColor=participation?.RoleColors?.GetValueOrDefault("Member") is >0 and <=0xffffff,
             voterColor=participation?.RoleColors?.GetValueOrDefault("Voter") is >0 and <=0xffffff};
         await using var projection=db.CreateCommand("""
             SELECT (SELECT count(started_at) FROM gc.combat_backfill),
                 count(*) FILTER (WHERE recorded_combat IS NOT NULL),
-                count(*) FILTER (WHERE recorded_combat IS NOT NULL AND longest_kill_metres>0)
+                count(*) FILTER (WHERE recorded_combat IS NOT NULL AND longest_kill_metres>0),
+                count(*) FILTER (WHERE hit_regions IS NOT NULL)
             FROM gc.mission_players
             """);
         await using var progress=await projection.ExecuteReaderAsync(ct);
         await progress.ReadAsync(ct);
         var combatRecords=new {rangeAvailable,rangeVerified,fromLog,pendingMissions=progress.GetInt64(0),
-            recoveredRows=progress.GetInt64(1),rowsWithRange=progress.GetInt64(2)};
+            recoveredRows=progress.GetInt64(1),rowsWithRange=progress.GetInt64(2),rowsWithRegions=progress.GetInt64(3)};
         await progress.CloseAsync();
         Mark("playerStats");
         var platforms=players.EnumerateArray().GroupBy(p=>p.GetProperty("platform").GetString()!)
@@ -212,7 +218,7 @@ internal static class AdministrationDiagnostics
         var add=missions.Contains("id=\"addMission\"") && missions.Contains("id=\"manualDialog\"") &&
             missions.Contains("value=\"mode\"") && missions.Contains("value=\"pack\"");
         var verified=archive && add && packs>0 && playerTimeline.ordered && (runs.Length==0 || inspected && log)
-            && assets && (subject==null || profile && history && breakdown) && (!rangeAvailable || rangeVerified);
+            && assets && (subject==null || profile && history && breakdown && combatActivity) && (!rangeAvailable || rangeVerified);
         return JsonSerializer.SerializeToElement(new {
             verified,archive,add,packs,events,playerStats,combatRecords,playerTimeline,reportAccess,serverOnline,samplesLastTenMinutes=samples,longFrames,
             reviewCommand=gateway is { Connected:true, ReviewsRegistered:true },

@@ -14,6 +14,7 @@ GRANT SELECT ON gc.telemetry_batches TO gc_web;
 GRANT SELECT ON gc.mission_batches,gc.mission_players,gc.session_events,gc.delivery_failures TO gc_web;
 GRANT SELECT, INSERT, UPDATE ON gc.ingest_receipts TO gc_worker;
 GRANT SELECT, INSERT ON gc.mission_batches,gc.session_events TO gc_worker;
+GRANT UPDATE(hit_locations) ON gc.mission_batches TO gc_worker;
 GRANT SELECT, INSERT, DELETE ON gc.mission_players,gc.combat_backfill TO gc_worker;
 GRANT SELECT ON gc.closed_combat_sources TO gc_worker;
 GRANT SELECT(started_at) ON gc.combat_backfill TO gc_web;

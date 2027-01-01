@@ -85,7 +85,13 @@ Identity.Map(app);
 CommunityEvents.Map(app);
 MissionReviewRoutes.Map(app);
 Integrations.Map(app);
-PlayerProfileRoutes.Map(app);
+var sessionData=app.MapGroup("/api/session-data");
+sessionData.AddEndpointFilter(async (context,next)=>{
+    context.HttpContext.Response.Headers.CacheControl="private, no-store";
+    return await next(context);
+});
+GameRecordRoutes.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy),sessionData);
+MissionRoutes.Map(sessionData.MapGroup("/missions/{server:guid}"),ctx=>Guid.Parse((string)ctx.Request.RouteValues["server"]!),publicReport:true);
 MissionEditor.Map(app);
 app.MapPost("/fixture/launch",()=>Results.NoContent()).RequireAuthorization("mission-launch");
 app.MapGet("/fixture/backup",()=>Results.NoContent()).RequireAuthorization(SiteNavigation.AdminPolicy);

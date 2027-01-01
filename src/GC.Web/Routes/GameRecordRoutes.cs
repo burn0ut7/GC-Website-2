@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using GC.Infrastructure;
 using Npgsql;
 
@@ -49,8 +50,28 @@ public static class GameRecordRoutes
 
     private static void MapSessions(WebApplication app,RouteGroupBuilder routes)
     {
-        routes.MapGet("/sessions/{server:guid}/{session:guid}",async (Guid server,Guid session,HttpContext context,CancellationToken ct)=>
-            await GameRecords.Session(context.RequestServices.GetRequiredService<NpgsqlDataSource>(),server,session,ct) is {} record?Results.Ok(record):Results.NotFound());
+        routes.MapGet("/sessions/{server:guid}/{session:guid}",async (Guid server,Guid session,bool? report,
+            HttpContext context,IAuthorizationService auth,NpgsqlDataSource db,CancellationToken ct)=>
+        {
+            var signedIn=context.User.Identity?.IsAuthenticated==true;
+            bool profiles=signedIn && (await auth.AuthorizeAsync(context.User,context,ReportReadRequirement.Policy)).Succeeded;
+            bool adminEvents=signedIn && (await auth.AuthorizeAsync(context.User,context,SessionReadRequirement.Policy)).Succeeded;
+            return await GameRecords.Session(db,server,session,ct,report==true,profiles,adminEvents) is {} record
+                ? Results.Ok(record) : Results.NotFound();
+        });
+        // The same public mission scope as /missions/{server}/{mission}/players.
+        // A player link cannot select another mission, a time range or an account.
+        routes.MapGet("/sessions/{server:guid}/{session:guid}/player",async (Guid server,Guid session,string identity,
+            NpgsqlDataSource db,CancellationToken ct)=>
+        {
+            if(string.IsNullOrWhiteSpace(identity) || identity.Length>256)return Results.BadRequest();
+            var player=await GameRecords.Player(db,identity,ct,server:server,session:session,publicMission:true);
+            return player==null ? Results.NotFound() : Results.Ok(player);
+        });
+        routes.MapGet("/sessions/{server:guid}/{session:guid}/player/activity",async Task<IResult> (
+            Guid server,Guid session,string identity,string? kind,string? search,string? cursor,string? opponent,NpgsqlDataSource db,CancellationToken ct)=>
+            await GameRecords.Activity(db,identity,ct,kind,search,cursor,server:server,session:session,opponent:opponent) is {} page
+                ? Results.Ok(page) : Results.BadRequest());
         routes.MapGet("/sessions",async(int? offset,string? search,string? sort,string? direction,bool? mine,long? since,long? before,string? status,bool? replay,HttpContext context,CancellationToken ct)=>
         {
             if (since >= before || status is not (null or "running" or "completed" or "interrupted" or "crashed" or "incomplete" or "idle" or "recorded") || offset is <0 or >100000 || search?.Length>200 || sort is not (null or "time" or "mission" or "map" or "outcome" or "duration" or "players") || direction is not (null or "asc" or "desc")) return Results.BadRequest();

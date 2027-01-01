@@ -67,7 +67,8 @@ internal static class RecordedCombatChecks
         await Event(52,"aiKill",helper,"ai:5","5",hit:seq);
         await Event(53,"damage",native,"ai:6","6",range:1300);
         await Event(54,"aiKill",native,"ai:6","6",hit:seq);
-        await Event(55,"death","ai:11",id,id+"-body",4);
+        await Event(54.5,"damage","ai:11",id,id+"-body",4,damage:14);
+        await Event(55,"death","ai:11",id,id+"-body",4,hit:seq);
         await Event(56,"damage",id,"ai:7","7",range:60);
         await Event(57,"aiKill",id,"ai:7","7",hit:seq);
         await Event(111,"damage",id,"ai:4","4",range:35,life:"second");
@@ -123,7 +124,15 @@ internal static class RecordedCombatChecks
         Value("firstKill",1);Value("firstPlayerKill",1);Value("explosiveKills",1);
         Value("closeQuartersKills",1);Value("longRangeKills",1);Value("matchDeaths",1);
         Value("matchShots",1);Value("deathsToEnemyAI",1);
-        Value("damageDealt",70);Value("damageReceived",28);Value("friendlyDamageDealt",10);Value("friendlyDamageReceived",25);
+        Value("damageDealt",70);Value("damageReceived",42);Value("friendlyDamageDealt",10);Value("friendlyDamageReceived",25);
+        var region=p.GetProperty("regions").GetProperty("head");
+        Check(region.GetProperty("dealt").GetInt32()==6 && region.GetProperty("damageDealt").GetInt32()==60 &&
+            region.GetProperty("received").GetInt32()==3 && region.GetProperty("damageReceived").GetInt32()==42 &&
+            region.GetProperty("kills").GetInt32()==3 && region.GetProperty("deaths").GetInt32()==1,
+            "only credited enemy kinetic impacts in GAME count toward the kill map");
+        Check(p.GetProperty("regionMissions").GetInt32()==1 &&
+            (await owner.GetFromJsonAsync<JsonElement>(profile+"&before=1015")).GetProperty("regionMissions").GetInt32()==0,
+            "region coverage follows selected dates");
         var best=p.GetProperty("bests");
         Check(best.GetProperty("longestPlayerKillMetres").GetProperty("value").GetDouble()==425.5 &&
             best.GetProperty("longestPlayerKillMetres").GetProperty("fromLog").GetBoolean() &&
@@ -143,6 +152,37 @@ internal static class RecordedCombatChecks
         p=await staff.GetFromJsonAsync<JsonElement>("/api/admin/game/player?identity="+native);
         service=p.GetProperty("service");
         Value("enemyAIKills",2);Value("damageDealt",0);
+        Check(p.GetProperty("regions").GetProperty("head").GetProperty("kills").GetInt32()==1,"native map alongside v3 totals");
+        var report=$"/api/session-data/game/sessions/{server}/{mission}";
+        var summary=await staff.GetFromJsonAsync<JsonElement>(report+"?report=true");
+        Check(summary.GetProperty("scoreboard").GetProperty("regions").GetProperty("head").GetProperty("kills").GetInt32()==4 &&
+            summary.GetProperty("summary").GetProperty("activity").GetArrayLength()>0,"mission map and activity");
+        var participants=summary.GetProperty("scoreboard").GetProperty("players").EnumerateArray();
+        Check(participants.Sum(row=>row.GetProperty("regions").TryGetProperty("head",out var head)?
+            head.GetProperty("kills").GetInt32():0)==4,"participant location breakdown matches the report");
+        var index=await staff.GetFromJsonAsync<JsonElement>($"/api/session-data/missions/{server}/{mission}/hit-locations");
+        var feed=await staff.GetFromJsonAsync<JsonElement>(report+"/player/activity?identity="+id);
+        var actions=feed.GetProperty("events").EnumerateArray().ToArray();
+        JsonElement Action(double seconds)=>actions.Single(a=>a.GetProperty("seconds").GetDouble()==seconds);
+        string? Location(double seconds)=>Action(seconds).GetProperty("region").GetString();
+        Check(Location(42)=="head" && Location(55)=="head" && Action(55).GetProperty("incoming").GetBoolean() &&
+            Location(40)==null && Location(49)==null && Location(151)==null && Location(44)=="head",
+            "individual hits, friendly credit, unlinked, non-kinetic or outside-match deaths");
+        Check(index.GetProperty(Action(55).GetProperty("sequence").ToString()).GetString()=="head" &&
+            !index.TryGetProperty(Action(49).GetProperty("sequence").ToString(),out _),"playback event evidence");
+        var hits=await owner.GetFromJsonAsync<JsonElement>("/api/account/game/player/activity?identity="+id+"&kind=dealt&search=ai%3A2");
+        Check(hits.GetProperty("events").GetArrayLength()==1 &&
+            hits.GetProperty("events")[0].GetProperty("region").GetString()=="head","career hit locations");
+        var received=await staff.GetFromJsonAsync<JsonElement>(report+"/player/activity?identity="+victim+"&kind=deaths");
+        Check(received.GetProperty("events").GetArrayLength()==1 &&
+            received.GetProperty("events")[0].GetProperty("region").ValueKind==JsonValueKind.Null,"no location guessed from the death");
+        var exchange=await staff.GetFromJsonAsync<JsonElement>(report+"/player/activity?identity="+id+"&kind=all&opponent=ai%3A2");
+        Check(exchange.GetProperty("events").GetArrayLength()==2 && exchange.GetProperty("events").EnumerateArray()
+            .All(e=>e.GetProperty("other").GetString()=="ai:2" && e.GetProperty("region").GetString()=="head"),
+            "all hits with one unit stay in the selected mission");
+        var single=await staff.GetFromJsonAsync<JsonElement>(report+"/player?identity="+native);
+        Check(single.GetProperty("log").GetProperty("regions").GetProperty("head").GetProperty("kills").GetInt32()==1,
+            "mission player map");
         Check(p.GetProperty("coverage").GetProperty("recovered").GetInt32()==0 &&
             p.GetProperty("bests").GetProperty("longestAIKillMetres").GetProperty("value").GetInt32()==22,"native v3 precedence");
         var history=await owner.GetFromJsonAsync<JsonElement>("/api/account/game/player/sessions?identity="+id+"&sort=longestKillMetres");

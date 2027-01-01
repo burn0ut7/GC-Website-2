@@ -49,11 +49,13 @@ await Sql($"INSERT INTO gc.mission_batches VALUES ('{server}','{old}','stats',0,
 const string player="player-retention";
 await Sql($$$"""
     UPDATE gc.telemetry_batches SET record_count=1 WHERE recording_id='{{{old}}}';
+    UPDATE gc.mission_batches SET hit_locations='{"2":"upperTorso"}' WHERE mission_id='{{{old}}}' AND stream='stats';
+    INSERT INTO gc.session_events VALUES ('{{{server}}}','{{{old}}}',2,15,'kill','{{{player}}}','other','{"targetKind":"player"}');
     INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,recorded_combat,longest_kill_metres)
     VALUES ('{{{server}}}','{{{old}}}',0,'archive-player','Early player','{"aiKills":1}',
         '{"totals":{"longestAIKillMetres":385,"enemyAIKills":1}}',385);
-    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,details)
-    VALUES ('{{{server}}}','{{{old}}}',0,'{{{player}}}','Player','{"kills":3}',
+    INSERT INTO gc.mission_players(server_id,mission_id,revision,identity,name,counters,hit_regions,details)
+    VALUES ('{{{server}}}','{{{old}}}',0,'{{{player}}}','Player','{"kills":3}','{"upperTorso":{"dealt":1,"kills":1}}',
         '{"assignments":[{"service":{"version":3,"enemyPlayerKills":2,"longestPlayerKillMetres":425}}]}');
     """);
 async Task VerifyProfile(bool replay)
@@ -61,6 +63,10 @@ async Task VerifyProfile(bool replay)
     var records=JsonSerializer.SerializeToElement(await GameRecords.PlayerSessions(db,player,0,default,compact:true));
     var row=records.GetProperty("sessions").EnumerateArray().Single();
     var profile=JsonSerializer.SerializeToElement(await GameRecords.Player(db,player,default));
+    var activity=JsonSerializer.SerializeToElement(await GameRecords.Activity(db,player,default,"outcomes",null,null));
+    if(profile.GetProperty("regions").GetProperty("upperTorso").GetProperty("Kills").GetInt32()!=1 ||
+        activity.GetProperty("events")[0].GetProperty("region").GetString()!="upperTorso")
+        throw new Exception("Replay expiry changed the recorded hit locations");
     var archived=JsonSerializer.SerializeToElement(await GameRecords.Player(db,"archive-player",default));
     var recovered=archived.GetProperty("bests").GetProperty("longestAIKillMetres");
     if(!recovered.GetProperty("FromLog").GetBoolean() || recovered.GetProperty("Value").GetDouble()!=385)
@@ -93,7 +99,7 @@ await Run(0,2,0);
 await Run(0,0,0);
 if (File.Exists(first)||File.Exists(last)||permanent.Any(path=>!File.Exists(path))||
     Directory.GetFiles(archive).Length!=7 || await Sql("SELECT count(*) FROM gc.ingest_receipts") is not 7L ||
-    await Sql("SELECT detail FROM gc.session_events") is not "kill event" ||
+    await Sql("SELECT detail FROM gc.session_events WHERE sequence=1") is not "kill event" ||
     await Sql("SELECT stream FROM gc.mission_batches") is not "stats")
     throw new Exception("Retention boundary failed");
 await VerifyProfile(false);

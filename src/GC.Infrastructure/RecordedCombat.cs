@@ -37,11 +37,11 @@ public static class RecordedCombat
 
         var players=new Dictionary<string,Player>();
         await using (var roster=Query("""
-            SELECT identity FROM gc.mission_players WHERE server_id=$1 AND mission_id=$2 AND identity<>''
-                AND NOT coalesce(jsonb_path_exists(details,'$.assignments[*].service ? (@.version >= 3)'),false)
+            SELECT identity,coalesce(jsonb_path_exists(details,'$.assignments[*].service ? (@.version >= 3)'),false)
+            FROM gc.mission_players WHERE server_id=$1 AND mission_id=$2 AND identity<>''
             """))
         await using (var rows=await roster.ExecuteReaderAsync(ct))
-            while (await rows.ReadAsync(ct)) players.TryAdd(rows.GetString(0),new());
+            while (await rows.ReadAsync(ct)) players.TryAdd(rows.GetString(0),new(rows.GetBoolean(1)));
         if (players.Count==0) { await tx.CommitAsync(ct); return true; }
 
         var windows=new List<(double Start,double End)>();
@@ -101,6 +101,7 @@ public static class RecordedCombat
             }
             // Shots dominate event volume. Count them in the database without
             // reading projectile details or transferring a row for every round.
+            if(players.Values.Any(p=>!p.Native))
             await using (var shots=Query("""
                 SELECT actor,count(*) FROM gc.session_events
                 JOIN unnest($3::float8[],$4::float8[]) w(lo,hi) ON session_seconds>=lo AND session_seconds<hi
@@ -112,19 +113,41 @@ public static class RecordedCombat
                 await using var rows=await shots.ExecuteReaderAsync(ct);
                 while (await rows.ReadAsync(ct)) players.GetValueOrDefault(rows.GetString(0))?.Add("matchShots",rows.GetInt64(1));
             }
-            // One batch for the roster, with no victim identities or per-hit storage.
+            // Playback and activity read the same impact evidence. A later death
+            // links by event sequence, even if the recording starts in another batch.
+            await using (var locations=Query("""
+                UPDATE gc.mission_batches SET hit_locations=$3::jsonb
+                WHERE server_id=$1 AND mission_id=$2 AND stream='stats'
+                    AND revision=(SELECT max(revision) FROM gc.mission_batches
+                        WHERE server_id=$1 AND mission_id=$2 AND stream='stats')
+                    AND hit_locations IS DISTINCT FROM $3::jsonb
+                """))
+            {
+                locations.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,
+                    game.Locations.Count==0 ? DBNull.Value : JsonSerializer.Serialize(game.Locations));
+                await locations.ExecuteNonQueryAsync(ct);
+            }
             await using var batch=new NpgsqlBatch(connection,tx);
             foreach (var (identity,player) in players)
             {
-                var command=new NpgsqlBatchCommand("""
-                    UPDATE gc.mission_players SET recorded_combat=$4::jsonb,longest_kill_metres=$5
-                    WHERE server_id=$1 AND mission_id=$2 AND identity=$3 AND recorded_combat IS DISTINCT FROM $4::jsonb
+                // Native v3 owns its totals and range. Only anatomy comes from the log.
+                var command=new NpgsqlBatchCommand(player.Native ? """
+                    UPDATE gc.mission_players SET hit_regions=$4::jsonb
+                    WHERE server_id=$1 AND mission_id=$2 AND identity=$3 AND hit_regions IS DISTINCT FROM $4::jsonb
+                    """ : """
+                    UPDATE gc.mission_players SET hit_regions=$4::jsonb,recorded_combat=$5::jsonb,longest_kill_metres=$6
+                    WHERE server_id=$1 AND mission_id=$2 AND identity=$3
+                      AND (hit_regions,recorded_combat,longest_kill_metres) IS DISTINCT FROM ($4::jsonb,$5::jsonb,$6)
                     """);
                 command.Parameters.AddWithValue(server);
                 command.Parameters.AddWithValue(mission);
                 command.Parameters.AddWithValue(identity);
-                command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)player.Snapshot(game.Complete,open)??DBNull.Value);
-                command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)player.Longest??DBNull.Value);
+                command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)player.Regions.Snapshot()??DBNull.Value);
+                if(!player.Native)
+                {
+                    command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,(object?)player.Snapshot(game.Complete,open)??DBNull.Value);
+                    command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Double,(object?)player.Longest??DBNull.Value);
+                }
                 batch.BatchCommands.Add(command);
                 if (batch.BatchCommands.Count>=128)
                 {
@@ -165,13 +188,18 @@ public static class RecordedCombat
         return result;
     }
 
-    private sealed class Player
+    private sealed class Player(bool native)
     {
+        public bool Native { get; }=native;
+        public HitRegions Regions { get; }=new();
         private readonly Dictionary<string,double> totals=[];
         private readonly Dictionary<string,(int Players,int Ai)> weapons=new(StringComparer.OrdinalIgnoreCase);
         private bool capped;
         public double? Longest { get; private set; }
-        internal void Add(string key,double count=1)=>totals[key]=totals.GetValueOrDefault(key)+count;
+        internal void Add(string key,double count=1)
+        {
+            if(!Native)totals[key]=totals.GetValueOrDefault(key)+count;
+        }
         internal void Best(string key,double value)
         {
             if (value>totals.GetValueOrDefault(key)) totals[key]=value;
@@ -204,7 +232,7 @@ public static class RecordedCombat
     }
 
     private sealed record Hit(int Sequence,string Actor,string Target,string Kind,string? Life,
-        double? Distance,double Type,string? Weapon);
+        double? Distance,double Type,string? Weapon,string? Region);
     private sealed class Body
     {
         public Hit? Last;
@@ -218,6 +246,7 @@ public static class RecordedCombat
         // SCR_ECharacterDeathStatusRelations values in the recorded session contract.
         private const int EnemyAI=4,EnemyPlayer=8,FriendlyAI=16,FriendlyPlayer=32;
         private readonly Dictionary<string,Body> bodies=[];
+        internal Dictionary<int,string> Locations { get; }=new();
         private bool first,firstPlayer;
         public bool Complete { get; private set; }=complete;
         public void ResetBodies()=>bodies.Clear();
@@ -244,11 +273,28 @@ public static class RecordedCombat
             var relation=Number(data,"relation");
             var friendly=!self && relation is FriendlyAI or FriendlyPlayer;
             var enemy=!self && actorKind=="player" && actor.Length!=0 && relation==EnemyPlayer;
+            var enemyAi=!self && actorKind=="ai" && actor.Length!=0 && relation==EnemyAI;
             if (kind=="damage")
             {
                 // Exclude true damage, regeneration, bleeding and healing.
                 if (Number(data,"reportedDamage") is not double damage || damage<=0 ||
                     Number(data,"damageType") is not double type || type is 0 or 8 or 9 or 10) return;
+                var region=type==3?Text(data,"hitRegion"):null;
+                if(!HitRegions.Known(region))region=null;
+                if(region!=null)
+                {
+                    Locations[seq]=region;
+                    if(source!=null && !self)
+                    {
+                        var dealt=source.Regions.For(region);
+                        dealt.Dealt++;dealt.DamageDealt+=damage;
+                    }
+                    if(victim!=null)
+                    {
+                        var received=victim.Regions.For(region);
+                        received.Received++;received.DamageReceived+=damage;
+                    }
+                }
                 victim?.Add("damageReceived",damage);
                 if (friendly) victim?.Add("friendlyDamageReceived",damage);
                 if (source!=null && !self)
@@ -258,7 +304,9 @@ public static class RecordedCombat
                 }
                 if (body==null) return;
                 body.Last=null;
-                if (!enemy || source==null) return;
+                if(enemyAi || enemy || friendly)
+                    body.Last=new(seq,actor,target,victimKind,life,Number(data,"distanceMetres"),type,Text(data,"weapon"),region);
+                if (!enemy || source==null || source.Native) return;
                 if (body.Contributors.Count==8 && !body.Contributors.ContainsKey(source))
                 {
                     var oldest=body.Contributors.MinBy(p=>p.Value);
@@ -266,7 +314,6 @@ public static class RecordedCombat
                     body.Contributors.Remove(oldest.Key);
                 }
                 body.Contributors[source]=time;
-                body.Last=new(seq,actor,target,victimKind,life,Number(data,"distanceMetres"),type,Text(data,"weapon"));
                 return;
             }
 
@@ -285,6 +332,17 @@ public static class RecordedCombat
             if (friendly && source!=null && kind is "teamKill" or "aiKill")
                 source.Add(victimKind=="ai"?"friendlyAIKills":"friendlyPlayerKills");
             bool ai=victimKind=="ai";
+            // A location belongs to the impact explicitly credited by this death.
+            // Delayed credit does not establish a fatal wound or a confirmed headshot.
+            var hit=body?.Last;
+            if (hit==null || hit.Sequence!=Number(data,"damageEventSequence") || hit.Actor!=actor ||
+                hit.Target!=target || hit.Kind!=victimKind || (life!=null && hit.Life!=null && life!=hit.Life)) hit=null;
+            if(hit?.Region is {} credited)Locations[seq]=credited;
+            if(hit?.Region is {} location && ((enemy && kind==(ai?"aiKill":"kill")) || (enemyAi && !ai && kind=="death")))
+            {
+                if(source!=null)source.Regions.For(location).Kills++;
+                if(victim!=null)victim.Regions.For(location).Deaths++;
+            }
             if (!enemy || kind!=(ai?"aiKill":"kill")) return;
             bool opening=!first,openingPlayer=!ai && !firstPlayer;
             first=true;
@@ -292,7 +350,7 @@ public static class RecordedCombat
             if (body!=null)
                 foreach (var (helper,at) in body.Contributors)
                     if (helper!=source && time-at<=60) helper.Add(ai?"aiKillAssists":"killAssists");
-            if (source==null) return;
+            if (source==null || source.Native) return;
             source.Add(ai?"enemyAIKills":"enemyPlayerKills");
             if (opening) source.Add("firstKill");
             if (openingPlayer) source.Add("firstPlayerKill");
@@ -301,9 +359,7 @@ public static class RecordedCombat
 
             // Never substitute separation at death for range at impact. Require
             // the credited hit, same victim body and credited player, even on bleed-out.
-            if (body?.Last is not {} hit || hit.Sequence!=Number(data,"damageEventSequence") ||
-                hit.Actor!=actor || hit.Target!=target || hit.Kind!=victimKind ||
-                (life!=null && hit.Life!=null && life!=hit.Life)) return;
+            if (hit==null) return;
             if (hit.Distance is double range) source.Range(ai,range);
             if (hit.Type is 4 or 5 or 11) source.Add("explosiveKills");
             else if (hit.Type==2) source.Add("meleeKills");
