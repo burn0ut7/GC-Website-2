@@ -135,7 +135,7 @@ test('anonymous create, edit and delete keep one owner-only review',async t=>{
   assert.equal(privacy.hidden,false);
   assert.equal(find('.review-status').textContent,'');
   privacy.click();
-  assert.match(find('.review-status').textContent,/Anonymous/);
+  assert.equal(find('.review-status').textContent,'');
   find('textarea').value='Honest feedback';
   find('.review-confirm').click(); await tick();
   assert.equal(privacy.hidden,true);

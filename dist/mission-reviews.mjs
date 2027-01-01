@@ -85,7 +85,6 @@ export function mountReviews(root, missionId) {
     }
   }
   more.onclick=()=>refreshComments(true);
-  anonymous.addEventListener('change',()=>render());
   edit.addEventListener('click',()=>{
     if(busy || !current?.revision || !current.mine)return;
     selected=current.mine;
@@ -144,7 +143,7 @@ export function mountReviews(root, missionId) {
       confirm.title=current?.revision?'Save changes':selected==='comment'?'Publish comment':'Confirm thumbs '+selected;
       confirm.setAttribute('aria-label',confirm.title);
     }
-    status.textContent = message || (selected && !note.hidden ? (anonymous.checked?'Public as Anonymous':'') :
+    status.textContent = message || (selected && !note.hidden ? '' :
       selected ? 'One review per mission.' : current?.deleted ? 'Review removed' :
       state==='reviewed' ? (current.mine ? (current.anonymous?'Reviewed anonymously':'Reviewed') : 'Already reviewed') :
       state==='restricted' ? 'Reviews unavailable' : '');
