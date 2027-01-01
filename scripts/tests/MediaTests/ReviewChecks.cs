@@ -11,7 +11,7 @@ static class ReviewChecks
         if (!valid) throw new Exception(reason);
     }
 
-    public static async Task Run(HttpClient visitor, HttpClient owner, HttpClient member, Guid mission, Guid hidden,
+    public static async Task Run(HttpClient visitor, HttpClient owner, HttpClient member, HttpClient administrator, Guid mission, Guid hidden,
         NpgsqlDataSource db, Func<string,Task> sql, string gameKey)
     {
         const string steam="76561198000000011", scenario="1111AAAA2222AAAA";
@@ -19,10 +19,11 @@ static class ReviewChecks
         const string game="/api/v1/catalog/reviews";
         const string second="33333333-3333-3333-3333-333333333333";
         const string otherPath="/api/catalog/"+second+"/reviews";
-        async Task<HttpResponseMessage> Game(string vote,string key,string guid=scenario,string player=steam,string? comment=null)
+        async Task<HttpResponseMessage> Game(string vote,string key,string guid=scenario,string player=steam,string? comment=null,
+            bool? anonymous=null,Guid? revision=null,int? offset=null,Guid? target=null)
         {
             using var req=new HttpRequestMessage(HttpMethod.Post,game) {
-                Content=JsonContent.Create(new { steamId=player, scenario=guid, vote, comment })
+                Content=JsonContent.Create(new { steamId=player, scenario=guid, vote, comment, anonymous, revision, offset, target })
             };
             req.Headers.Authorization=new("Bearer",key);
             return await visitor.SendAsync(req);
@@ -65,7 +66,7 @@ static class ReviewChecks
         Check(DiscordReviews.Parse(post[0].GetProperty("custom_id").GetString()!,11)==(mission,"up") &&
             DiscordReviews.Parse(post[1].GetProperty("custom_id").GetString()!,11)==(mission,"down") &&
             DiscordReviews.Parse(save,11)==(mission,"save-up") && DiscordReviews.Parse(save,12)==null &&
-            DiscordReviews.Parse($"gc:review:{mission:N}:save-down",11)==null && prompt.Text.Contains("permanent"),
+            DiscordReviews.Parse($"gc:review:{mission:N}:save-down",11)==null && prompt.Text.Contains("One review"),
             "Confirmation binding");
 
         var modal=DiscordReviews.CommentForm(mission,11,"up");
@@ -92,7 +93,7 @@ static class ReviewChecks
         var publicJson=await publicRead.Content.ReadFromJsonAsync<JsonElement>();
         Check(publicRead.Headers.CacheControl is { NoStore:true, Private:true } &&
             publicJson.EnumerateObject().Count()==6 && publicJson.GetProperty("mine").ValueKind==JsonValueKind.Null &&
-            (await Summary(visitor))==first with { State="sign_in",Mine=null,CanComment=false },"Private review leaked");
+            (await Summary(visitor))==first with { State="sign_in",Mine=null,CanComment=false,Revision=null,Anonymous=null,CanEditComment=false },"Private review leaked");
 
         await sql($$"""
             INSERT INTO gc.catalog_sources(repository,branch) VALUES ('test/reimport','dev');
@@ -114,7 +115,10 @@ static class ReviewChecks
               SELECT 'steam','76561198000000011',user_id,'Test12' FROM gc.external_identities WHERE provider='discord' AND subject='12';
             """);
         await Expect(member.PostAsJsonAsync(path,new { vote=opposite }),HttpStatusCode.Conflict);
-        Check((await Summary(member))==first with { Mine=null,CanComment=false } && (await Summary(owner))==first with { CanComment=false },"Relink bypass or disclosure");
+        var unlinked=first with {CanComment=false,Revision=null,Anonymous=null,CanEditComment=false};
+        Check((await Summary(member))==unlinked with { Mine=null } && (await Summary(owner))==unlinked,"Relink bypass or disclosure");
+        await Expect(member.PostAsJsonAsync(path,new {vote="delete",first.Revision}),HttpStatusCode.Conflict);
+        await Expect(owner.PostAsJsonAsync(path,new {vote="delete",first.Revision}),HttpStatusCode.Conflict);
         await sql("""
             UPDATE gc.external_identities SET subject='76561198000000012' WHERE provider='steam' AND subject='76561198000000011';
             UPDATE gc.external_identities SET subject='76561198000000011' WHERE provider='steam' AND subject='76561198000000013';
@@ -126,18 +130,18 @@ static class ReviewChecks
         await sql("""
             UPDATE gc.users SET moderation_state='active' WHERE id=(SELECT user_id FROM gc.external_identities WHERE provider='discord' AND subject='12');
             """);
-        await Expect(owner.PostAsJsonAsync(path,new { vote="comment",comment="Strong opening." }),HttpStatusCode.Created);
+        await Expect(owner.PostAsJsonAsync(path,new { vote="comment",comment="Strong opening.",anonymous=true }),HttpStatusCode.Created);
         await Expect(owner.PostAsJsonAsync(path,new { vote="comment",comment="Duplicate." }),HttpStatusCode.Conflict);
         Check((await MissionReviews.Discord(db,mission,12,opposite,default,"More transports needed.")) is
             { Created:true,Summary.Up:1,Summary.Down:1 } && (await InGame("up","76561198000000012")).Mine==opposite,
             "Second reviewer or aggregate");
-        var inGame=await Game("up",gameKey,"1111aaaa2222bbbb","76561198000000012","Loved the terrain.");
+        var inGame=await Game("up",gameKey,"1111aaaa2222bbbb","76561198000000012","Loved the terrain.",true);
         Check(await inGame.Content.ReadFromJsonAsync<MissionReviews.Summary>() is { Mine:"up",State:"reviewed",Up:1,Down:1 },
             "Game review creation");
         await Expect(member.PostAsJsonAsync(otherPath,new {vote="down"}),HttpStatusCode.Conflict);
         var feedback=await visitor.GetFromJsonAsync<MissionReviewComments.Page>(otherPath+"/comments");
         Check(feedback is {Items.Count:2,More:false} && feedback.Items.All(c=>!c.CanRemove) &&
-            feedback.Items[0].Body=="Loved the terrain." && feedback.Items[1].Body=="<b>Revisit the extraction timer</b>",
+            feedback.Items[0].Name=="Anonymous" && feedback.Items[0].Body=="Loved the terrain." && feedback.Items[1].Body=="<b>Revisit the extraction timer</b>",
             "Public feedback or game capture failed");
         var posted=await owner.GetFromJsonAsync<MissionReviewComments.Page>(path+"/comments");
         Check(posted is {Items.Count:2} && posted.Items[0].Body=="More transports needed." &&
@@ -148,13 +152,90 @@ static class ReviewChecks
         await Expect(owner.DeleteAsync(remove),HttpStatusCode.NoContent);
         await Expect(owner.PostAsJsonAsync(path,new {vote="comment",comment="Repost"}),HttpStatusCode.Conflict);
         Check((await Summary(owner)) is { Up:1,Down:1,Comments:1,CanComment:false },"Removal reopened voting");
+        var mine=await InGame("status");
+        Check(mine is {Anonymous:true,Revision:not null,MyComment:null,CanEditComment:true},"Private editor state");
+        await Expect(Game("edit-up",gameKey,comment:"Missing privacy",revision:mine.Revision),HttpStatusCode.BadRequest);
+        await Expect(Game("edit-up",gameKey,comment:"Private feedback",anonymous:true,revision:mine.Revision),HttpStatusCode.OK);
+        var updated=await Summary(owner);
+        Check(updated is {Mine:"up",Anonymous:true,MyComment:"Private feedback"} && updated.Revision!=mine.Revision,"Game edit");
+        await Expect(owner.PostAsJsonAsync(path,new {vote="edit-down",mine.Revision,anonymous=false,comment="Stale"}),HttpStatusCode.Conflict);
+        await Expect(member.PostAsJsonAsync(path,new {vote="delete",updated.Revision}),HttpStatusCode.Conflict);
+        await Expect(owner.PostAsJsonAsync(path,new {vote="edit-down",updated.Revision,anonymous=true,comment="Revised"}),HttpStatusCode.OK);
+        var revised=await InGame("status");
+        Check(revised is {Mine:"down",Anonymous:true,MyComment:"Revised"} && revised.Up+revised.Down==2,"Website edit");
+        var lostRace=await Game("up",gameKey,anonymous:false,comment:"Do not overwrite");
+        Check(await lostRace.Content.ReadFromJsonAsync<MissionReviews.Summary>() is
+            { Conflict:true,Anonymous:true,MyComment:"Revised" },"Duplicate reported success");
+        await sql("UPDATE gc.users SET moderation_state='hidden' WHERE id=(SELECT user_id FROM gc.external_identities WHERE provider='discord' AND subject='11')");
+        await Expect(owner.PostAsJsonAsync(path,new {vote="edit-down",revised.Revision,anonymous=false}),HttpStatusCode.OK);
+        Check(await Summary(owner) is {CanEditComment:false,MyComment:"Revised",Anonymous:true},"Vote-only edit changed hidden feedback");
+        await sql("UPDATE gc.users SET moderation_state='active' WHERE id=(SELECT user_id FROM gc.external_identities WHERE provider='discord' AND subject='11')");
+        revised=await InGame("status");
+        var page=await administrator.GetFromJsonAsync<MissionReviewComments.Page>(path+"/comments");
+        var moderated=page!.Items.Single(item=>item.Body=="Revised");
+        Check(moderated is {Name:"Anonymous",CanModerate:true,CanRemove:true} && (await Summary(administrator)).Revision==null,"Admin disclosure");
+        var purge=path+"/moderation/"+moderated.Id;
+        await Expect(visitor.DeleteAsync(purge),HttpStatusCode.Unauthorized);
+        await Expect(member.DeleteAsync(purge),HttpStatusCode.Forbidden);
+        await Expect(administrator.DeleteAsync(purge),HttpStatusCode.NoContent);
+        var removed=await Summary(owner);
+        Check(removed is {Deleted:true,Mine:null,MyComment:null,Comments:1,Revision:null} && removed.Up+removed.Down==1,"Admin removal");
+        await Expect(owner.PostAsJsonAsync(path,new {vote="up",anonymous=true}),HttpStatusCode.Conflict);
+        await Expect(owner.PostAsJsonAsync(path,new {vote="edit-up",revised.Revision,anonymous=true,comment="Replay"}),HttpStatusCode.Conflict);
+        var audit=await AdminModeration.List(db,"1","activity",null,"missions",null,0,default);
+        Check(audit.Rows.Any(row=>row.GetProperty("action").GetString()=="Removed review" &&
+            row.GetProperty("account").ValueKind==JsonValueKind.Null && row.GetProperty("actor_id").ValueKind==JsonValueKind.String),
+            "Moderation log must identify only the moderator");
+        var theirReview=await Summary(member);
+        await Expect(member.PostAsJsonAsync(path,new {vote="delete",theirReview.Revision}),HttpStatusCode.OK);
+        Check(await Summary(visitor) is {Up:0,Down:0,Comments:0},"Website deletion");
+        await sql("""
+            INSERT INTO gc.external_identities(provider,subject,user_id,display_name)
+              SELECT 'steam','76561198000000079',user_id,'Test79' FROM gc.external_identities WHERE provider='discord' AND subject='79';
+            """);
+        await Expect(administrator.PostAsJsonAsync(path,new {vote="down",anonymous=true,comment="Admin feedback"}),HttpStatusCode.Created);
+        var adminReview=await Summary(administrator);
+        const string adminSteam="76561198000000079";
+        const string otherScenario="1111AAAA2222BBBB";
+        await Expect(Game("moderate",gameKey,otherScenario,adminSteam),HttpStatusCode.BadRequest);
+        var postedToGame=await Game("moderate",gameKey,otherScenario,adminSteam,offset:0);
+        var item=await postedToGame.Content.ReadFromJsonAsync<JsonElement>();
+        Check(item.GetProperty("state").GetString()=="moderate" && item.GetProperty("body").GetString()=="Loved the terrain." &&
+            item.EnumerateObject().Count()==4 && item.GetProperty("more").GetBoolean(),"Private game moderation");
+        var target=item.GetProperty("target").GetGuid();
+        var denial=await Game("remove",gameKey,otherScenario,steam,offset:0,target:target);
+        Check((await denial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString()=="denied","Unauthorized moderation");
+        var wrongMission=await Game("remove",gameKey,scenario,adminSteam,offset:0,target:target);
+        Check((await wrongMission.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString()=="stale","Wrong mission removal");
+        await sql("""
+            INSERT INTO gc.external_identities(provider,subject,user_id,display_name)
+              SELECT 'steam','76561198000000014',user_id,'Test14' FROM gc.external_identities WHERE provider='discord' AND subject='14';
+            """);
+        var blind=await Game("down",gameKey,otherScenario,"76561198000000014","Another anonymous comment",true);
+        Check(await blind.Content.ReadFromJsonAsync<MissionReviews.Summary>() is {Anonymous:true,Comments:3},"Game anonymous review");
+        var toRemove=await Game("moderate",gameKey,otherScenario,adminSteam,offset:0);
+        var selection=await toRemove.Content.ReadFromJsonAsync<JsonElement>();
+        Check(selection.GetProperty("body").GetString()=="Another anonymous comment","Wrong moderation target");
+        var acted=await Game("remove",gameKey,otherScenario,adminSteam,offset:0,target:selection.GetProperty("target").GetGuid());
+        Check((await acted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString()=="removed" &&
+            await visitor.GetFromJsonAsync<MissionReviews.Summary>(otherPath) is {Up:1,Down:1,Comments:2},"Game moderation removal");
+        await sql("DELETE FROM gc.external_identities WHERE provider='steam' AND subject='76561198000000014'");
+        Check(adminReview is {Anonymous:true,MyComment:"Admin feedback",Revision:not null} &&
+            (await visitor.GetFromJsonAsync<MissionReviewComments.Page>(path+"/comments"))!.Items.Single().Name=="Anonymous",
+            "Anonymous admin review");
+        await Expect(administrator.PostAsJsonAsync(path,new {vote="edit-up",anonymous=true,adminReview.Revision,comment="Admin edit"}),HttpStatusCode.OK);
+        var edited=await InGame("status","76561198000000079");
+        Check(edited is {MyComment:"Admin edit",Anonymous:true,Mine:"up"},"Admin edit");
+        await Expect(Game("delete",gameKey,player:"76561198000000079",revision:edited.Revision),HttpStatusCode.OK);
+        Check(await Summary(administrator) is {Deleted:true,Down:0,Up:0,Comments:0},"Game deletion");
+        await sql("DELETE FROM gc.external_identities WHERE provider='steam' AND subject='76561198000000079'");
         await sql("DELETE FROM gc.external_identities WHERE provider='steam' AND subject='76561198000000012'");
         await using var grants=db.CreateCommand("""
             SELECT has_table_privilege(current_user,'gc.mission_reviews','UPDATE') OR
                    has_table_privilege(current_user,'gc.mission_reviews','DELETE') OR
                    has_table_privilege(current_user,'gc.mission_reviews','TRUNCATE')
             """);
-        Check(await grants.ExecuteScalarAsync() is false,"Website can mutate lifetime reviews");
+        Check(await grants.ExecuteScalarAsync() is false,"Website has unrestricted review grants");
         Console.WriteLine("PASS linked mission reviews, website CSRF, Discord controls, dedicated game key, concurrent conflicts, relinks and replays");
     }
 }

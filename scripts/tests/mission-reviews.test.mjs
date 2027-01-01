@@ -19,7 +19,7 @@ async function fixture(initial,write,items=[]) {
     calls.push({url,options});
     if (url==='/api/auth/csrf') return Response.json({token:'sample'});
     if(url.includes('/comments?'))return Response.json({items,more:false});
-    if (options.method==='POST') return write(options,value=>current=value);
+    if (options.method==='POST' || options.method==='DELETE') return write(options,value=>current=value);
     return Response.json(current);
   };
   await mountReviews(root,id);
@@ -39,7 +39,7 @@ test('a mission has one private confirmation, cancel, and no replay control',asy
   const up=find('[data-vote=up]'),down=find('[data-vote=down]'),confirm=find('.review-confirm');
   up.click();
   assert.equal(confirm.hidden,false);
-  assert.match(find('.review-status').textContent,/permanent/);
+  assert.match(find('.review-status').textContent,/One review/);
   root.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));
   assert.equal(confirm.hidden,true);
   assert.equal(calls.length,1);
@@ -118,4 +118,62 @@ test('previously reviewed can attach one comment without repeating a thumb',asyn
   assert.equal(calls.length,3);
   assert.equal(find('.review-add').hidden,true);
   assert.equal(find('[data-vote=up]').disabled,true);
+});
+
+test('anonymous create, edit and delete keep one owner-only review',async t=>{
+  const saved={...ready,state:'reviewed',mine:'up',up:13,revision:'v1',anonymous:true,canEditComment:true,myComment:'Honest feedback'};
+  const writes=[];
+  const {window,find}=await fixture({...ready,canComment:true},options=>{
+    writes.push(JSON.parse(options.body));
+    if(writes.length===1)return Response.json(saved,{status:201});
+    if(writes.length===2)return Response.json({...saved,revision:'v2',mine:'down',myComment:'Changed'});
+    return Response.json({...ready,state:'reviewed',deleted:true});
+  });
+  t.after(()=>window.close());
+  find('[data-vote=up]').click();
+  find('.review-anonymous').click();
+  assert.match(find('.review-status').textContent,/Anonymous/);
+  find('textarea').value='Honest feedback';
+  find('.review-confirm').click(); await tick();
+  assert.deepEqual(writes[0],{vote:'up',comment:'Honest feedback',anonymous:true});
+  assert.equal(find('.review-edit').hidden,false);
+  find('.review-edit').click();
+  assert.equal(find('textarea').value,'Honest feedback');
+  assert.equal(find('.review-anonymous').checked,true);
+  find('.review-anonymous').click();
+  window.confirm=()=>false;
+  find('.review-confirm').click();
+  find('.review-cancel').click();
+  find('.review-edit').click();
+  assert.equal(find('.review-anonymous').checked,true);
+  find('[data-vote=down]').click();
+  find('textarea').value='Changed';
+  find('.review-confirm').click(); await tick();
+  assert.deepEqual(writes[1],{vote:'edit-down',revision:'v1',anonymous:true,comment:'Changed'});
+  find('.review-delete').click();
+  assert.equal(writes.length,2);
+  window.confirm=()=>true;
+  find('.review-delete').click();await tick();
+  assert.deepEqual(writes[2],{vote:'delete',revision:'v2'});
+  assert.equal(find('.review-edit').hidden,true);
+  assert.equal(find('[data-vote=down]').disabled,true);
+  assert.equal(find('textarea').value,'');
+});
+
+test('admins can remove an anonymous review without an author link or edit control',async t=>{
+  const items=[{name:'Anonymous',body:'A comment',at:'2026-12-30T00:00:00Z',canRemove:true,canModerate:true,id:'public-id'}];
+  const {window,calls}=await fixture({...ready,comments:1},(options,set)=>{
+    assert.equal(options.headers['X-CSRF-TOKEN'],'sample');
+    set(ready);
+    return new Response(null,{status:204});
+  },items);
+  t.after(()=>window.close());
+  const row=window.document.querySelector('#missionComments article');
+  assert.equal(row.querySelector('strong').textContent,'Anonymous');
+  assert.equal(row.querySelectorAll('button,a').length,1);
+  window.confirm=()=>true;
+  row.querySelector('button').click();await tick();
+  const removal=calls.find(c=>c.options.method==='DELETE');
+  assert.equal(removal.url,'/api/catalog/'+id+'/reviews/moderation/public-id');
+  assert.equal(window.document.querySelector('#missionComments').hidden,true);
 });

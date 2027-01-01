@@ -1,13 +1,24 @@
 # Mission reviews
 
-Review a mission once from its [catalog page](https://new.globalconflicts.net/missions), a new Discord after-action post or `/review`, or GC Lobby's debrief. Confirming a thumb saves a permanent choice. Linking Discord and Steam to the same GC account is sufficient. There is no playtime, attendance or Discord role requirement. Reviews do not influence the next-mission ballot.
+Link Discord and Steam to the same GC account. You can review each mission once on its [catalog page](https://new.globalconflicts.net/missions), in the GC Lobby debrief, or through a Discord after-action post or `/review`. There is no attendance, playtime or role requirement. Reviews are separate from the next-mission ballot.
 
-The public totals are anonymous. An optional comment is public with the current GC display name. The page shows no vote beside the comment. Add up to 300 characters with the vote or once later while the original accounts remain connected. Owners can withdraw the text. Administrators can remove it. Both actions appear in Administration → Activity without the comment body. Removing a comment leaves the review in place and cannot be used to publish again. Hidden or restricted profiles have no public comments. Only a signed-in owner gets their choice. The site and Discord recheck both links and account standing at submission. The dedicated game server supplies the connected player's Steam ID and the current scenario GUID. A client cannot supply either field to the other interfaces.
+## Privacy and editing
 
-* `GET /api/catalog/{id}/reviews` returns counts, state and the current account's choice. Responses are private and uncached.
-* `POST /api/catalog/{id}/reviews` requires a website login, CSRF token and a JSON vote of `up` or `down`. A duplicate returns 409 with current totals. The optional `comment` is plain text. Send `vote: "comment"` to attach text to an existing vote. There is no vote edit or delete operation.
-* `GET /api/catalog/{id}/reviews/comments?offset=0` lists the 20 newest visible comments, with an individual remove control when allowed. `DELETE /api/catalog/{id}/reviews/comments/{comment}` requires the author or a verified administrator and a CSRF token.
-* `POST /api/v1/catalog/reviews` uses the same server-held bearer credential as game control, with `scenario` (16 hex digits), `steamId` (a string) and `vote` (`status`, `up`, `down` or `comment`). An optional `comment` follows the same rules as the website. The server reads the returned state on success, including for duplicates.
-* The bot registers the command with the GC guild on connection. A public thumb only opens an ephemeral confirmation. Only the invoking Discord user can confirm their choice. Pre-existing posts are unchanged.
+Votes appear only in the totals. A public comment can be up to 300 characters. Select **Post anonymously** in the game or on the website to show **Anonymous** instead of your GC name, including for admins. Avoid identifying details in the text. Discord's comment form is named. Its confirmation is private.
 
-The database enforces uniqueness for each catalog mission and scenario GUID, by both GC user and Steam identity. Replays, concurrent submissions and relinking cannot overwrite or repeat the original choice. Apply migrations 074 and 077 and runtime grants before publishing clients. The runtime role can only read and insert reviews.
+Use **Edit review** on the website or in the debrief to change the thumb, comment or attribution. Publishing a formerly anonymous comment under your name requires confirmation. Switching a named comment to anonymous cannot undo earlier views. **Delete review** permanently removes the vote and comment. You cannot post a second review after deletion.
+
+The database retains the account and Steam link to enforce ownership and one review per mission across clients, reimports and replays. The dedicated server supplies the connected player's Steam ID and the current scenario. The website and game server process this information privately. The owner editor requires both original identities. Hidden or restricted accounts cannot publish comments.
+
+## Moderation
+
+Website admins can remove other people's reviews from the comments list. In-game **Moderate reviews** requires a current game admin login and a linked website administrator account. The game moderation feed shows only the comment text. Neither surface allows moderators to rewrite reviews. Activity logs identify the moderator and mission, and omit anonymous author identities and comment text.
+
+## API
+
+* `GET /api/catalog/{id}/reviews` returns totals and private owner state. Responses are uncached. A current owner receives a revision, anonymity setting and any saved comment.
+* `POST /api/catalog/{id}/reviews` requires a signed-in account and CSRF token. Use `up` or `down` with an optional `comment` and `anonymous`. Use `edit-up` or `edit-down` with the latest `revision`, explicit `anonymous` and replacement text. Empty text withdraws the comment. Use `delete` with just the revision. Conflicting submissions return 409. The legacy `comment` action can attach a first comment.
+* `GET /api/catalog/{id}/reviews/comments?offset=0` lists up to 20 comments. Anonymous entries expose only a day and a separate opaque comment ID. `DELETE /api/catalog/{id}/reviews/moderation/{comment}` removes another person's review as an administrator. The older `DELETE /api/catalog/{id}/reviews/comments/{comment}` withdraws only the comment. Both require CSRF validation.
+* `POST /api/v1/catalog/reviews` uses the server's bearer credential, 16-digit hexadecimal scenario GUID, Steam ID and vote action. Use `status` to read, the same owner actions to write, or `moderate` and `remove` with an offset and the selected target for moderation. Inspect the returned state and conflict flag, since Reforger reads response bodies only on success.
+
+Apply migrations through 093 and the runtime grants before updating game clients. Existing named reviews stay named. The runtime role can update vote, attribution, revision, text and removal fields. It cannot change the review owner, linked Steam ID or creation time.

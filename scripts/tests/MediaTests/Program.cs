@@ -269,7 +269,7 @@ await DonationChecks.Reminders(visitor,owner,member,app.Services,db,fixture,Sql)
 config["Discord:MemberRoleId"]="22";
 await EventChecks.Run(visitor,owner,other,moderator,db,Sql,config);
 config["Discord:MemberRoleId"]=null;
-await ReviewChecks.Run(visitor,owner,member,mission,hidden,db,Sql,config["GameControl:ApiKey"]!);
+await ReviewChecks.Run(visitor,owner,member,developer,mission,hidden,db,Sql,config["GameControl:ApiKey"]!);
 await Expect(other.PutAsJsonAsync(path+"/caption",new {caption="No"}),HttpStatusCode.NotFound);
 await Expect(gm.PutAsJsonAsync(path+"/caption",new {caption=new string('x',241)}),HttpStatusCode.BadRequest);
 await Expect(gm.PutAsJsonAsync(path+"/caption",new {caption="Field report"}),HttpStatusCode.NoContent);

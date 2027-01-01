@@ -320,6 +320,8 @@
 #missionReviews .review-count {display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 5px;color:var(--muted);text-decoration:none}
 #missionReviews .review-count:hover {color:var(--accent)}
 #missionReviews .review-note {flex-basis:100%;display:grid;gap:4px;font-size:12px}
+#missionReviews .review-note label {display:inline-flex;align-items:center;gap:8px;min-height:36px;width:fit-content;font-size:14px;color:var(--ink);cursor:pointer}
+#missionReviews .review-anonymous {width:17px;height:17px;margin:0;accent-color:var(--accent)}
 #missionReviews .review-note textarea {display:block;width:100%;min-width:0;min-height:70px;padding:9px 12px;resize:vertical;line-height:1.5;letter-spacing:normal;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;font:inherit;font-size:15px}
 .mission-overview:has(.review-note:not([hidden])) {flex-direction:column;align-items:flex-start;gap:12px}
 #missionReviews:has(.review-note:not([hidden])) {width:100%;max-width:35rem}

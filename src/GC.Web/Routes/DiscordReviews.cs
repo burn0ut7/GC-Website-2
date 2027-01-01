@@ -125,7 +125,7 @@ internal sealed class DiscordReviews(NpgsqlDataSource db, MediaStore missions, u
         else
         {
             var up = action is "up" or "pick-up";
-            text="This review is permanent.";
+            text="One review per mission. Edit or delete it on the mission page.";
             buttons.WithButton("Confirm",Key(up ? "save-up" : "save-down"),ButtonStyle.Primary,new Emoji(up ? "👍" : "👎"));
             if(summary.CanComment)
                 buttons.WithButton("With comment",Key(up ? "write-up" : "write-down"),ButtonStyle.Secondary,new Emoji("💬"));

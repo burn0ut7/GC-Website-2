@@ -86,10 +86,14 @@ internal static class AdminModeration
             SELECT 'sessions',s.deleted_at,s.server_id::text||s.mission_id::text,s.deleted_by,gc.audit_account_name(s.deleted_by),'Deleted session',
                 s.mission_id::text,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM gc.deleted_sessions s
             UNION ALL
-            SELECT 'missions',c.removed_at,c.id::text,c.removed_by,gc.audit_account_name(c.removed_by),
-                CASE WHEN c.user_id=c.removed_by THEN 'Withdrew comment' ELSE 'Removed comment' END,
-                m.name,NULL,c.user_id,NULL,NULL,NULL,NULL,c.catalog_id
+            SELECT 'missions',c.removed_at,c.id::text,
+                CASE WHEN NOT r.anonymous OR c.user_id<>c.removed_by THEN c.removed_by END,
+                CASE WHEN r.anonymous AND c.user_id=c.removed_by THEN 'Anonymous' ELSE gc.audit_account_name(c.removed_by) END,
+                CASE WHEN r.positive IS NULL AND c.user_id<>c.removed_by THEN 'Removed review'
+                     WHEN c.user_id=c.removed_by THEN 'Withdrew comment' ELSE 'Removed comment' END,
+                m.name,NULL,CASE WHEN NOT r.anonymous THEN c.user_id END,NULL,NULL,NULL,NULL,c.catalog_id
             FROM gc.mission_review_comments c JOIN gc.catalog_missions m ON m.id=c.catalog_id
+            JOIN gc.mission_reviews r ON r.catalog_id=c.catalog_id AND r.user_id=c.user_id
             WHERE c.removed_at IS NOT NULL
             UNION ALL
             SELECT 'missions',m.updated_at,m.id::text,m.edited_by,gc.audit_account_name(m.edited_by),'Last mission edit',
