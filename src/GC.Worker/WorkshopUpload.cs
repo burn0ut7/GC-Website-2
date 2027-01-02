@@ -8,7 +8,7 @@ namespace GC.Worker;
 // An unavailable changelog is never evidence that the last upload failed.
 internal static class WorkshopUpload
 {
-    internal enum Outcome { Submitted, Retry, Rejected, Unknown }
+    internal enum Outcome { Submitted, Retry, Rejected, Unknown, Deferred }
     internal record Attempt(Outcome Outcome,string Detail,TimeSpan? PendingWindow=null);
     internal record Result(string State,string Detail,WorkshopVersion? Live=null);
     internal record Progress(int Attempt,string Detail,TimeSpan? Wait=null,string Phase="checking");
@@ -35,7 +35,7 @@ internal static class WorkshopUpload
         var processingExpired=false;
         WorkshopReply? pending=null;
         var cleanup=false;
-        var unrelatedPending=false;
+        var mismatch="";
         using var reader=new StringReader(log);
         while(reader.ReadLine() is {} line)
         {
@@ -59,13 +59,18 @@ internal static class WorkshopUpload
                 // CreateAssetUpload was refused while an earlier request was
                 // processing. Only a timed hold for this exact mod and version
                 // can be retried after its expiry. Never increment around it.
-                if(job==null || !job.Mod.Id.Equals(reply.Asset,StringComparison.OrdinalIgnoreCase) ||
-                   reply.Version!=NextVersion(job.Version) || !reply.Minutes.HasValue)unrelatedPending=true;
+                if(job==null)mismatch="No approved release to compare.";
+                else if(reply.Asset.Length>0 && !job.Mod.Id.Equals(reply.Asset,StringComparison.OrdinalIgnoreCase))
+                    mismatch="Workshop named a different asset.";
+                else if(reply.Version.Length>0 && reply.Version!=NextVersion(job.Version))
+                    mismatch="Workshop named a different version.";
                 pending=reply;
                 continue;
             }
             if(reply?.Cleanup==true){cleanup=true;continue;}
-            if(Regex.IsMatch(line,@"(?i)(?:publish|upload).{0,80}(?:success(?:fully)?|succeeded|completed successfully)|successfully published"))
+            // Backend initialisation, permission and project-loading successes
+            // can contain "upload" in a directory or operation name.
+            if(Regex.IsMatch(line,@"(?i)\b(?:(?:project|add-?on|mod|asset) (?:was )?(?:uploaded|published) successfully|(?:publish(?:ing)?|upload(?:ing)?) (?:was )?(?:successful|succeeded|completed successfully)|successfully (?:published|uploaded))\b"))
                 submitted=true;
             if(!Regex.IsMatch(line,@"(?i)\([EF]\)|error|fail|reject|denied|forbidden|unauthori|invalid|timed[ _-]?out|timeout|not logged in|rate limit|connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|HTTP\S*\s+[45]\d\d"))continue;
             if(Regex.IsMatch(line,@"(?i)unauthori|not logged in|authentication failed|invalid token|\b401\b"))
@@ -93,8 +98,11 @@ internal static class WorkshopUpload
         if(submitted)return new(Outcome.Submitted,"Workbench reported success.");
         if(pending!=null)
         {
-            if(unrelatedPending || pending.Minutes is not int minutes)
-                return new(Outcome.Unknown,"Workshop is processing an upload. Check the pending version before trying again.");
+            if(mismatch.Length>0)return new(Outcome.Unknown,mismatch+" Check the pending upload.");
+            if(pending.Asset.Length==0 || pending.Version.Length==0)
+                return new(Outcome.Unknown,"Workshop did not identify the pending asset and version.");
+            if(pending.Minutes is not int minutes)
+                return new(Outcome.Unknown,"Workshop did not provide a processing deadline.");
             return new(Outcome.Retry,"Workshop is still processing v"+pending.Version+".",TimeSpan.FromMinutes(minutes+1));
         }
         if(processingExpired)return new(Outcome.Retry,"Workshop processing timed out and requested another upload.");
@@ -183,10 +191,8 @@ internal static class WorkshopUpload
                     // A service outage can outlast an upload window. Keep checking while the
                     // attempt is retryable, without ever treating a failed read as permission to send.
                     misses++;
-                    if(misses>=60 && (pending || accepted || last?.Outcome==Outcome.Submitted))
-                        return new(attempts>0?"verify":"failed","Workshop did not confirm the pending release. Check the listing before retrying.");
                     var seconds=error is HttpRequestException {StatusCode: HttpStatusCode.TooManyRequests}?300:
-                        pending?30:Math.Min(300,30*(1<<Math.Min(4,misses-1)));
+                        pending?(misses>=60?120:30):Math.Min(300,30*(1<<Math.Min(4,misses-1)));
                     var reason=pending?"Workshop is processing a release.":"Workshop status unavailable. Uploads paused.";
                     if(!await Wait(reason+$" Checking again in {seconds} seconds.",TimeSpan.FromSeconds(seconds)))return Stop();
                     continue;
@@ -204,8 +210,8 @@ internal static class WorkshopUpload
                     if(await stopped())return Stop();
                     if(accepted || last.Outcome==Outcome.Submitted)
                     {
-                        if(++checks>=60)return new("verify","Workshop has not confirmed the submitted update. Recheck before retrying.");
-                        if(!await Wait("Waiting for Workshop to confirm v"+target+". Checking again in 30 seconds.",TimeSpan.FromSeconds(30)))return Stop();
+                        var interval=++checks>=60?120:30;
+                        if(!await Wait($"Waiting for Workshop to confirm v{target}. Checking again in {interval} seconds.",TimeSpan.FromSeconds(interval)))return Stop();
                         continue;
                     }
                     if(remaining>TimeSpan.Zero)
@@ -231,7 +237,17 @@ internal static class WorkshopUpload
                 attempts++;
                 await report(new(attempts,$"Attempt {attempts} · uploading v{target} to Workshop."));
                 if(!ownsSlot)throw new InvalidOperationException("No upload slot reserved.");
-                last=await send(attempts,ct);
+                var outcome=await send(attempts,ct);
+                if(outcome.Outcome==Outcome.Deferred)
+                {
+                    // No process was started. Keep the next attempt number and
+                    // require another fresh Workshop check when the slot returns.
+                    attempts--;
+                    checks=1;
+                    if(!await Wait(outcome.Detail+" Checking again in one minute.",TimeSpan.FromMinutes(1)))return Stop();
+                    continue;
+                }
+                last=outcome;
                 remaining=last.PendingWindow??TimeSpan.Zero;
                 ReleaseSlot();
                 await report(new(attempts,last.Detail+" Checking the release reference."));

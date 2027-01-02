@@ -66,6 +66,9 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   status.run={state:'running',publish:true,elapsed:525,created_at:new Date().toISOString(),detail:'Publishing independently'};
   for(const j of status.jobs) Object.assign(j,{state:'uploading',upload_attempt:2,elapsed:128,detail:'Upload in progress'});
   await redraw();
+  status.jobs[0].build_directory='b'.repeat(32);
+  await redraw();
+  assert.ok(text('mods').includes('%LOCALAPPDATA%\\GC Workshop\\Core\\'+'b'.repeat(32)+'\\addon\\addon.gproj'));
   status.jobs[0].upload_phase='sending';
   for(const j of status.jobs.slice(1))j.upload_phase='queued';
   await redraw();

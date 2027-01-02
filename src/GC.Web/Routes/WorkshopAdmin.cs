@@ -210,7 +210,7 @@ public static class WorkshopAdmin
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
                     SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,upload_phase,upload_evidence,retry_at,stop_requested,processing_until,
-                        recovery_mode,workshop_at,publish_seconds,test_seconds,updated_at,
+                        recovery_mode,replace(build_directory::text,'-','') AS build_directory,workshop_at,publish_seconds,test_seconds,updated_at,
                         (state='draft' AND updated_at<now()-interval '1 hour' AND run_id IS NOT NULL) AS stale,
                         CASE WHEN n=1 THEN activity END AS activity,
                         CASE WHEN state IN ('packing','uploading') THEN extract(epoch FROM now()-build_started_at)::int END AS elapsed

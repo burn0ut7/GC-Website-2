@@ -106,7 +106,8 @@ internal static class Diagnostics
                           SELECT state,detail,created_at,updated_at,publish,test_packages FROM gc.workshop_runs
                           ORDER BY created_at DESC LIMIT 1) r),
                       'recentUploads',(SELECT json_agg(a ORDER BY a.updated_at DESC) FROM (
-                          SELECT mod,state,updated_at,upload_attempt,target_version,stop_requested,upload_evidence,processing_until,recovery_mode
+                          SELECT mod,state,updated_at,upload_attempt,target_version,stop_requested,upload_evidence,processing_until,recovery_mode,
+                            replace(build_directory::text,'-','') AS build_directory
                           FROM gc.workshop_releases
                           WHERE upload_attempt>0 AND updated_at>now()-interval '48 hours'
                             AND state IN ('verify','failed','published')

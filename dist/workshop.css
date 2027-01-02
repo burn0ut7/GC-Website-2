@@ -41,3 +41,4 @@
 #workshop td input{vertical-align:middle;margin-right:9px}
 #workshop #run:empty,#workshop #recommendation:empty,#workshop #notice:empty{display:none}
 #workshop .overview>p:last-of-type{margin-bottom:4px}
+.project-path{overflow-wrap:anywhere;user-select:all;font-family:monospace}

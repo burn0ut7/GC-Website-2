@@ -97,6 +97,7 @@ internal static class WorkshopLog
         using var lines=new StringReader(log);
         var issues=new Dictionary<string,int>();
         int lineNumber=0;
+        string? pendingLabel=null;
         while(lines.ReadLine() is {} line)
         {
             lineNumber++;
@@ -110,6 +111,11 @@ internal static class WorkshopLog
             var reply=WorkshopReply.Parse(line);
             if(reply!=null && reply.Code.Length>0)
             {
+                if(reply.Pending)
+                {
+                    if(pendingLabel!=null)issues.Remove(pendingLabel);
+                    pendingLabel=reply.Description;
+                }
                 issues[reply.Description]=lineNumber;
                 continue;
             }
@@ -140,6 +146,9 @@ internal static class WorkshopLog
         if(summary.Length==0)summary=log.Length==0?"No console log available.":"No recognized upload error in the Workbench log.";
         if(previous.Length>0)summary+=" · Previous attempt "+previous;
         var decision=job==null?null:WorkshopUpload.Classify(1,log,false,job);
+        if(decision!=null && summary.Contains("assetVersionUploadPending",StringComparison.Ordinal) &&
+           decision.Outcome is WorkshopUpload.Outcome.Unknown or WorkshopUpload.Outcome.Submitted)
+            summary+=" · "+decision.Detail;
         var mode=decision?.Outcome switch {
             WorkshopUpload.Outcome.Submitted=>"confirm",
             WorkshopUpload.Outcome.Rejected=>"blocked",
@@ -158,7 +167,8 @@ internal static class WorkshopLog
         update.Parameters.AddWithValue(summary);
         update.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Interval,(object?)decision?.PendingWindow??DBNull.Value);
         update.Parameters.AddWithValue(mode);
-        update.Parameters.AddWithValue(decision?.Detail.Contains("processing timed out",StringComparison.Ordinal)==true);
+        update.Parameters.AddWithValue(decision?.PendingWindow!=null ||
+            decision?.Detail.Contains("processing timed out",StringComparison.Ordinal)==true);
         await update.ExecuteNonQueryAsync(ct);
     }
 
@@ -170,7 +180,7 @@ internal static class WorkshopLog
         if(!Directory.Exists(root) || !Safe(root))return;
         await using var query=db.CreateCommand("""
             SELECT mod,id,revision,upload_attempt,version FROM gc.workshop_releases
-            WHERE state IN ('verify','failed') AND upload_attempt>0 AND (upload_evidence='' OR upload_evidence LIKE '%Upload access denied%'
+            WHERE state IN ('verify','failed') AND upload_attempt>0 AND (build_directory IS NULL OR upload_evidence='' OR upload_evidence LIKE '%Upload access denied%'
                 OR upload_evidence LIKE '%Upload HTTP 400%' OR (processing_until IS NULL AND upload_evidence LIKE '%assetVersionUploadPending%'))
               AND revision IS NOT NULL AND version IS NOT NULL AND updated_at>now()-interval '48 hours'
             ORDER BY updated_at DESC LIMIT 15
@@ -188,12 +198,20 @@ internal static class WorkshopLog
             var prior="";
             foreach(var folder in Directory.GetDirectories(parent))
             {
-                if(!Guid.TryParseExact(Path.GetFileName(folder),"N",out _) || !Safe(folder))continue;
+                if(!Guid.TryParseExact(Path.GetFileName(folder),"N",out var directory) || !Safe(folder))continue;
                 var notes=new FileInfo(Path.Combine(folder,"changes.txt"));
                 if(!notes.Exists || notes.Length>16384 || !Safe(notes.FullName) ||
                    !(await File.ReadAllTextAsync(notes.FullName,ct)).TrimEnd().EndsWith(marker,StringComparison.Ordinal))continue;
                 var logs=Path.Combine(folder,"upload-"+attempt);
-                if(Directory.Exists(logs) && Safe(logs))current=await Read(logs,ct);
+                if(Directory.Exists(logs) && Safe(logs))
+                {
+                    current=await Read(logs,ct);
+                    var source=Path.Combine(folder,"addon");
+                    var project=new FileInfo(Path.Combine(source,"addon.gproj"));
+                    if(Directory.Exists(source) && Safe(source) && project.Exists && project.Length<131072 && Safe(project.FullName) &&
+                        (await File.ReadAllTextAsync(project.FullName,ct)).Contains(mod.Id,StringComparison.OrdinalIgnoreCase))
+                        await ReleaseQueue.RecordBuildDirectory(db,id,directory,ct);
+                }
                 if(attempt>1)
                 {
                     var last=Path.Combine(folder,"upload-"+(attempt-1));

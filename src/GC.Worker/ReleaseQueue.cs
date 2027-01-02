@@ -135,6 +135,17 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
         }
     }
 
+    internal static async Task RecordBuildDirectory(NpgsqlDataSource db,Guid id,Guid directory,CancellationToken ct)
+    {
+        await using var save=db.CreateCommand("""
+            UPDATE gc.workshop_releases SET build_directory=$2
+              WHERE id=$1 AND (state='packing' OR build_directory IS NULL)
+            """);
+        save.Parameters.AddWithValue(id);
+        save.Parameters.AddWithValue(directory);
+        await save.ExecuteNonQueryAsync(ct);
+    }
+
     internal static async Task BeginBuild(NpgsqlDataSource db,Guid id,CancellationToken ct)
     {
         await using var start=db.CreateCommand("""

@@ -244,6 +244,11 @@
       if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
         (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
       if(job?.upload_evidence && job.state!=='published')add(card,'p',(job.upload_phase==='sending'?'This attempt · ':'Last attempt · ')+job.upload_evidence);
+      if(/^[a-f0-9]{32}$/.test(job?.build_directory||'')){
+        const project=add(card,'div');
+        add(project,'small','Workbench project on the server · Build snapshot');
+        add(project,'p','%LOCALAPPDATA%\\GC Workshop\\'+mod.key+'\\'+job.build_directory+'\\addon\\addon.gproj','project-path');
+      }
       timeline(card,job?.activity,job?.id);
       let field;
       if (job?.state === 'draft') {

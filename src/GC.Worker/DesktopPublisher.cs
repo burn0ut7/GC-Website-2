@@ -250,7 +250,8 @@ internal static partial class DesktopPublisher
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(60));
         var ct=timeout.Token;
-        var root=Path.Combine(ReleaseSource.Root,job.Mod.Key,Guid.NewGuid().ToString("N"));
+        var directory=Guid.NewGuid();
+        var root=Path.Combine(ReleaseSource.Root,job.Mod.Key,directory.ToString("N"));
         Console.WriteLine($"{job.Mod.Key} {job.Sha} | {root}");
         try
         {
@@ -285,6 +286,7 @@ internal static partial class DesktopPublisher
             phase="staging the approved files";
             await Progress("Extracting approved files from GitHub…");
             var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
+            await ReleaseQueue.RecordBuildDirectory(db,job.Id,directory,ct);
             var packed=Path.Combine(root,"packed");
             var notes=Path.Combine(root,"changes.txt");
             await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+ReleaseQueue.Marker(job.Id,job.Sha),ct);
@@ -388,8 +390,16 @@ internal static partial class DesktopPublisher
                 phase="checking the approved GitHub revision";
                 using var check=CancellationTokenSource.CreateLinkedTokenSource(token);
                 check.CancelAfter(TimeSpan.FromMinutes(5));
-                if(await services.Fetch(job.Mod,check.Token)!=job.Sha)
-                    return new(WorkshopUpload.Outcome.Rejected,"GitHub changed. Prepare a new draft.");
+                try
+                {
+                    if(await services.Fetch(job.Mod,check.Token)!=job.Sha)
+                        return new(WorkshopUpload.Outcome.Rejected,"GitHub changed. Prepare a new draft.");
+                }
+                catch(Exception error) when(!token.IsCancellationRequested &&
+                    (error is IOException || WorkshopUpload.Temporary(error)))
+                {
+                    return new(WorkshopUpload.Outcome.Deferred,"Could not verify the approved GitHub commit.");
+                }
                 phase="checking player count and approval";
                 var logs=Path.Combine(Path.GetDirectoryName(item.Notes)!,"upload-"+attempt);
                 Directory.CreateDirectory(logs);
@@ -406,7 +416,20 @@ internal static partial class DesktopPublisher
                 start.Parameters.AddWithValue(job.Sha);
                 start.Parameters.AddWithValue(job.Version);
                 if(await start.ExecuteNonQueryAsync(token)!=1)
-                    return new(WorkshopUpload.Outcome.Rejected,"Upload stopped. Check players, server status and approval.");
+                {
+                    await using var approved=db.CreateCommand("""
+                        SELECT EXISTS(SELECT FROM gc.workshop_releases WHERE id=$1 AND state IN ('packing','uploading')
+                          AND revision=$2 AND version=$3 AND upload_attempt=$4 AND approved_by IS NOT NULL
+                          AND NOT dry_run AND NOT stop_requested)
+                        """);
+                    approved.Parameters.AddWithValue(job.Id);
+                    approved.Parameters.AddWithValue(job.Sha);
+                    approved.Parameters.AddWithValue(job.Version);
+                    approved.Parameters.AddWithValue(attempt-1);
+                    if(await approved.ExecuteScalarAsync(token) is true)
+                        return new(WorkshopUpload.Outcome.Deferred,"Waiting for a fresh server check with no players online.");
+                    return new(WorkshopUpload.Outcome.Rejected,"Upload stopped or approval changed.");
+                }
                 phase="starting or monitoring Workbench";
                 Console.WriteLine($"{job.Mod.Key} · upload {attempt} for {target} · {logs}");
                 sent=true;

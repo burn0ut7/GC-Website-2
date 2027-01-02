@@ -184,6 +184,8 @@ internal static class PublisherTests
             var lobby=picks.Single(p=>p.Mod=="Lobby");
             var recovered=root.CreateSubdirectory("Lobby").CreateSubdirectory(Guid.NewGuid().ToString("N"));
             await File.WriteAllTextAsync(Path.Combine(recovered.FullName,"changes.txt"),ReleaseQueue.Marker(lobby.Id,Sha));
+            var snapshot=recovered.CreateSubdirectory("addon");
+            await File.WriteAllTextAsync(Path.Combine(snapshot.FullName,"addon.gproj"),WorkshopMod.All.Single(m=>m.Key=="Lobby").Id);
             var captured=recovered.CreateSubdirectory("upload-1");
             await File.WriteAllTextAsync(Path.Combine(captured.FullName,"console.log"),"RESTAPI (E): HTTP 403 forbidden secret-value");
             await using(var clear=db.CreateCommand("UPDATE gc.workshop_releases SET upload_evidence='' WHERE id=$1"))
@@ -193,6 +195,7 @@ internal static class PublisherTests
             }
             await WorkshopLog.Recover(db,root.FullName,default);
             var proof=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==lobby.Id);
+            Require(proof.GetProperty("build_directory").GetString()==recovered.Name,"Incorrect Workbench project directory");
             Require(proof.GetProperty("upload_evidence").GetString()=="L1 Request HTTP 403, forbidden","Unsafe recovery");
             Console.WriteLine("Verified one Workbench sender, five queued releases, timeout moved to the back, lost reply, stop and sanitized access denial.");
 
@@ -460,7 +463,10 @@ internal static class PublisherTests
                 "Processing timeout confused with a completed transfer");
         var error=Classify(1,line+"\nDEFAULT (E): Uploading failed!\n"+cleanup,true,job);
         Require(error.Outcome==Outcome.Retry && error.PendingWindow==TimeSpan.FromMinutes(3),"Lost processing deadline");
-        var evidence=WorkshopLog.Summary(line);
+        var startup="BACKEND: WorkshopApi/UploadPermissions request succeeded\nENGINE: C:\\build\\upload-1\\scripts loaded successfully\n";
+        Require(Classify(1,startup+line,true,job).PendingWindow==TimeSpan.FromMinutes(3),"Startup mistaken for receipt");
+        var evidence=WorkshopLog.Summary(line.Replace("2 minute","9 minute")+"\n"+line);
+        Require(!evidence.Contains("9 min"),"Old countdown obscured the latest deadline");
         Require(evidence.Contains("assetVersionUploadPending") && evidence.Contains("2 min") &&
             !evidence.Contains(job.Mod.Id) && !evidence.Contains("safe-test-id"),"Unsafe Workshop reply");
         Require(Classify(1,line.Replace("1.0.1","1.0.2"),true,job).Outcome==Outcome.Unknown &&
@@ -541,6 +547,15 @@ internal static class PublisherTests
             return Timeout(attempt,ct);
         },Report,Never,Delay,default);
         Require(result.State=="published" && sends==2,"Long outage stopped retries or caused duplicate uploads");
+        sends=0;
+        reads=0;
+        result=await WorkshopUpload.Run(job,_=>Task.FromResult(++reads>70?Live(job):Prior),
+            (number,_)=>{
+                Require(number==1 && ++sends<=2,"Deferred checks consumed an upload or repeated a submission");
+                return Task.FromResult(sends==1?new Attempt(Outcome.Deferred,"Waiting for host"):new Attempt(Outcome.Submitted,"Sent"));
+            },Report,Never,Delay,default);
+        Require(result.State=="published" && sends==2 && reads==71,"Long confirmation stopped checking or resent");
+        Console.WriteLine("Verified preflight retry without consuming an attempt and long confirmation without duplicate submission.");
         sends=0;
         result=await WorkshopUpload.Run(job,_=>Task.FromResult(Live(job) with {Notes="Another release"}),Timeout,Report,Never,Delay,default);
         Require(result.State=="failed" && sends==0,"Unexpected new Workshop version overwritten");

@@ -131,7 +131,11 @@ internal static partial class DesktopPublisher
                 take.Parameters.AddWithValue(job.Test);
                 take.Parameters.AddWithValue(reviewed);
                 take.Parameters.AddWithValue(restarting);
-                if(await take.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Candidate changed.");
+                if(await take.ExecuteNonQueryAsync(ct)!=1)
+                {
+                    if(restarting){failed++;continue;}
+                    throw new InvalidOperationException("Candidate changed.");
+                }
                 try
                 {
                     var package=await prepare(job);
