@@ -57,7 +57,7 @@ internal static class WorkshopDispatch
 
     // Fence out late Windows launches with a new session ID. Reuse the original
     // release IDs, approval, SHA, notes, attempt counter and target version.
-    static async Task<bool> Relaunch(NpgsqlConnection conn,NpgsqlTransaction tx,Guid session,string reason)
+    static async Task<bool> Relaunch(NpgsqlConnection conn,NpgsqlTransaction tx,Guid session,string reason,bool expired)
     {
         await using var lockRow=new NpgsqlCommand("""
             SELECT restart_count FROM gc.workshop_dispatch WHERE session_id=$1 AND publish FOR UPDATE
@@ -65,7 +65,7 @@ internal static class WorkshopDispatch
         lockRow.Parameters.AddWithValue(session);
         if(await lockRow.ExecuteScalarAsync() is not int count)return false;
         var next=Guid.NewGuid();
-        var delay=TimeSpan.FromSeconds(Math.Min(300,30*(1<<Math.Min(count,4))));
+        var delay=TimeSpan.FromSeconds(expired?30:Math.Min(300,30*(1<<Math.Min(count,4))));
         var message=$"{reason} Restart {count+1} in {(int)delay.TotalSeconds} seconds.";
         await using var hold=new NpgsqlCommand("""
             UPDATE gc.workshop_releases SET
@@ -83,7 +83,11 @@ internal static class WorkshopDispatch
             UPDATE gc.workshop_releases r SET state='queued',session_id=$2,dry_run=false,
                approved_by=CASE WHEN r.state='draft' THEN (SELECT requested_by FROM gc.workshop_runs WHERE id=r.run_id)
                                 ELSE r.approved_by END,
-               updated_at=now(),retry_at=now()+$3::interval,upload_phase='waiting',detail=$4
+               recovery_mode=CASE WHEN $5 AND r.mod='Lobby' AND r.recovery_mode='confirm'
+                       AND r.attempt_deadline IS NOT NULL AND r.attempt_deadline<=clock_timestamp()
+                       AND r.state='uploading' AND r.upload_evidence NOT LIKE '%assetVersionUploadPending%'
+                     THEN '' ELSE r.recovery_mode END,
+               attempt_deadline=NULL,updated_at=now(),retry_at=now()+$3::interval,upload_phase='waiting',detail=$4
             WHERE r.revision IS NOT NULL AND r.version IS NOT NULL AND length(r.notes)>0
               AND NOT r.stop_requested AND r.recovery_mode<>'blocked'
               AND ((r.session_id=$1 AND r.state IN ('queued','packing','uploading') AND NOT r.dry_run AND r.approved_by IS NOT NULL)
@@ -95,6 +99,7 @@ internal static class WorkshopDispatch
         queue.Parameters.AddWithValue(next);
         queue.Parameters.AddWithValue(delay);
         queue.Parameters.AddWithValue(message);
+        queue.Parameters.AddWithValue(expired);
         if(await queue.ExecuteNonQueryAsync()==0)return false;
         await using var reset=new NpgsqlCommand("""
             WITH reconnected AS (
@@ -112,11 +117,11 @@ internal static class WorkshopDispatch
         return true;
     }
 
-    internal static async Task Finish(NpgsqlDataSource db,Guid session,string reason)
+    internal static async Task Finish(NpgsqlDataSource db,Guid session,string reason,bool expired=false)
     {
         await using var conn=await db.OpenConnectionAsync();
         await using var tx=await conn.BeginTransactionAsync();
-        if(await Relaunch(conn,tx,session,reason))
+        if(await Relaunch(conn,tx,session,reason,expired))
         {
             await tx.CommitAsync();
             return;

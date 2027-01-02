@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using GC.Infrastructure;
 using GC.Web;
@@ -351,6 +352,101 @@ internal static class PublisherTests
             Require((await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==stoppedId)
                 .GetProperty("state").GetString()=="published","Late success after manual stop was lost");
             Console.WriteLine("Verified administrator resume, stale and duplicate rejection, and late publication without resending.");
+
+            // Only a fresh owner action can recover this precise stopped hold.
+            var stoppedAt=DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-200);
+            var project=Guid.NewGuid();
+            var approved=Guid.NewGuid();
+            await using(var seed=db.CreateCommand("""
+                INSERT INTO gc.workshop_releases(id,mod,requested_by,approved_by,revision,version,notes,run_id,
+                    state,detail,updated_at,upload_attempt,target_version,dry_run,stop_requested,processing_until,upload_evidence,build_directory)
+                SELECT $1,'Lobby',requested_by,requested_by,$2,'1.0.0','Pinned Lobby',id,'verify',
+                    'Further attempts stopped. Recheck Workshop for the last upload.',$3,1,'1.0.1',
+                    false,true,now()-interval '1 minute','assetVersionUploadPending',$4
+                FROM gc.workshop_runs WHERE state='failed' AND publish AND reviewed ORDER BY created_at DESC LIMIT 1
+                """))
+            {
+                seed.Parameters.AddWithValue(approved);
+                seed.Parameters.AddWithValue(Sha);
+                seed.Parameters.AddWithValue(stoppedAt.UtcDateTime);
+                seed.Parameters.AddWithValue(project);
+                Require(await seed.ExecuteNonQueryAsync()==1,"Missing approved Lobby fixture");
+            }
+            async Task OwnerRetry(int code,string actor="46172991",int runNumber=1,int seconds=0)
+            {
+                var owner=new ClaimsPrincipal(new ClaimsIdentity(new Claim[]{
+                    new("actor_id",actor),new("repository_owner_id","46172991"),new("run_id","123"),
+                    new("run_attempt",runNumber.ToString())},"test"));
+                var retry=await WorkshopAdmin.RetryApprovedLobby(owner,"1.0.1",Sha,project,stoppedAt.AddSeconds(seconds),db,default);
+                Require(retry is Microsoft.AspNetCore.Http.IStatusCodeHttpResult response && response.StatusCode==code,
+                    "Unexpected owner recovery response "+code);
+            }
+            await OwnerRetry(403,actor:"42");
+            await OwnerRetry(403,runNumber:2);
+            await OwnerRetry(409,seconds:1);
+            await OwnerRetry(200);
+            await OwnerRetry(409);
+            var first=await Claim();
+            Require(DesktopPublisher.LobbyLimit==TimeSpan.FromMinutes(30) && await DesktopPublisher.ArmLobby(db,first),
+                "Single Lobby deadline was not armed");
+            await using(var speed=db.CreateCommand("""
+                WITH host AS (UPDATE gc.game_host_status SET checked_at=now(),process_started_at=NULL)
+                UPDATE gc.workshop_releases SET attempt_deadline=now()-interval '1 second' WHERE id=$1
+                """))
+            {
+                speed.Parameters.AddWithValue(approved);
+                await speed.ExecuteNonQueryAsync();
+            }
+            var launched=0;
+            var cycles=0;
+            var readsForLobby=0;
+            async Task LobbyBatch(Guid sessionId,CancellationToken token)
+            {
+                Require(await DesktopPublisher.Batch(db,sessionId,true,(_,_)=>Task.FromResult("Ready"),
+                    (_,_,_,_)=>throw new Exception("Unexpected fresh approval"),Prepare,async package=>{
+                        cycles++;
+                        var job=package.Job;
+                        Require(job.FullCycle && job.Sha==Sha && job.Id==approved && job.PreviousAttempts==cycles &&
+                            job.Notes=="Pinned Lobby" && !job.ConfirmOnly,"Restart lost the exact approved release");
+                        await DesktopPublisher.Publish(db,package,token,new(
+                            (_,_)=>{readsForLobby++;return Task.FromResult(launched==2?Live(job):Prior);},
+                            (_,_)=>Task.FromResult(Sha),
+                            async (cmd,limit,ct)=>{
+                                Require(limit==DesktopPublisher.LobbyLimit && readsForLobby>=2,"Missing Lobby limit or fresh rechecks");
+                                launched++;
+                                var args=cmd.ArgumentList;
+                                var dir=args[args.IndexOf("-logsDir")+1];
+                                await File.WriteAllTextAsync(Path.Combine(dir,"console.log"),"DEFAULT: Project uploaded successfully",ct);
+                                return (0,false);
+                            },
+                            (_,ct)=>launched==1 && cycles==1?Task.Delay(-1,ct):Task.CompletedTask));
+                    },token,true),"Missing single-mod cycle");
+            }
+            try
+            {
+                await DesktopPublisher.LobbyPass(token=>LobbyBatch(first,token),TimeSpan.FromSeconds(2));
+                throw new Exception("The confirmation clock never expired");
+            }
+            catch(DesktopPublisher.RestartLobby retry) when(retry.Expired)
+            {
+                Require(launched==1,"Timeout preceded the test upload");
+                await WorkshopDispatch.Finish(db,first,retry.Message,retry.Expired);
+            }
+            await using(var speed=db.CreateCommand("""
+                UPDATE gc.workshop_dispatch SET launch_after=now()-interval '1 second'
+                WHERE restart_count=1 AND launch_after BETWEEN now() AND now()+interval '31 seconds'
+                """))
+                Require(await speed.ExecuteNonQueryAsync()==1,"Timed out pass was not rescheduled");
+            var again=await Claim();
+            Require(first!=again && await DesktopPublisher.ArmLobby(db,again),"No new deadline or session");
+            readsForLobby=0;
+            await DesktopPublisher.LobbyPass(token=>LobbyBatch(again,token),TimeSpan.FromSeconds(8));
+            await WorkshopDispatch.Finish(db,again,"Finished");
+            await OwnerRetry(409);
+            var finalLobby=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==approved);
+            Require(cycles==2 && launched==2 && finalLobby.GetProperty("state").GetString()=="published" &&
+                finalLobby.GetProperty("upload_attempt").GetInt32()==3,"Lobby did not rebuild and confirm the same target");
+            Console.WriteLine("Verified owner-only Lobby recovery, expired confirmation, 30-minute cap, fresh session, rebuild, duplicate rejection and publication.");
         }
         finally { root.Delete(true); }
     }

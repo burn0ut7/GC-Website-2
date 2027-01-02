@@ -10,7 +10,7 @@ internal static partial class DesktopPublisher
     internal static async Task<bool> Batch(NpgsqlDataSource db,Guid session,bool enabled,
         Func<Func<string,Task>,CancellationToken,Task<string>> update,
         Func<NpgsqlDataSource,Guid,WorkshopMod,CancellationToken,Task> compare,
-        Func<Job,Task<Package?>> prepare,Func<Package,Task> send,CancellationToken ct)
+        Func<Job,Task<Package?>> prepare,Func<Package,Task> send,CancellationToken ct,bool lobbyCycle=false)
     {
         await using var claim=db.CreateCommand("""
             UPDATE gc.workshop_runs SET state='running',updated_at=now()
@@ -109,7 +109,7 @@ internal static partial class DesktopPublisher
                     else if(row.GetBoolean(1) && !reviewed){unknown++;if(!rehearse)continue;}
                     if(!publish && !rehearse)continue;
                     job=new(id,mod,row.GetString(2),row.GetString(3),row.GetString(4),rehearse,row.GetInt32(5),
-                        row.GetFieldValue<TimeSpan>(7),row.GetString(8)=="confirm");
+                        row.GetFieldValue<TimeSpan>(7),row.GetString(8)=="confirm",lobbyCycle && mod.Key=="Lobby" && publish && reviewed && mods.Length==1);
                     if(job.PreviousAttempts>0 && (!reviewed || rehearse || row.IsDBNull(6) ||
                         row.GetString(6)!=WorkshopUpload.NextVersion(job.Version)))
                         throw new InvalidDataException("Invalid retry target.");
@@ -147,6 +147,7 @@ internal static partial class DesktopPublisher
                     }
                     else packages.Add(package);
                 }
+                catch(RestartLobby){throw;}
                 catch(Exception e) when(!ct.IsCancellationRequested)
                 {
                     Console.Error.WriteLine(e);
@@ -159,6 +160,7 @@ internal static partial class DesktopPublisher
                 await Report($"Publishing one mod at a time. {packages.Count} in this run. Retries wait for the next available turn.");
                 await Task.WhenAll(packages.Select(async package=>{
                     try { await send(package); }
+                    catch(RestartLobby){throw;}
                     catch(Exception e) when(!ct.IsCancellationRequested)
                     {
                         Console.Error.WriteLine(e);
@@ -178,6 +180,12 @@ internal static partial class DesktopPublisher
                 summary+=$" · {WorkshopMod.All.Length-mods.Length} held for existing drafts or unverified uploads";
             if(failed>0)summary+=failed==1?" · 1 needs attention":$" · {failed} need attention";
             await Report(summary,failed>0?"failed":"complete");
+        }
+        catch(RestartLobby){throw;}
+        catch(Exception) when(lobbyCycle && ct.IsCancellationRequested){throw;}
+        catch(Exception error) when(lobbyCycle && updating && (error is IOException or SteamUpdates.SetupError || WorkshopUpload.Temporary(error)))
+        {
+            throw new RestartLobby(SteamUpdates.Failure(error));
         }
         catch(Exception error)
         {

@@ -115,7 +115,8 @@ internal static class Diagnostics
                         ) a),
                       'mods',(SELECT json_agg(j) FROM (
                           SELECT DISTINCT ON (mod) mod,state,detail,updated_at,version,upload_attempt,upload_phase,upload_evidence,retry_at,
-                             stop_requested,target_version,processing_until,recovery_mode FROM gc.workshop_releases ORDER BY mod,created_at DESC
+                             stop_requested,target_version,processing_until,recovery_mode,attempt_deadline,
+                             replace(build_directory::text,'-','') AS build_directory FROM gc.workshop_releases ORDER BY mod,created_at DESC
                         ) j))::text
                     """);
                 if(await publisher.ExecuteScalarAsync(ct) is string snapshot)

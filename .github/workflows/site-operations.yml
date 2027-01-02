@@ -14,6 +14,7 @@ on:
           - check-postgres
           - check-mod-cpu
           - resume-workshop-timeout
+          - retry-approved-lobby
           - check-playback
           - check-playback-viewer
           - check-mission-playback
@@ -56,8 +57,11 @@ on:
       approved_upload:
         description: Previously approved timed-out mod and version, e.g. Units/1.0.11
         type: string
+      lobby_stop:
+        description: Exact stopped Lobby build ID and timestamp (32 hex digits/YYYY-MM-DDTHH:MM:SS.ffffffZ)
+        type: string
       revision:
-        description: Published revision for automatic update
+        description: Published site revision for updates or exact approved source commit for Lobby
         type: string
 
 permissions:
@@ -76,6 +80,7 @@ jobs:
     env:
       OPERATION: ${{ inputs.operation }}
       APPROVED_UPLOAD: ${{ inputs.approved_upload }}
+      LOBBY_STOP: ${{ inputs.lobby_stop }}
       SERVER: ${{ inputs.server }}
       PLAYER_HASH: ${{ inputs.player_hash }}
       RECORDING: ${{ inputs.recording }}
@@ -90,6 +95,10 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             check-mod-cpu) ;;
+            retry-approved-lobby)
+              [[ "$GITHUB_ACTOR_ID" == "46172991" && "$GITHUB_RUN_ATTEMPT" == "1" && "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]]
+              [[ "$APPROVED_UPLOAD" =~ ^Lobby/[0-9]+\.[0-9]+\.[0-9]+$ && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+              [[ "$LOBBY_STOP" =~ ^[a-f0-9]{32}/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$ ]] ;;
             resume-workshop-timeout) [[ "$APPROVED_UPLOAD" =~ ^(Core|Lobby|Units|Missions|Workshop)/[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ;;
             check-media|setup-media) ;;
             update)
@@ -117,6 +126,12 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == retry-approved-lobby ]]; then
+            version=${APPROVED_UPLOAD#Lobby/}
+            curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" \
+              "$audience/workshop/retry-approved-lobby/$version/$REVISION/$LOBBY_STOP" | jq -e '., .resumed'
+            exit 0
+          fi
           if [[ "$OPERATION" == resume-workshop-timeout ]]; then
             curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/workshop/resume-timeout/$APPROVED_UPLOAD" |
               jq -e '., .resumed'

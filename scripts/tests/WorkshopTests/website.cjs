@@ -77,6 +77,9 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   assert.equal(byId('scan').disabled,true);
   assert.equal(byId('sync').disabled,true);
   assert.equal(all(byId('versions')).filter(e=>e.textContent==='Stop retries').length,5);
+  status.jobs[0].attempt_deadline=new Date(Date.now()+1800000).toISOString();
+  await redraw();
+  assert.match(text('versions'),/If unconfirmed by .*restart from the approved files/);
   Object.assign(status.jobs[0],{state:'queued',retry_at:new Date().toISOString(),upload_phase:'waiting',detail:'Restart 1 in 30 seconds.'});
   await redraw();
   assert.match(text('versions'),/Restart scheduled.*Restart at.*Stop retries/);

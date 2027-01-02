@@ -158,6 +158,8 @@
         add(action,'small',job.detail);
         if((['failed','verify'].includes(state) || job.upload_phase==='sending') && job.upload_evidence)add(action,'small',job.upload_evidence);
         if(retry && !job.stop_requested)add(action,'small',(state==='queued'?'Restart at ':'Next check at ')+new Date(job.retry_at).toLocaleTimeString());
+        if(job.attempt_deadline && !job.stop_requested && ['packing','uploading'].includes(state))
+          add(action,'small','If unconfirmed by '+new Date(job.attempt_deadline).toLocaleTimeString()+', restart from the approved files.');
         if(job.processing_until && !job.stop_requested && new Date(job.processing_until)>new Date())
           add(action,'small','Workshop is processing. No resend before '+new Date(job.processing_until).toLocaleTimeString());
       }

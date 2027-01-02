@@ -7,7 +7,7 @@ namespace GC.Worker;
 internal static partial class DesktopPublisher
 {
     internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test,int PreviousAttempts=0,
-        TimeSpan PendingFor=default,bool ConfirmOnly=false);
+        TimeSpan PendingFor=default,bool ConfirmOnly=false,bool FullCycle=false);
     internal static async Task Website(NpgsqlDataSource db,string wb,string addons,Guid session)
     {
         await using var request=db.CreateCommand("""
@@ -24,17 +24,25 @@ internal static partial class DesktopPublisher
             if(row.GetString(1).Length>0)Environment.SetEnvironmentVariable("GC_PUBLISHER_STEAM_USER",row.GetString(1));
         }
         var reason="Publisher stopped before completing the request.";
+        var expired=false;
         try
         {
             if(publish && WorkbenchOpen())reason="Workbench is already open. Close the editor before publishing.";
             else if(!File.Exists(Path.Combine(Environment.GetEnvironmentVariable("GC_PUBLISHER_STEAM_ROOT")??"","steamcmd.exe")))
                 reason="SteamCMD was not found in the configured Steam library.";
+            else if(publish && await ArmLobby(db,session))
+                await LobbyPass(token=>Run(db,wb,addons,true,session,token),LobbyLimit);
             else await Run(db,wb,addons,publish,session);
         }
-        finally {await WorkshopDispatch.Finish(db,session,reason);}
+        catch(RestartLobby retry)
+        {
+            reason=retry.Message;
+            expired=retry.Expired;
+        }
+        finally {await WorkshopDispatch.Finish(db,session,reason,expired);}
     }
 
-    public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled,Guid? website=null)
+    public static async Task Run(NpgsqlDataSource db,string wb,string addons,bool enabled,Guid? website=null,CancellationToken deadline=default)
     {
         var isolated=website.HasValue && !enabled;
         var steam=SteamUpdates.FromEnvironment(website.HasValue,isolated);
@@ -45,7 +53,7 @@ internal static partial class DesktopPublisher
         Directory.CreateDirectory(ReleaseSource.Root);
         using var exclusive=File.Open(Path.Combine(ReleaseSource.Root,"publisher.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
         var session=website??Guid.NewGuid();
-        using var stop=new CancellationTokenSource();
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(deadline);
         Console.CancelKeyPress+=(_,e)=>{e.Cancel=true;stop.Cancel();};
         var ct=stop.Token;
         Console.WriteLine(enabled?"Publishing enabled for new website approvals.":"Test only. Uploads disabled.");
@@ -87,7 +95,7 @@ internal static partial class DesktopPublisher
                         var result=await Prepare(db,job,wb,batchAddons,ct,isolated);
                         if(result!=null)batchAddons=result.Packed+","+batchAddons;
                         return result;
-                    },package=>Publish(db,package,ct),ct))
+                    },package=>Publish(db,package,ct),ct,deadline.CanBeCanceled))
                 {
                     if(website!=null)return;
                     continue;
@@ -138,7 +146,7 @@ internal static partial class DesktopPublisher
                 if(job==null)await Task.Delay(3000,ct);
             }
         }
-        catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        catch(OperationCanceledException) when(ct.IsCancellationRequested && !deadline.IsCancellationRequested){}
         finally
         {
             await using var offline=db.CreateCommand("UPDATE gc.workshop_publisher SET seen_at='-infinity' WHERE session_id=$1");
@@ -228,7 +236,7 @@ internal static partial class DesktopPublisher
                     // The Workshop can spend about 30 minutes processing after accepting
                     // the files. Preserve the terminal response instead of killing the
                     // only process that can tell us it is safe to retry.
-                    if(!await ProcessingAtLimit(command,ct))throw;
+                    if(maximum>=LobbyLimit || !await ProcessingAtLimit(command,ct))throw;
                     using var processing=CancellationTokenSource.CreateLinkedTokenSource(ct);
                     processing.CancelAfter(TimeSpan.FromMinutes(22));
                     await child.WaitForExitAsync(processing.Token);
@@ -239,7 +247,7 @@ internal static partial class DesktopPublisher
             {
                 if(!child.HasExited)
                 {
-                    try { child.Kill(); } catch(InvalidOperationException) when(child.HasExited) {}
+                    try { child.Kill(entireProcessTree:true); } catch(InvalidOperationException) when(child.HasExited) {}
                     using var grace=new CancellationTokenSource(TimeSpan.FromSeconds(30));
                     await child.WaitForExitAsync(grace.Token);
                 }
@@ -267,6 +275,7 @@ internal static partial class DesktopPublisher
             var source=ReleaseSource.For(job.Mod);
             async Task PauseBuild(string reason,int failure)
             {
+                if(job.FullCycle)throw new RestartLobby(reason);
                 var seconds=Math.Min(300,30*(1<<Math.Min(failure,4)));
                 timeout.CancelAfter(TimeSpan.FromMinutes(60));
                 await using var pause=db.CreateCommand("""
@@ -389,6 +398,8 @@ internal static partial class DesktopPublisher
             else await Progress("Ready. Waiting for the remaining packages.");
             return new(job,wb,project,addons,packed,notes);
         }
+        catch(RestartLobby){throw;}
+        catch(Exception) when(job.FullCycle && token.IsCancellationRequested){throw;}
         catch(BuildStopped)
         {
             await ReleaseQueue.Set(db,job.Id,job.PreviousAttempts>0?"verify":"cancelled","Build retries stopped.",CancellationToken.None);
@@ -512,7 +523,7 @@ internal static partial class DesktopPublisher
                 sent=true;
                 async Task<(int Code,bool Timeout)> Launch()
                 {
-                    try {return await services.Run(command,TimeSpan.FromMinutes(12),token);}
+                    try {return await services.Run(command,job.FullCycle?LobbyLimit:TimeSpan.FromMinutes(12),token);}
                     catch(Exception error) when(!token.IsCancellationRequested)
                     {
                         // A process start/monitoring error must still go through log
@@ -542,10 +553,19 @@ internal static partial class DesktopPublisher
                 phase="confirming the Workshop release";
                 try {await WorkshopLog.Record(db,job.Id,attempt,log,token,job:job);}
                 catch(Exception e) when(!token.IsCancellationRequested){Console.Error.WriteLine($"Upload log summary unavailable ({e.GetType().Name})");}
-                return WorkshopUpload.Classify(exit.Code,log,exit.Timeout,job);
+                var decision=WorkshopUpload.Classify(exit.Code,log,exit.Timeout,job);
+                if(job.FullCycle && decision.Outcome==WorkshopUpload.Outcome.Retry && !decision.Detail.Contains("rate limit"))
+                    throw new RestartLobby(decision.Detail);
+                return decision;
             }
             var result=await WorkshopUpload.Run(job,token=>services.Read(job.Mod,token),Attempt,Report,Stopped,services.Delay,ct);
             await ReleaseQueue.Set(db,job.Id,result.State,result.Detail,CancellationToken.None,result.Live?.Version,result.Live?.Created);
+        }
+        catch(RestartLobby){throw;}
+        catch(Exception) when(job.FullCycle && ct.IsCancellationRequested){throw;}
+        catch(Exception error) when(job.FullCycle && (WorkshopUpload.Temporary(error) || error is NpgsqlException or IOException or System.Text.Json.JsonException))
+        {
+            throw new RestartLobby("Lobby lost its connection while "+phase+".");
         }
         catch(Exception error)
         {
