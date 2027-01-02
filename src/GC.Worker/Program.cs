@@ -17,7 +17,34 @@ if (args is ["--retire-server-builds"])
 {
     if(!OperatingSystem.IsWindows() || !LobbyLauncherInstall.IsGameHost)return;
     await using var db=Database.Open(Environment.GetEnvironmentVariable("ConnectionStrings__Gc")!);
-    await ServerAddonInstall.Retire(db,@"C:\Users\Administrator\Documents\My Games\ArmaReforger\addons");
+    try
+    {
+        await ServerAddonInstall.Retire(db,@"C:\Users\Administrator\Documents\My Games\ArmaReforger\addons");
+    }
+    catch(Exception e)
+    {
+        var reason=e switch
+        {
+            Npgsql.PostgresException pg=>"PostgreSQL "+pg.SqlState,
+            DirectoryNotFoundException=>"Original directory missing",
+            FileNotFoundException=>"Original file missing",
+            UnauthorizedAccessException=>"Backup read permission denied",
+            InvalidOperationException when e.Message.StartsWith("The game")=>"Game or Workbench open",
+            _=>e.GetType().Name
+        };
+        Console.WriteLine("Workshop retirement paused: "+reason);
+        try
+        {
+            await using var status=db.CreateCommand("""
+                UPDATE gc.server_addon_state SET detail=$1 WHERE state='idle'
+                """);
+            var frame=new System.Diagnostics.StackTrace(e,true).GetFrames()
+                .FirstOrDefault(f=>f.GetFileName()?.EndsWith("ServerAddonInstall.cs")==true);
+            status.Parameters.AddWithValue(reason+" · restore step "+frame?.GetFileLineNumber());
+            await status.ExecuteNonQueryAsync();
+        }
+        catch(Exception problem){Console.WriteLine("Status unavailable: "+problem.GetType().Name);}
+    }
     return;
 }
 
