@@ -14,6 +14,17 @@ internal static class WorkshopDispatch
 
     internal static async Task Tick(NpgsqlDataSource db,Action<Guid> launch,CancellationToken ct)
     {
+        // A stop during launch backoff should free the website immediately.
+        await using var cancelled=db.CreateCommand("""
+            SELECT session_id FROM gc.workshop_dispatch d WHERE launch_after IS NOT NULL AND started_at IS NULL
+              AND NOT EXISTS(SELECT FROM gc.workshop_releases r WHERE r.session_id=d.session_id
+                  AND r.state='queued' AND NOT r.stop_requested AND NOT r.dry_run)
+            """);
+        if(await cancelled.ExecuteScalarAsync(ct) is Guid stopped)
+        {
+            await Finish(db,stopped,"Relaunch cancelled. No unfinished approvals remain.");
+            return;
+        }
         await using var take=db.CreateCommand("""
             UPDATE gc.workshop_dispatch SET started_at=now()
             WHERE started_at IS NULL AND coalesce(launch_after,created_at)<=now()

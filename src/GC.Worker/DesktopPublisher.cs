@@ -103,6 +103,7 @@ internal static partial class DesktopPublisher
                 take.Parameters.AddWithValue(enabled);
                 Job? job=null;
                 await using(var r=await take.ExecuteReaderAsync(ct))
+                {
                     if(await r.ReadAsync(ct))job=new(r.GetGuid(0),WorkshopMod.All.Single(m=>m.Key==r.GetString(1)),
                         r.GetString(2),r.GetString(3),r.GetString(4),r.GetBoolean(5),r.GetInt32(6),
                         r.GetFieldValue<TimeSpan>(7),r.GetString(8)=="confirm");
@@ -112,6 +113,7 @@ internal static partial class DesktopPublisher
                         await ReleaseQueue.Set(db,job.Id,"verify","Check the interrupted upload target before continuing.",ct);
                         job=null;
                     }
+                }
                 if(job!=null)
                 {
                     // Advertise no new work while this session owns a release.

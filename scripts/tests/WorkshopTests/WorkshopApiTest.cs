@@ -99,6 +99,7 @@ internal static class WorkshopApiTest
         await Post("publish",HttpStatusCode.OK,true);
         await WorkshopDispatch.Tick(db,_=>throw new IOException("Simulated missing Windows session"),default);
         await Post("cancel",HttpStatusCode.OK);
+        await WorkshopDispatch.Tick(db,_=>throw new Exception("Started a cancelled retry"),default);
         await Post("rehearse",HttpStatusCode.OK,true,"sample_user");
         await Post("sync",HttpStatusCode.Conflict,true);
         await WorkshopDispatch.Tick(db,key=>captured=key,default);
