@@ -46,7 +46,7 @@ internal static class WorkshopUpload
                 reason="Workshop rejected the package or its metadata. Check the Workbench log.";
             else if(Regex.IsMatch(line,@"(?i)\b429\b|rate limit"))
                 transient="Workshop rate limit reached.";
-            else if(Regex.IsMatch(line,@"(?i)timed[ _-]?out|curl(?: error)?[ :]+28\b|(?:error|failed|request|operation|connection|curl|upload|publish).{0,50}\btimeout\b(?![=:])|\b(?:408|504)\b"))
+            else if(Regex.IsMatch(line,@"(?i)timed[ _-]?out|\btimeout (?:was reached|expired|occurred)\b|curl(?: error)?[ :]+28\b|(?:error|failed|request|operation|connection|curl|upload|publish).{0,50}\btimeout\b(?![=:])|\b(?:408|504)\b"))
                 transient="Workshop request timed out.";
             else if(Regex.IsMatch(line,@"(?i)connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|\b(?:500|502|503)\b"))
                 transient="Workshop connection or service temporarily unavailable.";

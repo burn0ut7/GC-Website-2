@@ -208,6 +208,8 @@ internal static class PublisherTests
             Require(Classify(1,"BACKEND (E): HTTP "+code,true).Outcome==Outcome.Rejected,"Must stop on "+code);
         foreach(var code in new[]{408,429,500,502,503,504})
             Require(Classify(1,"BACKEND (E): HTTP "+code,false).Outcome==Outcome.Retry,"Transient "+code);
+        Require(Classify(0,"BACKEND (E): Timeout was reached",false).Outcome==Outcome.Retry,"Backend timeout with clean exit");
+        Require(Classify(0,"WORKSHOP (E): Connection reset",false).Outcome==Outcome.Retry,"Dropped connection");
         Require(Classify(1,"PUBLISH: Unexpected error",false).Outcome==Outcome.Unknown,"Unhandled error must stop");
         var job=new DesktopPublisher.Job(Guid.NewGuid(),WorkshopMod.All[0],Sha,Prior.Version,"Update",false);
         int sends=0;

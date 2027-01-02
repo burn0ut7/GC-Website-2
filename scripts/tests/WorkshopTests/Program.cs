@@ -41,7 +41,7 @@ if(args is ["--builds",var metadata,var steamRoot])
 if(args is ["--missions",var repo,var target])
 {
     var source=new ReleaseSource(repo);
-    var sha=await source.Git(ct,"rev-parse","origin/"+mod.Branch);
+    var sha=await source.Git(ct,"rev-parse","origin/"+missions.Branch);
     Console.WriteLine(await ReleasePackage.Stage(source,missions,sha,target,ct));
     return;
 }
