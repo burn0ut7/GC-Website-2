@@ -345,6 +345,15 @@ try {
     }
     $update = Assert-ModState 'update' $addons
     if ($update.Version -ne $otherVersion) { throw 'The planner did not report the installed version.' }
+    $held = [IO.File]::Open((Join-Path $installed 'data.pak'),'Open','Read','Read')
+    try {
+        $blocked = $false
+        try { Install-GCModBatch -Rows @($update) -Client $http }
+        catch { $blocked = $_.Exception.Message -like '*File in use*data.pak*Workbench*' }
+        if (!$blocked -or (Test-Path -LiteralPath (Join-Path $installed 'gc-addon-update.pending'))) {
+            throw 'Locked package was not stopped before a partial installation.'
+        }
+    } finally { $held.Dispose() }
     Install-GCMod -Row $update -Client $http | Out-Null
     Assert-InstalledMod
     if ([IO.File]::Exists($retired) -or [IO.File]::Exists($manifest)) { throw 'Retired Workshop files remain.' }

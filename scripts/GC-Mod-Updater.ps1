@@ -468,6 +468,32 @@ function Format-GCDownloadEta([long]$Remaining, [double]$Rate) {
     return "$($seconds)s left"
 }
 
+# Check the whole selection before any worker writes a marker or replaces a file.
+function Assert-GCFilesAvailable($Rows) {
+    foreach ($row in $Rows) {
+        if ($row.Status -notin 'update','repair') { continue }
+        $dir = [IO.DirectoryInfo]::new($row.Folder)
+        if (!$dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The local addon changed. Check again.'
+        }
+        foreach ($file in $dir.GetFiles()) {
+            if ($file.Name -notin $row.Mod.files.name -and $file.Name -notmatch '^(data[0-9]*\.pak|gc-addon-update\.pending)$') { continue }
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The local addon changed. Check again.' }
+            try {
+                $handle = $file.Open('Open','Read','None')
+                $handle.Dispose()
+            } catch {
+                $code = $_.Exception.GetBaseException().HResult -band 0xffff
+                $path = $dir.Name + '\' + $file.Name
+                if ($code -in 32,33) {
+                    throw "File in use: $path. Close Arma Reforger and Workbench, then run the updater again. No downloads started."
+                }
+                throw "Cannot open $path. Check folder permissions and run the updater again."
+            }
+        }
+    }
+}
+
 function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 2, [ValidateRange(1,24)][int]$Lanes = 24) {
     if (!$Rows.Count) { return }
     if ($Workers -eq 1) { $Lanes = 1 }
@@ -483,6 +509,8 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
         $total += ($row.Mod.files | Measure-Object size -Sum).Sum
         $queue.Enqueue($row)
     }
+
+    Assert-GCFilesAvailable $Rows
 
     # In-process runspaces share one HTTP client. Use only functions from this
     # script so a downloaded copy needs to be opened just once on PowerShell 5.1.
@@ -504,11 +532,12 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
                 Install-GCMod $row $Client $Stats[$row.Mod.id] $Control
             }
         } catch {
+            $Control.Failures.Enqueue("$($row.Mod.folder) - $($_.Exception.GetBaseException().Message)")
             $Control.Stop = $true
-            throw "$($row.Mod.folder) - $($_.Exception.Message)"
         }
     }
     $control = [hashtable]::Synchronized(@{
+        Failures = [Collections.Concurrent.ConcurrentQueue[string]]::new()
         Stop = $false; Max = $Lanes; Limit = $Lanes; Slots = [Threading.SemaphoreSlim]::new($Lanes, $Lanes)
     })
     $pool = [RunspaceFactory]::CreateRunspacePool($state)
@@ -556,6 +585,7 @@ function Install-GCModBatch($Rows, $Client, [ValidateRange(1,3)][int]$Workers = 
             Write-Progress -Activity $activity -Status $status -PercentComplete (100 * $received / $total)
         }
         foreach ($job in $jobs) { [void]$job.Shell.EndInvoke($job.Result) }
+        if (!$control.Failures.IsEmpty) { throw $control.Failures.ToArray()[0] }
         foreach ($stat in $stats.Values) { if (!$stat.Done) { throw 'Update interrupted. Run the updater again.' } }
         $average = $total / $clock.Elapsed.TotalSeconds
         Write-Host ('Download complete. Average speed {0:N1} MiB/s ({1:N0} Mbps).' -f ($average / 1MB), ($average * 8 / 1e6))
@@ -782,7 +812,7 @@ function Receive-GCManualBuild($Client, $Info, $Root) {
 function Start-GCModUpdater {
     $ErrorActionPreference = 'Stop'
     Write-Host 'Global Conflicts - Arma Reforger addon updater' -ForegroundColor Cyan
-    Write-Host 'Close Arma Reforger before updating. No addon files will change until you confirm.'
+    Write-Host 'Close Arma Reforger and Workbench before updating. No addon files will change until you confirm.'
     $root = Select-GCAddonRoot
     if ($PreviewZip) {
         $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GlobalConflicts\Manual'
@@ -832,6 +862,7 @@ function Start-GCModUpdater {
         } elseif ($blocked.Count) { Write-Warning 'Resolve the folder conflicts and check again.' }
         else { Write-Host "$label are up to date. You can start Arma Reforger." -ForegroundColor Green }
 
+        Assert-GCFilesAvailable $pending
         if (Confirm-GCModUpdate -Plan $report -HasUpdates ($pending.Count -gt 0) -Action $action) {
             Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads -Lanes $MaxConnections
             $report = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
