@@ -77,6 +77,7 @@ internal static class Diagnostics
         var db = http.RequestServices.GetService<NpgsqlDataSource>();
         var database = "not_configured";
         DateTime? workerLastSeen = null;
+        System.Text.Json.JsonElement? serverBuilds = null;
         var roleStorageReady = false;
         var firstVisitHistoryReady = false;
         if (db is not null)
@@ -86,6 +87,15 @@ internal static class Diagnostics
                 database = await Database.IsReady(db, ct) ? "ready" : "schema_mismatch";
                 await using var beat = db.CreateCommand("SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='scheduler'");
                 workerLastSeen = await beat.ExecuteScalarAsync(ct) as DateTime?;
+                // Only publisher steps, never account details, command lines or raw process output.
+                await using var builds = db.CreateCommand("""
+                    SELECT coalesce(json_agg(b),'[]')::text FROM (
+                      SELECT created_at,updated_at,state,manual_mods,detail,activity
+                      FROM gc.workshop_runs WHERE manual ORDER BY created_at DESC LIMIT 3
+                    ) b
+                    """);
+                serverBuilds = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                    (string)(await builds.ExecuteScalarAsync(ct))!);
                 await using var grants = db.CreateCommand("""
                     SELECT has_table_privilege('gc.external_identities','SELECT')
                        AND has_table_privilege('gc.account_preferences','SELECT')
@@ -123,7 +133,7 @@ internal static class Diagnostics
         var gateway = http.RequestServices.GetRequiredService<DiscordRoleGateway>();
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-            database, workerLastSeen, eventLog,
+            database, workerLastSeen, serverBuilds, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady, firstVisitHistoryReady,
             gamePresence = new { status=gateway.PublishedPresence?.Status.ToString(), activity=gateway.PublishedPresence?.Text },
