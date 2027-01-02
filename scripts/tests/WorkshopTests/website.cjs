@@ -44,13 +44,13 @@ setImmediate(async()=>{
  status.jobs[0].elapsed=150;tick();await new Promise(setImmediate);
  assert.match(content(byId('progress')),/Taking longer than average/);
  assert.doesNotMatch(content(byId('progress')),/remaining/);
- status.jobs=[];status.manual={active:null,packages:[{id:'sample-id',built_at:new Date().toISOString(),bytes:500,sha256:'hash',
+ status.files={offline:true,state:'idle'};status.run=null;status.jobs=[];status.manual={active:null,packages:[{id:'sample-id',built_at:new Date().toISOString(),bytes:500,sha256:'hash',
    revisions:Object.fromEntries(mods.map(m=>[m.key,'0123456789']))}]};
  tick();await new Promise(setImmediate);
  assert.match(content(byId('packages')),/Install on server/);
  const lobby=byId('selection').children[1].children[0];
  lobby.checked=false;lobby.onchange();
- await byId('manual').onclick();assert.equal(posts.at(-1).action,'manual');
+ await byId('manual').onclick();assert.equal(posts.at(-1).action,'build-install');
  assert.equal(posts.at(-1).mod,'Core,Units,Missions,Workshop');
  status.lastBuild={id:'new',manual_mods:['Core'],state:'requested',created_at:new Date().toISOString()};
  tick();await new Promise(setImmediate);
@@ -65,7 +65,10 @@ setImmediate(async()=>{
  Object.assign(status.lastBuild,{state:'complete',id:'sample-id'});
  status.manual.packages[0].build_number=12;
  tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Build 12 succeeded.*Saved for installation/);
+ assert.match(content(byId('buildStatus')),/Build 12 saved but not installed/);
+ status.files={offline:true,state:'applying',target:'sample-id'};tick();await new Promise(setImmediate);
+ assert.match(content(byId('buildStatus')),/Installing build 12/);
+ assert.equal(byId('manual').disabled,true);
  status.manual.active='sample-id';tick();await new Promise(setImmediate);
  assert.equal(byId('disable').hidden,false);
  await byId('disable').onclick();assert.equal(posts.at(-1).revision,'sample-id');

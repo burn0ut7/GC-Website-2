@@ -31,15 +31,28 @@ public static class WorkshopAdmin
     {
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
-        var action=request.Action;
+        var install=request.Action=="build-install";
+        var action=install?"manual":request.Action;
         var selection=action=="manual" ? request.Mod?.Split(',')??[] : Array.Empty<string>();
         if(action=="manual" && (selection.Length==0 || selection.Length!=WorkshopMod.All.Count(m=>selection.Contains(m.Key))))
             return Results.BadRequest();
+        if(install)
+        {
+            await using var ready=new NpgsqlCommand("""
+                SELECT EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds' AND process_started_at IS NULL)
+                  AND NOT EXISTS(SELECT FROM gc.manual_channel WHERE active IS NOT NULL)
+                  AND EXISTS(SELECT FROM gc.server_addon_state a LEFT JOIN gc.manual_packages p ON p.id=a.installed
+                    WHERE a.installed IS NULL OR (a.backup IS NOT NULL AND p.revisions ?& $1
+                      AND (SELECT count(*) FROM jsonb_object_keys(p.revisions))=cardinality($1)))
+                """,connection,tx);
+            ready.Parameters.AddWithValue(selection);
+            if(await ready.ExecuteScalarAsync(ct) is not true)return Results.Conflict();
+        }
         var run=Guid.NewGuid();
         var session=await Reserve(connection,tx,request,ct);
         await using var reserve=new NpgsqlCommand("""
-            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages,manual,manual_mods)
-            SELECT $1,p.session_id,$2,$3,$4,$6,$7 FROM (
+            INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages,manual,manual_mods,install_after_build)
+            SELECT $1,p.session_id,$2,$3,$4,$6,$7,$8 FROM (
               SELECT session_id FROM gc.workshop_publisher
               WHERE steamcmd AND full_test AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
               AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
@@ -54,6 +67,7 @@ public static class WorkshopAdmin
         reserve.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
         reserve.Parameters.AddWithValue(action=="manual");
         reserve.Parameters.AddWithValue(selection);
+        reserve.Parameters.AddWithValue(install);
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
         if(action=="manual")
         {
@@ -89,7 +103,7 @@ public static class WorkshopAdmin
             http.Response.Headers.CacheControl="private, no-store";
             await using var q = db.CreateCommand("""
                 SELECT json_build_object(
-                  'files',(SELECT json_build_object('installed',installed,'state',state,'detail',detail,
+                  'files',(SELECT json_build_object('installed',installed,'target',target,'state',state,'detail',detail,
                       'updated',updated_at,'offline',EXISTS(SELECT FROM gc.game_host_status
                         WHERE checked_at>now()-interval '90 seconds' AND process_started_at IS NULL))
                       FROM gc.server_addon_state),
@@ -141,7 +155,7 @@ public static class WorkshopAdmin
                 return await ManualDownloads.Queue(db,request,user,ct);
             if(request.Action is "disable")
                 return await ManualDownloads.Switch(db,request,user,ct);
-            if(request.Action is "sync" or "publish" or "manual" or "rehearse" or "scan" or "test")
+            if(request.Action is "build-install" or "sync" or "publish" or "manual" or "rehearse" or "scan" or "test")
             {
                 await using var guard=db.CreateCommand("""
                     SELECT EXISTS(SELECT FROM gc.server_addon_state WHERE state IN ('requested','applying')
@@ -150,7 +164,7 @@ public static class WorkshopAdmin
                 guard.Parameters.AddWithValue(request.Action is "sync" or "publish");
                 if(await guard.ExecuteScalarAsync(ct) is true)return Results.Conflict();
             }
-            if(request.Action is "scan" or "sync" or "rehearse" or "manual")return await StartRun(db,user,request,ct);
+            if(request.Action is "build-install" or "scan" or "sync" or "rehearse" or "manual")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();

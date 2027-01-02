@@ -17,6 +17,7 @@
   }
   async function send(mod, action, job, notes) {
     if (busy) return;
+    if (action === 'build-install' && !confirm('Build '+mod.key.split(',').join(', ')+' and replace these server add-on folders? The original Workshop files will be saved. Players will receive the new versions through the updater.')) return;
     if (action === 'install' && !confirm('Replace the selected server add-on folders with this local build? Originals will be saved. Players will receive it through the normal updater. Standard Workshop hosting cannot use this build.')) return;
     if (action === 'restore' && !confirm('Restore the saved Workshop folders? Players must rerun the updater afterwards.')) return;
     if (action === 'disable' && !confirm('Stop manual downloads and show Workshop instructions only? Players should remove their manual launch options.')) return;
@@ -27,8 +28,8 @@
     if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
     if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
     busy = true;
-    const feedback = byId(['manual','install','restore'].includes(action)?'buildError':'notice');
-    feedback.textContent = action==='manual'?'Requesting a server build…':'';
+    const feedback = byId(['build-install','install','restore'].includes(action)?'buildError':'notice');
+    feedback.textContent = action==='build-install'?'Requesting a server build…':'';
     try {
       const csrf = await fetch('/api/auth/csrf',{cache:'no-store'});
       const {token} = await csrf.json();
@@ -88,11 +89,13 @@
     if(!build)return;
     const saved=channel.packages.find(p=>p.id===build.id);
     const ready=build.state==='complete' && saved;
-    const title=ready?'Build '+saved.build_number+' succeeded':({
+    const installing=ready && files.target===saved.id && ['requested','applying'].includes(files.state);
+    const installed=ready && files.installed===saved.id;
+    const title=installing?'Installing build '+saved.build_number:ready?'Build '+saved.build_number+(installed?' installed':' saved but not installed'):({
       requested:'Build queued',running:'Building server files',failed:'Build failed',
       complete:'Build finished · files unavailable'
     })[build.state] || 'Build status unknown';
-    box.className=ready?'current':['failed','complete'].includes(build.state)?'warning':'';
+    box.className=installing?'':installed?'current':['failed','complete'].includes(build.state)?'warning':'';
     add(box,'strong',title);
     add(box,'small',[(build.manual_mods||[]).join(', '),new Date(build.created_at).toLocaleString(),
       build.elapsed!=null && duration(build.elapsed)].filter(Boolean).join(' · '));
@@ -102,8 +105,8 @@
       if(prior)add(box,'p','Last step: '+prior);
     }
     const legacy=build.detail==='Stopped while building the manual package. No further uploads.';
-    add(box,'p',ready?(files.installed===saved.id?'Installed on the server.':
-      'Saved for installation. Building alone leaves the server unchanged.'):
+    add(box,'p',installing?'Replacing the selected server folders. Keep the server stopped.':ready?(installed?'Server folders replaced. Check updater status below.':
+      files.state==='failed'?files.detail:'The updater still uses the previous files.'):
       build.state==='requested'?'Waiting for the publisher to start.':
       build.state==='complete'?'Refresh to check the saved builds below.':
       legacy?'This earlier attempt did not record a detailed error. Retry with Lobby selected for Missions.':build.detail);
@@ -159,7 +162,7 @@
     byId('fileStatus').textContent = [expired?'The worker did not pick up the request. Check the worker and retry.':files.detail,files.offline?'Server stopped.':'Installation and restore require a stopped server with a recent status check.'].filter(Boolean).join(' ');
     const delivery=byId('delivery');
     delivery.replaceChildren();
-    if(deployed){
+    if(deployed && !switching){
       const expected='0.0.'+deployed.build_number;
       const missing=Object.keys(deployed.revisions).filter(k=>installed[k]!==expected || !serverBuilds.includes(k));
       add(delivery,'strong',missing.length?'Updater has not confirmed build '+deployed.build_number:
@@ -170,31 +173,44 @@
       add(delivery,'p','The updater still offers the installed versions. Choose Install on server to replace the selected folders and save the originals.');
     }
     const selection = byId('selection');
-    if (!selection.datasetReady) {
-      selection.datasetReady = true;
+    const canBuild=!!files.offline && !channel.active && !occupied && !(agent && (!steamcmd || !status.fullTest));
+    selection.canBuild=canBuild;
+    const selectionKey=deployed?.id||'new';
+    if (selection.datasetReady!==selectionKey) {
+      selection.replaceChildren();
+      chosen.clear();
+      selection.datasetReady = selectionKey;
       for (const mod of mods) {
         const label = add(selection,'label');
         const check = add(label,'input');
         check.type = 'checkbox';
-        check.checked = true;
-        chosen.add(mod.key);
+        check.checked = !deployed || !!deployed.revisions[mod.key];
+        if(check.checked)chosen.add(mod.key);
         add(label,'span',' '+mod.key+' ('+mod.branch+')');
         check.onchange = () => {
           if (check.checked) chosen.add(mod.key); else chosen.delete(mod.key);
-          byId('manual').disabled = !chosen.size;
+          byId('manual').disabled = !chosen.size || !selection.canBuild;
         };
       }
     }
-    selection.disabled = !!(occupied || (agent && (!steamcmd || !status.fullTest)));
-    byId('manual').disabled = selection.disabled || !chosen.size;
-    byId('manual').textContent=run?.manual && running?'Build in progress…':'Build selected mods';
-    byId('manual').onclick = () => send({key:[...chosen].join(',')},'manual');
+    selection.disabled = !!(occupied || deployed);
+    byId('manual').disabled = !canBuild || !chosen.size;
+    if(deployed)byId('fileStatus').textContent+=' Restore Workshop files to change the selection.';
+    byId('manual').textContent=run?.manual && running?'Build in progress…':switching?'Updating server files...':'Build and install';
+    byId('manual').onclick = () => send({key:[...chosen].join(',')},'build-install');
     byId('disable').hidden = !channel.active;
     byId('disable').onclick = () => send({key:'all'},'disable',{revision:previous});
     const list = byId('packages');
     list.replaceChildren();
-    for (const p of channel.packages) {
-      const card = add(list,'article');
+    const visible=channel.packages.filter(p=>p.id===files.installed || p===channel.packages[0]);
+    const older=channel.packages.filter(p=>!visible.includes(p));
+    let history;
+    for (const p of [...visible,...older]) {
+      if(!visible.includes(p) && !history){
+        history=add(list,'details');
+        add(history,'summary','Earlier builds');
+      }
+      const card = add(history||list,'article');
       const activeBuild = files.installed===p.id;
       add(card,'h3',(activeBuild?'Installed · ':'')+'Build '+p.build_number+' · '+new Date(p.built_at).toLocaleString());
       add(card,'p',Object.keys(p.revisions).join(', ')+' · '+(p.bytes/1048576).toFixed(1)+' MiB');
@@ -212,7 +228,7 @@
       }
       add(detail,'pre','SHA-256 '+p.sha256);
     }
-    if (!channel.packages.length) add(list,'p','No server builds yet. Building does not change installed files.');
+    if (!channel.packages.length) add(list,'p','No server builds yet.');
     byId('scan').disabled = !!(occupied || blocked || (agent && (!steamcmd || !status.fullTest)));
     byId('rehearse').disabled = byId('scan').disabled;
     byId('rehearse').onclick = () => send({key:'all'},'rehearse');

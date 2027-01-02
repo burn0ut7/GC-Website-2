@@ -50,7 +50,8 @@ if(args is ["--server-files",var originalRoot,var archivePath,var testProfile])
     if(!database.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Disposable database only");
     var root=Path.Combine(testProfile,"addons");
     if(Directory.Exists(root))throw new Exception("Fresh test folder required");
-    var mods=WorkshopMod.All.Where(m=>m.Key!="Lobby").ToArray();
+    using var package=System.IO.Compression.ZipFile.OpenRead(archivePath);
+    var mods=WorkshopMod.All.Where(m=>package.GetEntry(m.Id+"/data.pak")!=null).ToArray();
     foreach(var mod in WorkshopMod.All)
     {
         var source=Directory.GetDirectories(originalRoot,"*_"+mod.Id).Single();
@@ -60,30 +61,40 @@ if(args is ["--server-files",var originalRoot,var archivePath,var testProfile])
     }
     var catalog=new GC.Web.ServerModCatalog(testProfile,Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
     var priorVersions=catalog.List()!.ToDictionary(m=>m.Id,m=>m.Version);
-    var build=Guid.NewGuid();
-    await using var insert=database.CreateCommand("""
-        WITH monitor AS (INSERT INTO gc.game_host_status(checked_at) VALUES(now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now())
-        INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,manual,state)
-        VALUES ($1,gen_random_uuid(),gen_random_uuid(),false,true,'running')
-        """);
-    insert.Parameters.AddWithValue(build);
-    await insert.ExecuteNonQueryAsync();
-    await using(var archive=File.OpenRead(archivePath))
-        await ManualPackage.Save(database,build,mods.ToDictionary(m=>m.Key,m=>new string('c',40)),archive,ct);
-    await using var done=database.CreateCommand("UPDATE gc.workshop_runs SET state='complete' WHERE id=$1");
-    done.Parameters.AddWithValue(build);
-    await done.ExecuteNonQueryAsync();
-    foreach(var action in new[]{"install","restore"})
+    Guid build=default;
+    string? previousVersion=null;
+    foreach(var action in new[]{"install","replace","restore"})
     {
-        var request=new GC.Web.WorkshopAdmin.Request("all",action,build,null,null);
-        var response=await GC.Web.ManualDownloads.Queue(database,request,Guid.NewGuid(),ct);
-        if(response is not Microsoft.AspNetCore.Http.IStatusCodeHttpResult {StatusCode:200})throw new Exception("Queue failed");
-        await ServerAddonInstall.Tick(database,root,ct);
+        if(action!="restore")
+        {
+            build=Guid.NewGuid();
+            await using var insert=database.CreateCommand("""
+                WITH monitor AS (INSERT INTO gc.game_host_status(checked_at) VALUES(now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now())
+                INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,manual,state,install_after_build)
+                VALUES ($1,gen_random_uuid(),gen_random_uuid(),false,true,'running',true)
+                """);
+            insert.Parameters.AddWithValue(build);
+            await insert.ExecuteNonQueryAsync();
+            await using var archive=File.OpenRead(archivePath);
+            await ManualPackage.Save(database,build,mods.ToDictionary(m=>m.Key,m=>new string('c',40)),archive,ct);
+            await ServerAddonInstall.CompleteBuild(database,build,ct);
+        }
+        else
+        {
+            var request=new GC.Web.WorkshopAdmin.Request("all",action,build,null,null);
+            var response=await GC.Web.ManualDownloads.Queue(database,request,Guid.NewGuid(),ct);
+            if(response is not Microsoft.AspNetCore.Http.IStatusCodeHttpResult {StatusCode:200})throw new Exception("Queue failed");
+        }
+        int checks=0;
+        await ServerAddonInstall.Apply(database,root,()=>checks++,ct);
         var check=new GC.Web.ServerModCatalog(testProfile,Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         var after=check.List()!;
-        if(after.Length!=5 || after.Any(m=>(priorVersions[m.Id]!=m.Version)!=(action=="install" && mods.Any(a=>a.Id==m.Id))))
+        if(checks!=mods.Length+1 || after.Length!=5 || after.Any(m=>(priorVersions[m.Id]!=m.Version)!=(action!="restore" && mods.Any(a=>a.Id==m.Id))))
             throw new Exception("Wrong catalog after "+action);
-        Console.WriteLine(action+" passed");
+        var version=after.Single(m=>m.Id==mods[0].Id).Version;
+        if(previousVersion==version)throw new Exception("Version unchanged");
+        previousVersion=version;
+        Console.WriteLine(action+" passed "+version);
     }
     return;
 }

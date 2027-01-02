@@ -53,7 +53,7 @@ internal static partial class DesktopPublisher
                 phase="building the manual package";
                 if(publish || rehearse || buildManual==null)throw new InvalidOperationException();
                 await buildManual(run,message=>Report(message),ct);
-                await Report("Server build ready. Review the selected mods before installing.","complete");
+                await ServerAddonInstall.CompleteBuild(db,run,ct);
                 return true;
             }
             var items=new Dictionary<string,Guid>();

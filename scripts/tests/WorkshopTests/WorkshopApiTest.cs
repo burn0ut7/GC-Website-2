@@ -88,9 +88,26 @@ internal static class WorkshopApiTest
             await using var online=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at,process_started_at) VALUES(now(),now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=now()");
             await online.ExecuteNonQueryAsync();
             await Post("install",HttpStatusCode.Conflict);
+            await Post("build-install",HttpStatusCode.Conflict,true);
             await using var offline=db.CreateCommand("UPDATE gc.game_host_status SET process_started_at=NULL");
             await offline.ExecuteNonQueryAsync();
-            await Post("install",HttpStatusCode.OK);
+            await Post("build-install",HttpStatusCode.OK,true);
+            await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            await online.ExecuteNonQueryAsync();
+            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
+                (run,_,token)=>ManualPackage.Save(db,run,new(){{"Workshop",sha}},new MemoryStream(content),token));
+            await WorkshopDispatch.Finish(db,owner,"Done");
+            await using var state=db.CreateCommand("SELECT state FROM gc.server_addon_state");
+            if((string?)await state.ExecuteScalarAsync()!="idle")throw new Exception("Queued after game started");
+            await offline.ExecuteNonQueryAsync();
+            await Post("build-install",HttpStatusCode.OK,true);
+            await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
+                (run,_,token)=>ManualPackage.Save(db,run,new(){{"Workshop",sha}},new MemoryStream(content),token));
+            await WorkshopDispatch.Finish(db,owner,"Done");
+            if((string?)await state.ExecuteScalarAsync()!="requested")throw new Exception("Build did not queue installation");
             await Post("install",HttpStatusCode.Conflict);
             Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
             return;

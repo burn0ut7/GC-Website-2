@@ -20,6 +20,34 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         }
     }
 
+    // Finish the build and hand it to the folder installer in one transaction.
+    internal static async Task CompleteBuild(NpgsqlDataSource db,Guid run,CancellationToken ct)
+    {
+        await using var finish=db.CreateCommand("""
+            WITH queued AS (
+              UPDATE gc.server_addon_state a SET state='requested',operation=gen_random_uuid(),
+                target=r.id,requested_by=r.requested_by,updated_at=now(),detail='Installing verified add-ons…'
+              FROM gc.workshop_runs r JOIN gc.manual_packages p ON r.id=p.id
+              WHERE r.id=$1 AND r.state='running' AND r.manual AND r.install_after_build
+                AND (a.state IN ('idle','failed') OR (a.state='requested' AND a.updated_at<now()-interval '2 minutes'))
+                AND (a.installed IS NULL OR (a.backup IS NOT NULL AND EXISTS(
+                  SELECT FROM gc.manual_packages old WHERE old.id=a.installed
+                    AND ARRAY(SELECT jsonb_object_keys(old.revisions) ORDER BY 1)=ARRAY(SELECT jsonb_object_keys(p.revisions) ORDER BY 1))))
+                AND EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds' AND process_started_at IS NULL)
+                AND NOT EXISTS(SELECT FROM gc.manual_channel WHERE active IS NOT NULL)
+                AND NOT EXISTS(SELECT FROM gc.workshop_releases WHERE state IN ('queued','packing','uploading'))
+              RETURNING a.target
+            )
+            UPDATE gc.workshop_runs SET state='complete',updated_at=now(),
+              detail=CASE WHEN EXISTS(SELECT FROM queued) THEN 'Build verified. Waiting for server installation.'
+                WHEN install_after_build THEN 'Built but not installed. Check the server is stopped and retry installation.'
+                ELSE 'Build saved. Install on server to distribute it.' END
+              WHERE id=$1 AND manual AND state='running' AND EXISTS(SELECT FROM gc.manual_packages WHERE id=$1)
+            """);
+        finish.Parameters.AddWithValue(run);
+        if(await finish.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("No verified server package.");
+    }
+
     static void Offline()
     {
         foreach(var name in new[]{"ArmaReforgerServer","ArmaReforgerServerDiag","ArmaReforgerWorkbenchSteamDiag"})
@@ -30,16 +58,20 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         }
     }
 
-    internal static async Task Tick(NpgsqlDataSource db,string root,CancellationToken ct)
+    internal static Task Tick(NpgsqlDataSource db,string root,CancellationToken ct)=>Apply(db,root,Offline,ct);
+
+    internal static async Task Apply(NpgsqlDataSource db,string root,Action ensureOffline,CancellationToken ct)
     {
         await using var claim=db.CreateCommand("""
             UPDATE gc.server_addon_state SET state='applying',updated_at=now(),detail='Preparing server folders…'
             WHERE state='requested' AND updated_at>now()-interval '2 minutes'
-            RETURNING operation,target,installed,backup
+            RETURNING operation,target,installed,backup,
+                (SELECT build_number FROM gc.manual_packages WHERE id=gc.server_addon_state.installed)
             """);
         Guid op,package;
         Guid? previous;
         bool restore;
+        string? installedVersion;
         await using(var r=await claim.ExecuteReaderAsync(ct))
         {
             if(!await r.ReadAsync(ct))return;
@@ -47,12 +79,13 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             restore=r.IsDBNull(1);
             package=r.GetGuid(restore?2:1);
             previous=r.IsDBNull(3)?null:r.GetGuid(3);
+            installedVersion=r.IsDBNull(4)?null:"0.0."+r.GetInt32(4);
         }
         var undo=new Stack<(string From,string To)>();
         var saving=false;
         try
         {
-            Offline();
+            ensureOffline();
             var parent=Directory.GetParent(root)!.FullName;
             var area=Path.Combine(parent,"gc-server-builds");
             var work=Path.Combine(area,op.ToString("N"));
@@ -106,20 +139,20 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                 var old=Path.Combine(work,"original",Path.GetFileName(current));
                 if(!Directory.Exists(next)||File.GetAttributes(next).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
                 ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(next,"addon.gproj")),mod);
-                if(restore && InstalledVersion(current)!=version)throw new InvalidOperationException("The game changed a server folder. Review the saved original before restoring.");
+                if(installedVersion!=null && InstalledVersion(current)!=installedVersion)throw new InvalidOperationException("The game changed a server folder. Review the saved original before restoring.");
                 return (current,next,old);
             }).ToArray();
             Directory.CreateDirectory(Path.Combine(work,"original"));
             foreach(var (current,next,old) in moves)
             {
-                Offline();
+                ensureOffline();
                 Directory.Move(current,old);
                 undo.Push((old,current));
                 Directory.Move(next,current);
                 undo.Push((current,next));
             }
             await using var finish=db.CreateCommand("""
-                UPDATE gc.server_addon_state SET state='idle',installed=target,backup=CASE WHEN target IS NULL THEN NULL ELSE operation END,
+                UPDATE gc.server_addon_state SET state='idle',installed=target,backup=CASE WHEN target IS NULL THEN NULL ELSE coalesce(backup,operation) END,
                   target=NULL,detail=$2,updated_at=now() WHERE operation=$1 AND state='applying'
                 """);
             finish.Parameters.AddWithValue(op);
