@@ -111,7 +111,7 @@ internal static class AdminWorkspace
             var page=await AdminModeration.List(db,app.Configuration["Discord:GuildId"]??"",section,search,filter,id,offset??0,ct,staff);
             return Results.Ok(new {page.Rows,page.Next,self=http.User.FindFirstValue(ClaimTypes.NameIdentifier)});
         });
-        routes.MapPost("/media/{id:guid}",AdminModeration.Moderate).RequireAuthorization(ReportWriteRequirement.Policy);
+        routes.MapPost("/media/{id:guid}",AdminModeration.Moderate).RequireAuthorization(ReportReadRequirement.Policy);
     }
 
     internal static async Task<AdminModeration.Page> Issues(NpgsqlDataSource db,int days,int offset,CancellationToken ct)

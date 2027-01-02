@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Npgsql;
@@ -173,12 +172,12 @@ internal static class AdminModeration
             change.Files<1 || change.Action is not ("hide" or "restore" or "remove") ||
             change.Reason is {Length:>500} || change.Reason?.Contains('\0')==true || change.Revision.Contains('\0'))
             return Results.BadRequest();
-        if(!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor))return Results.Unauthorized();
+        // Recheck live Discord membership for each write. Staff may hide or remove, never restore.
+        if(await MediaRoutes.Actor(http,store,await store.Space(ct),ct,
+            staffReview:change.Action is "hide" or "remove") is not {Moderate:true} moderator)
+            return Results.Forbid();
         if(change.Action=="remove")
         {
-            // Preserve gallery ownership, live Discord permissions and deletion of grouped attachments.
-            if(await MediaRoutes.Actor(http,store,await store.Space(ct),ct) is not {Moderate:true} moderator)
-                return Results.Forbid();
             return await store.Remove(id,moderator,ct,change.Revision,change.Reason,change.Files)
                 ? Results.NoContent() : Results.Conflict();
         }
@@ -199,7 +198,7 @@ internal static class AdminModeration
             """);
         q.Parameters.AddWithValue(id);q.Parameters.AddWithValue(store.Guild);q.Parameters.AddWithValue(change.Revision);
         q.Parameters.AddWithValue(change.Action=="hide");q.Parameters.AddWithValue(change.Files);
-        q.Parameters.AddWithValue(actor);q.Parameters.AddWithValue(change.Action);q.Parameters.AddWithValue(change.Reason?.Trim()??"");
+        q.Parameters.AddWithValue(moderator.User);q.Parameters.AddWithValue(change.Action);q.Parameters.AddWithValue(change.Reason?.Trim()??"");
         return await q.ExecuteNonQueryAsync(ct)==1 ? Results.NoContent() : Results.Conflict();
     }
 }

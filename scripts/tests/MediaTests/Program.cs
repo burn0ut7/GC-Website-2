@@ -474,7 +474,7 @@ foreach(var (client,mode) in new[]{(staff,"read"),(gm,"write"),(developer,"admin
         mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.BadRequest);
 }
 await Expect(staff.PostAsJsonAsync("/api/admin/accounts/"+Guid.NewGuid()+"/moderation",new {action="remove",expectedStatus="active"}),HttpStatusCode.Forbidden);
-await Expect(staff.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action="remove"}),HttpStatusCode.Forbidden);
+await Expect(staff.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action="restore",revision="1",files=1}),HttpStatusCode.Forbidden);
 await Expect(moderator.GetAsync("/api/admin/workspace/players?days=7"),HttpStatusCode.Forbidden);
 Console.WriteLine("PASS staff reads, GM writes, role-specific navigation and protected moderation");
 config["Discord:MemberRoleId"]="22";
@@ -488,8 +488,13 @@ await Expect(other.GetAsync("/api/admin/workspace/issues?days=7"),HttpStatusCode
 await Expect(other.GetAsync("/api/admin/game/player/records?identity=test"),HttpStatusCode.Forbidden);
 var exportPath=$"/api/admin/workspace/sessions/{Guid.NewGuid()}/{Guid.NewGuid()}/log?from=0&until=30&download=true";
 foreach(var reader in new[]{other,staff})await Expect(reader.GetAsync(exportPath),HttpStatusCode.Forbidden);
+foreach(var op in new[]{"hide","remove","restore"})
+    await Expect(other.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action=op,revision="1",files=1}),HttpStatusCode.Forbidden);
+foreach(var reader in new[]{staff,other})
+    foreach(var op in new[]{"hide","ban","remove","sign-out","restore","reset-name"})
+        await Expect(reader.PostAsJsonAsync("/api/admin/accounts/"+Guid.NewGuid()+"/moderation",new {action=op,expectedStatus="active"}),HttpStatusCode.Forbidden);
 config["Discord:MemberRoleId"]=null;
-await AdministrationChecks.Run(visitor,member,siteAdmin,admin,db,fixture,access);
+await AdministrationChecks.Run(visitor,member,siteAdmin,staff,admin,db,fixture,access);
 const string notePath="/api/admin/game/player/records?identity=midnight-one";
 var privateEntry=new {kind="note",message="Staff review fixture",adminOnly=true};
 await Expect(staff.PostAsJsonAsync(notePath,privateEntry),HttpStatusCode.Forbidden);

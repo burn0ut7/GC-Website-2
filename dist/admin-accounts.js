@@ -13,6 +13,8 @@ const mediaUrl=id=>'/media?'+query({post:id});
 const nameOfAction=action=>Object.hasOwn(labels,action)?labels[action]:action;
 function options(view,r){
   const choices=[];
+  const staffReview=view==='media'&&document.querySelector('main.admin')?.dataset.access==='read';
+  if(!canWrite()&&!staffReview)return choices;
   if(view==='accounts'){
     if(r.status==='active')choices.push(['hide','Hide account','Hide public listings. Website sign-in stays available.']);
     if(r.status!=='active'||r.reset)choices.push(['restore','Restore account','Restore website access, visibility and the Discord display name.']);
@@ -28,11 +30,11 @@ function options(view,r){
   }
   if(view==='media'){
     const files=r.files>1?' All '+r.files+' attachments are affected.':'';
-    if(r.status==='hidden')choices.push(['restore','Restore post','Return the post to the gallery if its source and creator are available.'+files]);
+    if(canWrite()&&r.status==='hidden')choices.push(['restore','Restore post','Return the post to the gallery if its source and creator are available.'+files]);
     if(r.status==='visible'){
-      choices.push(['hide','Hide from website','Keep the original post. You can restore it later.'+files]);
-      if(r.provider==='discord')choices.push(['caption','Edit caption','']);
-      if(r.provider!=='site'){
+      choices.push(['hide','Hide from website','Keep the original post. An Arma GM, Admin or Developer can restore it later.'+files]);
+      if(canWrite()&&r.provider==='discord')choices.push(['caption','Edit caption','']);
+      if(canWrite()&&r.provider!=='site'){
         choices.push(['tag','Link mission','Apply a mission to this post.'+files]);
         if(r.mission)choices.push(['unlink','Unlink mission','Remove the mission link.'+files]);
       }
@@ -49,6 +51,7 @@ function options(view,r){
 export function manage(view,row,done){
   const dialog=$('review'),isMedia=view==='media';
   const choices=options(view,row);
+  if(!choices.length)return;
   const form=el('form','review-form');
   const name=el('h2','',isMedia?row.title:row.name);name.id='reviewTitle';
   const caption=el('p','consequence'),error=el('p','error');error.setAttribute('role','alert');
@@ -163,7 +166,7 @@ export async function review(view,params,work,signal,reload){
       'sign-out':'Website sessions ended.',tag:'Mission linked.',unlink:'Mission unlinked.',caption:'Caption updated.',
       'reset-name':'Display name reset.',warning:'Warning recorded.',note:'Note added.'})[action]||'Saved.';
   };
-  const manageButton=(r,label)=>canWrite()?button(label,()=>manage(view,r,respond),'small')
+  const manageButton=(r,label)=>options(view,r).length?button(label,()=>manage(view,r,respond),'small')
     :link('Activity',admin('activity',{id:r.id}));
   const cols=view==='accounts'?[
     {label:'Member',cell:r=>stack(link(r.name,accountUrl(r.id),'strong'),r.username&&r.username!==r.name?r.username:null)},
@@ -180,7 +183,7 @@ export async function review(view,params,work,signal,reload){
     {label:'Mission',cell:r=>r.mission?link(r.mission_name,missionUrl(r.mission)):dash},
     {label:'Published',cell:r=>r.provider==='site'?dash:time(r.published_at)},
     {label:'Status',cell:r=>status(r.status)},
-    {label:'',cls:'end',cell:r=>options('media',r).length?manageButton(r,'Review'):link('Activity',admin('activity',{id:r.id}))}
+    {label:'',cls:'end',cell:r=>manageButton(r,'Review')}
   ]:[
     {label:'When',cell:r=>time(r.at)},{label:'Area',cell:r=>note(r.category)},
     {label:'By',cell:r=>r.actor_id?link(r.actor,accountUrl(r.actor_id)):r.actor},

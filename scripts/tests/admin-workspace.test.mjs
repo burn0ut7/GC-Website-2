@@ -552,7 +552,7 @@ test('a late chart response cannot replace the current section',async t=>{
   assert.ok($('#storageStatus'));
 });
 
-test('staff can inspect reports, account activity and media without edit or infrastructure controls',async t=>{
+test('staff can review media but cannot manage accounts, edit missions or access tools',async t=>{
   const {$,all,go,w}=await boot(t,'?view=players',()=>null,'read');
   assert.ok($('table[aria-label=Players]'));
   assert.equal($('#adminNav [data-view=tools]'),null);
@@ -561,9 +561,25 @@ test('staff can inspect reports, account activity and media without edit or infr
     await go(view);
     assert.ok($('table'));
     assert.equal($('#workspace a[href*="edit=1"],#workspace a[href*="add="]'),null);
-    assert.ok(!all('#workspace tbody button').some(b=>['Manage','Review'].includes(b.textContent)),view);
+    assert.ok(!all('#workspace tbody button').some(b=>b.textContent==='Manage'),view);
+    assert.equal(all('#workspace tbody button').some(b=>b.textContent==='Review'),view==='media');
   }
   assert.equal(w.document.querySelector('#notice').textContent,'');
+});
+
+test('staff can only hide and remove posts, including grouped Discord attachments',async t=>{
+  const {$,all,click,set,calls}=await boot(t,'?view=media',()=>null,'read');
+  for(const action of ['hide','remove']){
+    await click($('tbody button.small'));
+    assert.deepEqual(all('#review select option').map(o=>o.value),['','hide','remove']);
+    await set($('#review select'),action);
+    assert.match($('.consequence').textContent,/2 attachments/);
+    if(action==='remove')assert.match($('.consequence').textContent,/original Discord message/);
+    await click($('#review [type=submit]'));
+    const sent=calls.filter(c=>c.options.method==='POST').at(-1);
+    assert.equal(sent.url.pathname,base+'media/'+post.id);
+    assert.deepEqual(JSON.parse(sent.options.body),{action,revision:post.revision,files:2,reason:''});
+  }
 });
 
 test('member direct links stay read-only with no tools, export or private columns',async t=>{

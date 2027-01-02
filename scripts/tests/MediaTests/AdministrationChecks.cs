@@ -11,7 +11,7 @@ internal static class AdministrationChecks
         if(!pass)throw new Exception(message);
     }
 
-    internal static async Task Run(HttpClient guest,HttpClient member,HttpClient siteAdmin,NpgsqlDataSource owner,
+    internal static async Task Run(HttpClient guest,HttpClient member,HttpClient siteAdmin,HttpClient staff,NpgsqlDataSource owner,
         NpgsqlDataSource web,ProviderFixture discord,DiscordDeveloperAccess access)
     {
         async Task<JsonElement> Get(string url)
@@ -189,14 +189,15 @@ internal static class AdministrationChecks
         async Task<JsonElement> Group(string status)=>(await Get(Root+"review/media?search=Group%20test&filter="+status)).GetProperty("rows");
         var groupRows=await Group("visible");
         Check(groupRows.GetArrayLength()==2 && groupRows[0].GetProperty("files").GetInt32()==2,"Missing attachment");
-        async Task<HttpStatusCode> Apply(JsonElement item,string op,int files=2)=>(await siteAdmin.PostAsJsonAsync(
+        async Task<HttpStatusCode> Apply(JsonElement item,string op,int files=2,HttpClient? client=null)=>(await (client??siteAdmin).PostAsJsonAsync(
             Root+"media/"+item.GetProperty("id").GetGuid(),new {action=op,revision=item.GetProperty("revision").GetString(),files,reason="Grouped test"})).StatusCode;
         Check(await Apply(groupRows[0],"remove",1)==HttpStatusCode.Conflict,"Attachment count must match");
         Check(await Apply(groupRows[0],"hide")==HttpStatusCode.NoContent && (await Group("visible")).GetArrayLength()==0 &&
             await Apply((await Group("hidden"))[0],"restore")==HttpStatusCode.NoContent,"Grouped visibility");
         Check(await Apply(groupRows[0],"remove")==HttpStatusCode.Conflict &&
-            await Apply((await Group("visible"))[0],"hide")==HttpStatusCode.NoContent &&
-            await Apply((await Group("hidden"))[0],"remove")==HttpStatusCode.NoContent,"Stale removal or hidden group removal");
+            await Apply((await Group("visible"))[0],"hide",client:staff)==HttpStatusCode.NoContent &&
+            await Apply((await Group("hidden"))[0],"restore",client:staff)==HttpStatusCode.Forbidden &&
+            await Apply((await Group("hidden"))[0],"remove",client:staff)==HttpStatusCode.NoContent,"Stale removal or hidden group removal");
         await using(var removed=owner.CreateCommand("""
             SELECT (SELECT count(*) FROM gc.media_posts WHERE message_id='778899' AND removed_at IS NOT NULL)=2
                 AND (SELECT count(*) FROM gc.media_deletions WHERE message_id='778899')=1

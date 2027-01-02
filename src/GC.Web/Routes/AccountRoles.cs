@@ -256,14 +256,14 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         return ResolveRoleIds(ids,names.ToArray(),false,token,knownRoles);
     }
 
-    internal Task<string[]> ReportReaderIds(CancellationToken token,Role[]? knownRoles=null)
+    internal Task<string[]> ReportReaderIds(CancellationToken token,Role[]? knownRoles=null,bool fresh=false)
     {
         var ids = new List<string?>();
         var names = new List<string>();
         AddSessionStaffRoles(ids,names);
         if (configuration["Discord:StaffRoleId"] is { Length: > 0 } staff) ids.Add(staff);
         else names.Add("Staff");
-        return ResolveRoleIds(ids,names.ToArray(),false,token,knownRoles);
+        return ResolveRoleIds(ids,names.ToArray(),fresh,token,knownRoles);
     }
 
     private async Task<string[]> ResolveRoleIds(List<string?> ids,string[] names,bool fresh,CancellationToken token,Role[]? knownRoles=null)

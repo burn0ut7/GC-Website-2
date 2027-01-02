@@ -24,7 +24,7 @@ internal static class MediaRoutes
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
     }
 
-    internal static async Task<MediaActor?> Actor(HttpContext http,MediaStore store,MediaSpace? space,CancellationToken ct)
+    internal static async Task<MediaActor?> Actor(HttpContext http,MediaStore store,MediaSpace? space,CancellationToken ct,bool staffReview=false)
     {
         if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return null;
         var services=http.RequestServices;
@@ -32,8 +32,10 @@ internal static class MediaRoutes
             return null;
         var roles=await services.GetRequiredService<DiscordDeveloperAccess>().ReadRoles(identity.Subject,ct);
         var publish=space is not null && roles?.Contains(space.Role)==true;
-        var moderator=roles is not null && roles.Overlaps(await services.GetRequiredService<AccountRoles>()
-            .ReportWriterIds(!HttpMethods.IsGet(http.Request.Method),ct));
+        var catalog=services.GetRequiredService<AccountRoles>();
+        var moderator=roles is not null && roles.Overlaps(staffReview
+            ? await catalog.ReportReaderIds(ct,fresh:true)
+            : await catalog.ReportWriterIds(!HttpMethods.IsGet(http.Request.Method),ct));
         return new(user,identity.Subject,await store.Creator(identity.Subject,null,ct),identity.Name,publish,moderator);
     }
 
