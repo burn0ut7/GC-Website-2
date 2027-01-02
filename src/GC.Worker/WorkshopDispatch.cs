@@ -87,7 +87,7 @@ internal static class WorkshopDispatch
             WHERE r.revision IS NOT NULL AND r.version IS NOT NULL AND length(r.notes)>0
               AND NOT r.stop_requested AND r.recovery_mode<>'blocked'
               AND ((r.session_id=$1 AND r.state IN ('queued','packing','uploading') AND NOT r.dry_run AND r.approved_by IS NOT NULL)
-                OR (r.state='draft' AND r.detail IN ('Selected for publishing.','Retrying the same approved version after the upload timer expired.')
+                OR (r.state='draft' AND r.detail IN ('Selected for publishing.','Approved again. Checking Workshop before resuming.','Retrying the same approved version after the upload timer expired.')
                     AND EXISTS(SELECT FROM gc.workshop_runs b WHERE b.id=r.run_id AND b.session_id=$1
                            AND b.publish AND b.reviewed AND b.state IN ('requested','running'))))
             """,conn,tx);

@@ -324,10 +324,30 @@ internal static class PublisherTests
                         },(time,_)=>{waited+=time;return Task.CompletedTask;}));
                 },default),"Restart lost batch");
             await WorkshopDispatch.Finish(db,replacement,"Finished");
-            var recovered=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==pendingId);
-            Require(attemptsAfterCrash==2 && recovered.GetProperty("upload_attempt").GetInt32()==3 &&
-                recovered.GetProperty("state").GetString()=="published","Crash recovery failed");
+            var restartedRelease=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==pendingId);
+            Require(attemptsAfterCrash==2 && restartedRelease.GetProperty("upload_attempt").GetInt32()==3 &&
+                restartedRelease.GetProperty("state").GetString()=="published","Crash recovery failed");
             Console.WriteLine("Verified desktop crash recovery, single lease, delayed restart, retained processing deadline, Workbench relaunch and confirmed success.");
+            var stoppedId=jobs["Workshop"].GetProperty("id").GetGuid();
+            async Task ResumeByAdmin(string revision,HttpStatusCode code)
+            {
+                using var response=await client.PostAsJsonAsync(PathName,new {mod="Workshop",id=stoppedId,action="resume",revision,website=true});
+                Require(response.StatusCode==code,"Unexpected administrator resume result "+response.StatusCode);
+            }
+            await ResumeByAdmin(new string('f',40),HttpStatusCode.Conflict);
+            await ResumeByAdmin(Sha,HttpStatusCode.OK);
+            await ResumeByAdmin(Sha,HttpStatusCode.Conflict);
+            var signedSession=await Claim();
+            Require(await DesktopPublisher.Batch(db,signedSession,true,(_,_)=>Task.FromResult("Ready"),Compare,Prepare,async package=>{
+                Require(package.Job.Id==stoppedId && package.Job.PreviousAttempts==1,"Missing original release on resume");
+                await DesktopPublisher.Publish(db,package,default,new(
+                    (_,_)=>Task.FromResult(Live(package.Job)),(_,_)=>Task.FromResult(Sha),
+                    (_,_,_)=>throw new Exception("Already published"),(_,_)=>Task.CompletedTask));
+            },default),"Administrator resume did not run");
+            await WorkshopDispatch.Finish(db,signedSession,"Finished");
+            Require((await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==stoppedId)
+                .GetProperty("state").GetString()=="published","Late success after manual stop was lost");
+            Console.WriteLine("Verified administrator resume, stale and duplicate rejection, and late publication without resending.");
         }
         finally { root.Delete(true); }
     }

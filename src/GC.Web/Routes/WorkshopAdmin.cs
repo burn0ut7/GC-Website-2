@@ -76,6 +76,44 @@ public static class WorkshopAdmin
         return Results.Ok(new {mod,version,resumed=true});
     }
 
+    // Only a signed-in site administrator can explicitly undo a stop. Bind
+    // the request to the displayed release and original immutable revision.
+    static async Task<IResult> ResumeStopped(NpgsqlDataSource db,Guid user,Request request,CancellationToken ct)
+    {
+        if(!request.Website || request.Id==Guid.Empty || string.IsNullOrEmpty(request.Revision))return Results.BadRequest();
+        await using var conn=await db.OpenConnectionAsync(ct);
+        await using var tx=await conn.BeginTransactionAsync(ct);
+        var session=await Reserve(conn,tx,request with {Action="publish"},ct);
+        if(session is null)return Results.Conflict();
+        await using var resume=new NpgsqlCommand("""
+            WITH approved AS (
+                SELECT id FROM gc.workshop_releases r
+                WHERE id=$1 AND mod=$2 AND revision=$3 AND state='verify' AND stop_requested
+                  AND NOT dry_run AND approved_by IS NOT NULL AND version IS NOT NULL AND target_version IS NOT NULL
+                  AND upload_attempt>0 AND recovery_mode<>'blocked' AND detail<>'Checking Workshop…'
+                  AND NOT EXISTS(SELECT FROM gc.workshop_releases newer WHERE newer.mod=r.mod AND newer.created_at>r.created_at)
+                FOR UPDATE
+            ), new_run AS (
+                INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,reviewed,detail)
+                SELECT $4,$5,$6,true,true,'Resuming a stopped release. Checking Workshop before sending.'
+                FROM approved ON CONFLICT DO NOTHING RETURNING id
+            )
+            UPDATE gc.workshop_releases SET state='draft',stop_requested=false,approved_by=$6,
+                session_id=$5,run_id=$4,updated_at=now(),retry_at=NULL,upload_phase='',
+                detail='Approved again. Checking Workshop before resuming.'
+            WHERE id=(SELECT id FROM approved) AND EXISTS(SELECT FROM new_run)
+            """,conn,tx);
+        resume.Parameters.AddWithValue(request.Id);
+        resume.Parameters.AddWithValue(request.Mod);
+        resume.Parameters.AddWithValue(request.Revision);
+        resume.Parameters.AddWithValue(Guid.NewGuid());
+        resume.Parameters.AddWithValue(session.Value);
+        resume.Parameters.AddWithValue(user);
+        if(await resume.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok();
+    }
+
     static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,Request request,CancellationToken ct)
     {
         await using var connection=await db.OpenConnectionAsync(ct);
@@ -172,7 +210,7 @@ public static class WorkshopAdmin
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
                     SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,upload_phase,upload_evidence,retry_at,stop_requested,processing_until,
-                        workshop_at,publish_seconds,test_seconds,updated_at,
+                        recovery_mode,workshop_at,publish_seconds,test_seconds,updated_at,
                         (state='draft' AND updated_at<now()-interval '1 hour' AND run_id IS NOT NULL) AS stale,
                         CASE WHEN n=1 THEN activity END AS activity,
                         CASE WHEN state IN ('packing','uploading') THEN extract(epoch FROM now()-build_started_at)::int END AS elapsed
@@ -193,6 +231,7 @@ public static class WorkshopAdmin
                 login.Equals("anonymous",StringComparison.OrdinalIgnoreCase)))return Results.BadRequest();
             if(request.Action is "scan" or "sync" or "rehearse" or "selected")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
+            if(request.Action=="resume")return await ResumeStopped(db,user,request,ct);
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();
             var sql=request.Action switch {

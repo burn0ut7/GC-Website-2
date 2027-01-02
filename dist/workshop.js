@@ -18,6 +18,7 @@
   async function send(mod, action, job, notes, selection) {
     if (busy) return;
     if (action === 'stop' && !confirm('Stop further attempts for '+mod.key+'? An upload already sent may still finish.')) return;
+    if (action === 'resume' && !confirm('Resume GC '+mod.key+' v'+job.target_version+' from '+job.revision.slice(0,12)+'? The publisher will check Workshop first and keep retrying this approved release.')) return;
     if (action === 'selected') {
       if (selection.some(d=>!d.notes?.trim())) {byId('notice').textContent='Add change notes for each selected draft.'; return;}
       const list=selection.map(d=>d.mod+' '+d.revision.slice(0,12)+(d.estimated?' (unconfirmed baseline)':'')).join('\n');
@@ -37,7 +38,7 @@
       const {token} = await csrf.json();
       const response = await fetch(endpoint,{method:'POST', headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},
         body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes,
-          selection,website:true,steamUser:['scan','sync','rehearse','test','publish','selected'].includes(action)
+          selection,website:true,steamUser:['scan','sync','rehearse','test','publish','selected','resume'].includes(action)
             ? byId('steam-user').value?.trim() || undefined : undefined})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
@@ -71,6 +72,7 @@
   const openLogs = new Set();
   function labelFor(job) {
     if (!job) return 'Not checked';
+    if (job.state==='verify' && job.stop_requested) return 'Retries stopped';
     if (job.state==='queued' && job.retry_at) return 'Restart scheduled';
     if (job.state === 'draft') return job.stale ? 'Older draft' : job.estimated ? 'Needs review' : 'Update available';
     if (['packing','uploading'].includes(job.state)) {
@@ -167,6 +169,11 @@
           stop.onclick=()=>send(mod,'stop',job);
         }
       }else if(state==='verify'){
+        if(job.stop_requested && job.upload_attempt && job.target_version && job.revision && job.recovery_mode!=='blocked' && !job.dry_run){
+          const resume=add(status,'button','Resume retries');
+          resume.disabled=locked || job.detail==='Checking Workshop…';
+          resume.onclick=()=>send(mod,'resume',job);
+        }
         const verify=add(status,'button','Recheck');
         verify.disabled=job.detail==='Checking Workshop…';
         verify.onclick=()=>send(mod,'recheck',job);

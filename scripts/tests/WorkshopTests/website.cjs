@@ -91,6 +91,13 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   assert.match(text('versions'),/Stopping retries/);
   await button('versions','Recheck').onclick();
   assert.equal(posts.at(-1).action,'recheck');assert.equal(posts.at(-1).id,'sample-3');
+  Object.assign(status.jobs[3],{stop_requested:true,target_version:'1.0.4',recovery_mode:''});
+  await redraw();
+  assert.match(text('versions'),/Retries stopped.*Resume retries/);
+  await button('versions','Resume retries').onclick();
+  assert.equal(posts.at(-1).action,'resume');assert.equal(posts.at(-1).id,'sample-3');
+  assert.equal(posts.at(-1).revision,'a'.repeat(40));
+  status.jobs[3].stop_requested=false;
   status.run.state='failed';status.jobs[0].state='verify';status.jobs[4].state='published';
   Object.assign(status.jobs[1],{detail:'GitHub changed. Prepare again.'});
   await redraw();
