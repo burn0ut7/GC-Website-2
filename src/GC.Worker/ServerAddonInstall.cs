@@ -103,7 +103,7 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                 var dir=Installed(original,mod);
                 if(Directory.GetDirectories(root,"*_"+mod.Id).Length!=0)
                     throw new IOException("Live folders have changed. Leave Workshop downloads alone.");
-                using var data=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"ServerData.json")));
+                using var data=JsonDocument.Parse(File.ReadAllText(Path.Combine(dir,"ServerData.json")));
                 var rev=data.RootElement.GetProperty("revision");
                 if(data.RootElement.GetProperty("id").GetString()!=mod.Id ||
                    rev.GetProperty("version").GetString()!.StartsWith("0.0.") ||
@@ -144,7 +144,7 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                         {
                             var metaPath=Path.Combine(dir,"meta");
                             if(!File.Exists(metaPath))continue;
-                            using var record=JsonDocument.Parse(File.ReadAllBytes(metaPath));
+                            using var record=JsonDocument.Parse(File.ReadAllText(metaPath));
                             var item=record.RootElement.GetProperty("meta");
                             var rev=item.GetProperty("versions")[item.GetProperty("selectedRev").GetInt32()];
                             if(item.GetProperty("id").GetString()!=mod.Id ||

@@ -47,7 +47,7 @@ internal sealed class ServerBuildFixture : IDisposable
             var dir=Directory.CreateDirectory(Path.Combine(Root,m.Key+"_"+m.Id)).FullName;
             var revision=new { version="1.0.0",corrupted=false };
             File.WriteAllText(Path.Combine(dir,"meta"),JsonSerializer.Serialize(new {meta=new { id=m.Id,selectedRev=0,versions=new[]{revision} }}));
-            File.WriteAllText(Path.Combine(dir,"ServerData.json"),JsonSerializer.Serialize(new { id=m.Id,name=m.Key,revision }));
+            File.WriteAllText(Path.Combine(dir,"ServerData.json"),JsonSerializer.Serialize(new { id=m.Id,name=m.Key,revision }),new UTF8Encoding(true));
             File.WriteAllText(Path.Combine(dir,"data.pak"),"original");
             var project=$"GameProject {{\n GUID \"{m.Id}\"\n Dependencies {{ }}\n}}";
             File.WriteAllText(Path.Combine(dir,"addon.gproj"),project);
