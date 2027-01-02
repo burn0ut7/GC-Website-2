@@ -40,9 +40,9 @@ function Test-GCReleaseStatus {
     $lines = [Collections.Generic.List[string]]::new()
     function Write-Host($Message,$ForegroundColor) { $lines.Add($Message) }
     $rows = @('623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9') |
-        ForEach-Object { [pscustomobject]@{ Mod=@{ id=$_; version='1.0.14'; serverBuild=$false }; Status='current'; Version='1.0.14' } }
+        ForEach-Object { [pscustomobject]@{ Mod=@{ id=$_; version='1.0.14' }; Status='current'; Version='1.0.14' } }
     Show-GCReleaseStatus $rows $rows
-    if (@($lines -match 'Workshop +Up to date').Count -ne 5 -or !($lines -match 'No custom build is live')) { throw 'Missing GC status' }
+    if (@($lines -match '1.0.14 +Up to date').Count -ne 5) { throw 'Missing GC status' }
     $lines.Clear()
     try {
         Show-GCReleaseStatus @($rows[0]) @($rows[0])
@@ -50,13 +50,11 @@ function Test-GCReleaseStatus {
     } catch {
         if ($_.Exception.Message -notlike 'Server catalog incomplete*Lobby, Units, Missions, Workshop*') { throw }
     }
-    if ($lines -match 'No custom build is live') { throw 'Incorrect source status' }
     $lines.Clear()
-    $rows[1].Mod.serverBuild=$true
-    $rows[1].Mod.version='0.0.1'
+    $rows[1].Version='1.0.12'
     $rows[1].Status='update'
     Show-GCReleaseStatus $rows $rows
-    if (!($lines -match 'Lobby +1.0.14 +0.0.1 +Custom +Update') -or ($lines -match 'No custom build is live')) { throw 'Wrong GC build source' }
+    if (!($lines -match 'Lobby +1.0.12 +1.0.14 +Update')) { throw 'Missing GC update' }
 }
 
 if ($StatusOnly) { Test-GCReleaseStatus; return }

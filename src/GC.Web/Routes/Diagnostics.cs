@@ -77,8 +77,7 @@ internal static class Diagnostics
         var db = http.RequestServices.GetService<NpgsqlDataSource>();
         var database = "not_configured";
         DateTime? workerLastSeen = null;
-        System.Text.Json.JsonElement? serverBuilds = null;
-        System.Text.Json.JsonElement? addonInstall = null;
+        System.Text.Json.JsonElement? workshopPublisher = null;
         bool? workshopBusy = null;
         var roleStorageReady = false;
         var firstVisitHistoryReady = false;
@@ -96,27 +95,23 @@ internal static class Diagnostics
                     """);
                 workshopBusy = (bool?)await busy.ExecuteScalarAsync(ct);
                 // Only publisher steps, never account details, command lines or raw process output.
-                await using var builds = db.CreateCommand("""
-                    SELECT coalesce(json_agg(b),'[]')::text FROM (
-                      SELECT created_at,updated_at,state,manual_mods,install_after_build,detail,activity
-                      FROM gc.workshop_runs WHERE manual ORDER BY created_at DESC LIMIT 3
-                    ) b
+                await using var publisher = db.CreateCommand("""
+                    SELECT json_build_object(
+                      'server_stopped',(SELECT process_started_at IS NULL FROM gc.game_host_status
+                         WHERE checked_at>now()-interval '90 seconds'),
+                      'legacyStorageRemoved',to_regclass('gc.manual_packages') IS NULL AND
+                         to_regclass('gc.manual_channel') IS NULL AND to_regclass('gc.manual_chunks') IS NULL AND
+                         to_regclass('gc.server_addon_state') IS NULL,
+                      'run',(SELECT row_to_json(r) FROM (
+                          SELECT state,detail,created_at,updated_at,publish,test_packages FROM gc.workshop_runs
+                          ORDER BY created_at DESC LIMIT 1) r),
+                      'mods',(SELECT json_agg(j) FROM (
+                          SELECT DISTINCT ON (mod) mod,state,detail,updated_at,version,upload_attempt,retry_at,
+                             stop_requested,target_version FROM gc.workshop_releases ORDER BY mod,created_at DESC
+                        ) j))::text
                     """);
-                serverBuilds = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
-                    (string)(await builds.ExecuteScalarAsync(ct))!);
-                await using var install = db.CreateCommand("""
-                    SELECT row_to_json(s)::text FROM (
-                      SELECT a.state,a.detail,a.updated_at,a.backup IS NOT NULL AS backup_recorded,
-                        p.build_number AS installed_build,
-                        (SELECT max(build_number) FROM gc.manual_packages p2 JOIN gc.workshop_runs r ON p2.id=r.id
-                         WHERE r.manual AND r.state='complete') AS latest_build,
-                        (SELECT process_started_at IS NULL FROM gc.game_host_status
-                         WHERE checked_at>now()-interval '90 seconds') AS server_stopped
-                      FROM gc.server_addon_state a LEFT JOIN gc.manual_packages p ON p.id=a.installed
-                    ) s
-                    """);
-                if(await install.ExecuteScalarAsync(ct) is string snapshot)
-                    addonInstall = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(snapshot);
+                if(await publisher.ExecuteScalarAsync(ct) is string snapshot)
+                    workshopPublisher = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(snapshot);
                 await using var grants = db.CreateCommand("""
                     SELECT has_table_privilege('gc.external_identities','SELECT')
                        AND has_table_privilege('gc.account_preferences','SELECT')
@@ -154,7 +149,7 @@ internal static class Diagnostics
         var gateway = http.RequestServices.GetRequiredService<DiscordRoleGateway>();
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-            database, workerLastSeen, workshopBusy, serverBuilds, addonInstall,
+            database, workerLastSeen, workshopBusy, workshopPublisher,
             addonReadback=http.RequestServices.GetService<ServerModCatalog>() is {} catalog ? WorkshopMod.All.ToDictionary(m=>m.Key,m=>catalog.InspectAddon(m.Id)) : null,
             standardAddonFolder=http.RequestServices.GetService<ServerModCatalog>()?.UsesStandardAddonFolder, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",

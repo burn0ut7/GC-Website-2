@@ -18,10 +18,7 @@ internal static class WorkshopApiTest
     internal static async Task Run(NpgsqlDataSource db,string[] args)
     {
         if(!db.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Use a disposable publisher_test database.");
-        using var fixture=new ServerBuildFixture();
         var builder=WebApplication.CreateBuilder();
-        builder.Configuration["ServerMods:ProfileDirectory"]=fixture.Profile;
-        builder.Services.AddSingleton(new ServerModBandwidth(builder.Configuration));
         builder.Logging.ClearProviders();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton(db);
@@ -36,131 +33,22 @@ internal static class WorkshopApiTest
         app.UseAuthorization();
         app.MapGet("/token",(IAntiforgery csrf,HttpContext http)=>Results.Text(csrf.GetAndStoreTokens(http).RequestToken!));
         WorkshopAdmin.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
-        ServerModDownloads.Map(app,ManualDownloads.Public);
         app.Urls.Add("http://127.0.0.1:0");
         await app.StartAsync();
         using var client=new HttpClient{BaseAddress=new Uri(app.Urls.First())};
         const string path="/api/admin/workshop";
         Guid id=Guid.Empty;
         var sha=new string('a',40);
-        async Task Post(string action,HttpStatusCode expected,bool website=false,string? steamUser=null,string mod="Workshop")
+        async Task Post(string action,HttpStatusCode expected,bool website=false,string? steamUser=null)
         {
-            var result=await client.PostAsJsonAsync(path,new {id,mod,action,revision=sha,notes="Test release",website,steamUser});
+            var result=await client.PostAsJsonAsync(path,new {id,mod="Workshop",action,revision=sha,notes="Test release",website,steamUser});
             if(result.StatusCode!=expected)throw new Exception(action+" "+result.StatusCode+" "+await result.Content.ReadAsStringAsync());
         }
         await Post("prepare",HttpStatusCode.BadRequest);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN",await client.GetStringAsync("/token"));
-        if(args is ["--manual"])
+        if(args is ["--publisher"])
         {
-            const string url="/server-mods/manual";
-            await Post("manual",HttpStatusCode.Conflict,true);
-            await using var host=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at) VALUES(now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=NULL");
-            await host.ExecuteNonQueryAsync();
-            await Post("build-install",HttpStatusCode.OK,true);
-            await Post("build-install",HttpStatusCode.Conflict,true);
-            Guid owner=default;
-            await WorkshopDispatch.Tick(db,x=>owner=x,default);
-            await using var started=db.CreateCommand("UPDATE gc.game_host_status SET process_started_at=now()");
-            await started.ExecuteNonQueryAsync();
-            var content=new byte[1024*1024+37];
-            Random.Shared.NextBytes(content);
-            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
-                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),new MemoryStream(content),token));
-            await WorkshopDispatch.Finish(db,owner,"Done");
-            var buildStatus=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
-            var channel=buildStatus.GetProperty("manual");
-            var latest=buildStatus.GetProperty("lastBuild");
-            if(latest.GetProperty("state").GetString()!="complete" || latest.GetProperty("manual_mods")[0].GetString()!="Workshop" ||
-               latest.GetProperty("id").GetGuid()!=channel.GetProperty("packages")[0].GetProperty("id").GetGuid())
-                throw new Exception("Missing build confirmation");
-            id=channel.GetProperty("packages")[0].GetProperty("id").GetGuid();
-            if((await client.GetAsync(url)).StatusCode!=HttpStatusCode.NoContent ||
-               (await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound ||
-               !(await client.GetByteArrayAsync(path+"/manual/"+id)).SequenceEqual(content))throw new Exception("Private preview");
-            await host.ExecuteNonQueryAsync();
-            await Post("build-install",HttpStatusCode.OK,true);
-            await WorkshopDispatch.Tick(db,x=>owner=x,default);
-            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
-                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                async (_,report,_)=>{
-                    await report("Workshop validation");
-                    throw new ManualPackage.BuildError("Dependency missing. Include Lobby.");
-                });
-            await WorkshopDispatch.Finish(db,owner,"Done");
-            var failed=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status").GetProperty("lastBuild");
-            if(failed.GetProperty("state").GetString()!="failed" || failed.GetProperty("id").GetGuid()==id ||
-                !failed.GetProperty("detail").GetString()!.Contains("Include Lobby") ||
-                !failed.GetProperty("activity").ToString().Contains("Workshop validation"))
-                throw new Exception("Failed build did not retain its own reason and step");
-            await Post("activate",HttpStatusCode.BadRequest);
-            await using var online=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at,process_started_at) VALUES(now(),now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=now()");
-            await online.ExecuteNonQueryAsync();
-            await Post("install",HttpStatusCode.Conflict);
-            await Post("build-install",HttpStatusCode.Conflict,true);
-            await using var offline=db.CreateCommand("UPDATE gc.game_host_status SET process_started_at=NULL");
-            await offline.ExecuteNonQueryAsync();
-            await Post("build-install",HttpStatusCode.OK,true);
-            await WorkshopDispatch.Tick(db,x=>owner=x,default);
-            await online.ExecuteNonQueryAsync();
-            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
-                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                (run,_,token)=>ManualPackage.Save(db,run,new(){{"Workshop",sha}},new MemoryStream(content),token));
-            await WorkshopDispatch.Finish(db,owner,"Done");
-            await using var state=db.CreateCommand("SELECT state FROM gc.server_addon_state");
-            if((string?)await state.ExecuteScalarAsync()!="idle")throw new Exception("Queued after game started");
-            await offline.ExecuteNonQueryAsync();
-            using var output=fixture.Build();
-            await Post("build-install",HttpStatusCode.OK,true,mod:string.Join(",",WorkshopMod.All.Select(m=>m.Key)));
-            await WorkshopDispatch.Tick(db,x=>owner=x,default);
-            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
-                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),output,token));
-            await WorkshopDispatch.Finish(db,owner,"Done");
-            if((string?)await state.ExecuteScalarAsync()!="requested")throw new Exception("Build did not queue installation");
-            await Post("install",HttpStatusCode.Conflict);
-            await ServerAddonInstall.Tick(db,fixture.Root,default);
-            await using var installed=db.CreateCommand("""
-                SELECT p.build_number FROM gc.server_addon_state a JOIN gc.manual_packages p ON p.id=a.installed
-                JOIN gc.workshop_runs r ON r.id=p.id WHERE a.state='idle' AND a.backup IS NOT NULL AND r.detail LIKE 'Server files installed%'
-                """);
-            if(await installed.ExecuteScalarAsync() is not int number)throw new Exception("Automatic installation failed");
-            var pins=await ServerAddonInstall.LaunchBuild(db,default);
-            if(pins.Count!=5 || WorkshopMod.All.Any(m=>pins[m.Id]!="0.0."+number))throw new Exception("Missing installed launch version");
-            await fixture.Verify(client,"0.0."+number);
-            if(OperatingSystem.IsWindows())await fixture.VerifyLaunch(pins);
-            // Reproduce the live failure: four missing directories and Missions without ServerData.
-            var folders=Directory.GetDirectories(fixture.Root);
-            foreach(var dir in folders)
-            {
-                if(Path.GetFileName(dir).StartsWith("Missions_"))File.Delete(Path.Combine(dir,"ServerData.json"));
-                else Directory.Move(dir,Path.Combine(fixture.Profile,Path.GetFileName(dir)));
-            }
-            await host.ExecuteNonQueryAsync();
-            await Post("build-install",HttpStatusCode.OK,true,mod:string.Join(",",WorkshopMod.All.Select(m=>m.Key)));
-            await WorkshopDispatch.Tick(db,x=>owner=x,default);
-            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
-                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),output,token));
-            await WorkshopDispatch.Finish(db,owner,"Done");
-            if((string?)await state.ExecuteScalarAsync()!="requested")throw new Exception("Build did not queue installation");
-            await Post("install",HttpStatusCode.Conflict);
-            await ServerAddonInstall.Tick(db,fixture.Root,default);
-            if(await installed.ExecuteScalarAsync() is not int repaired || repaired==number)
-                throw new Exception("Missing-folder repair failed");
-            foreach(var dir in folders)
-            {
-                using var info=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"ServerData.json")));
-                if(info.RootElement.GetProperty("revision").GetProperty("version").GetString()!="0.0."+repaired)
-                    throw new Exception("Stale repair metadata");
-            }
-            foreach(var dir in folders)Directory.Move(dir,Path.Combine(fixture.Profile,"second-"+Path.GetFileName(dir)));
-            await ServerAddonInstall.Retire(db,fixture.Root);
-            if(Directory.Exists(Path.Combine(fixture.Profile,"gc-server-builds")))throw new Exception("Old build directories remain");
-            if(folders.Any(dir=>File.ReadAllText(Path.Combine(dir,"data.pak"))!="original"))
-                throw new Exception("Original backup lost after repair");
-            Console.WriteLine("Recovered four absent folders and partial Missions, then restored all original Workshop files.");
-            Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
+            await PublisherTests.Run(db,client);
             return;
         }
         if(args is ["--rehearse",var probe,var steam])
@@ -177,8 +65,8 @@ internal static class WorkshopApiTest
                 return "Game and Tools current";
             },ReleaseQueue.Compare,job=>{
                 if(!job.Test)throw new Exception("Upload attempted");
-                return DesktopPublisher.Execute(db,job,wb,addons,default,isolatedTest:true);
-            },default);
+                return DesktopPublisher.Prepare(db,job,wb,addons,default,isolatedTest:true);
+            },_=>throw new Exception("Upload during rehearsal"),default);
             var result=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
             Console.WriteLine(result.GetProperty("run"));
             if(result.GetProperty("run").GetProperty("state").GetString()!="complete" ||
@@ -244,7 +132,7 @@ internal static class WorkshopApiTest
         if(!await DesktopPublisher.Batch(db,session,false,
             (_,_)=>throw new IOException("Simulated Steam failure"),
             (_,_,_,_)=>throw new Exception("Comparison attempted"),
-            _=>throw new Exception("Publish attempted"),default))throw new Exception("No Steam test run");
+            _=>throw new Exception("Pack attempted"),_=>throw new Exception("Publish attempted"),default))throw new Exception("No Steam test run");
         var failure=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
         if(failure.GetProperty("run").GetProperty("state").GetString()!="failed" ||
             failure.GetProperty("jobs").EnumerateArray().Count(j=>j.GetProperty("state").GetString()=="failed" &&
@@ -268,10 +156,17 @@ internal static class WorkshopApiTest
                     change.Parameters.AddWithValue(mod.Key=="Workshop");
                     await change.ExecuteNonQueryAsync(ct);
                 }, async job=>{
-                    operations.Add((job.Test?"test:":"upload:")+job.Mod.Key);
-                    await ReleaseQueue.Set(db,job.Id,job.Test?"draft":failFirst?"verify":"published","simulated",default,job.Test?null:"1.0.1");
+                    if(job.Test){
+                        operations.Add("test:"+job.Mod.Key);
+                        await ReleaseQueue.Set(db,job.Id,"draft","simulated",default);
+                    }
+                    return new DesktopPublisher.Package(job,"","","","","");
+                },async package=>{
+                    var job=package.Job;
+                    operations.Add("upload:"+job.Mod.Key);
+                    await ReleaseQueue.Set(db,job.Id,failFirst && job.Mod.Key=="Core"?"verify":"published","simulated",default,"1.0.1");
                 },default))throw new Exception("Run not claimed");
-            var expected="Steam,Core,Lobby,Units,Missions,Workshop"+(rehearse?",test:Core,test:Lobby,test:Units,test:Missions,test:Workshop":enabled?",upload:Core":"");
+            var expected="Steam,Core,Lobby,Units,Missions,Workshop"+(rehearse?",test:Core,test:Lobby,test:Units,test:Missions,test:Workshop":failFirst?",upload:Core,upload:Units":enabled?",upload:Core":"");
             Console.WriteLine(string.Join(",",operations));
             if(string.Join(",",operations)!=expected)throw new Exception("Unexpected batch order");
             var data=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
@@ -288,8 +183,7 @@ internal static class WorkshopApiTest
         await RunBatch(true);
         await Post("sync",HttpStatusCode.OK);
         await RunBatch(true,true);
-        await Post("sync",HttpStatusCode.Conflict);
-        Console.WriteLine("Unconfirmed Core upload stopped Units and blocked automatic retry.");
+        Console.WriteLine("Unconfirmed Core did not stop Units.");
         async Task Timed(string mod,int seconds,bool test=false,bool late=false)
         {
             await using var create=db.CreateCommand("""

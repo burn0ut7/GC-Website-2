@@ -53,7 +53,7 @@ internal static class WorkshopDispatch
                 UPDATE gc.workshop_runs SET state='failed',detail=$2,updated_at=now()
                 WHERE session_id IN (SELECT session_id FROM ended) AND state IN ('requested','running') RETURNING id
             )
-            UPDATE gc.workshop_releases SET updated_at=now(),
+            UPDATE gc.workshop_releases SET updated_at=now(),retry_at=NULL,
                 state=CASE state WHEN 'uploading' THEN 'verify' WHEN 'queued' THEN 'draft' ELSE 'failed' END,
                 detail=CASE WHEN state='uploading' THEN 'Interrupted upload. Verify Workshop before retrying.' ELSE $2 END
             WHERE (run_id IN (SELECT id FROM stopped) OR session_id IN (SELECT session_id FROM ended))

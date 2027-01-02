@@ -213,22 +213,21 @@ jobs:
               jq -e '. as $r | $r, (if $r.sampledRecords == 0 then error("No readable recording samples") elif $r.memberRole != "verified" then error("Discord Member role lookup failed") else true end)'
             exit 0
           fi
-          # Website maintenance stops the desktop publisher and the folder installer.
+          # Maintenance must not interrupt an active Workshop session.
           if [[ "$OPERATION" == update || "$OPERATION" == restart ]]; then
             for attempt in {1..33}; do
               snapshot=$(report)
               busy=$(jq -er '
-                if (.serverBuilds | type) != "array" or (.addonInstall.state | type) != "string"
-                  then error("Cannot check server build status")
-                elif (any(.serverBuilds[]; .state == "requested" or .state == "running")
-                      or .addonInstall.state == "requested" or .addonInstall.state == "applying")
+                if (.workshopBusy | type) != "boolean" or .database != "ready"
+                  then error("Cannot check Workshop publisher status")
+                elif .workshopBusy
                   then "busy" else "idle" end' <<< "$snapshot")
               [[ "$busy" == idle ]] && break
               if [[ "$attempt" == 33 ]]; then
-                echo "::error::Server add-ons still busy. Retry maintenance when installation finishes."
+                echo "::error::Workshop still busy. Retry maintenance when publishing finishes."
                 exit 1
               fi
-              echo "Waiting for the server add-on build and installation to finish."
+              echo "Waiting for the Workshop publisher to finish."
               sleep 15
               if (( attempt % 12 == 0 )); then refresh_token; fi
             done

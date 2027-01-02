@@ -15,29 +15,32 @@
     const a = add(parent, 'a', text);
     a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
   }
-  async function send(mod, action, job, notes) {
+  async function send(mod, action, job, notes, selection) {
     if (busy) return;
-    if (action === 'build-install' && !confirm('Build '+mod.key.split(',').join(', ')+' and replace these server add-on folders? The original Workshop files will be saved. Players will receive the new versions through the updater.')) return;
-    if (action === 'install' && !confirm('Replace the selected server add-on folders with this local build? Originals will be saved. Players will receive it through the normal updater. Standard Workshop hosting cannot use this build.')) return;
-    if (action === 'restore' && !confirm('Restore the saved Workshop folders? Players must rerun the updater afterwards.')) return;
-    if (action === 'disable' && !confirm('Stop manual downloads and show Workshop instructions only? Players should remove their manual launch options.')) return;
+    if (action === 'stop' && !confirm('Stop further attempts for '+mod.key+'? An upload already sent may still finish.')) return;
+    if (action === 'selected') {
+      if (selection.some(d=>!d.notes?.trim())) {byId('notice').textContent='Add change notes for each selected draft.'; return;}
+      const list=selection.map(d=>d.mod+' '+d.revision.slice(0,12)+(d.estimated?' (unconfirmed baseline)':'')).join('\n');
+      if (!confirm('Publish these exact drafts to Workshop?\n\n'+list+'\n\nI reviewed these changes, including any unconfirmed baselines. Timed-out uploads will retry until stopped.')) return;
+    }
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
-    if (action === 'sync' && !confirm('Update the game and Tools, fetch Lobby main and the other four dev branches and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
+    if (action === 'sync' && !confirm('Update the game and Tools, fetch Lobby main and the other four dev branches and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped. Timed-out uploads will retry until stopped.')) return;
     if (['scan','rehearse','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
     if (action === 'publish' && job.baseline === job.revision && !confirm('No commits since the last Workshop update. This may replace newer content with an older build. Continue?')) return;
-    if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
+    if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop? Timeouts will retry until stopped.')) return;
     if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
     busy = true;
-    const feedback = byId(['build-install','install','restore'].includes(action)?'buildError':'notice');
-    feedback.textContent = action==='build-install'?'Requesting a server build…':'';
+    const feedback = byId('notice');
+    feedback.textContent='Sending request…';
     try {
       const csrf = await fetch('/api/auth/csrf',{cache:'no-store'});
       const {token} = await csrf.json();
       const response = await fetch(endpoint,{method:'POST', headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},
         body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes,
-          website:true,steamUser:byId('steam-user').value?.trim() || undefined})});
+          selection,website:true,steamUser:byId('steam-user').value?.trim() || undefined})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
+      if (selection) {chosen.clear();for (const d of selection) edits.delete(d.id);}
       if (['scan','rehearse','sync'].includes(action)) edits.clear();
       feedback.textContent = '';
       last = '';
@@ -65,210 +68,113 @@
     }
   }
   const openLogs = new Set();
-  function mode(server) {
-    byId('normalPanel').hidden = byId('normalDetails').hidden = server;
-    byId('filesPanel').hidden = !server;
-    byId('normalMode').setAttribute('aria-pressed',String(!server));
-    byId('filesMode').setAttribute('aria-pressed',String(server));
-  }
-  byId('normalMode').onclick = () => mode(false);
-  byId('filesMode').onclick = () => mode(true);
-  let initial = true;
   function labelFor(job) {
     if (!job) return 'Not checked';
     if (job.state === 'draft') return job.estimated ? 'Needs review' : 'Update available';
     return ({current:'Up to date',published:'Up to date',requested:'Waiting',comparing:'Checking…',
-      queued:'Queued',packing:'Building',uploading:'Publishing',verify:'Verify upload',
-      failed:'Check failed',cancelled:'Check again'})[job.state] || 'Unknown';
+      queued:'Queued',packing:'Building',uploading:'Uploading',verify:'Verify upload',
+      failed:'Failed',cancelled:'Check again'})[job.state] || 'Unknown';
   }
-  function showBuild(build,channel,files) {
-    const box=byId('buildStatus'), log=byId('buildLog');
-    box.replaceChildren();
-    log.replaceChildren();
-    box.hidden=!build;
-    if(!build)return;
-    const saved=channel.packages.find(p=>p.id===build.id);
-    const ready=build.state==='complete' && saved;
-    const installing=ready && files.target===saved.id && ['requested','applying'].includes(files.state);
-    const installed=ready && files.installed===saved.id;
-    const title=installing?'Installing build '+saved.build_number:ready?'Build '+saved.build_number+(installed?' installed':' saved but not installed'):({
-      requested:'Build queued',running:'Building server files',failed:'Build failed',
-      complete:'Build finished · files unavailable'
-    })[build.state] || 'Build status unknown';
-    box.className=installing?'':installed?'current':['failed','complete'].includes(build.state)?'warning':'';
-    add(box,'strong',title);
-    add(box,'small',[(build.manual_mods||[]).join(', '),new Date(build.created_at).toLocaleString(),
-      build.elapsed!=null && duration(build.elapsed)].filter(Boolean).join(' · '));
-    const steps=build.activity||[];
-    if(build.state==='failed'){
-      const prior=steps.at(-2)?.message;
-      if(prior)add(box,'p','Last step: '+prior);
-    }
-    const legacy=build.detail==='Stopped while building the manual package. No further uploads.';
-    add(box,'p',installing?'Replacing the selected server folders. Keep the server stopped.':ready?(installed?'Server folders replaced. Check updater status below.':
-      files.state==='failed'?files.detail:'The updater still uses the previous files.'):
-      build.state==='requested'?'Waiting for the publisher to start.':
-      build.state==='complete'?'Refresh to check the saved builds below.':
-      legacy?'This earlier attempt did not record a detailed error. Retry with Lobby selected for Missions.':build.detail);
-    if(build.state==='failed')add(box,'p','No files were installed. Any builds below are from earlier attempts.');
-    timeline(log,steps,'build-'+build.id);
-  }
-  function draw({mods, status, installed = {}, serverBuilds = []}) {
+  function draw({mods, status, installed = {}}) {
     const {agent,jobs,run,steamcmd} = status;
-    const running = ['requested','running'].includes(run?.state);
-    const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
-    const files = status.files || {};
-    const switching = files.state === 'applying' || (files.state === 'requested' && Date.now()-Date.parse(files.updated)<120000);
-    const occupied = switching || running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
-    const channel = status.manual || {packages:[]};
-    showBuild(status.lastBuild,channel,files);
-    const previous = channel.active || '00000000-0000-0000-0000-000000000000';
-    const deployed = channel.packages.find(p=>p.id===files.installed);
-    if (initial) {mode(false);initial=false;}
-    byId('channel').textContent = files.installed ? 'Server files · Local build '+(deployed?.build_number ?? '') :
-      channel.active ? 'Legacy manual downloads enabled' : 'Workshop · Standard distribution';
-    const table = byId('versions');
+    const running=['requested','running'].includes(run?.state);
+    const active=jobs.filter(j=>['queued','packing','uploading'].includes(j.state));
+    const occupied=!!(running || status.dispatch || active.length || jobs.some(j=>['requested','comparing'].includes(j.state)));
+    const locked=!!(occupied || (agent && (!steamcmd || !status.fullTest)));
+    const timings=status.timings || {};
+    const current=mods.map(m=>jobs.find(j=>j.mod===m.key));
+    const drafts=current.filter(j=>j?.state==='draft');
+    const estimated=drafts.filter(j=>j.estimated);
+    const held=current.filter(j=>j?.state==='verify' || (j?.state==='draft' && !j.run_id));
+    const ready=drafts.filter(j=>!j.estimated && j.run_id);
+    const table=byId('versions');
     table.replaceChildren();
-    let updates=0,review=0,unknown=0,different=0;
-    for (const mod of mods) {
+    for(const id of chosen)if(!drafts.some(j=>j.id===id))chosen.delete(id);
+    function selection() {
+      const selected=drafts.filter(j=>chosen.has(j.id));
+      const button=byId('selected');
+      button.hidden=!selected.length;
+      button.disabled=occupied || agent==='test';
+      button.textContent='Publish selected ('+selected.length+')';
+      button.onclick=()=>send({key:'all'},'selected',null,null,selected.map(j=>({
+        id:j.id,mod:j.mod,revision:j.revision,notes:edits.get(j.id)??j.notes,estimated:j.estimated
+      })));
+      byId('sync').hidden=selected.length>0;
+    }
+    for(const mod of mods){
       const job=jobs.find(j=>j.mod===mod.key);
-      const label=labelFor(job);
       const version=installed[mod.key];
       const live=jobs.find(j=>j.mod===mod.key && j.version)?.version;
-      const mismatch=version && live && version!==live;
-      if (mismatch) different++;
-      if (label==='Update available') updates++;
-      else if(label==='Needs review') review++;
-      else if(label!=='Up to date') unknown++;
       const row=add(table,'tr');
-      const open=add(add(row,'th'),'button',mod.key,'mod-link');
-      open.onclick=()=>{
-        mode(false);
+      const name=add(row,'td');
+      if(job?.state==='draft' && !occupied) {
+        const check=add(name,'input');
+        check.type='checkbox';
+        check.setAttribute('aria-label','Select '+mod.key+' for publishing');
+        check.checked=chosen.has(job.id);
+        check.onchange=()=>{if(check.checked)chosen.add(job.id);else chosen.delete(job.id);selection();};
+      }
+      const link=add(name,'button',mod.key,'mod-link');
+      link.onclick=()=>{
         const card=byId('release-'+mod.key);
         card.open=true;
         card.scrollIntoView({block:'start'});
       };
-      add(row,'td',version||'Unavailable',mismatch?'warning':'');
+      add(row,'td',version||'Unavailable',!version || (live && version!==live)?'warning':'');
       add(row,'td',live||'Unknown');
-      add(row,'td',label,label==='Up to date'?'current':'warning');
-      add(row,'td',job?.updated_at?new Date(job.updated_at).toLocaleString():'—');
-    }
-    byId('recommendation').textContent = !jobs.length ? 'Select Check for updates to compare GitHub with Workshop.' : (updates?updates+' with changes. ':'')+
-      (review?'Select a mod marked Needs review. We could not verify which GitHub version was last published. ':'')+
-      (unknown||updates||review?'':'All five matched Workshop at the last check. ')+
-      (different?different+' server versions differ from Workshop.':'');
-    const expired = files.state==='requested' && !switching;
-    byId('fileStatus').className=expired||files.state==='failed'?'warning':'';
-    byId('fileStatus').textContent = [expired?'The worker did not pick up the request. Check the worker and retry.':files.detail,files.offline?'Server stopped.':'Installation and restore require a stopped server with a recent status check.'].filter(Boolean).join(' ');
-    const delivery=byId('delivery');
-    delivery.replaceChildren();
-    if(deployed && !switching){
-      const expected='0.0.'+deployed.build_number;
-      const missing=Object.keys(deployed.revisions).filter(k=>installed[k]!==expected || !serverBuilds.includes(k));
-      add(delivery,'strong',missing.length?'Updater has not confirmed build '+deployed.build_number:
-        'Updater ready for build '+deployed.build_number,missing.length?'warning':'current');
-      add(delivery,'p',missing.length?'Waiting for '+missing.join(', ')+'. Allow 15 seconds for the catalog to refresh. If files are still missing, stop the server and choose Build and install to repair them from the saved originals.':
-        'All selected mods are available. Players can run the regular Server mods updater.');
-    }else if(!switching && channel.packages.length){
-      add(delivery,'p','The updater still offers the installed versions. Choose Install on server to replace the selected folders and save the originals.');
-    }
-    const selection = byId('selection');
-    const canBuild=!!files.offline && !channel.active && !occupied && !(agent && (!steamcmd || !status.fullTest));
-    selection.canBuild=canBuild;
-    const selectionKey=deployed?.id||'new';
-    if (selection.datasetReady!==selectionKey) {
-      selection.replaceChildren();
-      chosen.clear();
-      selection.datasetReady = selectionKey;
-      for (const mod of mods) {
-        const label = add(selection,'label');
-        const check = add(label,'input');
-        check.type = 'checkbox';
-        check.checked = !deployed || !!deployed.revisions[mod.key];
-        if(check.checked)chosen.add(mod.key);
-        add(label,'span',' '+mod.key+' ('+mod.branch+')');
-        check.onchange = () => {
-          if (check.checked) chosen.add(mod.key); else chosen.delete(mod.key);
-          byId('manual').disabled = !chosen.size || !selection.canBuild;
-        };
+      const state=job?.state;
+      const action=add(row,'td',null,'status-cell');
+      const retry=job?.retry_at && ['packing','uploading'].includes(state);
+      const label=job?.stop_requested && ['packing','uploading'].includes(state)?'Stopping retries':
+        retry?'Waiting to check':labelFor(job);
+      const success=['current','published'].includes(state);
+      const warn=['failed','verify'].includes(state) || job?.estimated && state==='draft' || retry;
+      add(action,'strong',label,success?'current':warn?'warning':'');
+      if(['packing','uploading','verify','failed','queued','comparing'].includes(state)){
+        add(action,'small',job.detail);
+        if(retry && !job.stop_requested)add(action,'small','Next check at '+new Date(job.retry_at).toLocaleTimeString());
       }
+      const status=add(row,'td',null,'attempt');
+      if(['packing','uploading'].includes(state) && !job.dry_run){
+        if(job.upload_attempt)add(status,'span','#'+job.upload_attempt+' · '+duration(job.elapsed||0));
+        if(!job.stop_requested){
+          const stop=add(status,'button','Stop retries');
+          stop.onclick=()=>send(mod,'stop',job);
+        }
+      }else if(state==='verify'){
+        const verify=add(status,'button','Recheck');
+        verify.disabled=job.detail==='Checking Workshop…';
+        verify.onclick=()=>send(mod,'recheck',job);
+      }else if(job?.updated_at)add(status,'small',new Date(job.updated_at).toLocaleString());
     }
-    selection.disabled = !!(occupied || deployed);
-    byId('manual').disabled = !canBuild || !chosen.size;
-    if(deployed)byId('fileStatus').textContent+=' Restore Workshop files to change the selection.';
-    byId('manual').textContent=run?.manual && running?'Build in progress…':switching?'Updating server files...':'Build and install';
-    byId('manual').onclick = () => send({key:[...chosen].join(',')},'build-install');
-    byId('disable').hidden = !channel.active;
-    byId('disable').onclick = () => send({key:'all'},'disable',{revision:previous});
-    const list = byId('packages');
-    list.replaceChildren();
-    const visible=channel.packages.filter(p=>p.id===files.installed || p===channel.packages[0]);
-    const older=channel.packages.filter(p=>!visible.includes(p));
-    let history;
-    for (const p of [...visible,...older]) {
-      if(!visible.includes(p) && !history){
-        history=add(list,'details');
-        add(history,'summary','Earlier builds');
-      }
-      const card = add(history||list,'article');
-      const activeBuild = files.installed===p.id;
-      add(card,'h3',(activeBuild?'Installed · ':'')+'Build '+p.build_number+' · '+new Date(p.built_at).toLocaleString());
-      add(card,'p',Object.keys(p.revisions).join(', ')+' · '+(p.bytes/1048576).toFixed(1)+' MiB');
-      const actions=add(card,'div','','actions');
-      if (!files.installed || activeBuild) {
-        const action=add(actions,'button',activeBuild?'Restore Workshop files':'Install on server','primary');
-        action.disabled=!!(occupied || !files.offline || channel.active);
-        action.onclick=()=>send({key:'all'},activeBuild?'restore':'install',{id:p.id});
-      }
-      const detail=add(card,'details');
-      add(detail,'summary','Source commits and checksum');
-      for (const mod of mods) {
-        const sha=p.revisions[mod.key];
-        if(sha)link(detail,mod.key+' '+sha.slice(0,8)+' ', 'https://github.com/'+mod.repository+'/commit/'+sha);
-      }
-      add(detail,'pre','SHA-256 '+p.sha256);
-    }
-    if (!channel.packages.length) add(list,'p','No server builds yet.');
-    byId('scan').disabled = !!(occupied || blocked || (agent && (!steamcmd || !status.fullTest)));
-    byId('rehearse').disabled = byId('scan').disabled;
-    byId('rehearse').onclick = () => send({key:'all'},'rehearse');
-    byId('sync').disabled = !!files.installed || byId('scan').disabled || agent === 'test';
-    byId('scan').onclick = () => send({key:'all'},'scan');
-    byId('sync').onclick = () => send({key:'all'},'sync');
-    const timings = status.timings || {};
-    const active = jobs.find(j=>['packing','uploading','queued'].includes(j.state));
-    const progress = byId('progress');
+    selection();
+    const allLive=current.every(j=>['current','published'].includes(j?.state));
+    byId('recommendation').textContent=occupied?'':[
+      !jobs.length?'Check for updates to compare all five GitHub branches with Workshop.':'',
+      allLive?'All five matched Workshop at the last check.':'',
+      ready.length?ready.length+' ready for automatic publishing.':'',
+      estimated.length?'Needs review means the last published commit is unknown. Review the notes before selecting these drafts.':'',
+      drafts.length?'Check the boxes to publish specific drafts together.':'',
+      held.length?'Individual drafts and uploads awaiting verification are skipped by automatic publishing.':''
+    ].filter(Boolean).join(' ');
+    byId('scan').disabled=locked || held.length===mods.length;
+    byId('sync').disabled=byId('scan').disabled || agent==='test';
+    byId('rehearse').disabled=locked || held.length>0;
+    for(const action of ['scan','sync','rehearse'])byId(action).onclick=()=>send({key:'all'},action);
+    const progress=byId('progress');
     progress.replaceChildren();
-    byId('run').textContent = run?.manual ? '' : running || run?.state==='failed' ? run.detail :
-      run?.state==='complete' && run.test_packages && !run.publish && !run.manual && !active ? 'Last test completed. Nothing was published.' : '';
-    byId('runDetail').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
-      run.manual?'Server build':run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
-    if (active) {
-      const average = timings[active.mod]?.average_seconds;
-      const parts = ['GC '+active.mod,active.detail];
-      if (active.elapsed != null) {
-        parts.push(duration(active.elapsed)+' elapsed');
-        if (!active.dry_run && average) parts.push(average>active.elapsed ?
-          'About '+duration(average-active.elapsed)+' remaining for this mod' : 'Taking longer than average');
-      }
-      add(progress,'strong',parts.join(' · '));
-    }
-    const pending = jobs.filter(j=>j.run_id===run?.id && run?.id && !j.estimated &&
-      (j.state==='draft' || (['packing','uploading'].includes(j.state) && !j.dry_run)));
-    if (pending.length && (!running || (run.publish && !jobs.some(j=>j.run_id===run.id && j.state==='comparing')))) {
-      const known = pending.filter(j=>timings[j.mod]?.average_seconds);
-      const total = known.reduce((sum,j)=>sum+Math.max(0,timings[j.mod].average_seconds-(j.elapsed||0)),0);
-      const overdue = known.some(j=>j.elapsed>=timings[j.mod].average_seconds);
-      const partial = known.length!==pending.length || overdue;
-      if (!overdue || total>0) add(progress,'p',total ? 'Estimated publish time for '+known.length+' of '+pending.length+' pending mods · about '+duration(total)+
-        (partial?' (partial estimate)':'') : 'Publish estimate pending timed releases for these mods.');
+    byId('run').textContent=running?run.detail:run && !active.length?'Last run · '+run.detail:'';
+    byId('run').className=run?.state==='failed'?'warning':'';
+    byId('runDetail').textContent=run?[new Date(run.created_at).toLocaleString(),run.state,duration(run.elapsed)].join(' · '):'';
+    if(active.length){
+      const sending=active.filter(j=>j.state==='uploading' && !j.retry_at && !j.stop_requested).length;
+      const waiting=active.filter(j=>j.retry_at && !j.stop_requested).length;
+      add(progress,'strong',[sending && sending+' uploading',waiting && waiting+' waiting',active.length+' active'].filter(Boolean).join(' · '));
     }
     byId('timeline').replaceChildren();
-    if (!run?.manual && (running || run?.state==='failed')) timeline(byId('timeline'),run?.activity,run?.id);
-    byId('availability').textContent = files.installed ? 'Restore Workshop files before publishing normal updates.' : occupied ? 'Follow progress here. This page refreshes automatically.' :
-      agent && (!steamcmd || !status.fullTest) ? 'An older or desktop-only publisher is connected. Disconnect it to use website startup.' :
-      blocked ? 'Open Individual releases to resolve pending Workshop jobs. Server builds are separate.' :
-      '';
+    timeline(byId('timeline'),run?.activity,run?.id);
+    byId('availability').textContent=occupied?'Progress refreshes automatically. You can leave this page.':
+      locked?'Disconnect the older desktop publisher before starting a batch.':'';
     byId('agent').textContent = agent === 'publish' ? 'Publisher connected · approvals enabled' :
       agent === 'test' ? 'Test mode · uploads disabled' : status.dispatch ? 'Website job in progress' : 'Publisher starts on demand';
     byId('mods').replaceChildren(); byId('history').replaceChildren();
@@ -315,7 +221,7 @@
         field.oninput = () => edits.set(job.id,field.value);
       }
       const actions = add(card,'div',null,'actions');
-      if (running) { if (field) field.readOnly = true; continue; }
+      if (occupied) { if (field) field.readOnly = true; continue; }
       function button(text,action,disabled=false,primary=false) {
         const b = add(actions,'button',text,primary?'primary':'');
         b.disabled = disabled;
@@ -324,7 +230,7 @@
       if (field) {
         if (job.estimated) button('Mark commit as already live','baseline');
         button('Test package','test',occupied);
-        button('Publish update','publish',!!files.installed || occupied || agent==='test',true);
+        button('Publish update','publish',occupied || agent==='test',true);
       }
       if (['draft','requested','queued'].includes(job?.state)) button('Discard','cancel');
       if (job?.state === 'verify') {

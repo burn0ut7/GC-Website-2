@@ -63,51 +63,8 @@ internal static class LobbyLauncherInstall
             throw new InvalidDataException("Unexpected FPS argument in the pinned launcher.");
         script = script.Replace(originalCap, "'-maxFPS','120'");
         if (native) script = NativeBatch(script);
-        const string writeMods="Set-Field $template.game mods @($entries.Values)";
-        if(!script.Contains(writeMods,StringComparison.Ordinal))throw new InvalidDataException("Unexpected launcher mod configuration.");
-        script=script.Replace(writeMods,ServerBuildPlan+"\r\n"+writeMods,StringComparison.Ordinal);
         await File.WriteAllTextAsync(Path.Combine(directory, "mission.bat"), script, ct);
     }
-
-    // Run after the pinned launcher's normal version clearing and compatibility selection.
-    internal const string ServerBuildPlan = """
-        if (!$Local -and $WorkerDirectory -and $assignment.serverBuild) {
-            $gcPins = @{}
-            foreach ($pin in $assignment.serverBuild.PSObject.Properties) {
-                $gcPins[$pin.Name] = $pin.Value
-            }
-            if ($gcPins.Count) {
-                $gcPending = [Collections.Generic.Stack[string]]::new()
-                foreach ($rootId in $entries.Keys) { $gcPending.Push($rootId) }
-                $gcSeen = @{}
-                while ($gcPending.Count) {
-                    $gcId = $gcPending.Pop()
-                    if ($gcSeen.ContainsKey($gcId)) { continue }
-                    $gcSeen[$gcId] = $true
-                    $gcProject = $cached[$gcId]
-                    if ($gcPins.ContainsKey($gcId)) {
-                        $gcVersion = $gcPins[$gcId]
-                        $gcError = "GC server build $gcVersion is missing or changed for $gcId. Check Server files before launching."
-                        if (!$gcProject) { throw $gcError }
-                        $gcDir = $gcProject.directory
-                        $gcInfo = Get-Content -LiteralPath (Join-Path $gcDir 'ServerData.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-                        $gcMeta = (Get-Content -LiteralPath (Join-Path $gcDir 'meta') -Raw -Encoding UTF8 | ConvertFrom-Json).meta
-                        $gcRev = $gcMeta.versions[$gcMeta.selectedRev]
-                        if ($gcInfo.id -ne $gcId -or $gcMeta.id -ne $gcId -or $gcInfo.revision.changelog -cne 'GC server build' -or
-                            $gcInfo.revision.version -cne $gcVersion -or $gcRev.version -cne $gcVersion -or
-                            $gcInfo.revision.corrupted -or $gcRev.corrupted) { throw $gcError }
-                        if (!$entries.Contains($gcId)) {
-                            if ($gcId -in $omitted -or $gcId -eq '6B8E05204D634FA9') { throw "Unexpected custom dependency $gcId." }
-                            $entries[$gcId] = [pscustomobject]@{modId=$gcId; name=$gcProject.name; required=$true}
-                        }
-                        Set-Field $entries[$gcId] version $gcVersion
-                        Write-Host "GC custom build: $gcId pinned to $gcVersion"
-                    }
-                    foreach ($dependencyId in $gcProject.dependencies) { $gcPending.Push($dependencyId) }
-                }
-            }
-        }
-        """;
 
     // Adapt only the per-request copy of the hash-pinned launcher. Keep its profile
     // lock, host config, Steam update, stop handling and nonce-bound log checks.

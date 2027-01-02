@@ -58,8 +58,8 @@ internal static partial class DesktopPublisher
               WHERE state IN ('requested','running');
             UPDATE gc.workshop_releases SET state='failed',detail='Interrupted scan.',updated_at=now()
               WHERE state='comparing' AND run_id IS NOT NULL;
-            UPDATE gc.workshop_releases SET state='failed',detail='Packing was interrupted. Prepare again.' WHERE state='packing';
-            UPDATE gc.workshop_releases SET state='verify',detail='Interrupted during upload. Verify Workshop before retrying.' WHERE state='uploading';
+            UPDATE gc.workshop_releases SET state='failed',retry_at=NULL,detail='Packing was interrupted. Prepare again.' WHERE state='packing';
+            UPDATE gc.workshop_releases SET state='verify',retry_at=NULL,detail='Interrupted during upload. Verify Workshop before retrying.' WHERE state='uploading';
             UPDATE gc.workshop_releases SET state='draft',detail='New publisher session. Review again.' WHERE state='queued'
             """);
         if(website==null)
@@ -82,8 +82,11 @@ internal static partial class DesktopPublisher
                 if(website==null)await beat.ExecuteNonQueryAsync(ct);
                 var batchAddons=addons;
                 if(steam!=null && await Batch(db,session,enabled,steam.Ensure,ReleaseQueue.Compare,
-                    job=>Execute(db,job,wb,batchAddons,ct,isolated,verified:path=>batchAddons=path+","+batchAddons),ct,
-                    (id,report,token)=>ManualPackage.Build(db,id,wb,addons,report,token)))
+                    async job=>{
+                        var result=await Prepare(db,job,wb,batchAddons,ct,isolated);
+                        if(result!=null)batchAddons=result.Packed+","+batchAddons;
+                        return result;
+                    },package=>Publish(db,package,ct),ct))
                 {
                     if(website!=null)return;
                     continue;
@@ -117,7 +120,8 @@ internal static partial class DesktopPublisher
                             continue;
                         }
                     }
-                    await Execute(db,job,wb,addons,ct,isolated);
+                    var package=await Prepare(db,job,wb,addons,ct,isolated);
+                    if(package!=null && !job.Test)await Publish(db,package,ct);
                 }
                 if(website!=null)return;
                 if(job==null)await Task.Delay(3000,ct);
@@ -132,12 +136,76 @@ internal static partial class DesktopPublisher
         }
     }
 
-    static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
-
-    internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false,
-        Func<string,Task>? report=null,Action<string>? collect=null,Action<string>? verified=null)
+    sealed class BuildError(string message):Exception(message);
+    internal static string ValidationFailure(string mod,string log)
     {
-        var upload=false;
+        var issue=System.Text.RegularExpressions.Regex.Match(log,
+            @"(?im)SCRIPT\s+\(E\): [^\r\n]*?([a-z0-9_]+\.c)[,(](\d+)[^\r\n]*?(?:Unknown|Bad) type '([a-z0-9_]+)'");
+        if(!issue.Success)return $"{mod} failed Workbench validation. Check the script log and add-on dependencies.";
+        var type=issue.Groups[3].Value;
+        var hint=type is "GC_MissionObjective" or "GC_StaticSentryPost" or "GC_MissionRadioCallComponent"
+            ?"Check the current Lobby dependency for Missions.":"Check the add-on dependencies.";
+        return $"{mod} could not find {type} in {issue.Groups[1].Value} at line {issue.Groups[2].Value}. {hint}";
+    }
+
+    internal sealed record Package(Job Job,string Workbench,string Project,string Addons,string Packed,string Notes);
+    static readonly HashSet<int> Owners=[];
+    static bool WorkbenchOpen()
+    {
+        var processes=Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag");
+        try {lock(Owners)return processes.Any(process=>!Owners.Contains(process.Id));}
+        finally {foreach(var process in processes)process.Dispose();}
+    }
+
+    internal static ProcessStartInfo Command(string wb,string project,string addons,params string[] args)
+    {
+        var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
+            WindowStyle=ProcessWindowStyle.Normal};
+        p.Environment.Remove("ConnectionStrings__Gc");
+        foreach(var arg in new[]{"-enableWARP","-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
+        foreach(var arg in args)p.ArgumentList.Add(arg);
+        return p;
+    }
+
+    // Only the process we launched may be stopped. Never start a retry while it could still be sending.
+    internal static async Task<(int Code,bool Timeout)> RunWorkbench(ProcessStartInfo command,TimeSpan maximum,
+        CancellationToken ct,bool allowEditor=false)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(maximum);
+        Process child;
+        lock(Owners)
+        {
+            if(!allowEditor && WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
+            ct.ThrowIfCancellationRequested();
+            child=Process.Start(command)??throw new IOException("Could not start Workbench.");
+            Owners.Add(child.Id);
+        }
+        using(child)
+        {
+            try
+            {
+                await child.WaitForExitAsync(limit.Token);
+                return (child.ExitCode,false);
+            }
+            catch(OperationCanceledException)
+            {
+                if(!child.HasExited)
+                {
+                    try { child.Kill(); } catch(InvalidOperationException) when(child.HasExited) {}
+                    using var grace=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    await child.WaitForExitAsync(grace.Token);
+                }
+                ct.ThrowIfCancellationRequested();
+                return (child.ExitCode,true);
+            }
+            finally { lock(Owners)Owners.Remove(child.Id); }
+        }
+    }
+
+    internal static async Task<Package?> Prepare(NpgsqlDataSource db,Job job,string wb,string addons,
+        CancellationToken token,bool isolatedTest=false)
+    {
         var phase="checking the GitHub revision";
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(60));
@@ -146,8 +214,8 @@ internal static partial class DesktopPublisher
         Console.WriteLine($"{job.Mod.Key} {job.Sha} | {root}");
         try
         {
-            Task Progress(string message)=>report!=null?report(message):ReleaseQueue.Set(db,job.Id,"packing",message,ct);
-            if(collect==null)await ReleaseQueue.BeginBuild(db,job.Id,ct);
+            Task Progress(string message)=>ReleaseQueue.Set(db,job.Id,"packing",message,ct);
+            await ReleaseQueue.BeginBuild(db,job.Id,ct);
             var source=ReleaseSource.For(job.Mod);
             if(await source.Fetch(job.Mod,ct)!=job.Sha)throw new InvalidOperationException("GitHub changed. Prepare again.");
             phase="staging the approved files";
@@ -155,44 +223,21 @@ internal static partial class DesktopPublisher
             var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
             var packed=Path.Combine(root,"packed");
             var notes=Path.Combine(root,"changes.txt");
-            var marker=ReleaseQueue.Marker(job.Id,job.Sha);
-            await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+marker,ct);
+            await File.WriteAllTextAsync(notes,job.Notes+"\n\n"+ReleaseQueue.Marker(job.Id,job.Sha),ct);
             async Task Workbench(params string[] args)
             {
-                if(!(isolatedTest && job.Test) && WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
-                var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
-                    WindowStyle=ProcessWindowStyle.Normal};
-                // Allow DirectX software rendering when the host has no compatible hardware adapter.
-                foreach(var arg in new[]{"-enableWARP","-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
-                // Keep test and pack logs isolated. Only the upload uses the linked operator profile.
-                var profile=Path.Combine(root,args.Contains("-validate")?"validation":"packing");
-                if(!upload)
-                {
-                    Directory.CreateDirectory(profile);
-                    foreach(var arg in new[]{"-profile",profile,"-forceSettings",Path.Combine(root,"settings.ini")})p.ArgumentList.Add(arg);
-                }
-                foreach(var arg in args)p.ArgumentList.Add(arg);
-                ct.ThrowIfCancellationRequested();
-                using var child=Process.Start(p)??throw new IOException("Could not start Workbench.");
-                await child.WaitForExitAsync(ct);
-                if(collect!=null && child.ExitCode!=0)
-                {
-                    var path=Directory.EnumerateFiles(profile,"console.log",SearchOption.AllDirectories).FirstOrDefault();
-                    if(path!=null && args.Contains("-validate"))
-                        throw new ManualPackage.BuildError(ManualPackage.ValidationFailure(job.Mod.Key,await File.ReadAllTextAsync(path,ct)));
-                    throw new ManualPackage.BuildError($"{job.Mod.Key} stopped while {phase}. Workbench exit code {child.ExitCode}. Check the Workbench log.");
-                }
-                if(child.ExitCode!=0)throw new IOException("Workbench exit "+child.ExitCode);
-                if(!upload)
-                {
-                    var log=await File.ReadAllTextAsync(Directory.GetFiles(profile,"console.log",SearchOption.AllDirectories).Single(),ct);
-                    if((args.Contains("-validate") && !log.Contains("Script validation successful.")) ||
-                        System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
-                    {
-                        if(collect!=null)throw new ManualPackage.BuildError(ManualPackage.ValidationFailure(job.Mod.Key,log));
-                        throw new InvalidDataException("Workbench validation failed. See "+profile);
-                    }
-                }
+                var validate=args.Contains("-validate");
+                var profile=Path.Combine(root,validate?"validation":"packing");
+                Directory.CreateDirectory(profile);
+                var p=Command(wb,project,addons,["-profile",profile,"-forceSettings",Path.Combine(root,"settings.ini"),..args]);
+                var result=await RunWorkbench(p,TimeSpan.FromMinutes(30),ct,isolatedTest && job.Test);
+                if(result.Timeout)throw new BuildError($"{job.Mod.Key} timed out while {phase}. Check the Workbench log.");
+                var logPath=Directory.GetFiles(profile,"console.log",SearchOption.AllDirectories).SingleOrDefault();
+                var log=logPath==null?"":await File.ReadAllTextAsync(logPath,ct);
+                if(result.Code!=0 || logPath==null || (validate && !log.Contains("Script validation successful.")) ||
+                    System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
+                    throw new BuildError(validate?ValidationFailure(job.Mod.Key,log):
+                        $"Workbench packing failed (exit {result.Code}). Check dependencies, disk space and the packing log.");
             }
             phase="validating scripts";
             await Progress("Validating scripts in Workbench…");
@@ -203,52 +248,113 @@ internal static partial class DesktopPublisher
             phase="checking packed files";
             await Progress("Checking packed files…");
             ReleasePackage.Check(packed,job.Mod);
-            if(collect!=null)
-            {
-                collect(packed);
-                return;
-            }
-            verified?.Invoke(packed);
-            if(job.Test)
-            {
-                await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
-                return;
-            }
-            phase="checking for intervening releases or active players";
-            await Progress("Rechecking GitHub, the Workshop version and player count…");
-            var live=await WorkshopVersion.Read(job.Mod,ct);
-            if(live.Version!=job.Version || await source.Fetch(job.Mod,ct)!=job.Sha)
-                throw new InvalidOperationException("Workshop or GitHub changed. Prepare again.");
-            await using var active=db.CreateCommand("""
-                SELECT EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds'
-                    AND (process_started_at IS NULL OR (live->>'count')::int=0))
-                """);
-            if(await active.ExecuteScalarAsync(ct) is not true)throw new InvalidOperationException("Players online or server status unavailable.");
-            await ReleaseQueue.Set(db,job.Id,"uploading","Uploading the package to Workshop…",ct);
-            upload=true;
-            await Workbench("-wbModule=ResourceManager","-publishAddon","-publishAddonDir",packed,"-publishAddonChangeNoteFile",notes);
-            for(int attempt=0;attempt<20;attempt++)
-            {
-                await ReleaseQueue.Set(db,job.Id,"uploading",$"Waiting for Workshop confirmation · check {attempt+1} of 20 in 15 seconds",ct);
-                await Task.Delay(TimeSpan.FromSeconds(15),ct);
-                if(await Verify(db,job.Id,job.Mod,job.Sha,job.Version,ct))return;
-            }
-            throw new IOException("Workshop has not confirmed this update.");
+            if(job.Test)await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
+            else await Progress("Package ready. Waiting for the other builds before uploading.");
+            return new(job,wb,project,addons,packed,notes);
         }
-        catch(Exception e)
+        catch(Exception error)
         {
-            if(collect!=null)throw;
-            Console.Error.WriteLine(e);
-            var detail=phase switch
+            Console.Error.WriteLine(error);
+            var detail=error is BuildError?error.Message:
+                error is InvalidOperationException && error.Message is "GitHub changed. Prepare again." or "Another Workbench is open."?error.Message:
+                $"Stopped while {phase}. Check the publisher log. Nothing uploaded.";
+            await ReleaseQueue.Set(db,job.Id,"failed",detail,CancellationToken.None);
+            return null;
+        }
+    }
+
+    internal static ProcessStartInfo UploadCommand(Package item,string logDirectory)
+    {
+        if(item.Job.Test)throw new InvalidOperationException("Test packages cannot be uploaded.");
+        return Command(item.Workbench,item.Project,item.Addons,"-logsDir",logDirectory,
+            "-wbModule=ResourceManager","-publishAddon","-publishAddonDir",item.Packed,
+            "-publishAddonVersion",WorkshopUpload.NextVersion(item.Job.Version),"-publishAddonChangeNoteFile",item.Notes);
+    }
+
+    // Inject only external boundaries for the Windows integration tests. The database
+    // checks, command construction and release transitions always use the real path.
+    internal sealed record UploadServices(
+        Func<WorkshopMod,CancellationToken,Task<WorkshopVersion>> Read,
+        Func<WorkshopMod,CancellationToken,Task<string>> Fetch,
+        Func<ProcessStartInfo,TimeSpan,CancellationToken,Task<(int Code,bool Timeout)>> Run,
+        Func<TimeSpan,CancellationToken,Task> Delay);
+    static readonly UploadServices Live=new(WorkshopVersion.Read,
+        (mod,ct)=>ReleaseSource.For(mod).Fetch(mod,ct),(p,max,ct)=>RunWorkbench(p,max,ct),Task.Delay);
+
+    internal static async Task Publish(NpgsqlDataSource db,Package item,CancellationToken ct,UploadServices? external=null)
+    {
+        var job=item.Job;
+        var services=external??Live;
+        if(job.Test)throw new InvalidOperationException("Test packages cannot be uploaded.");
+        var sent=false;
+        var phase="checking the Workshop version";
+        try
+        {
+            var target=WorkshopUpload.NextVersion(job.Version);
+            async Task<bool> Stopped()
             {
-                "validating scripts"=>"Script validation failed. Check the GC addon dependencies and Workbench installation.",
-                "packing the addon"=>"Workbench could not pack the addon. Check dependencies and free disk space.",
-                "checking packed files"=>"The packed addon failed verification. No upload attempted.",
-                "checking for intervening releases or active players"=>"Check for active players or a new GitHub or Workshop revision, then prepare again.",
-                _=>$"Stopped while {phase}. Prepare a fresh draft and retry."
-            };
-            await ReleaseQueue.Set(db,job.Id,upload?"verify":"failed",upload?
-                "Upload outcome unknown. Recheck Workshop before any retry.":detail,CancellationToken.None);
+                await using var read=db.CreateCommand("""
+                    SELECT stop_requested FROM gc.workshop_releases
+                    WHERE id=$1 AND state IN ('packing','uploading') AND NOT dry_run AND approved_by IS NOT NULL
+                    """);
+                read.Parameters.AddWithValue(job.Id);
+                return await read.ExecuteScalarAsync(ct) is not false;
+            }
+            async Task Report(WorkshopUpload.Progress p)
+            {
+                await using var update=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET detail=$2,updated_at=now(),target_version=$3,
+                      retry_at=now()+$4::interval
+                      WHERE id=$1 AND state IN ('packing','uploading') AND NOT dry_run
+                    """);
+                update.Parameters.AddWithValue(job.Id);
+                update.Parameters.AddWithValue(p.Detail);
+                update.Parameters.AddWithValue(target);
+                update.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Interval,(object?)p.Wait??DBNull.Value);
+                if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Release no longer active.");
+            }
+            async Task<WorkshopUpload.Attempt> Attempt(int attempt,CancellationToken token)
+            {
+                phase="checking the approved GitHub revision";
+                using var check=CancellationTokenSource.CreateLinkedTokenSource(token);
+                check.CancelAfter(TimeSpan.FromMinutes(5));
+                if(await services.Fetch(job.Mod,check.Token)!=job.Sha)
+                    return new(WorkshopUpload.Outcome.Rejected,"GitHub changed. Prepare a new draft.");
+                phase="checking player count and approval";
+                var logs=Path.Combine(Path.GetDirectoryName(item.Notes)!,"upload-"+attempt);
+                Directory.CreateDirectory(logs);
+                var command=UploadCommand(item,logs);
+                await using var start=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET state='uploading',upload_attempt=$2,updated_at=now(),retry_at=NULL
+                    WHERE id=$1 AND state IN ('packing','uploading') AND revision=$3 AND version=$4 AND NOT dry_run
+                    AND approved_by IS NOT NULL AND NOT stop_requested AND upload_attempt=$2-1
+                    AND EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds'
+                        AND (process_started_at IS NULL OR (live->>'count')::int=0))
+                    """);
+                start.Parameters.AddWithValue(job.Id);
+                start.Parameters.AddWithValue(attempt);
+                start.Parameters.AddWithValue(job.Sha);
+                start.Parameters.AddWithValue(job.Version);
+                if(await start.ExecuteNonQueryAsync(token)!=1)
+                    return new(WorkshopUpload.Outcome.Rejected,"Upload stopped. Check players, server status and approval.");
+                phase="starting or monitoring Workbench";
+                Console.WriteLine($"{job.Mod.Key} · upload {attempt} for {target} · {logs}");
+                sent=true;
+                var exit=await services.Run(command,TimeSpan.FromMinutes(12),token);
+                phase="reading the Workbench upload log";
+                var path=Directory.GetFiles(logs,"console.log",SearchOption.AllDirectories).SingleOrDefault();
+                var log=path==null?"":await File.ReadAllTextAsync(path,token);
+                phase="confirming the Workshop release";
+                return WorkshopUpload.Classify(exit.Code,log,exit.Timeout);
+            }
+            var result=await WorkshopUpload.Run(job,token=>services.Read(job.Mod,token),Attempt,Report,Stopped,services.Delay,ct);
+            await ReleaseQueue.Set(db,job.Id,result.State,result.Detail,CancellationToken.None,result.Live?.Version,result.Live?.Created);
+        }
+        catch(Exception error)
+        {
+            Console.Error.WriteLine(error);
+            await ReleaseQueue.Set(db,job.Id,sent?"verify":"failed",$"Stopped while {phase}. "+
+                (sent?"Check Workshop for the release reference before retrying.":"No upload attempted."),CancellationToken.None);
         }
     }
 

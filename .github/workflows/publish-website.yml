@@ -42,11 +42,13 @@ jobs:
           ./scripts/tests/Test-WebsiteAssets.ps1
           ./scripts/Stamp-WebsiteAssets.ps1 -Package "$env:RUNNER_TEMP/website" -Revision $env:GITHUB_SHA
       - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
-      - name: Check publisher requests and automatic installation handoff
+      - name: Check Workshop publishing, retry decisions and mod updater status
         shell: pwsh
         run: |
           powershell.exe -NoProfile -File ./scripts/tests/Test-ServerModUpdater.ps1 -StatusOnly
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/tests/WorkshopTests/website.cjs
+          if ($LASTEXITCODE) { throw 'Workshop page test failed' }
           $bin = $env:GC_TEST_PG_BIN
           $data = Join-Path $env:RUNNER_TEMP 'publisher-pg'
           $env:ConnectionStrings__Gc = 'Host=127.0.0.1;Port=55489;Database=publisher_ci;Username=publisher_test'
@@ -58,8 +60,10 @@ jobs:
           try {
             dotnet "$env:RUNNER_TEMP/website/GC.Web.dll" --setup-database
             if ($LASTEXITCODE) { throw 'Publisher schema setup failed' }
-            dotnet run --project scripts/tests/WorkshopTests -c Release -- --manual
+            dotnet run --project scripts/tests/WorkshopTests -c Release -- --publisher
             if ($LASTEXITCODE) { throw 'Publisher API test failed' }
+            dotnet run --project scripts/tests/WorkshopTests -c Release --no-build
+            if ($LASTEXITCODE) { throw 'Workshop source and release tests failed' }
           } finally {
             & "$bin/pg_ctl.exe" -D $data stop
           }

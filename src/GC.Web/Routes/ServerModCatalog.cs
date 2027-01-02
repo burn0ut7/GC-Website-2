@@ -16,7 +16,7 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
         public long Size => Content?.LongLength ?? Source.Length;
     }
     internal sealed record Mod(string Id, string Name, string Folder, string Version, string Key, Part[] Files,
-        bool Core = false, bool ServerBuild = false);
+        bool Core = false);
 
     internal const string WorkshopId = "6B8E05204D634FA9";
 
@@ -186,9 +186,7 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
             foreach (var part in parts)
                 stamp.Append('\0').Append(part.Name).Append('\0').Append(part.Size).Append('\0').Append(part.Source.LastWriteTimeUtc.Ticks);
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stamp.ToString())));
-            return new(id, name, folder.Name, version, key, parts.ToArray(),
-                ServerBuild: version.StartsWith("0.0.", StringComparison.Ordinal) &&
-                    (string?)serverData?["revision"]?["changelog"]=="GC server build");
+            return new(id, name, folder.Name, version, key, parts.ToArray());
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
             or InvalidOperationException or FormatException or ArgumentException or OverflowException)

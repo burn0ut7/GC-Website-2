@@ -1,4 +1,4 @@
-#workshop{max-width:960px;margin:auto;padding:36px 20px 80px}
+#workshop{max-width:1080px;margin:auto;padding:36px 20px 80px}
 #workshop .bar,#workshop .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 #workshop .bar{justify-content:space-between}
 #workshop section,#workshop details{margin:14px 0;padding:18px 22px;background:#131b22;border:1px solid #37434c;border-radius:8px}
@@ -26,22 +26,18 @@
 #workshop td,#workshop th{padding:12px 10px;border-bottom:1px solid #344049;white-space:nowrap}
 #workshop thead th{font-size:.85rem;color:#bcc9d2}
 #workshop .current{color:#bddc91}
-#workshop .modes{gap:4px;margin-top:28px}
-#workshop .modes button{flex:1;background:transparent;border-color:#44535d}
-#workshop .modes [aria-pressed=true]{background:#344231;border-color:#9aaf78;color:#ecffd4}
-#workshop fieldset{border:0;padding:12px 0 18px;margin:0}
-#workshop fieldset label{display:flex;align-items:center;gap:6px;padding:8px;background:#202b33;border-radius:5px}
 #workshop input[type=checkbox]{accent-color:#bbd786;width:18px;height:18px}
 #workshop article{border-top:1px solid #37434c;margin-top:20px}
 #workshop details>summary{font-weight:600}
 #workshop details[open]>summary{margin-bottom:14px}
-#workshop #fileStatus,#workshop #recommendation{margin-bottom:0}
+#workshop #recommendation{margin-bottom:0}
 @media(max-width:640px){#workshop section,#workshop details{padding:14px}#workshop td,#workshop th{padding:9px 6px}}
 
 #workshop button.mod-link{padding:0;background:transparent;border:none;color:#c5df91;text-decoration:underline;text-underline-offset:3px}
-
-#workshop #buildStatus:not([hidden]){padding:16px;border-left:4px solid currentColor;background:#10191f;margin-top:14px}
-#workshop #buildStatus small{display:block;margin-top:6px}
-#workshop #buildStatus p{color:#e1e8ed;margin:8px 0 0}
-#workshop #buildError{color:#ffcf8d}
-#workshop #buildError:empty{display:none}
+#workshop .status-cell,#workshop .attempt{white-space:normal;min-width:145px;vertical-align:middle}
+#workshop .status-cell{min-width:210px;max-width:360px;overflow-wrap:anywhere}
+#workshop td small,#workshop .attempt span{display:block;line-height:1.4;margin-top:4px}
+#workshop .attempt button{font-size:.88rem;padding:5px 10px;margin-top:6px}
+#workshop td input{vertical-align:middle;margin-right:9px}
+#workshop #run:empty,#workshop #recommendation:empty,#workshop #notice:empty{display:none}
+#workshop .overview>p:last-of-type{margin-bottom:4px}

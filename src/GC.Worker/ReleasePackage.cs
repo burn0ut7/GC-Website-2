@@ -60,7 +60,7 @@ internal static class ReleasePackage
             throw new InvalidDataException("Forbidden release entry: "+name);
     }
 
-    public static void Check(string packed,WorkshopMod mod,Action<long,int>? fragment=null)
+    public static void Check(string packed,WorkshopMod mod)
     {
         var pak=Directory.GetFiles(packed,"*.pak",SearchOption.AllDirectories);
         if(pak.Length==0 || !File.Exists(Path.Combine(packed,"addon.gproj")) ||
@@ -84,8 +84,6 @@ internal static class ReleasePackage
                 stream.Position=end;
                 tag=Tag();
             }
-            var dataEnd=stream.Position-4;
-            var hasFragments=false;
             if(tag!="FILE" || Size()+stream.Position!=stream.Length)throw new InvalidDataException("Invalid file index.");
             var index=stream.Position;
             void Walk(string prefix,int depth)
@@ -109,7 +107,6 @@ internal static class ReleasePackage
                 var compression=reader.ReadByte();
                 stream.Position+=5;
                 if(start+(long)size>index || compression>1)throw new InvalidDataException();
-                if(size>=72){fragment?.Invoke(start,checked((int)size));hasFragments=true;}
                 if(mod.Key!="Lobby")return;
                 var next=stream.Position;
                 stream.Position=start;
@@ -126,7 +123,6 @@ internal static class ReleasePackage
                 stream.Position=next;
             }
             Walk("",0);
-            if(!hasFragments)fragment?.Invoke(0,checked((int)dataEnd));
             if(stream.Position!=stream.Length)throw new InvalidDataException("Incomplete file index.");
         }
         if(seen.Count==0 || mod.Key=="Lobby" && (!seen.Contains(Connection) || !seen.Contains("scripts/game/lobby/gc_missionclientpayload.c")))

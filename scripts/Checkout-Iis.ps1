@@ -73,33 +73,6 @@ function Grant-WebsiteFolderAccess($path, $account, $rights) {
     Set-Acl -LiteralPath $path -AclObject $acl
 }
 
-# Repair early server builds moved from private staging. NTFS retained their private ACLs.
-function Grant-InstalledGcReadAccess($account) {
-    $root = 'C:\Users\Administrator\Documents\My Games\ArmaReforger\addons'
-    if (!(Test-Path -LiteralPath $root -PathType Container)) { return }
-    if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
-    $ids = @('623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9')
-    foreach ($folder in Get-ChildItem -LiteralPath $root -Directory) {
-        $id = ($folder.Name -split '_')[-1]
-        if ($id -notin $ids -or $folder.Name -notlike "*_$id") { continue }
-        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-        $files = @(Get-ChildItem -LiteralPath $folder.FullName -Force)
-        if ($files | Where-Object { $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) { continue }
-        if ('ServerData.json' -notin $files.Name) { continue }
-        try { $data = [IO.File]::ReadAllText((Join-Path $folder.FullName 'ServerData.json')) | ConvertFrom-Json }
-        catch { continue }
-        if ($data.id -ne $id -or $data.revision.changelog -ne 'GC server build' -or $data.revision.version -notmatch '^0\.0\.\d+$') { continue }
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new($account,'Read','Allow')
-        foreach ($item in (@($folder) + $files)) {
-            if (!$item.PSIsContainer -and $item.Name -notmatch '^(?:meta|ServerData\.json|(?:addon\.gproj|data\.pak|resourceDatabase\.rdb|thumbnail\.png)(?:_0\.0\.\d+_manifest\.json)?)$') { continue }
-            $acl = Get-Acl -LiteralPath $item.FullName
-            if ($acl.Access | Where-Object { $_.IdentityReference.Value -eq $account -and $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rule.FileSystemRights) -eq $rule.FileSystemRights }) { continue }
-            $acl.AddAccessRule($rule)
-            Set-Acl -LiteralPath $item.FullName -AclObject $acl
-        }
-    }
-}
-
 function Set-CheckoutSitePath($target, $expected, $next) {
     $manager = New-Object Microsoft.Web.Administration.ServerManager
     try {
@@ -245,7 +218,6 @@ function Publish-CheckoutIisSite($target, $checkout, $managed, $sha, $releasePac
         $next = New-CheckoutCandidate $target $checkout $sha $releasePackage
     }
     $identity = $target.Identity
-    Grant-InstalledGcReadAccess $identity
     Grant-WebsiteFolderAccess $next $identity ReadAndExecute
     $private = New-CheckoutPrivateFolder $next $identity
     $settingsPath = Join-Path $private 'launcher.json'

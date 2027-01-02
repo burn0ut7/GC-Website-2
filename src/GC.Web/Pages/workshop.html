@@ -3,46 +3,26 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Workshop releases — Global Conflicts</title>
 <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
-<link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/workshop.css?v=release-2">
+<link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/workshop.css?v=workshop-3">
 </head>
 <body class="field"><header class="quiet-header"></header><script src="/navigation.js"></script>
 <main class="site-page" id="workshop">
-<div class="bar"><h1>Mod releases</h1><button type="button" id="reload">Refresh</button></div>
-<div class="bar"><strong id="channel" role="status">Checking server files…</strong><a href="/server-mods">View Server mods →</a></div>
+<div class="bar"><h1>Workshop releases</h1><button type="button" id="reload">Refresh</button></div>
 <section class="overview">
-<div class="bar"><h2>Version check</h2><button id="scan" class="primary" disabled>Check for updates</button></div>
-<p><small>Checking for updates will not publish anything. Select a mod to review its changes.</small></p>
-<div class="scroll"><table><thead><tr><th>Mod</th><th>Server</th><th>Workshop</th><th>GitHub vs Workshop</th><th>Last check</th></tr></thead><tbody id="versions"></tbody></table></div>
-<p id="recommendation"></p>
+<div class="bar"><h2>Global Conflicts</h2>
+<div class="actions"><button id="scan" disabled>Check for updates</button>
+<button class="primary" id="sync" disabled>Publish changed mods</button>
+<button class="primary" id="selected" hidden>Publish selected</button></div></div>
+<p><small>Publishing checks GitHub again, builds changed mods and uploads up to five at once. Timeouts retry automatically. Other errors appear by mod.</small></p>
+<p role="alert" id="notice"></p>
+<div id="progress" aria-live="polite"></div>
+<div class="scroll"><table><thead><tr><th>Mod</th><th>Server</th><th>Workshop</th><th>Release status</th><th>Activity</th></tr></thead><tbody id="versions"></tbody></table></div>
+<p id="recommendation"></p><p role="status" id="run"></p><small id="availability"></small>
 </section>
-<div hidden class="actions modes" role="group" aria-label="Release method">
-<button id="normalMode" aria-pressed="true">Workshop</button>
-<button id="filesMode" aria-pressed="false">Server files</button>
-</div>
-<section id="normalPanel">
-<h2>Publish to Workshop</h2>
-<p>Use this for normal joins. Players get published versions through the game. Publishing skips mods marked Needs review.</p>
-<div class="actions"><button class="primary" id="sync" disabled>Publish changed mods</button></div>
-</section>
-<section id="filesPanel" hidden>
-<h2>Build server files</h2>
-<p>Stop the server and close Workbench. The builder replaces the selected folders in <code>ArmaReforger\addons</code> and saves the originals.</p>
-<fieldset id="selection" class="actions"><legend>Include in this build</legend></fieldset>
-<div class="actions"><button class="primary" id="manual" disabled>Build and install</button><button id="disable" hidden>End previous manual downloads</button></div>
-<p role="alert" id="buildError"></p>
-<div id="buildStatus" role="status"></div><div id="buildLog"></div>
-<p><small>When you see <strong>Updater ready</strong>, players can run the regular Server mods updater.</small></p>
-<p class="warning">Local builds cannot be verified by the normal Workshop server config. Use local hosting only. Restore Workshop files before resuming normal hosting.</p>
-<details><summary>Local hosting requirements</summary><p>Use matching add-ons on every PC. For a controlled test, use <code>-addons 6B8E05204D634FA9</code> on both sides and add <code>-server "worlds/MP/MPTest.ent"</code> on the test host. This ignores the normal configuration and access controls. Restrict network access first. Verify the listening port, a client join and the intended mission.</p></details>
-<h3>Server installation</h3><p id="fileStatus" role="status"></p><div id="delivery" role="status"></div><div id="packages"></div>
-</section>
-<p role="status" id="notice"></p>
-<p id="run" role="status"></p><div id="progress" aria-live="polite"></div><div id="timeline"></div>
-<small id="availability"></small>
-<div id="normalDetails"><h2>Individual releases</h2><div id="mods"></div></div>
+<div><h2>Individual releases</h2><div id="mods"></div></div>
 <details><summary>Publisher settings and diagnostics</summary>
-<p id="agent"></p><button id="rehearse" disabled>Test all without publishing</button><p id="runDetail"></p>
+<p id="agent"></p><button id="rehearse" disabled>Test all without publishing</button><p id="runDetail"></p><div id="timeline"></div><p>Each timeout gets a fresh Workshop check before another attempt. Stop retries leaves an active upload time to finish. A release with an uncertain result needs verification before it can be submitted again.</p><a href="/server-mods">View server mods →</a>
 <label>Steam account name <input id="steam-user" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Use server default"></label>
 <p>Only needed when an update requires a login and the host has no account name saved. Enter the account name only. Never enter a password or Steam Guard code.</p></details>
 <details><summary>Release history</summary><div id="history"></div></details>
-</main><script src="/workshop.js?v=release-2"></script></body></html>
+</main><script src="/workshop.js?v=workshop-3"></script></body></html>

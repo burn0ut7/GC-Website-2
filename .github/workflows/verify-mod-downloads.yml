@@ -1,11 +1,6 @@
 name: Verify production mod downloads
 on:
   workflow_dispatch:
-    inputs:
-      build:
-        description: Required custom build number for all five GC mods (blank checks the current catalog)
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -24,8 +19,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Download from the live Reforger server catalog and rescan
-        env:
-          EXPECT_BUILD: ${{ inputs.build }}
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -38,26 +31,19 @@ jobs:
           $http.BaseAddress = [uri]'https://new.globalconflicts.net/'
           $root = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP 'gc-test\addons')).FullName
           $gc = @('623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9')
-          $ids = $gc + @('665D1AA55B5D8076','62A711001B8FDEEA','620E584B1D2C96A4','DEADC0DE00000000','68E42575A16D4FD1','696372CF8EB6C647')
-          if ($env:EXPECT_BUILD) {
-              if ($env:EXPECT_BUILD -notmatch '^[1-9][0-9]{0,8}$') { throw 'Use a positive build number.' }
-              $ids = $gc
-          }
+          $ids = $gc
           try {
               $script = $http.GetStringAsync('/server-mods/updater').GetAwaiter().GetResult()
               if ($script.Replace("`r","") -cne [IO.File]::ReadAllText("$pwd/scripts/GC-Mod-Updater.ps1").Replace("`r","")) {
                   throw 'Live updater differs from the checked-out script. Wait for deployment and retry.'
               }
               $mods = @(Get-GCModCatalog $http | Where-Object { $_.id -in $ids })
+              if ($mods | Where-Object { $_.version -like '0.0.*' -or $_.PSObject.Properties['serverBuild'] }) {
+                  throw 'Unexpected server package in Workshop catalog.'
+              }
               $rows = @(Get-GCModPlan $root $mods)
               if ($rows.Count -ne $ids.Count) { throw 'Missing server packages.' }
               Show-GCReleaseStatus $rows $rows
-              if ($env:EXPECT_BUILD) {
-                  $expected = '0.0.' + $env:EXPECT_BUILD
-                  if ($mods | Where-Object { !$_.serverBuild -or $_.version -ne $expected }) {
-                      throw "Custom build $env:EXPECT_BUILD is not installed for all five GC mods. No download attempted."
-                  }
-              }
               $total = ($mods.files | Measure-Object size -Sum).Sum
               if ($total -gt 6GB) { throw 'Unexpected download size.' }
               Write-Host "Testing $($rows.Count) server packages, $total bytes, PowerShell $($PSVersionTable.PSVersion)"
@@ -67,12 +53,6 @@ jobs:
               if ($scan.Count -ne $ids.Count -or ($scan | Where-Object Status -ne current)) { throw 'Rescan failed' }
               foreach ($row in $scan) {
                   if ($row.Mod.key -notin $mods.key) { throw 'Server files changed during transfer.' }
-                  if ($env:EXPECT_BUILD) {
-                      $info = Read-GCMetadata (Join-Path $row.Folder 'ServerData.json')
-                      if (!$row.Mod.serverBuild -or $row.Version -ne $expected -or $info.revision.changelog -ne 'GC server build') {
-                          throw "Wrong custom build in $($row.Mod.folder)"
-                      }
-                  }
                   foreach ($part in $row.Mod.files) {
                       if ($part.name -notlike '*.pak') { continue }
                       $file = Join-Path $row.Folder $part.name

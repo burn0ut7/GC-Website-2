@@ -107,7 +107,6 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                 await LobbyLauncherInstall.PrepareConsoleBatch(batch,directory,ct,native);
                 var parameters=new { Mission=scenario,WorkerDirectory=directory };
                 var assignment=new Dictionary<string,object> {["scenario"]=scenario};
-                assignment["serverBuild"]=await ServerAddonInstall.LaunchBuild(db,ct);
                 if (native)
                 {
                     if(job.Manifest.GetProperty("source").GetProperty("repository").GetString()=="local/manual" &&

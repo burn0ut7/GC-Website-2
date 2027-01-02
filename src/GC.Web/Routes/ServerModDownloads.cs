@@ -12,7 +12,7 @@ internal static class ServerModDownloads
     internal static ServerModCatalog CreateCatalog(IConfiguration configuration, ILogger logger) =>
         new(configuration["ServerMods:ProfileDirectory"] ?? @"C:\Users\Administrator\Documents\My Games\ArmaReforger", logger);
 
-    internal static void Map(WebApplication app, Action<RouteGroupBuilder,ServerModBandwidth>? extraRoutes=null)
+    internal static void Map(WebApplication app)
     {
         var catalog = app.Services.GetService<ServerModCatalog>() ?? CreateCatalog(app.Configuration, app.Logger);
         var bandwidth = app.Services.GetRequiredService<ServerModBandwidth>();
@@ -25,7 +25,6 @@ internal static class ServerModDownloads
             headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
             return await next(context);
         });
-        extraRoutes?.Invoke(group,bandwidth);
         group.MapGet("", () => Results.File(Path.Combine(AppContext.BaseDirectory, "Pages", "server-mods.html"), "text/html"));
         group.MapGet("/catalog", () => bandwidth.Metadata(() => catalog.List() is {} mods
             ? Results.Ok(new { bandwidth.DownloadMbps, mods }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)));

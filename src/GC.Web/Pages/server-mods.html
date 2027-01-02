@@ -9,33 +9,19 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/navigation.css">
-  <link rel="stylesheet" href="/server-mods.css?v=manual-1">
-  <script type="module" src="/server-mods.mjs?v=manual-1"></script>
+  <link rel="stylesheet" href="/server-mods.css">
+  <script type="module" src="/server-mods.mjs?v=sources"></script>
 </head>
 <body class="field">
   <header class="quiet-header"></header>
   <script src="/navigation.js"></script>
   <main class="site-page" aria-label="Server mods">
     <div class="mod-page">
-      <section id="serverFiles" hidden class="setup">
-        <h2>Local PC session</h2>
-        <p id="localProjects"></p>
-        <p>Run the normal updater below. Use the session host’s launch instructions. After GC returns to Workshop, rerun the updater to restore the published versions.</p>
-      </section>
-      <section id="manualPack" hidden class="setup">
-        <div>
-          <h2>Manual PC build · <span id="manualId"></span></h2>
-          <p>Use this only for a GC session running the manual build. Close Reforger and update the usual dependencies first. In the latest <a href="/server-mods/updater.cmd">Windows updater</a>, choose the manual build when prompted.</p>
-          <p>Use the launch options it prints. Clear them to return to Workshop. The browser installer below only checks Workshop versions.</p>
-          <p><a id="manualZip">Download manual ZIP</a> · Extract to a separate empty directory. Keep your Workshop folders intact.</p>
-          <p id="manualHash"></p>
-        </div>
-      </section>
       <ol class="setup" aria-label="Update with the Windows updater">
         <li>
           <div>
-            <h2>Close Arma Reforger</h2>
-            <p>Keep the game closed until the updater finishes.</p>
+            <h2>Close Arma Reforger and Workbench</h2>
+            <p>Keep both closed until the updater finishes.</p>
           </div>
         </li>
         <li>

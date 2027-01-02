@@ -123,7 +123,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
     public static async Task Set(NpgsqlDataSource db,Guid id,string state,string detail,CancellationToken ct,string? version=null,DateTimeOffset? published=null)
     {
         await using var cmd=db.CreateCommand("""
-            UPDATE gc.workshop_releases SET state=$2,detail=$3,version=coalesce(nullif($4,''),version),updated_at=now(),
+            UPDATE gc.workshop_releases SET state=$2,detail=$3,retry_at=NULL,version=coalesce(nullif($4,''),version),updated_at=now(),
                 workshop_at=coalesce($5,workshop_at),
                 publish_seconds=CASE WHEN $2='published' AND state='uploading' AND NOT dry_run AND $5 IS NOT NULL
                     THEN extract(epoch FROM now()-build_started_at) ELSE publish_seconds END,

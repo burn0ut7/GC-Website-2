@@ -1,0 +1,152 @@
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+
+namespace GC.Worker;
+
+// The same release id, version and package are reused on every attempt.
+// An unavailable changelog is never evidence that the last upload failed.
+internal static class WorkshopUpload
+{
+    internal enum Outcome { Submitted, Retry, Rejected, Unknown }
+    internal record Attempt(Outcome Outcome,string Detail);
+    internal record Result(string State,string Detail,WorkshopVersion? Live=null);
+    internal record Progress(int Attempt,string Detail,TimeSpan? Wait=null);
+
+    internal static string NextVersion(string current)
+    {
+        if(!Regex.IsMatch(current,@"\A[0-9]+(?:\.[0-9]+){2,3}\z"))
+            throw new InvalidDataException("Unexpected Workshop version.");
+        var split=current.LastIndexOf('.')+1;
+        return current[..split]+checked(int.Parse(current[split..],CultureInfo.InvariantCulture)+1).ToString(CultureInfo.InvariantCulture);
+    }
+
+    // Only allowlisted diagnoses leave the operator desktop. Workbench can log tokens and paths.
+    internal static Attempt Classify(int exitCode,string log,bool timedOut)
+    {
+        var reason="";
+        var transient="";
+        var submitted=false;
+        using var reader=new StringReader(log);
+        while(reader.ReadLine() is {} line)
+        {
+            if(!Regex.IsMatch(line,@"(?i)publish|upload|workshop|backend|restapi|http"))continue;
+            if(Regex.IsMatch(line,@"(?i)(?:publish|upload).{0,80}(?:success(?:fully)?|succeeded|completed successfully)|successfully published"))
+                submitted=true;
+            if(!Regex.IsMatch(line,@"(?i)\([EF]\)|error|fail|reject|denied|forbidden|unauthori|invalid|timed[ _-]?out|timeout|not logged in|rate limit|connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|HTTP\S*\s+[45]\d\d"))continue;
+            if(Regex.IsMatch(line,@"(?i)unauthori|not logged in|authentication failed|invalid token|\b401\b"))
+                reason="Sign in to the linked Bohemia account in Workbench.";
+            else if(Regex.IsMatch(line,@"(?i)forbidden|permission denied|access denied|not a contributor|\b403\b"))
+                reason="Workshop denied access. Check contributor permissions for this mod.";
+            else if(Regex.IsMatch(line,@"(?i)version (?:already|conflict)|already exists|\b409\b"))
+                reason="Workshop reported a version conflict. Check the live release before publishing again.";
+            else if(Regex.IsMatch(line,@"(?i)too large|\b413\b"))
+                reason="Workshop rejected the package size. Check the upload limit.";
+            else if(Regex.IsMatch(line,@"(?i)invalid (?:package|addon|version|metadata)|validation failed|\b(?:400|422)\b"))
+                reason="Workshop rejected the package or its metadata. Check the Workbench log.";
+            else if(Regex.IsMatch(line,@"(?i)\b429\b|rate limit"))
+                transient="Workshop rate limit reached.";
+            else if(Regex.IsMatch(line,@"(?i)timed[ _-]?out|curl(?: error)?[ :]+28\b|(?:error|failed|request|operation|connection|curl|upload|publish).{0,50}\btimeout\b(?![=:])|\b(?:408|504)\b"))
+                transient="Workshop request timed out.";
+            else if(Regex.IsMatch(line,@"(?i)connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|\b(?:500|502|503)\b"))
+                transient="Workshop connection or service temporarily unavailable.";
+            else if(Regex.IsMatch(line,@"(?i)(?:publish|upload).{0,60}(?:failed|error|rejected)"))
+                transient=transient.Length>0?transient:"Unclassified";
+        }
+        if(reason.Length>0)return new(Outcome.Rejected,reason);
+        if(submitted)return new(Outcome.Submitted,"Workbench reported success.");
+        if(transient.Length>0 && transient!="Unclassified")return new(Outcome.Retry,transient);
+        if(timedOut && transient!="Unclassified")return new(Outcome.Retry,"Workbench exceeded the 12-minute upload limit.");
+        if(exitCode!=0 || transient=="Unclassified")
+            return new(Outcome.Unknown,$"Workbench upload failed (exit {exitCode}). Check this attempt’s console.log.");
+        return new(Outcome.Submitted,"Workbench exited. Checking Workshop.");
+    }
+
+    internal static bool Temporary(Exception e)=>e is TimeoutException or OperationCanceledException ||
+        e is HttpRequestException http && http.StatusCode is null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+
+    internal static async Task<Result> Run(DesktopPublisher.Job job,
+        Func<CancellationToken,Task<WorkshopVersion>> read,
+        Func<int,CancellationToken,Task<Attempt>> send,
+        Func<Progress,Task> report,Func<Task<bool>> stopped,
+        Func<TimeSpan,CancellationToken,Task> delay,CancellationToken ct)
+    {
+        var marker=ReleaseQueue.Marker(job.Id,job.Sha);
+        var target=NextVersion(job.Version);
+        int attempts=0,checks=0,misses=0;
+        Attempt? last=null;
+        var accepted=false;
+        async Task<bool> Wait(string detail,TimeSpan duration)
+        {
+            await report(new(attempts,detail,duration));
+            while(duration>TimeSpan.Zero)
+            {
+                if(await stopped())return false;
+                var slice=TimeSpan.FromSeconds(Math.Min(5,duration.TotalSeconds));
+                await delay(slice,ct);
+                duration-=slice;
+            }
+            return true;
+        }
+        Result Stop()=>attempts==0?new("cancelled","Stopped before uploading."):
+            new("verify","Further attempts stopped. Recheck Workshop for the last upload.");
+        while(true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if(last==null && await stopped())return Stop();
+            WorkshopVersion live;
+            try
+            {
+                live=await read(ct);
+                misses=0;
+            }
+            catch(Exception) when(!ct.IsCancellationRequested && last?.Outcome is Outcome.Rejected or Outcome.Unknown)
+            {
+                return new(last.Outcome==Outcome.Rejected?"failed":"verify",last.Detail);
+            }
+            catch(Exception error) when(!ct.IsCancellationRequested && (Temporary(error)||error is WorkshopPending))
+            {
+                // A pending release may already be the requested update. Never resubmit it.
+                var pending=error is WorkshopPending;
+                if(pending && attempts>0)accepted=true;
+                if(++misses>=60)return new(attempts>0?"verify":"failed","Workshop status unavailable for 30 minutes. Check the item before retrying.");
+                if(!await Wait(pending?"Workshop is processing a release. Checking again in 30 seconds.":
+                    "Workshop status unavailable. Checking again in 30 seconds. No upload will start until confirmed.",TimeSpan.FromSeconds(30)))return Stop();
+                continue;
+            }
+            if(live.Version!=job.Version)
+            {
+                if(live.Notes.Contains(marker,StringComparison.Ordinal))
+                    return new("published",$"Workshop confirmed v{live.Version}.",live);
+                return new(attempts>0?"verify":"failed","Workshop changed to v"+live.Version+" without this release reference. Review the new version.");
+            }
+            if(last!=null)
+            {
+                if(last.Outcome is Outcome.Rejected or Outcome.Unknown)
+                    return new(last.Outcome==Outcome.Rejected?"failed":"verify",last.Detail);
+                if(await stopped())return Stop();
+                if(accepted || last.Outcome==Outcome.Submitted)
+                {
+                    if(++checks>=60)return new("verify","Workshop has not confirmed the submitted update. Recheck before retrying.");
+                    if(!await Wait("Waiting for Workshop to confirm v"+target+". Checking again in 30 seconds.",TimeSpan.FromSeconds(30)))return Stop();
+                    continue;
+                }
+                if(checks++==0)
+                {
+                    var seconds=last.Detail.Contains("rate limit")?300:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
+                    if(!await Wait(last.Detail+" Checking Workshop before retry "+attempts+".",TimeSpan.FromSeconds(seconds)))return Stop();
+                    continue;
+                }
+            }
+            if(await stopped())return Stop();
+            checks=0;
+            attempts++;
+            await report(new(attempts,$"Attempt {attempts} · uploading v{target} to Workshop."));
+            last=await send(attempts,ct);
+            await report(new(attempts,last.Detail+" Checking the release reference."));
+        }
+    }
+}
+
+internal sealed class WorkshopPending():Exception("Workshop update still pending.");

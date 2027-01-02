@@ -19,7 +19,7 @@ internal record WorkshopVersion(string Version, DateTimeOffset Created, string N
         if(page.GetProperty("asset").GetProperty("id").GetString()!=mod.Id) throw new InvalidDataException("Unexpected Workshop ID.");
         var row=page.GetProperty("changelogs").GetProperty("rows")[0];
         if(!row.GetProperty("approved").GetBoolean() || !row.GetProperty("published").GetBoolean()
-           || row.GetProperty("processing").GetString()!="SUCCESS") throw new InvalidDataException("Workshop update still pending.");
+           || row.GetProperty("processing").GetString()!="SUCCESS") throw new WorkshopPending();
         return new(row.GetProperty("version").GetString()!,row.GetProperty("createdAt").GetDateTimeOffset(),
                    row.GetProperty("changelog").GetString()??"");
     }

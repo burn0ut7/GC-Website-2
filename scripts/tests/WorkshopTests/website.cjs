@@ -1,97 +1,87 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-class Element{
-  constructor(tag){this.style={};this.children=[];this.tagName=tag;this.textContent=''}
+const html=fs.readFileSync('src/GC.Web/Pages/workshop.html','utf8');
+assert.doesNotMatch(html,/build and install|server files|\.zip|manual distribution/i);
+class Element {
+  constructor(tag){this.children=[];this.tagName=tag;this.textContent=''}
   append(el){this.children.push(el)}
   replaceChildren(){this.children=[]}
-  setAttribute(){}
+  setAttribute(key,value){this[key]=value}
 }
-const elements={},byId=id=>elements[id]??=new Element('div');
+const elements={},byId=id=>{
+  assert.ok(html.includes('id="'+id+'"'),'missing markup for '+id);
+  return elements[id]??=new Element('div');
+};
+const all=el=>[el,...el.children.flatMap(all)];
+const text=id=>all(byId(id)).map(e=>e.textContent).join(' ');
+const button=(id,label)=>all(byId(id)).find(e=>e.tagName==='button' && e.textContent===label);
 const mods=['Core','Lobby','Units','Missions','Workshop'].map(key=>({key,repository:'gc/'+key,branch:key==='Lobby'?'main':'dev',id:'example'}));
-const status={agent:'test',steamcmd:true,fullTest:true,jobs:[]},posts=[];
-let tick;
-let installed={},serverBuilds=[];
-const context={document:{getElementById:byId,createElement:tag=>new Element(tag)},setInterval:f=>tick=f,confirm:()=>true,fetch:async(path,init)=>{
- if(init.method==='POST')posts.push(JSON.parse(init.body));
- return {ok:true,text:async()=>JSON.stringify({mods,status,installed,serverBuilds}),json:async()=>({token:'sample'})}
+const status={agent:'test',steamcmd:true,fullTest:true,jobs:[]},posts=[],confirmations=[];
+const installed={Core:'1.0.2'};
+let tick,allow=true,code=200;
+const context={document:{getElementById:byId,createElement:tag=>new Element(tag)},setInterval:f=>tick=f,confirm:s=>{confirmations.push(s);return allow},fetch:async(path,init)=>{
+  if(init.method==='POST'){
+    assert.equal(init.headers['X-CSRF-TOKEN'],'sample');
+    posts.push(JSON.parse(init.body));
+    return {ok:code===200,status:code};
+  }
+  return {ok:true,text:async()=>JSON.stringify({mods,status,installed}),json:async()=>({token:'sample'})};
 }};
 vm.runInNewContext(fs.readFileSync('dist/workshop.js','utf8'),context);
-setImmediate(async()=>{
- assert.equal(byId('mods').children.length,5);
- assert.equal(byId('sync').disabled,true);
- assert.equal(byId('scan').disabled,false);
- await byId('scan').onclick();assert.equal(posts[0].action,'scan');
- status.agent='publish';tick();await new Promise(setImmediate);assert.equal(byId('sync').disabled,false);
- await byId('sync').onclick();assert.equal(posts[1].action,'sync');
- await byId('rehearse').onclick();assert.equal(posts[2].action,'rehearse');status.run={state:'running',publish:true,created_at:new Date().toISOString(),detail:'Updating'};
- tick();await new Promise(setImmediate);assert.equal(byId('sync').disabled,true);
- status.run.state='complete';status.jobs=[{mod:'Core',state:'verify'}];
- tick();await new Promise(setImmediate);assert.equal(byId('scan').disabled,true);
- status.agent=null;status.steamcmd=false;status.fullTest=false;status.jobs=[];tick();await new Promise(setImmediate);
- assert.equal(byId('rehearse').disabled,false);
- await byId('rehearse').onclick();assert.equal(posts[3].website,true);assert.equal(posts[3].action,'rehearse');
- status.dispatch=true;tick();await new Promise(setImmediate);assert.equal(byId('rehearse').disabled,true);
- status.run={id:'run',state:'running',publish:true,elapsed:90,created_at:new Date().toISOString(),detail:'Publishing'};
- status.timings={Core:{samples:2,average_seconds:120,last_seconds:110,last_test:35,last_published:new Date().toISOString()}};
- status.jobs=[{mod:'Core',run_id:'run',state:'uploading',elapsed:50,detail:'Uploading',activity:[{at:new Date().toISOString(),message:'Validating scripts'}]},
-   {mod:'Units',run_id:'run',state:'draft',notes:''}];
- tick();await new Promise(setImmediate);
- const content=el=>[el.textContent,...el.children.map(content)].join(' ');
- assert.match(content(byId('progress')),/1m 10s remaining/);
- assert.match(content(byId('progress')),/partial estimate/);
- assert.match(content(byId('mods')),/About 2m/);
- assert.match(content(byId('mods')),/Validating scripts/);
- assert.match(content(byId('mods')),/Awaiting first timed publish/);
- status.jobs[0].elapsed=150;tick();await new Promise(setImmediate);
- assert.match(content(byId('progress')),/Taking longer than average/);
- assert.doesNotMatch(content(byId('progress')),/remaining/);
- status.files={offline:true,state:'idle'};status.run=null;status.jobs=[];status.manual={active:null,packages:[{id:'sample-id',built_at:new Date().toISOString(),bytes:500,sha256:'hash',
-   revisions:Object.fromEntries(mods.map(m=>[m.key,'0123456789']))}]};
- tick();await new Promise(setImmediate);
- assert.match(content(byId('packages')),/Install on server/);
- const lobby=byId('selection').children[1].children[0];
- lobby.checked=false;lobby.onchange();
- await byId('manual').onclick();assert.equal(posts.at(-1).action,'build-install');
- assert.equal(posts.at(-1).mod,'Core,Units,Missions,Workshop');
- status.lastBuild={id:'new',manual_mods:['Core'],state:'requested',created_at:new Date().toISOString()};
- tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Build queued/);
- Object.assign(status.lastBuild,{state:'running',detail:'Core packing',elapsed:22});
- tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Core packing/);
- Object.assign(status.lastBuild,{state:'failed',detail:'Check dependencies',activity:[{message:'Core validation'},{message:'Check dependencies'}]});
- tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Build failed.*Core validation.*Check dependencies.*earlier attempts/);
- assert.doesNotMatch(content(byId('buildStatus')),/succeeded/);
- Object.assign(status.lastBuild,{state:'complete',id:'sample-id'});
- status.manual.packages[0].build_number=12;
- tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Build 12 saved but not installed/);
- status.files={offline:true,state:'applying',target:'sample-id'};tick();await new Promise(setImmediate);
- assert.match(content(byId('buildStatus')),/Installing build 12/);
- assert.equal(byId('manual').disabled,true);
- status.manual.active='sample-id';tick();await new Promise(setImmediate);
- assert.equal(byId('disable').hidden,false);
- await byId('disable').onclick();assert.equal(posts.at(-1).revision,'sample-id');
- status.manual.active=null;status.files={offline:true,state:'idle'};
- status.jobs=[{mod:'Core',state:'current',version:'1.0.2'},{mod:'Lobby',state:'draft',estimated:true,notes:''}];
- tick();await new Promise(setImmediate);
- assert.match(content(byId('versions')),/Up to date/);
- assert.match(content(byId('versions')),/Needs review/);
- status.run={state:'complete',test_packages:true,detail:'5 awaiting baseline review'};
- status.jobs=mods.map(m=>({mod:m.key,state:'draft',estimated:true,notes:'',run_id:'test'}));
- tick();await new Promise(setImmediate);
- assert.match(byId('recommendation').textContent,/Select a mod marked Needs review/);
- assert.match(byId('run').textContent,/Nothing was published/);
- assert.match(byId('runDetail').textContent,/5 awaiting baseline review/);
- byId('filesMode').onclick();assert.equal(byId('normalPanel').hidden,true);
- assert.equal(byId('filesPanel').hidden,false);
- status.files.installed='sample-id';tick();await new Promise(setImmediate);
- assert.match(content(byId('packages')),/Restore Workshop files/);
- assert.match(content(byId('delivery')),/not confirmed/);
- installed=Object.fromEntries(mods.map(m=>[m.key,'0.0.12']));
- serverBuilds=mods.map(m=>m.key);
- tick();await new Promise(setImmediate);
- assert.match(content(byId('delivery')),/Updater ready/);
- assert.equal(byId('sync').disabled,true);
- console.log('OK: website startup, scan, publish, job gates, timing, partial estimates and overruns');
-});
+const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId('notice').textContent,'')};
+(async()=>{
+  await new Promise(setImmediate);
+  assert.equal(byId('mods').children.length,5);
+  assert.equal(byId('sync').disabled,true);
+  assert.equal(byId('scan').disabled,false);
+  await byId('scan').onclick();assert.equal(posts.at(-1).action,'scan');
+  status.agent=null;await redraw();
+  assert.equal(byId('sync').disabled,false);
+  await byId('sync').onclick();assert.equal(posts.at(-1).action,'sync');
+  await byId('rehearse').onclick();assert.equal(posts.at(-1).action,'rehearse');
+  assert.equal(posts.at(-1).website,true);
+  status.jobs=mods.map(({key},i)=>({id:'sample-'+i,mod:key,state:'draft',run_id:'scan',estimated:true,
+    notes:'Update '+key,revision:'a'.repeat(40),version:'1.0.3'}));
+  await redraw();
+  assert.match(text('versions'),/1.0.2.*1.0.3.*Needs review/);
+  const fields=all(byId('mods')).filter(e=>e.tagName==='textarea');
+  fields[0].value='Reviewed Core';fields[0].oninput();
+  const picks=all(byId('versions')).filter(e=>e.type==='checkbox');
+  assert.equal(picks.length,5);
+  for(const check of picks){check.checked=true;check.onchange()}
+  assert.equal(byId('sync').hidden,true);
+  assert.equal(byId('selected').textContent,'Publish selected (5)');
+  allow=false;await byId('selected').onclick();assert.equal(posts.length,3);
+  allow=true;await byId('selected').onclick();
+  assert.match(confirmations.at(-1),/unconfirmed baseline/);
+  const request=posts.at(-1);
+  assert.equal(request.action,'selected');
+  assert.equal(request.selection.length,5);
+  assert.equal(request.selection[0].notes,'Reviewed Core');
+  assert.equal(request.selection[4].revision,'a'.repeat(40));
+  status.run={state:'running',publish:true,elapsed:525,created_at:new Date().toISOString(),detail:'Publishing independently'};
+  for(const j of status.jobs) Object.assign(j,{state:'uploading',upload_attempt:2,elapsed:128,detail:'Upload in progress'});
+  await redraw();
+  assert.match(text('progress'),/5 uploading/);
+  assert.equal(byId('scan').disabled,true);
+  assert.equal(byId('sync').disabled,true);
+  assert.equal(all(byId('versions')).filter(e=>e.textContent==='Stop retries').length,5);
+  Object.assign(status.jobs[0],{retry_at:new Date().toISOString(),detail:'Workshop request timed out.'});
+  Object.assign(status.jobs[1],{state:'failed',detail:'Check contributor permissions.'});
+  status.jobs[2].state='published';status.jobs[3].state='verify';
+  await redraw();
+  assert.match(text('progress'),/1 uploading.*1 waiting/);
+  assert.match(text('versions'),/timed out.*Next check at.*#2.*permissions.*Up to date.*Verify upload/);
+  await button('versions','Stop retries').onclick();
+  assert.equal(posts.at(-1).action,'stop');assert.equal(posts.at(-1).id,'sample-0');
+  status.jobs[0].stop_requested=true;await redraw();
+  assert.match(text('versions'),/Stopping retries/);
+  await button('versions','Recheck').onclick();
+  assert.equal(posts.at(-1).action,'recheck');assert.equal(posts.at(-1).id,'sample-3');
+  status.run.state='failed';status.jobs[0].state='verify';status.jobs[4].state='published';
+  await redraw();
+  assert.equal(byId('sync').disabled,false);
+  assert.equal(byId('rehearse').disabled,true);
+  code=409;
+  await byId('sync').onclick();assert.match(text('notice'),/Refresh/);
+  console.log('Workshop page verified selection, progress, retry control, rejection and recheck.');
+})().catch(error=>{console.error(error);process.exitCode=1});
