@@ -634,6 +634,13 @@ internal static class PublisherTests
         Require(result.State=="published" && sends==6 && waits.SequenceEqual(new double[]{60,120,240,300,300}),"Capped exponential retries");
         sends=0;
         var reads=0;
+        var limited=job with {FullCycle=true,Mod=WorkshopMod.All.Single(m=>m.Key=="Lobby")};
+        var slept=TimeSpan.Zero;
+        result=await WorkshopUpload.Run(limited,_=>Task.FromResult(sends==2?Live(limited):Prior),
+            (_,_)=>{sends++;return Task.FromResult(Classify(1,"BACKEND (E): HTTP 429",false));},
+            Report,Never,(delay,_)=>{slept+=delay;return Task.CompletedTask;},default);
+        Require(sends==2 && slept==TimeSpan.FromMinutes(5) && result.State=="published","Lobby ignored Workshop rate limit");
+        sends=0;
         result=await WorkshopUpload.Run(job,_=>(++reads) switch {
             1=>Task.FromResult(Prior),2=>throw new WorkshopPending(),3=>throw new HttpRequestException(),
             4=>Task.FromResult(Prior),_=>Task.FromResult(Live(job))

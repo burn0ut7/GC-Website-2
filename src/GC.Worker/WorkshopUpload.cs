@@ -235,7 +235,7 @@ internal static class WorkshopUpload
                     {
                         // A full Lobby pass already backed off and rebuilt. Check twice
                         // with a short gap, and keep the exclusive slot free between reads.
-                        var seconds=job.FullCycle?5:last.Detail.Contains("rate limit")?300:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
+                        var seconds=last.Detail.Contains("rate limit")?300:job.FullCycle?5:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
                         if(!await Wait(last.Detail+" Checking Workshop before attempt "+(attempts+1)+".",TimeSpan.FromSeconds(seconds)))return Stop();
                         continue;
                     }
