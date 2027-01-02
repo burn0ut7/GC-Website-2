@@ -24,6 +24,8 @@ An attempt that runs longer than 12 minutes times out. Timeouts, connection fail
 
 **Stop retries** applies to one mod. An upload already running can still finish. When Workshop reports a pending or successful submission the publisher checks for confirmation for up to 30 minutes. It holds an uncertain submission for **Recheck** so it cannot be queued again by another scan. Check the listing and the attempt log before confirming failure. Contributor, authentication, package and version errors need operator attention. The website shows the reason when it can identify one. Raw Workbench output stays on the operator host.
 
+If Workbench times out, the publisher uses the process result even when the console log is still locked. The site operations task can recover a previously approved timeout from the older publisher only when the recorded timer, approval, prior version and log evidence match. Recovery retains the release reference, commit, notes and target version. It checks Workshop twice before another send. A stop request, access denial, changed commit or unrelated verification hold prevents automatic resubmission.
+
 ## Optional manual publisher## Optional manual publisher and initial host setup
 
 Use the website host's normal Windows operator account. Keep SteamCMD in `C:\steamCMD` or set GC_STEAMCMD_ROOT to its directory. The default SteamCMD library places the game and Tools alongside each other in `steamapps\common`. For initial setup or a manual update from Command Prompt replace YOUR_STEAM_USERNAME with the account name.

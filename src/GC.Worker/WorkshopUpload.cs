@@ -79,8 +79,8 @@ internal static class WorkshopUpload
     {
         var marker=ReleaseQueue.Marker(job.Id,job.Sha);
         var target=NextVersion(job.Version);
-        int attempts=0,checks=0,misses=0;
-        Attempt? last=null;
+        int attempts=job.PreviousAttempts,checks=0,misses=0;
+        Attempt? last=attempts==0?null:new(Outcome.Retry,"Previous upload timed out.");
         var accepted=false;
         var ownsSlot=false;
         void ReleaseSlot()

@@ -13,6 +13,7 @@ on:
           - diagnostics
           - check-postgres
           - check-mod-cpu
+          - resume-workshop-timeout
           - check-playback
           - check-playback-viewer
           - check-mission-playback
@@ -52,6 +53,9 @@ on:
       recording:
         description: Recording UUID for playback checks, catalog UUID for check-mission-playback, or session UUID for check-session
         type: string
+      approved_upload:
+        description: Previously approved timed-out mod and version, e.g. Units/1.0.11
+        type: string
       revision:
         description: Published revision for automatic update
         type: string
@@ -61,7 +65,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: gc-production-site-operations
+  group: ${{ inputs.operation == 'diagnostics' && 'gc-production-read-diagnostics' || 'gc-production-site-operations' }}
   cancel-in-progress: false
 
 jobs:
@@ -71,6 +75,7 @@ jobs:
     timeout-minutes: 20
     env:
       OPERATION: ${{ inputs.operation }}
+      APPROVED_UPLOAD: ${{ inputs.approved_upload }}
       SERVER: ${{ inputs.server }}
       PLAYER_HASH: ${{ inputs.player_hash }}
       RECORDING: ${{ inputs.recording }}
@@ -85,6 +90,7 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             check-mod-cpu) ;;
+            resume-workshop-timeout) [[ "$APPROVED_UPLOAD" =~ ^(Core|Lobby|Units|Missions|Workshop)/[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ;;
             check-media|setup-media) ;;
             update)
               if [[ -n "$REVISION" && "$REVISION" != "$GITHUB_SHA" ]]; then
@@ -111,6 +117,11 @@ jobs:
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
+          if [[ "$OPERATION" == resume-workshop-timeout ]]; then
+            curl -fsS --max-time 20 -X POST -H "Content-Length: 0" -H "Authorization: Bearer $token" "$audience/workshop/resume-timeout/$APPROVED_UPLOAD" |
+              jq -e '., .resumed'
+            exit 0
+          fi
           if [[ "$OPERATION" == check-postgres ]]; then
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/postgres" | jq .
             exit 0

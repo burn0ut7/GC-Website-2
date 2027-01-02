@@ -80,7 +80,7 @@ internal static partial class DesktopPublisher
                 ct.ThrowIfCancellationRequested();
                 var id=items[mod.Key];
                 await using var query=db.CreateCommand("""
-                    SELECT state,estimated,revision,version,notes FROM gc.workshop_releases WHERE id=$1 AND run_id=$2
+                    SELECT state,estimated,revision,version,notes,upload_attempt,target_version FROM gc.workshop_releases WHERE id=$1 AND run_id=$2
                     """);
                 query.Parameters.AddWithValue(id);
                 query.Parameters.AddWithValue(run);
@@ -96,13 +96,16 @@ internal static partial class DesktopPublisher
                     else if(state!="draft")throw new InvalidOperationException("Unexpected release state.");
                     else if(row.GetBoolean(1) && !reviewed){unknown++;if(!rehearse)continue;}
                     if(!publish && !rehearse)continue;
-                    job=new(id,mod,row.GetString(2),row.GetString(3),row.GetString(4),rehearse);
+                    job=new(id,mod,row.GetString(2),row.GetString(3),row.GetString(4),rehearse,row.GetInt32(5));
+                    if(job.PreviousAttempts>0 && (!reviewed || rehearse || row.IsDBNull(6) ||
+                        row.GetString(6)!=WorkshopUpload.NextVersion(job.Version)))
+                        throw new InvalidDataException("Invalid retry target.");
                 }
                 await Report((rehearse?"Testing ":"Preparing ")+mod.Key+" for Workshop…");
                 await using var take=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='packing',approved_by=$2,session_id=$3,dry_run=$5,
                       detail='Checking revision and building package…',updated_at=now(),stop_requested=false,
-                      upload_attempt=0,retry_at=NULL,target_version=NULL,upload_phase=''
+                      retry_at=NULL,upload_phase=''
                     WHERE id=$1 AND revision=$4 AND
                         (($5 AND state IN ('draft','current')) OR (state='draft' AND (NOT estimated OR $6)))
                     """);

@@ -14,6 +14,9 @@ internal static class WorkshopLog
         (@"expired|invalid token|invalid session|token invalid","invalid or expired session"),
         (@"already logged|other session|concurrent|another instance|duplicate session","session conflict"),
         (@"forbidden","forbidden"),(@"(?:permission|access) denied","access denied"),
+        (@"\b(?:cannot open|failed to open|cannot write|sharing violation|file system|filesystem|file access|read.only file)\b","file access"),
+        (@"\b(?:authori[sz]ation|ownership|contributor|owner rights)\b","account permissions"),
+        (@"\b(?:not licensed|license missing|license required)\b","license"),
         (@"not allowed|not permitted|insufficient permission","permission restriction"),
         (@"timed[ _-]?out|timeout (?:was reached|expired|occurred)|curl(?: error)?[ :]+28\b","timeout"),
         (@"rate limit|too many requests","rate limit"),
@@ -22,6 +25,62 @@ internal static class WorkshopLog
         (@"connection (?:reset|lost|refused)|could not resolve","connection failure"),
         (@"(?:publish|upload).{0,50}(?:error|fail|reject)","upload failed")
     ];
+
+    // A killed Workbench can leave its console file locked for a moment.
+    // Diagnostics must never replace a timeout with an unknown transfer result.
+    internal static async Task<string> Read(string directory,CancellationToken ct)
+    {
+        for(var i=0;i<4;i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var files=Directory.GetFiles(directory,"console.log",new EnumerationOptions {
+                    RecurseSubdirectories=true,MaxRecursionDepth=2,AttributesToSkip=FileAttributes.ReparsePoint
+                });
+                if(files.Length>1)return "";
+                if(files.Length==1)
+                {
+                    await using var stream=new FileStream(files[0],FileMode.Open,FileAccess.Read,
+                        FileShare.ReadWrite|FileShare.Delete,65536,FileOptions.Asynchronous);
+                    if(stream.Length>32*1024*1024)stream.Seek(-32*1024*1024,SeekOrigin.End);
+                    using var reader=new StreamReader(stream);
+                    return await reader.ReadToEndAsync(ct);
+                }
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Workbench log unavailable ({e.GetType().Name}, {e.HResult & 0xffff}).");
+            }
+            if(i<3)await Task.Delay(150<<i,ct);
+        }
+        return "";
+    }
+
+    // Only allowlisted stages leave the server. An upload command line or a
+    // staging path alone says nothing about how far the transfer progressed.
+    internal static string Stage(string log)
+    {
+        using var lines=new StringReader(log);
+        var stage="";
+        var number=0;
+        var at=0;
+        while(lines.ReadLine() is {} line)
+        {
+            number++;
+            if(line.Length>4096 || line.Contains("-publishAddon",StringComparison.OrdinalIgnoreCase) ||
+               !Regex.IsMatch(line,@"(?i)backend|publish|upload|restapi|authentication") ||
+               Regex.IsMatch(line,@"(?i)error|fail|denied|forbidden|\([EF]\)"))continue;
+            var next=Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:complete|success|succeeded)")?"Workbench reported completion":
+                Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:pending|waiting|processing)")?"Waiting for Workshop":
+                Regex.IsMatch(line,@"(?i)\buploading\b|\bupload (?:started|progress)\b|\bstarting (?:the )?upload\b")?"Upload started":
+                Regex.IsMatch(line,@"(?i)\bpublishing\b|\bpublish (?:request|started|addon|add-on)\b")?"Publishing started":
+                Regex.IsMatch(line,@"(?i)\b(?:logged in|authenticated|login successful|authentication successful)\b")?"Signed in":
+                Regex.IsMatch(line,@"(?i)\b(?:logging in|authenticating|login request)\b")?"Signing in":"";
+            if(next.Length>0){stage=next;at=number;}
+        }
+        return stage.Length==0?"":$"L{at} {stage}";
+    }
 
     internal static string Summary(string log)
     {
@@ -50,12 +109,14 @@ internal static class WorkshopLog
         return string.Join(" · ",issues.OrderBy(i=>i.Value).TakeLast(6).Select(i=>"L"+i.Value+" "+i.Key));
     }
 
-    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct)
+    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct,bool running=false)
     {
         var summary=Summary(log);
+        if(summary.Length==0)summary=Stage(log);
+        if(summary.Length==0 && running)summary=log.Length==0?"Waiting for the Workbench log.":"Workbench running. No upload progress reported yet.";
         if(summary.Length==0)summary=log.Length==0?"No console log available.":"No recognized upload error in the Workbench log.";
         await using var update=db.CreateCommand("""
-            UPDATE gc.workshop_releases SET upload_evidence=$3 WHERE id=$1 AND upload_attempt=$2
+            UPDATE gc.workshop_releases SET upload_evidence=$3 WHERE id=$1 AND upload_attempt=$2 AND upload_evidence<>$3
             """);
         update.Parameters.AddWithValue(id);
         update.Parameters.AddWithValue(attempt);
@@ -71,7 +132,7 @@ internal static class WorkshopLog
         if(!Directory.Exists(root) || !Safe(root))return;
         await using var query=db.CreateCommand("""
             SELECT DISTINCT ON (mod) mod,id,revision,upload_attempt FROM gc.workshop_releases
-            WHERE state IN ('verify','failed') AND upload_attempt>0 AND upload_evidence=''
+            WHERE state IN ('verify','failed') AND upload_attempt>0 AND (upload_evidence='' OR upload_evidence LIKE '%Upload access denied')
               AND revision IS NOT NULL AND updated_at>now()-interval '48 hours'
             ORDER BY mod,updated_at DESC
             """);
@@ -96,7 +157,8 @@ internal static class WorkshopLog
                     RecurseSubdirectories=true,MaxRecursionDepth=2,AttributesToSkip=FileAttributes.ReparsePoint
                 });
                 if(files.Length!=1 || new FileInfo(files[0]).Length>32*1024*1024)continue;
-                await Record(db,id,attempt,await File.ReadAllTextAsync(files[0],ct),ct);
+                var body=await Read(logs,ct);
+                if(body.Length>0)await Record(db,id,attempt,body,ct);
                 break;
             }
         }

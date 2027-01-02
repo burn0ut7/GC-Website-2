@@ -121,7 +121,13 @@ internal static class PublisherTests
                             await Post("stop",mod:key,id:job.Id);
                             return (1,true);
                         }
-                        if(key=="Core" && attempt==1)return (-1,true);
+                        if(key=="Core" && attempt==1)
+                        {
+                            // Multiple log directories used to throw after the watchdog fired.
+                            foreach(var name in new[]{"a","b"})
+                                await File.WriteAllTextAsync(Path.Combine(Directory.CreateDirectory(Path.Combine(path,name)).FullName,"console.log"),"");
+                            return (-1,true);
+                        }
                         delivered=true;
                         return key=="Missions"?(-1,true):(0,false);
                     },(_,_)=>Task.CompletedTask);
@@ -203,6 +209,56 @@ internal static class PublisherTests
             await WorkshopDispatch.Finish(db,automatic,"Finished");
             Require(sent.Order().SequenceEqual(new[]{"Core","Missions","Units"}),"Unverified or failed mod blocked siblings or was retried");
             Console.WriteLine("Verified a failed preparation does not block healthy releases and an ambiguous upload remains held.");
+
+            async Task Recovery(string key,string version,int status)
+            {
+                var result=await WorkshopAdmin.ResumeTimeout(key,version,db,default);
+                Require(result is Microsoft.AspNetCore.Http.IStatusCodeHttpResult response && response.StatusCode==status,
+                    "Unexpected timeout recovery result for "+key);
+            }
+            await Recovery("Workshop","1.0.1",409); // stopped by an operator
+            await Recovery("Lobby","1.0.1",409); // access error, not an upload timeout
+            var timed=Guid.NewGuid();
+            await using(var create=db.CreateCommand("""
+                INSERT INTO gc.workshop_releases(id,mod,requested_by,approved_by,revision,version,notes,run_id,
+                    state,detail,updated_at,upload_attempt,target_version,dry_run,upload_evidence,activity)
+                SELECT $1,'Units',requested_by,requested_by,$2,'1.0.0','Same notes',id,'verify',
+                    'Stopped while reading the Workbench upload log. Check Workshop for the release reference before retrying.',
+                    now()-interval '2 minutes',1,'1.0.1',false,'No recognized upload error in the Workbench log.',
+                    jsonb_build_array(jsonb_build_object('at',now()-interval '14 minutes','message','Attempt 1 · uploading v1.0.1 to Workshop.'))
+                FROM gc.workshop_runs WHERE state='failed' AND publish ORDER BY created_at DESC LIMIT 1
+                """))
+            {
+                create.Parameters.AddWithValue(timed);
+                create.Parameters.AddWithValue(Sha);
+                Require(await create.ExecuteNonQueryAsync()==1,"Missing recovery fixture");
+            }
+            await Recovery("Units","1.0.2",409);
+            await Recovery("Units","1.0.1",200);
+            await Recovery("Units","1.0.1",409);
+            var resume=await Claim();
+            var sends=0;
+            var checks=0;
+            Require(await DesktopPublisher.Batch(db,resume,true,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Replacement comparison would discard the approval"),Prepare,async package=>{
+                    var job=package.Job;
+                    Require(job.Id==timed && job.PreviousAttempts==1 && job.Notes=="Same notes" && job.Sha==Sha,"Approval changed");
+                    await DesktopPublisher.Publish(db,package,default,new(
+                        (_,_)=>{checks++;return Task.FromResult(sends==0?Prior:Live(job));},
+                        (_,_)=>Task.FromResult(Sha),
+                        (cmd,_,_)=>{
+                            Require(checks>=2 && cmd.ArgumentList.Contains("1.0.1") && cmd.ArgumentList.Any(a=>a.EndsWith("upload-2")),
+                                "Resumed without verifying the live target");
+                            sends++;
+                            return Task.FromResult((0,false));
+                        },(_,_)=>Task.CompletedTask));
+                },default),"No resumed job");
+            await WorkshopDispatch.Finish(db,resume,"Finished");
+            var resolved=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==timed);
+            Require(sends==1 && resolved.GetProperty("upload_attempt").GetInt32()==2 && resolved.GetProperty("state").GetString()=="published",
+                "Resumed upload did not finish");
+            await Recovery("Units","1.0.1",409);
+            Console.WriteLine("Verified approved timeout recovery, stable version, double Workshop check and duplicate exclusion.");
         }
         finally { root.Delete(true); }
     }
@@ -244,6 +300,17 @@ internal static class PublisherTests
         var root=Directory.CreateTempSubdirectory("publisher-process-");
         try
         {
+            Require(WorkshopLog.Stage("ENGINE: -publishAddonDir secret\nBACKEND: Logged in as secret\nBACKEND: Upload pending account secret")=="L3 Waiting for Workshop" &&
+                WorkshopLog.Stage("ENGINE: -publishAddonDir secret")=="","Unsafe upload progress");
+            Require(WorkshopLog.Summary("PUBLISH (E): Failed to open file, access denied secret").Contains("file access"),
+                "File access misdiagnosed as account access");
+            var locked=root.CreateSubdirectory("locked");
+            await using(var stream=File.Open(Path.Combine(locked.FullName,"console.log"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                var log=await WorkshopLog.Read(locked.FullName,default);
+                Require(log=="" && Classify(-1,log,true).Outcome==Outcome.Retry,"Locked log swallowed the timeout");
+            }
+            Console.WriteLine("Verified a locked console log cannot prevent the watchdog retry.");
             // One stalled process must exit before the next Workbench job starts.
             var sent=new ConcurrentQueue<string>();
             var timeoutSeen=false;

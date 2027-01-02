@@ -153,7 +153,7 @@
       else if(state==='draft' && job.detail?.includes('refreshed draft'))add(action,'small',job.detail);
       if(['packing','uploading','verify','failed','queued','comparing'].includes(state)){
         add(action,'small',job.detail);
-        if(['failed','verify'].includes(state) && job.upload_evidence)add(action,'small',job.upload_evidence);
+        if((['failed','verify'].includes(state) || job.upload_phase==='sending') && job.upload_evidence)add(action,'small',job.upload_evidence);
         if(retry && !job.stop_requested)add(action,'small','Next check at '+new Date(job.retry_at).toLocaleTimeString());
       }
       const status=add(row,'td',null,'attempt');
@@ -233,7 +233,7 @@
       if (job?.baseline && job.baseline !== job.revision) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '...' + job.revision);
       if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
         (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
-      if(job?.upload_evidence && job.state!=='published')add(card,'p','Last attempt · '+job.upload_evidence);
+      if(job?.upload_evidence && job.state!=='published')add(card,'p',(job.upload_phase==='sending'?'This attempt · ':'Last attempt · ')+job.upload_evidence);
       timeline(card,job?.activity,job?.id);
       let field;
       if (job?.state === 'draft') {

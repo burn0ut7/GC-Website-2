@@ -6,7 +6,7 @@ namespace GC.Worker;
 
 internal static partial class DesktopPublisher
 {
-    internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test);
+    internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test,int PreviousAttempts=0);
     internal static async Task Website(NpgsqlDataSource db,string wb,string addons,Guid session)
     {
         await using var request=db.CreateCommand("""
@@ -219,6 +219,11 @@ internal static partial class DesktopPublisher
             var source=ReleaseSource.For(job.Mod);
             if(await source.Fetch(job.Mod,ct)!=job.Sha)
             {
+                if(job.PreviousAttempts>0)
+                {
+                    await ReleaseQueue.Set(db,job.Id,"verify","GitHub changed since the timeout. Check Workshop before a fresh release.",ct);
+                    return null;
+                }
                 // Never apply approval of an older commit or its notes to newer content.
                 // Refresh just this draft so it can be reviewed without cancelling siblings.
                 await using var refresh=db.CreateCommand("""
@@ -310,7 +315,7 @@ internal static partial class DesktopPublisher
         var job=item.Job;
         var services=external??Live;
         if(job.Test)throw new InvalidOperationException("Test packages cannot be uploaded.");
-        var sent=false;
+        var sent=job.PreviousAttempts>0;
         var phase="checking the Workshop version";
         try
         {
@@ -365,10 +370,24 @@ internal static partial class DesktopPublisher
                 phase="starting or monitoring Workbench";
                 Console.WriteLine($"{job.Mod.Key} · upload {attempt} for {target} · {logs}");
                 sent=true;
-                var exit=await services.Run(command,TimeSpan.FromMinutes(12),token);
+                var process=services.Run(command,TimeSpan.FromMinutes(12),token);
+                // Poll only while the Workbench watchdog is running. Diagnostics
+                // must never release the single upload slot while it is alive.
+                try
+                {
+                    while(!process.IsCompleted && !token.IsCancellationRequested &&
+                          await Task.WhenAny(process,Task.Delay(TimeSpan.FromSeconds(45),token))!=process)
+                    {
+                        using var probe=CancellationTokenSource.CreateLinkedTokenSource(token);
+                        probe.CancelAfter(TimeSpan.FromSeconds(8));
+                        var partialLog=await WorkshopLog.Read(logs,probe.Token);
+                        await WorkshopLog.Record(db,job.Id,attempt,partialLog,probe.Token,running:true);
+                    }
+                }
+                catch(Exception e){Console.Error.WriteLine($"Upload progress unavailable ({e.GetType().Name})");}
+                var exit=await process;
                 phase="reading the Workbench upload log";
-                var path=Directory.GetFiles(logs,"console.log",SearchOption.AllDirectories).SingleOrDefault();
-                var log=path==null?"":await File.ReadAllTextAsync(path,token);
+                var log=await WorkshopLog.Read(logs,token);
                 phase="confirming the Workshop release";
                 try {await WorkshopLog.Record(db,job.Id,attempt,log,token);}
                 catch(Exception e) when(!token.IsCancellationRequested){Console.Error.WriteLine($"Upload log summary unavailable ({e.GetType().Name})");}

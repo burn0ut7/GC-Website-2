@@ -74,6 +74,7 @@ internal static class SiteOperations
         group.MapMethods("/polls", ["GET","POST"], DeveloperPermissions.Polls);
         group.MapMethods("/media", ["GET","POST"], MediaSetup.Operation);
         group.MapMethods("/developer-permissions", ["GET","POST"], DeveloperPermissions.Run);
+        group.MapPost("/workshop/resume-timeout/{mod}/{version}",WorkshopAdmin.ResumeTimeout);
         group.MapGet("/diagnostics", Diagnostics.OperationReport);
         group.MapGet("/diagnostics/postgres", PostgresDiagnostics.Report);
         group.MapGet("/diagnostics/administration", AdministrationDiagnostics.Check);

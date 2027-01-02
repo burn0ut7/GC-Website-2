@@ -28,6 +28,49 @@ public static class WorkshopAdmin
         return await start.ExecuteNonQueryAsync(ct)==1?session:null;
     }
 
+    // A previous build lost its retry when Workbench held the log on exit. Only
+    // recover a recorded 12-minute timeout from an explicitly approved release.
+    // Operations cannot supply a new commit, author, version, notes or approval.
+    internal static async Task<IResult> ResumeTimeout(string mod,string version,NpgsqlDataSource db,CancellationToken ct)
+    {
+        if(!WorkshopMod.All.Any(m=>m.Key==mod))return Results.BadRequest();
+        await using var conn=await db.OpenConnectionAsync(ct);
+        await using var tx=await conn.BeginTransactionAsync(ct);
+        var session=await Reserve(conn,tx,new(mod,"publish",Guid.Empty,null,null,true),ct);
+        if(session is null)return Results.Conflict();
+        await using var resume=new NpgsqlCommand("""
+            WITH approved AS (
+                SELECT r.id,r.approved_by FROM gc.workshop_releases r
+                WHERE r.mod=$1 AND r.target_version=$2 AND r.state='verify'
+                    AND NOT r.dry_run AND NOT r.stop_requested AND r.approved_by IS NOT NULL
+                    AND r.revision IS NOT NULL AND r.version IS NOT NULL AND r.upload_attempt>0
+                    AND r.updated_at BETWEEN now()-interval '24 hours' AND now()-interval '1 minute'
+                    AND r.detail='Stopped while reading the Workbench upload log. Check Workshop for the release reference before retrying.'
+                    AND r.upload_evidence='No recognized upload error in the Workbench log.'
+                    AND EXISTS(SELECT FROM jsonb_array_elements(r.activity) evt
+                        WHERE evt->>'message' = 'Attempt '||r.upload_attempt||' · uploading v'||r.target_version||' to Workshop.'
+                          AND r.updated_at-(evt->>'at')::timestamptz BETWEEN interval '719 seconds' AND interval '725 seconds')
+                    AND EXISTS(SELECT FROM gc.workshop_runs prev WHERE prev.id=r.run_id AND prev.publish
+                        AND prev.state='failed' AND prev.requested_by=r.approved_by)
+                FOR UPDATE
+            ), recovery AS (
+                INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,reviewed,detail)
+                SELECT $3,$4,approved_by,true,true,'Resuming the approved timeout with a fresh Workshop check.'
+                FROM approved ON CONFLICT DO NOTHING RETURNING id
+            )
+            UPDATE gc.workshop_releases SET state='draft',updated_at=now(),session_id=$4,
+                run_id=(SELECT id FROM recovery),detail='Retrying the same approved version after the upload timer expired.'
+            WHERE id=(SELECT id FROM approved) AND EXISTS(SELECT FROM recovery)
+            """,conn,tx);
+        resume.Parameters.AddWithValue(mod);
+        resume.Parameters.AddWithValue(version);
+        resume.Parameters.AddWithValue(Guid.NewGuid());
+        resume.Parameters.AddWithValue(session.Value);
+        if(await resume.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
+        await tx.CommitAsync(ct);
+        return Results.Ok(new {mod,version,resumed=true});
+    }
+
     static async Task<IResult> StartRun(NpgsqlDataSource db,Guid user,Request request,CancellationToken ct)
     {
         await using var connection=await db.OpenConnectionAsync(ct);
