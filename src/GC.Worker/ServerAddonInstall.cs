@@ -66,6 +66,115 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         return pins;
     }
 
+    // Transitional cleanup for the production upgrade only. Do not overwrite any
+    // fresh Workshop downloads or touch a profile in use.
+    internal static async Task Retire(NpgsqlDataSource db,string root)
+    {
+        Offline();
+        await using var status=db.CreateCommand("""
+            SELECT backup, installed, state FROM gc.server_addon_state
+            WHERE NOT EXISTS(SELECT FROM gc.workshop_dispatch)
+              AND NOT EXISTS(SELECT FROM gc.workshop_runs WHERE state IN ('requested','running'))
+            """);
+        Guid? backup;
+        await using(var r=await status.ExecuteReaderAsync())
+        {
+            if(!await r.ReadAsync() || r.GetString(2)!="idle" || r.IsDBNull(0)!=r.IsDBNull(1))
+                throw new InvalidOperationException("Server add-ons busy or inconsistent.");
+            backup=r.IsDBNull(0)?null:r.GetGuid(0);
+        }
+        var profile=Directory.GetParent(root)!.FullName;
+        var area=Path.Combine(profile,"gc-server-builds");
+        static void Safe(string dir)
+        {
+            if(File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Unexpected link");
+        }
+        Safe(profile);
+        Safe(root);
+        if(Directory.Exists(area))Safe(area);
+        if(backup.HasValue)
+        {
+            var saved=Path.Combine(area,backup.Value.ToString("N"));
+            Safe(saved);
+            var original=Path.Combine(saved,"original");
+            Safe(original);
+            foreach(var mod in WorkshopMod.All)
+            {
+                var dir=Installed(original,mod);
+                if(Directory.GetDirectories(root,"*_"+mod.Id).Length!=0)
+                    throw new IOException("Live folders have changed. Leave Workshop downloads alone.");
+                using var data=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"ServerData.json")));
+                var rev=data.RootElement.GetProperty("revision");
+                if(data.RootElement.GetProperty("id").GetString()!=mod.Id ||
+                   rev.GetProperty("version").GetString()!.StartsWith("0.0.") ||
+                   !File.Exists(Path.Combine(dir,"data.pak")) || !File.Exists(Path.Combine(dir,"meta")))
+                    throw new InvalidDataException("Original Workshop folder not verified.");
+            }
+            Offline();
+            await using var reset=db.CreateCommand("""
+                UPDATE gc.server_addon_state SET state='requested',target=NULL,operation=gen_random_uuid(),updated_at=now()
+                WHERE state='idle' AND backup=$1 AND installed IS NOT NULL
+                """);
+            reset.Parameters.AddWithValue(backup.Value);
+            if(await reset.ExecuteNonQueryAsync()!=1)throw new InvalidOperationException();
+            await Tick(db,root,default);
+            foreach(var mod in WorkshopMod.All)Installed(root,mod);
+        }
+        // Only known publisher-owned operation folders. Never traverse links, use a
+        // wildcard delete, or remove other Workshop copies or an unexpected file.
+        if(Directory.Exists(area))
+        {
+            foreach(var op in Directory.GetDirectories(area))
+            {
+                if(!Guid.TryParseExact(Path.GetFileName(op),"N",out _))continue;
+                Safe(op);
+                foreach(var name in new[]{"original","staged"})
+                {
+                    var parent=Path.Combine(op,name);
+                    if(!Directory.Exists(parent))continue;
+                    Safe(parent);
+                    foreach(var dir in Directory.GetDirectories(parent))
+                    {
+                        Safe(dir);
+                        var mod=WorkshopMod.All.SingleOrDefault(m=>Path.GetFileName(dir).EndsWith("_"+m.Id,StringComparison.OrdinalIgnoreCase));
+                        if(mod==null)continue;
+                        ValidateFolder(dir);
+                        var files=Directory.GetFiles(dir);
+                        if(files.Length!=0)
+                        {
+                            var metaPath=Path.Combine(dir,"meta");
+                            if(!File.Exists(metaPath))continue;
+                            using var record=JsonDocument.Parse(File.ReadAllBytes(metaPath));
+                            var item=record.RootElement.GetProperty("meta");
+                            var rev=item.GetProperty("versions")[item.GetProperty("selectedRev").GetInt32()];
+                            if(item.GetProperty("id").GetString()!=mod.Id ||
+                               !rev.TryGetProperty("changelog",out var change) || change.GetString()!="GC server build")continue;
+                            var version=rev.GetProperty("version").GetString();
+                            if(version==null || !System.Text.RegularExpressions.Regex.IsMatch(version,@"^0\.0\.\d+$"))continue;
+                            var allowed=new HashSet<string>{"ServerData.json","meta"};
+                            foreach(var part in new[]{"data.pak","thumbnail.png","resourceDatabase.rdb","addon.gproj"})
+                            {
+                                allowed.Add(part);
+                                allowed.Add(part+"_"+version+"_manifest.json");
+                            }
+                            if(files.Any(f=>!allowed.Contains(Path.GetFileName(f))) || Directory.GetDirectories(dir).Length>0)continue;
+                            foreach(var path in files)File.Delete(path);
+                        }
+                        Directory.Delete(dir);
+                    }
+                    if(!Directory.EnumerateFileSystemEntries(parent).Any())Directory.Delete(parent);
+                }
+                if(!Directory.EnumerateFileSystemEntries(op).Any())Directory.Delete(op);
+            }
+            if(!Directory.EnumerateFileSystemEntries(area).Any())Directory.Delete(area);
+        }
+        await using var report=db.CreateCommand("""
+            UPDATE gc.server_addon_state SET detail=$1 WHERE installed IS NULL AND state='idle'
+            """);
+        report.Parameters.AddWithValue(Directory.Exists(area)?"Nonstandard files retained for review.":"Workshop restored. Retired build storage removed.");
+        await report.ExecuteNonQueryAsync();
+    }
+
     static void Offline()
     {
         foreach(var name in new[]{"ArmaReforgerServer","ArmaReforgerServerDiag","ArmaReforgerWorkbenchSteamDiag"})

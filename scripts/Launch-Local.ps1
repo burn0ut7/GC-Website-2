@@ -215,6 +215,10 @@ try {
         New-Item -ItemType Directory -Force -Path $logs | Out-Null
         $workerDll = Join-Path $workerOutput 'GC.Worker.dll'
         if ($managed) { $env:ConnectionStrings__Gc=$connections.Worker }
+        if ($ReleasePackage -and $gameHost -and $managed -and $iisTarget) {
+            & dotnet $workerDll --retire-server-builds
+            if ($LASTEXITCODE) { Write-Warning 'Workshop original restore needs review. Check the server add-on status.' }
+        }
         if (!$workerName) {
             $worker = Start-Process dotnet -ArgumentList @('"' + $workerDll + '"') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs 'worker.log') -RedirectStandardError (Join-Path $logs 'worker-error.log')
         }

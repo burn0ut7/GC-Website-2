@@ -13,6 +13,14 @@ if (args is ["--workshop" or "--workshop-once", var mode, var workbench, var add
     return;
 }
 
+if (args is ["--retire-server-builds"])
+{
+    if(!OperatingSystem.IsWindows() || !LobbyLauncherInstall.IsGameHost)return;
+    await using var db=Database.Open(Environment.GetEnvironmentVariable("ConnectionStrings__Gc")!);
+    await ServerAddonInstall.Retire(db,@"C:\Users\Administrator\Documents\My Games\ArmaReforger\addons");
+    return;
+}
+
 if (args is ["--prepare-lobby-launcher"])
 {
     if (!OperatingSystem.IsWindows() || !LobbyLauncherInstall.IsGameHost) return;

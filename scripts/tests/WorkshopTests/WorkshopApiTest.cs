@@ -154,10 +154,9 @@ internal static class WorkshopApiTest
                 if(info.RootElement.GetProperty("revision").GetProperty("version").GetString()!="0.0."+repaired)
                     throw new Exception("Stale repair metadata");
             }
-            await using var active=db.CreateCommand("SELECT installed FROM gc.server_addon_state");
-            id=(Guid)(await active.ExecuteScalarAsync())!;
-            await Post("restore",HttpStatusCode.OK);
-            await ServerAddonInstall.Tick(db,fixture.Root,default);
+            foreach(var dir in folders)Directory.Move(dir,Path.Combine(fixture.Profile,"second-"+Path.GetFileName(dir)));
+            await ServerAddonInstall.Retire(db,fixture.Root);
+            if(Directory.Exists(Path.Combine(fixture.Profile,"gc-server-builds")))throw new Exception("Old build directories remain");
             if(folders.Any(dir=>File.ReadAllText(Path.Combine(dir,"data.pak"))!="original"))
                 throw new Exception("Original backup lost after repair");
             Console.WriteLine("Recovered four absent folders and partial Missions, then restored all original Workshop files.");

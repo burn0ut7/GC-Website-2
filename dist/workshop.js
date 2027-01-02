@@ -124,7 +124,7 @@
     showBuild(status.lastBuild,channel,files);
     const previous = channel.active || '00000000-0000-0000-0000-000000000000';
     const deployed = channel.packages.find(p=>p.id===files.installed);
-    if (initial) {mode(!!files.installed || !!channel.active || !!run?.manual);initial=false;}
+    if (initial) {mode(false);initial=false;}
     byId('channel').textContent = files.installed ? 'Server files · Local build '+(deployed?.build_number ?? '') :
       channel.active ? 'Legacy manual downloads enabled' : 'Workshop · Standard distribution';
     const table = byId('versions');
