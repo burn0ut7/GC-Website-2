@@ -89,6 +89,33 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         {
             if(File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Unexpected link");
         }
+        // Only a verified, generated package directory may be passed here.
+        static void RemoveGenerated(string parent,string path)
+        {
+            path=Path.GetFullPath(path);
+            if(!string.Equals(Path.GetDirectoryName(path),Path.GetFullPath(parent),StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Unexpected parent");
+            var dirs=new List<string>{path};
+            var files=new List<string>();
+            for(var i=0;i<dirs.Count;i++)
+            {
+                var dir=dirs[i];
+                Safe(dir);
+                foreach(var entry in Directory.EnumerateFileSystemEntries(dir))
+                {
+                    Safe(entry);
+                    if(Directory.Exists(entry))dirs.Add(entry);
+                    else files.Add(entry);
+                }
+            }
+            Offline();
+            foreach(var file in files){Safe(file);File.Delete(file);}
+            for(var i=dirs.Count-1;i>=0;i--){Safe(dirs[i]);Directory.Delete(dirs[i]);}
+        }
+        var runs=new HashSet<Guid>();
+        await using(var builds=db.CreateCommand("SELECT id FROM gc.workshop_runs WHERE manual AND state IN ('failed','complete')"))
+        await using(var r=await builds.ExecuteReaderAsync())
+            while(await r.ReadAsync())runs.Add(r.GetGuid(0));
         Safe(profile);
         Safe(root);
         if(Directory.Exists(area))Safe(area);
@@ -146,6 +173,23 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                             if(!File.Exists(metaPath))continue;
                             using var record=JsonDocument.Parse(File.ReadAllText(metaPath));
                             var item=record.RootElement.GetProperty("meta");
+                            // Engine update debris in the private copy of build 4. Require
+                            // all four artifacts and an independent live Workshop install.
+                            if(name=="original" && item.GetProperty("id").GetString()==mod.Id &&
+                                new[]{"data.pak","thumbnail.png","resourceDatabase.rdb","addon.gproj"}.All(
+                                    part=>File.Exists(Path.Combine(dir,part+"_0.0.4_manifest.json"))))
+                            {
+                                var live=Installed(root,mod);
+                                using var liveData=JsonDocument.Parse(File.ReadAllText(Path.Combine(live,"ServerData.json")));
+                                if(liveData.RootElement.GetProperty("id").GetString()!=mod.Id ||
+                                   liveData.RootElement.GetProperty("revision").GetProperty("version").GetString()!.StartsWith("0.0.") ||
+                                   !File.Exists(Path.Combine(live,"data.pak")))continue;
+                                await using var recorded=db.CreateCommand("SELECT EXISTS(SELECT FROM gc.manual_packages WHERE build_number=4 AND revisions ? $1)");
+                                recorded.Parameters.AddWithValue(mod.Key);
+                                if(await recorded.ExecuteScalarAsync() is not true)continue;
+                                RemoveGenerated(parent,dir);
+                                continue;
+                            }
                             var rev=item.GetProperty("versions")[item.GetProperty("selectedRev").GetInt32()];
                             if(item.GetProperty("id").GetString()!=mod.Id ||
                                !rev.TryGetProperty("changelog",out var change) || change.GetString()!="GC server build")continue;
@@ -167,6 +211,35 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                 if(!Directory.EnumerateFileSystemEntries(op).Any())Directory.Delete(op);
             }
             if(!Directory.EnumerateFileSystemEntries(area).Any())Directory.Delete(area);
+        }
+        var purged=0;
+        var cache=@"C:\Users\Administrator\AppData\Local\GC Workshop";
+        if(Directory.Exists(cache))
+        {
+            Safe(cache);
+            foreach(var mod in WorkshopMod.All)
+            {
+                var parent=Path.Combine(cache,mod.Key);
+                if(!Directory.Exists(parent))continue;
+                Safe(parent);
+                foreach(var dir in Directory.EnumerateDirectories(parent).ToArray())
+                {
+                    if(!Guid.TryParseExact(Path.GetFileName(dir),"N",out _))continue;
+                    Safe(dir);
+                    var notes=Path.Combine(dir,"changes.txt");
+                    if(!File.Exists(notes))continue;
+                    Safe(notes);
+                    var marker=System.Text.RegularExpressions.Regex.Match(File.ReadAllText(notes),@"\A\s*GC [0-9a-f]{12} / ([0-9a-f]{32})\z");
+                    if(!marker.Success || !runs.Contains(Guid.ParseExact(marker.Groups[1].Value,"N")))continue;
+                    var addon=Path.Combine(dir,"addon");
+                    Safe(addon);
+                    var project=Path.Combine(addon,"addon.gproj");
+                    Safe(project);
+                    ReleaseSource.ValidateProject(File.ReadAllText(project),mod);
+                    RemoveGenerated(parent,dir);
+                    purged++;
+                }
+            }
         }
         // Limited, anonymous inventory of leftover publisher storage. Never emit paths.
         static string Inventory(string area)
@@ -205,7 +278,7 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         await using var report=db.CreateCommand("""
             UPDATE gc.server_addon_state SET detail=$1 WHERE installed IS NULL AND state='idle'
             """);
-        report.Parameters.AddWithValue(Directory.Exists(area)?Inventory(area):"Workshop restored. Retired build storage removed.");
+        report.Parameters.AddWithValue(Directory.Exists(area)?Inventory(area):"Workshop restored. Retired build storage removed. Custom staging folders removed "+purged);
         await report.ExecuteNonQueryAsync();
     }
 
