@@ -172,7 +172,10 @@ public static class MissionSelection
         var locked=LaunchMods.Protected(gc,owner,terrainAddon,dependencies);
         var profile=ManualMissions.Read(repository,parsed.RootElement);
         var effective=modSelection;
-        var library=profile!=null || modSelection!=null ? await LaunchMods.Library(connection,transaction,ct) : null;
+        var shared = managedLauncher ? await LaunchMods.SharedVersions.Read(connection,transaction,server,ct) : null;
+        if (effective == null && profile == null && shared?.Pins.Count > 0)
+            effective = new LaunchMods(gc,[],[],[]);
+        var library=profile!=null || effective!=null ? await LaunchMods.Library(connection,transaction,ct) : null;
         if(profile!=null)
         {
             if(server!=MissionLaunchQueue.LocalLobby)
@@ -193,7 +196,9 @@ public static class MissionSelection
         }
         else if(modSelection?.ScenarioId!=null || modSelection?.Revision!=null)
             throw new ArgumentException("This mission has no map selector.");
-        var selection=effective?.Resolve(addons,locked,library!.Ids,library.Baseline?.Keys);
+        var selection=effective?.Resolve(addons,locked,library!.Ids,library.Baseline?.Keys,shared);
+        if (shared != null && modSelection?.VersionRevision != null)
+            await shared.Save(connection,transaction,server,request.RequestId,ct);
         if(profile!=null)
         {
             var baseline=effective!.Standard ? library!.Baseline?.Keys.ToArray() ?? [] : [];

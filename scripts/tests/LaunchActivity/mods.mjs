@@ -94,6 +94,20 @@ find('Reset').onclick();
 assert.deepEqual(reload().include,[]);
 console.log('Passed preset switching, checkbox groups, search, exclusions, locked dependencies, saved packs and reset.');
 
+const readShared=launchEditor(panel,{...fixture(),sharedVersions:{revision:'rev',pins:{owner:'1.0.19',broken:'3.4.5'}}});
+assert.equal(find('owner version').value,'1.0.19');
+assert.deepEqual(readShared().versions,{owner:'1.0.19'});
+assert.equal(readShared().versionRevision,'rev');
+select('mission');
+assert.equal(find('owner version').value,'1.0.19');
+find('broken').checked=true;find('broken').onchange();
+assert.equal(readShared().versions.broken,'3.4.5');
+setVersion('owner','');
+assert.deepEqual(readShared().versions,{broken:'3.4.5'});
+assert.ok([...panel.walk()].some(e=>e.textContent?.includes('owner → Latest')));
+find('Reset').onclick();
+assert.equal(find('owner version').value,'1.0.19');
+
 const modeData=fixture();
 modeData.standard=false;
 modeData.profile={maps:[{label:'First',scenarioId:'a'},{label:'Second',scenarioId:'b'}],defaultPack:'kit',incompatible:['broken']};

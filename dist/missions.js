@@ -848,7 +848,7 @@ $('loadMission').onclick=async()=>{
   $('loadDialog').returnValue=''; $('loadDialog').showModal();
   if(offline)return;
   try{
-    const [options,{launchEditor}]=await Promise.all([get(api+'/mods'),import('./launch-mods.mjs?v=6')]);
+    const [options,{launchEditor}]=await Promise.all([get(api+'/mods'),import('./launch-mods.mjs?v=7')]);
     if(generation!==loadGeneration)return;
     for(const mod of options.mods)launchNames.set(mod.id,mod.name);
     readMods=launchEditor(panel,options);

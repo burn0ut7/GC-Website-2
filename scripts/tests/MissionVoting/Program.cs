@@ -257,7 +257,7 @@ await using(var web=testBuilder.Build()){
     if(options.GetProperty("mods").EnumerateArray().Single(m=>m.GetProperty("id").GetString()=="1212121212121212").GetProperty("name").GetString()!="Disk only" ||
         options.GetProperty("baseline").GetArrayLength()!=1)throw new Exception("Installed mods must be selectable without changing the baseline");
     var launchUrl="/api/mission-launch/"+manualId;
-    var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,versions=new Dictionary<string,string>{{"1212121212121212","1.0.19"}},
+    var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,versionRevision=options.GetProperty("sharedVersions").GetProperty("revision").GetGuid(),versions=new Dictionary<string,string>{{"1212121212121212","1.0.19"}},
         include=new[]{"BC87355FAD000001","66FD25011BDDFB61","1212121212121212"},exclude=new[]{"ABCDEF0123456789"},optional=new[]{"66FD25011BDDFB61"}}};
     var rejected=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(rejected.StatusCode!=HttpStatusCode.BadRequest)throw new Exception("Accepted a request without CSRF protection");
@@ -293,6 +293,10 @@ await using(var web=testBuilder.Build()){
     var modeId=await Save("manual",mode);
     var url="/api/mission-launch/"+modeId;
     var menu=await testHttp.GetFromJsonAsync<JsonElement>(url+"/mods");
+    var sharedSettings=menu.GetProperty("sharedVersions");
+    if(sharedSettings.GetProperty("pins").GetProperty("1212121212121212").GetString()!="1.0.19" ||
+        sharedSettings.GetProperty("revision").GetGuid()!=submission.requestId)
+        throw new Exception("Website version missing on a different mission");
     var revision=menu.GetProperty("revision").GetString();
     if(menu.GetProperty("locked")[0].GetString()!=mode.ModIds[0] ||
         menu.GetProperty("packs").GetProperty(shared.ToString()).GetProperty("mods").EnumerateObject().Count()!=1)
@@ -313,6 +317,32 @@ await using(var web=testBuilder.Build()){
             throw new Exception("Invalid game mode assignment");
         await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,job.RequestId,new(job.ClaimId,"failed","Fixture complete","",null),default);
     }
+    var nextOperator = "website:" + Guid.NewGuid();
+    var nextRequest = new MissionSelection.Launch(Guid.NewGuid(),manualId,nextOperator);
+    var inherited = new LaunchMods(false,["1212121212121212"],[],[]);
+    await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,nextRequest,default,true,modSelection:inherited);
+    var nextJob=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);
+    if(nextJob!.Manifest.GetProperty("modSelection").GetProperty("versions").GetProperty("1212121212121212").GetString()!="1.0.19")
+        throw new Exception("Second operator failed to inherit a version");
+    await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,nextJob.RequestId,new(nextJob.ClaimId,"failed","Fixture complete","",null),default);
+    var unrelated = new LaunchMods(false,[],[],[],VersionRevision:submission.requestId);
+    await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,nextRequest with {RequestId=Guid.NewGuid()},default,true,modSelection:unrelated);
+    var retained = (await testHttp.GetFromJsonAsync<JsonElement>(url+"/mods")).GetProperty("sharedVersions");
+    if(retained.GetProperty("pins").GetProperty("1212121212121212").GetString()!="1.0.19" ||
+        retained.GetProperty("revision").GetGuid()!=submission.requestId)
+        throw new Exception("Unrelated launch erased shared pins or invalidated the revision");
+    var latest = inherited with {VersionRevision=submission.requestId};
+    var clear = nextRequest with {RequestId=Guid.NewGuid()};
+    await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,clear,default,true,modSelection:latest);
+    await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,clear,default,true,modSelection:latest);
+    var cleared=await testHttp.GetFromJsonAsync<JsonElement>(endpoint);
+    if(cleared.GetProperty("sharedVersions").GetProperty("pins").EnumerateObject().Any())
+        throw new Exception("Clearing a version was not shared");
+    try {
+        await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,nextRequest with {RequestId=Guid.NewGuid()},default,true,modSelection:latest);
+        throw new Exception("Accepted stale version settings");
+    } catch(ArgumentException ex) when(ex.Message.Contains("Another operator")) {}
+    Console.WriteLine("Shared versions, second operator, clear, replay and stale launch passed.");
     var change=mode with {EditId=modeId,Revision=revision,MaxPlayers=24};
     if(await Save("manual",change)!=modeId ||
         (await testHttp.PostAsJsonAsync("/api/mission-launch/manual",change)).StatusCode!=HttpStatusCode.BadRequest)

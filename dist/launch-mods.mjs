@@ -13,6 +13,8 @@ export function selectionModel(data) {
     if(standard)for(const id of baseline)selected.add(id);
     edits.clear();
     versions.clear();
+    for(const [id,value] of Object.entries(data.sharedVersions?.pins??{}))
+      versions.set(id,value);
     for(const [id,value] of Object.entries(data.packs[key]?.versions??{}))
       if(selected.has(id)&&typeof value==='string')versions.set(id,value);
   }
@@ -41,6 +43,7 @@ export function selectionModel(data) {
     const plan={standard,include,exclude,optional};
     const pins=[...versions].filter(([id,value])=>value&&!['absent','off'].includes(state(id)));
     if(pins.length)plan.versions=Object.fromEntries(pins);
+    if(data.sharedVersions)plan.versionRevision=data.sharedVersions.revision;
     if(data.profile)Object.assign(plan,{scenarioId,revision:data.revision});
     return plan;
   }
@@ -127,12 +130,21 @@ export function launchEditor(container,data){
     return {section,summary,total,rows:[]};
   });
   const empty=make('small','No matching mods.');list.append(empty);
+  const sharing=make('small');
+  function updateSummary(plan){
+    const active=items.filter(m=>!['off','absent'].includes(state(m.id)));
+    const pinned=Object.keys(plan.versions??{}).length;
+    count.textContent=active.length+' selected'+(pinned?' · '+pinned+' pinned':'');
+    const changed=active.filter(m=>(plan.versions?.[m.id]??'')!==(data.sharedVersions?.pins[m.id]??''));
+    sharing.textContent=changed.length
+      ? 'Launching saves these versions for everyone: '+changed.map(m=>m.name+' → '+(plan.versions?.[m.id]||'Latest')).join(', ')+'.'
+      : 'Versions are shared across missions for everyone on this server. Clear a field to use Latest on launch.';
+  }
   let searching=false;
   function render(rebuild=false){
     const q=search.value.trim().toLowerCase(), plan=choice();
     const enabled=items.filter(m=>!['off','absent'].includes(state(m.id)));
-    const pinned=Object.keys(plan.versions??{}).length;
-    count.textContent=enabled.length+' selected'+(pinned?' · '+pinned+' pinned':'');
+    updateSummary(plan);
     const warnings=[];
     const conflicts=enabled.filter(m=>data.profile?.incompatible.includes(m.id));
     if(conflicts.length)warnings.push('Remove incompatible mods before launch: '+conflicts.map(m=>m.name).join(', ')+'.');
@@ -176,8 +188,7 @@ export function launchEditor(container,data){
           const value=version.value.trim();
           if(value)model.versions.set(id,value);else model.versions.delete(id);
           version.setAttribute('aria-invalid',String(!!value&&!validVersion(value)));
-          const n=Object.keys(choice().versions??{}).length;
-          count.textContent=count.textContent.split(' · ')[0]+(n?' · '+n+' pinned':'');
+          updateSummary(choice());
         };
         row.append(version,link);
         groups[index].rows.push({id,row,box,version,match:(name+' '+id).toLowerCase()});
@@ -234,7 +245,7 @@ export function launchEditor(container,data){
     }
     return true;
   };
-  container.replaceChildren(...intro,header,bar,make('small','Workshop version · Leave blank for latest, or enter a release such as 1.0.19.'),list,manage,notice);render(true);
+  container.replaceChildren(...intro,header,bar,sharing,list,manage,notice);render(true);
   choice.review=detail=>{
     const id=detail.match(/\b[0-9a-f]{16}\b/i)?.[0].toUpperCase();
     const failed=items.find(m=>m.id===id)??items.find(m=>detail.includes('Last active mod: '+m.name+'.'));

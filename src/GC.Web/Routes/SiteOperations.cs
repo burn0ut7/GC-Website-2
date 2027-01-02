@@ -114,7 +114,7 @@ internal static class SiteOperations
                     WHERE checked_at>now()-interval '2 minutes'
                     """);
                 var workshopModes=await inventory.ExecuteScalarAsync(ct) as int?;
-                launchPreview=new { versionChecked, workshopModes, packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
+                launchPreview=new { versionChecked, sharedVersions=menu.SharedVersions.Pins.Count, missionsVersion=menu.SharedVersions.Pins.GetValueOrDefault("62D55563549DA97C","latest"), workshopModes, packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
                     installed=menu.Installed?.Length, otherInstalled=other.Length, required=menu.Locked.Length, optional=preview.Optional.Length, excluded=preview.Exclude.Length, added=extra.Length };
             }
             // Only aggregate confirmed website submissions. Preview checks and in-game

@@ -18,10 +18,12 @@ The immutable manifest records the scenario resource, normalized `requiredAddonI
 
 In **Load mission**, enter a Workshop release beside any enabled mod, including
 a required mod. For example, find Global Conflicts Missions Dev and enter
-`1.0.19`. Empty fields request the latest release, even if the server template
-pins a version. Save a pack under Launch options to reuse these choices in
-this browser. Reset restores the default pack. The website sends the selected
-versions with the launch request and leaves the server template unchanged.
+`1.0.19`. Queuing a launch saves each selected version for all operators and
+missions on that server. Clear a field and launch to restore Latest. Excluded
+mods keep their settings. Reset reloads the default pack and shared versions
+from the open dialog. Reopen the dialog if another operator has changed them.
+Personal packs stay in this browser. Applying one previews its version changes
+before launch. The server template stays unchanged.
 
 Mission selection now snapshots the scenario, normalized required addon GUIDs,
 source repository and catalog source fingerprint, plus dependency coverage, into the durable request.

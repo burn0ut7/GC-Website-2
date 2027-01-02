@@ -38,6 +38,7 @@ GRANT INSERT ON gc.catalog_missions TO gc_web;
 GRANT UPDATE(available) ON gc.catalog_missions TO gc_web;
 GRANT SELECT,UPDATE(name,description,tags,max_players,metadata,source_hash,updated_at) ON gc.editable_game_modes TO gc_web;
 GRANT SELECT,INSERT ON gc.launch_packs TO gc_web;
+GRANT SELECT,INSERT,UPDATE ON gc.launch_versions TO gc_web;
 GRANT SELECT,INSERT,UPDATE ON gc.mission_launch_requests TO gc_web;
 GRANT SELECT, UPDATE(status,claim_id,claimed_at,outcome,finished_at) ON gc.mission_launch_requests TO gc_worker;
 GRANT INSERT,UPDATE ON gc.catalog_sources,gc.catalog_missions TO gc_worker;

@@ -42,7 +42,7 @@ public static class WebMissionLaunch
         group.MapGet("/{id:guid}/mods", async (Guid id, MissionMods mods, HttpContext http, CancellationToken ct) =>
         {
             if (!managedLauncher || http.RequestServices.GetService<NpgsqlDataSource>() is not {} db) return Results.StatusCode(503);
-            return await mods.LaunchOptions(db,id,ct);
+            return await mods.LaunchOptions(db,id,server,ct);
         }).RequireAuthorization("mission-launch");
         group.MapGet("/workshop-modes/{id}", (string id,MissionMods mods,CancellationToken ct) =>
             mods.LookupMode(id,ct)).RequireAuthorization("manual-mission").RequireRateLimiting("intake");

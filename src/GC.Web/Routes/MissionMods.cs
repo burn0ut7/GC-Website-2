@@ -235,13 +235,13 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
     }
 
     internal sealed record LaunchMenu(bool Standard, string[] Roots, string[] Locked, ModChoice[] Mods,
-        string[]? Baseline, string[]? Installed, IReadOnlyDictionary<string,LaunchMods.Pack> Packs, ManualMissions.Profile? Profile,string? Revision);
+        string[]? Baseline, string[]? Installed, IReadOnlyDictionary<string,LaunchMods.Pack> Packs, ManualMissions.Profile? Profile,string? Revision,LaunchMods.SharedVersions SharedVersions);
     internal sealed record ModChoice(string Id,string Name,bool? Verified,string[] Dependencies);
 
-    public async Task<IResult> LaunchOptions(NpgsqlDataSource db, Guid mission, CancellationToken ct)
-        => await Menu(db,mission,ct) is {} menu ? Results.Ok(menu) : Results.NotFound();
+    public async Task<IResult> LaunchOptions(NpgsqlDataSource db, Guid mission, Guid server, CancellationToken ct)
+        => await Menu(db,mission,ct,server) is {} menu ? Results.Ok(menu) : Results.NotFound();
 
-    internal async Task<LaunchMenu?> Menu(NpgsqlDataSource db,Guid mission,CancellationToken ct)
+    internal async Task<LaunchMenu?> Menu(NpgsqlDataSource db,Guid mission,CancellationToken ct,Guid? server=null)
     {
         await using var conn=await db.OpenConnectionAsync(ct);
         await using var cmd=new NpgsqlCommand($"""
@@ -281,7 +281,8 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
             return new ModChoice(id,labels.GetValueOrDefault(id,id),release?.Complete,
                 release?.Mods.Skip(1).Select(mod=>mod.Id).ToArray() ?? []);
         }).ToArray();
-        return new(standard,roots,locked,mods,baseline?.Keys.ToArray(),library.Installed?.Keys.ToArray(),library.Choices,profile,revision);
+        return new(standard,roots,locked,mods,baseline?.Keys.ToArray(),library.Installed?.Keys.ToArray(),library.Choices,profile,revision,
+            await LaunchMods.SharedVersions.Read(conn,null,server ?? MissionLaunchQueue.LocalLobby,ct));
     }
 
     public async Task<IResult> Sizes(NpgsqlDataSource db, Guid[] missions, CancellationToken ct)
