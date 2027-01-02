@@ -1,4 +1,4 @@
-import {canWrite,$,el,link,button,query,actions,title,surface,muted,note,stack,num,time,facts,table,search,select,field,compact,
+import {canWrite,memberView,$,el,link,button,query,actions,title,surface,muted,note,stack,num,time,facts,table,search,select,field,compact,
   root,admin,runUrl,missionUrl,playerUrl,accountUrl,get,write,dash} from './admin-ui.mjs';
 
 const views={
@@ -139,13 +139,17 @@ function activityTarget(r){
 }
 
 export async function review(view,params,work,signal,reload){
+  const limited=memberView();
   const settings=views[view],term=params.get('q')||'',category=params.get('filter')||'',id=params.get('id');
   const offset=Math.max(Number(params.get('offset'))||0,0);
   const path=values=>admin(view,{q:term,filter:category,id,...values});
   const result=await get(root+'review/'+view+'?'+query({search:term,filter:category,id,offset}),signal);
   if(signal.aborted)return;
-  const {wrap,input}=search(settings.search,term);
-  const filter=select('Filter '+view,settings.filters,category);
+  const hints={accounts:'Member name',activity:'Person, action or session'};
+  const {wrap,input}=search(limited&&hints[view]||settings.search,term);
+  const filters=limited?settings.filters.filter(([key])=>!key||['missions','sessions'].includes(key)):settings.filters;
+  const filter=select('Filter '+view,filters,category);
+  filter.hidden=filters.length===1;
   const bar=el('form','toolbar',wrap,filter,el('button','admin-button','Search'));
   const submit=()=>{
     const href=path({q:input.value.trim(),filter:filter.value});
@@ -183,8 +187,10 @@ export async function review(view,params,work,signal,reload){
     {label:'Action',cell:r=>nameOfAction(r.action)},{label:'Target',cell:activityTarget},
     {label:'Details',cell:r=>r.detail?.length>115?el('details','',el('summary','','Read'),el('p','',r.detail)):r.detail}
   ];
+  const privateColumns={accounts:['Status','Discord ID','Linked records'],activity:['Details'],media:[]};
+  const visible=limited?cols.filter(c=>!privateColumns[view].includes(c.label)):cols;
   const links=view==='media'?link('Gallery','/media','text-link','external'):view==='accounts'?link('Player directory','/players','text-link','external'):null;
-  const section=surface(bar,table(settings.name,cols,result.rows,{noRows:'No matching '+(view==='activity'?'activity':view)+'.'}));
+  const section=surface(bar,table(settings.name,visible,result.rows,{noRows:'No matching '+(view==='activity'?'activity':view)+'.'}));
   if(result.next!=null||offset) section.append(el('div','pager',
     muted(result.rows.length?(offset+1)+'–'+(offset+result.rows.length):''),
     actions(offset?link('Previous',path({offset:Math.max(0,offset-40)}),'admin-button'):null,

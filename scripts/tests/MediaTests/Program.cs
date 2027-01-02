@@ -461,10 +461,11 @@ foreach(var (client,mode) in new[]{(staff,"read"),(gm,"write"),(developer,"admin
     Check((await client.GetStringAsync("/players")).Contains("data-write=\"true\"")==(mode!="read"),"Player directory mode");
     await Expect(client.GetAsync("/fixture/backup"),mode=="admin"?HttpStatusCode.NoContent:HttpStatusCode.Forbidden);
     await Expect(client.PostAsync("/fixture/launch",null),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
-    Check((await client.GetStringAsync("/api/navigation")).Contains("/admin"),"Missing staff navigation");
+    Check((await client.GetStringAsync("/api/navigation")).Contains("/admin")!=(client==developer),"Explore role boundary");
+    await Expect(client.GetAsync("/api/admin/workspace/issues?days=7"),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.OK);
     var day=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-86400;
     foreach(var route in new[]{"players?days=7",$"players/timeline?from={day}&until={day+3600}",
-        "review/accounts","review/media","review/activity","issues?days=7"})
+        "review/accounts","review/media","review/activity"})
         await Expect(client.GetAsync("/api/admin/workspace/"+route),HttpStatusCode.OK);
     await Expect(client.GetAsync("/api/admin/game/player/records?identity=test"),HttpStatusCode.OK);
     await Expect(client.GetAsync("/api/mission-editor/access"),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
@@ -475,7 +476,19 @@ foreach(var (client,mode) in new[]{(staff,"read"),(gm,"write"),(developer,"admin
 await Expect(staff.PostAsJsonAsync("/api/admin/accounts/"+Guid.NewGuid()+"/moderation",new {action="remove",expectedStatus="active"}),HttpStatusCode.Forbidden);
 await Expect(staff.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action="remove"}),HttpStatusCode.Forbidden);
 await Expect(moderator.GetAsync("/api/admin/workspace/players?days=7"),HttpStatusCode.Forbidden);
-Console.WriteLine("PASS staff reads, GM writes, admin and developer tools, protected moderation");
+Console.WriteLine("PASS staff reads, GM writes, role-specific navigation and protected moderation");
+config["Discord:MemberRoleId"]="22";
+Check((await other.GetStringAsync("/admin?view=tools")).Contains("data-access=\"member\"") &&
+    !(await other.GetStringAsync("/admin")).Contains("systemTools") &&
+    !(await other.GetStringAsync("/api/navigation")).Contains("/admin"),"Member workspace access");
+foreach(var route in new[]{"overview?days=90","sessions","players?days=7","review/accounts","review/media","review/activity"})
+    await Expect(other.GetAsync("/api/admin/workspace/"+route),HttpStatusCode.OK);
+Check(!(await other.GetStringAsync("/api/admin/workspace/review/accounts")).Contains("\"discord\""),"Member identity disclosure");
+await Expect(other.GetAsync("/api/admin/workspace/issues?days=7"),HttpStatusCode.Forbidden);
+await Expect(other.GetAsync("/api/admin/game/player/records?identity=test"),HttpStatusCode.Forbidden);
+var exportPath=$"/api/admin/workspace/sessions/{Guid.NewGuid()}/{Guid.NewGuid()}/log?from=0&until=30&download=true";
+foreach(var reader in new[]{other,staff})await Expect(reader.GetAsync(exportPath),HttpStatusCode.Forbidden);
+config["Discord:MemberRoleId"]=null;
 await AdministrationChecks.Run(visitor,member,siteAdmin,admin,db,fixture,access);
 const string notePath="/api/admin/game/player/records?identity=midnight-one";
 var privateEntry=new {kind="note",message="Staff review fixture",adminOnly=true};

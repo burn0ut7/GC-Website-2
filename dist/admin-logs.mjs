@@ -1,4 +1,4 @@
-import {administrator,el,button,link,compact,select,actions,surface,num,muted,note,time,empty,query,table,root,admin,search,get,dash} from './admin-ui.mjs';
+import {administrator,memberView,el,button,link,compact,select,actions,surface,num,muted,note,time,empty,query,table,root,admin,search,get,dash} from './admin-ui.mjs';
 
 const launches={discord:'Discord post',vote:'Vote winner',quiet:'Quiet launch',pending:'Discord pending',failed:'Discord failed',unmatched:'Unverified launch'};
 const endpoint=s=>root+'sessions/'+encodeURIComponent(s.server)+'/'+encodeURIComponent(s.session);
@@ -39,7 +39,7 @@ export function zip(s,small=false){
 }
 export function logActions(s){
   const panel=value=>admin('session',{server:s.server,session:s.session,panel:value});
-  const alerts=s.logs?.flagged;
+  const alerts=!memberView()&&s.logs?.flagged;
   let consoleLink;
   if(administrator()&&s.logs?.available){
     consoleLink=link('',panel('console'),'admin-button log-action','console');

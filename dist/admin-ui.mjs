@@ -1,3 +1,4 @@
+export const memberView=()=>document.querySelector('main.admin')?.dataset.access==='member';
 export const administrator=()=>document.querySelector('main.admin')?.dataset.access==='admin';
 export const canWrite=()=>['write','admin'].includes(document.querySelector('main.admin')?.dataset.access);
 export const root='/api/admin/workspace/';

@@ -36,12 +36,12 @@ public static class SiteNavigation
         }
     }
     public sealed record Page(string Label, string Href, string? Policy = null, bool SignedIn = false);
-    // Add future pages here; protected routes must enforce the same policy.
+    // Add future pages here; menu visibility is separate from route authorization.
     public static readonly Page[] Pages = [
         new("Events", "/events"), new("Mods", "/server-mods"),
         new("After Action Report", "/aar"), new("Media", "/media"), new("Donations", "/donations.html"),
         new("Account", "/account.html", SignedIn: true),
-        new("Administration", "/admin", ReportReadRequirement.Policy)
+        new("Administration", "/admin", AdminMenuRequirement.Policy)
     ];
     public static void Map(WebApplication app) => app.MapGet("/api/navigation", async Task<IResult> (HttpContext context, IAuthorizationService authorization) =>
     {

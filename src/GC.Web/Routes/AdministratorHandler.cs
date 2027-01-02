@@ -12,6 +12,7 @@ public class AdministratorRequirement(string? roleSetting = null, string? altern
     public string? RoleSetting { get; } = roleSetting;
 }
 
+public sealed class AdminMenuRequirement : AdministratorRequirement { public const string Policy = "admin-menu"; }
 public sealed class ReportReadRequirement : AdministratorRequirement { public const string Policy = "read-reports"; }
 public sealed class ReportWriteRequirement : AdministratorRequirement { public const string Policy = "write-reports"; }
 
@@ -51,6 +52,12 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
         var identity = await Accounts.DiscordIdentity(database, user, cancellation);
         var fresh = requirement.RoleSetting is not null && context.Resource is HttpContext http && HttpMethods.IsPost(http.Request.Method);
         if (identity is not { } discord) return;
+        if (requirement is AdminMenuRequirement)
+        {
+            var ids=await services.GetRequiredService<AccountRoles>().AdminMenuIds(cancellation);
+            if(await access.HasAnyRole(discord.Subject,ids,cancellation,false))context.Succeed(requirement);
+            return;
+        }
         if (requirement is ReportReadRequirement or ReportWriteRequirement or SessionDeletionRequirement
             or MissionLaunchRequirement or ManualMissionRequirement)
         {

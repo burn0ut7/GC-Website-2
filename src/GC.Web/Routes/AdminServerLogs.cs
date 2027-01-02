@@ -13,7 +13,7 @@ internal static class AdminServerLogs
         session.MapGet("/disconnects",async Task<IResult>(Guid server,Guid session,int? offset,bool? flagged,NpgsqlDataSource db,CancellationToken ct)=>{
             if(offset is <0 or >1000000)return Results.BadRequest();
             return Results.Ok(await ServerLogs.Disconnects(db,server,session,offset??0,flagged??false,ct));
-        });
+        }).RequireAuthorization(ReportReadRequirement.Policy);
         // Full engine files can include sensitive launch parameters. A report
         // reader or moderator alone must never receive raw data or previews.
         session.MapGet("/console",Preview).RequireAuthorization(SiteNavigation.AdminPolicy);

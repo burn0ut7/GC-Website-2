@@ -27,7 +27,7 @@ test('Explore keeps the same order across cached and refreshed menus with the br
   t.after(()=>w.close());
   const d=w.document,marker='a'.repeat(32);
   d.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
-  w.localStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-60000,admin:true,stats:true,diagnostics:true}));
+  w.localStorage.setItem('gc.menu.3',JSON.stringify({marker,at:Date.now()-60000,admin:true,stats:true,diagnostics:true}));
   w.fetch=async()=>Response.json(adminPages);
   w.eval(source);
   const labels=()=>[...d.querySelectorAll('.pages-panel a')].map(a=>a.textContent);
@@ -99,7 +99,7 @@ test('Events restores the same sign-in after idle time and across tabs while the
     t.after(()=>w.close());
     const marker='f'.repeat(32);
     w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
-    w[key].setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-age,admin:true}));
+    w[key].setItem('gc.menu.3',JSON.stringify({marker,at:Date.now()-age,admin:true}));
     let checks=0,finish;
     w.fetch=()=>{checks++;return new Promise(resolve=>{finish=()=>resolve({ok:true,json:()=>[{href:'/',label:'Home'}]});});};
     w.eval(source);
@@ -118,7 +118,7 @@ test('a refreshed menu removes revoked links and never restores arbitrary cached
   t.after(()=>w.close());
   const marker='c'.repeat(32);
   w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
-  w.sessionStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-25000,admin:true,href:'https://invalid.test/'}));
+  w.sessionStorage.setItem('gc.menu.3',JSON.stringify({marker,at:Date.now()-25000,admin:true,href:'https://invalid.test/'}));
   w.fetch=async()=>({ok:true,json:()=>[{href:'/',label:'Home'}]});
   w.eval(source);
   assert.ok(w.document.querySelector('a[href="/admin"]'));
@@ -160,7 +160,7 @@ test('temporary database outage keeps this login’s menu only',async t=>{
   t.after(()=>w.close());
   const marker='1'.repeat(32);
   w.document.cookie='__Host-GC.Menu='+marker+'; Secure; Path=/';
-  w.localStorage.setItem('gc.menu.2',JSON.stringify({marker,at:Date.now()-10000,admin:true}));
+  w.localStorage.setItem('gc.menu.3',JSON.stringify({marker,at:Date.now()-10000,admin:true}));
   w.fetch=async()=>new Response('',{status:503});
   w.eval(source);
   await tick();

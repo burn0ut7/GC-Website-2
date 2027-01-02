@@ -30,9 +30,9 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
     {
         if (!membership.Member) return new("not_member",[],membership.ChangedAt,DisplayName:membership.DisplayName,Cached:cached);
         var assigned=membership.RoleIds.ToHashSet();
-        var readers=await ReportReaderIds(token,roles);
+        var readers=await AdminMenuIds(token,roles);
         var eventManagers=await EventManagerIds(false,token,roles);
-        var access=SiteNavigation.Pages.Where(p=>p.Policy==ReportReadRequirement.Policy).Select(p=>p.Label).ToArray();
+        var access=SiteNavigation.Pages.Where(p=>p.Policy==AdminMenuRequirement.Policy).Select(p=>p.Label).ToArray();
         var assignedRoles=roles.Where(r=>assigned.Contains(r.Id))
             .Select(r=>r with { Access=[.. (readers.Contains(r.Id) ? access : Array.Empty<string>()),
                 .. (eventManagers.Contains(r.Id) ? new[] { "Manage events" } : Array.Empty<string>())] }).ToArray();
@@ -242,6 +242,18 @@ public sealed class AccountRoles(IConfiguration configuration, IHttpClientFactor
         AddRole("Discord:AdminRoleId", "Admin");
         AddRole("Discord:GameMasterRoleId", "Game Master", "Game Masters", "Arma GM");
         AddRole("Discord:PublicRelationsRoleId", "Public Relations", "PR");
+    }
+
+    internal Task<string[]> AdminMenuIds(CancellationToken token,Role[]? knownRoles=null)
+    {
+        var ids = new List<string?>();
+        var names = new List<string>();
+        foreach(var role in new[]{"Staff","Admin","GameMaster"})
+        {
+            if(configuration[$"Discord:{role}RoleId"] is { Length: > 0 } id) ids.Add(id);
+            else names.Add(role=="GameMaster"?"Arma GM":role);
+        }
+        return ResolveRoleIds(ids,names.ToArray(),false,token,knownRoles);
     }
 
     internal Task<string[]> ReportReaderIds(CancellationToken token,Role[]? knownRoles=null)

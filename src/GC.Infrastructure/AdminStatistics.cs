@@ -100,7 +100,7 @@ public static class AdminStatistics
         """;
 
     private static readonly string SummarySql = $"""
-        WITH eligible AS MATERIALIZED (SELECT * FROM gc.reported_missions),sessions AS MATERIALIZED ({Runs(Period)}),
+        WITH eligible AS MATERIALIZED (SELECT * FROM gc.reported_missions),sessions AS MATERIALIZED (SELECT * FROM ({Runs(Period)}) runs WHERE $3 OR (detail->>'counted')::boolean),
         people AS MATERIALIZED (
             SELECT DISTINCT lower(p.identity) identity FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
             WHERE p.identity<>'' AND (s.detail->>'counted')::boolean
@@ -135,7 +135,7 @@ public static class AdminStatistics
         )::text
         """;
 
-    public static async Task<JsonElement> Summary(NpgsqlDataSource db,int days,CancellationToken ct)
+    public static async Task<JsonElement> Summary(NpgsqlDataSource db,int days,CancellationToken ct,bool includeExcluded=true)
     {
         if(days is not (1 or 7 or 30 or 90)) throw new ArgumentOutOfRangeException(nameof(days));
         var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -143,17 +143,18 @@ public static class AdminStatistics
         query.CommandTimeout=12;
         query.Parameters.AddWithValue(now-86400L*days);
         query.Parameters.AddWithValue(now);
+        query.Parameters.AddWithValue(includeExcluded);
         return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
     }
 
     // An explicit all-dates inspection is paged before resolving the catalog,
     // performance samples and roster. Scan at most one latest header per search.
-    public static async Task<object> Archive(NpgsqlDataSource db,string filter,string search,int offset,CancellationToken ct)
+    public static async Task<object> Archive(NpgsqlDataSource db,string filter,string search,int offset,CancellationToken ct,bool includeExcluded=true)
     {
         const string page="""
             SELECT a.server_id,a.mission_id,a.started_at FROM gc.mission_reporting a
             LEFT JOIN gc.mission_log_links l USING(server_id,mission_id)
-            WHERE CASE $1
+            WHERE ($4 OR a.counted) AND CASE $1
                 WHEN '' THEN true WHEN 'counted' THEN a.counted WHEN 'excluded' THEN NOT a.counted
                 WHEN 'weekend' THEN a.protected AND NOT a.qualified
                 WHEN 'solo' THEN a.peak<2 WHEN 'no-game' THEN NOT a.reached_game
@@ -172,7 +173,7 @@ public static class AdminStatistics
             """;
         await using var q=db.CreateCommand($"SELECT detail::text FROM ({Runs(page)}) t ORDER BY origin DESC,server_id,mission_id");
         q.CommandTimeout=12;
-        q.Parameters.AddWithValue(filter);q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);
+        q.Parameters.AddWithValue(filter);q.Parameters.AddWithValue(search);q.Parameters.AddWithValue(offset);q.Parameters.AddWithValue(includeExcluded);
         await using var r=await q.ExecuteReaderAsync(ct);
         var sessions=new List<JsonElement>();
         while(await r.ReadAsync(ct))
@@ -235,7 +236,7 @@ public static class AdminStatistics
         """;
 
     public static async Task<JsonElement> Players(NpgsqlDataSource db,int days,Guid? server,Guid? session,CancellationToken ct,
-        long? since=null)
+        long? since=null,bool includeExcluded=true)
     {
         if(days is not (1 or 7 or 30 or 90) || server.HasValue!=session.HasValue || (server.HasValue && since.HasValue))
             throw new ArgumentException();
@@ -262,7 +263,7 @@ public static class AdminStatistics
                 SELECT s.server_id,s.mission_id,s.started_at,p.name,lower(p.identity) AS identity,p.platform,p.counters::jsonb c,p.longest_kill_metres
                     {(since.HasValue?",activity.spans,activity.first_at":"")}
                 FROM sessions s JOIN gc.mission_players p USING(server_id,mission_id)
-                {(server.HasValue?"":"JOIN eligible USING(server_id,mission_id)")}
+                {(server.HasValue && includeExcluded?"":"JOIN eligible USING(server_id,mission_id)")}
                 {(since.HasValue?presence:"")}
                 WHERE p.identity<>''
                     {(since.HasValue?"AND (activity.last_at>$1 OR (activity.spans IS NULL AND s.started_at>=$1))":"")}

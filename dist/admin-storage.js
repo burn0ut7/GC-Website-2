@@ -3,11 +3,16 @@ import {administrator,$,el,icon,facts,get,link,admin,actions,root,surface,title,
 export async function tools(work,signal){
   work.replaceChildren($('systemTools').content.cloneNode(true));
   const list=work.querySelector('.tool-list');
+  if(!administrator()){
+    for(const a of list.querySelectorAll('a:not(#intakeIssues):not([href="/missions/archive"])'))a.remove();
+    work.querySelector('.surface').remove();
+  }
   $('intakeIssues').href=admin('issues');
   for(const anchor of work.querySelectorAll('[data-icon]')){
     anchor.prepend(icon(anchor.dataset.icon));
     if(list.contains(anchor))anchor.append(icon('next'));
   }
+  if(!administrator())return;
   const status=$('storageStatus');
   try{
     const data=await get('/api/admin/storage',signal);

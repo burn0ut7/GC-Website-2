@@ -1,4 +1,4 @@
-import {administrator,el,button,link,select,actions,title,surface,stack,num,muted,note,time,seconds,empty,facts,metrics,query,table,admin,root,
+import {administrator,canWrite,memberView,el,button,link,select,actions,title,surface,stack,num,muted,note,time,seconds,empty,facts,metrics,query,table,admin,root,
   missionUrl,playerUrl,recordUrl,playbackUrl,runUrl,updateAddress,get,dash} from './admin-ui.mjs';
 import {elapsed,eventSummary} from './session-events.mjs';
 import {timeline,bestPoint,flagged} from './admin-timeline.mjs';
@@ -190,7 +190,7 @@ export async function investigate(view,params,work,signal,navigate){
   prev.setAttribute('aria-label','Previous window');next.setAttribute('aria-label','Next window');
   const controls=actions(prev,el('label','offset',at,standalone?null:'s'),next,span);
   const modes=[];
-  if(!standalone&&report.eventOffset!=null)modes.push(['log','Timeline']);
+  if(!memberView()&&!standalone&&report.eventOffset!=null)modes.push(['log','Timeline']);
   if(frames.length)modes.push(['frames','Engine samples']);
   if(intervals.length)modes.push(['history','History intervals']);
   if(resources.length)modes.push(['process','Server process']);
@@ -205,7 +205,7 @@ export async function investigate(view,params,work,signal,navigate){
     work.append(chart.box);
   }else work.append(surface(empty('No performance samples recorded for this period.')));
   if(available||!standalone||s.sessions?.length)work.append(windowBox);
-  if(!standalone)addLogs(work,s,params,signal);
+  if(!memberView()&&!standalone)addLogs(work,s,params,signal);
   if(standalone&&s.sessions.length){
     const related=surface(title('Sessions this hour'));
     for(const item of s.sessions){
@@ -255,10 +255,11 @@ export async function investigate(view,params,work,signal,navigate){
         if(session.start<s.start+until&&session.end>=s.start+from)
           associations.append(link(session.name,runUrl(session,Math.max(0,s.start+current-session.start)),'text-link','sessions'));
       }
-      tools.replaceChildren(fileButton(report,{from,until}));return;
+      if(canWrite())tools.replaceChildren(fileButton(report,{from,until}));
+      return;
     }
     const endpoint=path+'/log?'+query({from,until,kind});
-    exportLink(tools,endpoint,id,signal);
+    if(canWrite())exportLink(tools,endpoint,id,signal);
     if(mode.value!=='log')return;
     result.append(muted('Loading events…'));
     const pages=[];

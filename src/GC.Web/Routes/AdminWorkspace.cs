@@ -12,20 +12,31 @@ internal static class AdminWorkspace
     private static readonly SemaphoreSlim summaryGate=new(1,1);
     private static bool Valid(int days)=>days is 1 or 7 or 30 or 90;
 
+    private static async Task<bool> Staff(HttpContext http) =>
+        (await http.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(http.User,http,ReportReadRequirement.Policy)).Succeeded;
+
     internal static void Map(WebApplication app)
     {
         app.MapGet("/admin", async (HttpContext http,IAuthorizationService auth) => {
             http.Response.Headers.CacheControl="private, no-store";
             var mode=(await auth.AuthorizeAsync(http.User,http,SiteNavigation.AdminPolicy)).Succeeded?"admin":
-                (await auth.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded?"write":"read";
+                (await auth.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded?"write":
+                await Staff(http)?"read":"member";
             var page=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Pages","admin.html"),http.RequestAborted);
+            if(mode is "member" or "read")
+            {
+                page=page.Replace("""<a href="/admin?view=tools" data-view="tools">Tools</a>""","");
+                var start=page.IndexOf("<template id=\"systemTools\">",StringComparison.Ordinal);
+                page=page.Remove(start,page.IndexOf("</template>",start,StringComparison.Ordinal)+"</template>".Length-start);
+            }
             if(mode=="admin" && (await auth.AuthorizeAsync(http.User,http,Diagnostics.View)).Succeeded)
                 page=page.Replace("<!-- diagnostics -->","<a href=\"/diagnostics\" data-icon=\"sessions\">Diagnostics</a>");
             return Results.Content(page.Replace("data-access=\"read\"",$"data-access=\"{mode}\""),"text/html");
-        }).WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(ReportReadRequirement.Policy);
+        }).WithMetadata(new Identity.ProtectedPage()).RequireAuthorization(SessionReadRequirement.Policy);
         if(app.Services.GetService<NpgsqlDataSource>() is null)return;
         var routes=app.MapGroup("/api/admin/workspace")
-            .RequireAuthorization(ReportReadRequirement.Policy).RequireRateLimiting("admin-workspace");
+            .RequireAuthorization(SessionReadRequirement.Policy).RequireRateLimiting("admin-workspace");
         routes.AddEndpointFilter(async (context,next)=>{
             var http=context.HttpContext;
             http.Response.Headers.CacheControl="private, no-store";
@@ -33,25 +44,26 @@ internal static class AdminWorkspace
             return await next(context);
         });
 
-        routes.MapGet("/overview",async Task<IResult> (int days,IMemoryCache cache,NpgsqlDataSource db,CancellationToken ct)=>{
+        routes.MapGet("/overview",async Task<IResult> (int days,HttpContext http,IMemoryCache cache,NpgsqlDataSource db,CancellationToken ct)=>{
             if(!Valid(days))return Results.BadRequest();
-            var key=("admin-overview",days);
+            var staff=await Staff(http);
+            var key=("admin-overview",days,staff);
             if(cache.TryGetValue(key,out JsonElement hit))return Results.Ok(hit);
             await summaryGate.WaitAsync(ct);
             try
             {
                 if(cache.TryGetValue(key,out hit))return Results.Ok(hit);
-                var report=await AdminStatistics.Summary(db,days,ct);
+                var report=await AdminStatistics.Summary(db,days,ct,staff);
                 return Results.Ok(cache.Set(key,report,TimeSpan.FromSeconds(15)));
             }
             finally {summaryGate.Release();}
         });
-        routes.MapGet("/players",async Task<IResult> (int days,Guid? server,Guid? session,long? since,NpgsqlDataSource db,CancellationToken ct)=>{
+        routes.MapGet("/players",async Task<IResult> (int days,Guid? server,Guid? session,long? since,HttpContext http,NpgsqlDataSource db,CancellationToken ct)=>{
             var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if(!Valid(days) || server.HasValue!=session.HasValue ||
                 (since.HasValue && (server.HasValue || since<now-days*86400L-7200 || since>now+300)))
                 return Results.BadRequest();
-            return Results.Ok(await AdminStatistics.Players(db,days,server,session,ct,since));
+            return Results.Ok(await AdminStatistics.Players(db,days,server,session,ct,since,server.HasValue && await Staff(http)));
         });
         routes.MapGet("/players/timeline",async Task<IResult> (long from,long until,NpgsqlDataSource db,CancellationToken ct)=>{
             var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -63,17 +75,23 @@ internal static class AdminWorkspace
         routes.MapGet("/issues",async Task<IResult> (int days,int? offset,NpgsqlDataSource db,CancellationToken ct)=>{
             if(!Valid(days)||offset is <0 or >100000)return Results.BadRequest();
             return Results.Ok(await Issues(db,days,offset??0,ct));
-        });
+        }).RequireAuthorization(ReportWriteRequirement.Policy);
         routes.MapGet("/sessions/{server:guid}/{session:guid}",async Task<IResult> (Guid server,Guid session,NpgsqlDataSource db,CancellationToken ct)=>
-            await AdminPerformance.Read(db,server,session,ct) is {} data ? Results.Ok(data) : Results.NotFound());
-        routes.MapGet("/sessions/{server:guid}/{session:guid}/log", AdminPerformance.Window);
+            await AdminPerformance.Read(db,server,session,ct) is {} data ? Results.Ok(data) : Results.NotFound()).AddEndpointFilter(MissionVisibility.Check);
+        routes.MapGet("/sessions/{server:guid}/{session:guid}/log", async Task<IResult> (
+            Guid server,Guid session,int from,int until,string? kind,int? after,bool? download,
+            NpgsqlDataSource db,HttpContext http,IAuthorizationService auth,CancellationToken ct)=>{
+            if(download==true && !(await auth.AuthorizeAsync(http.User,http,ReportWriteRequirement.Policy)).Succeeded)
+                return Results.Forbid();
+            return await AdminPerformance.Window(server,session,from,until,kind,after,download,db,ct);
+        }).RequireAuthorization(ReportReadRequirement.Policy);
         AdminServerLogs.Map(routes);
-        routes.MapGet("/sessions",async Task<IResult>(string? filter,string? q,int? offset,NpgsqlDataSource db,CancellationToken ct)=>{
+        routes.MapGet("/sessions",async Task<IResult>(string? filter,string? q,int? offset,HttpContext http,NpgsqlDataSource db,CancellationToken ct)=>{
             if(offset is <0 or >1000000 || q is {Length:>120} || q?.Contains('\0')==true ||
                 filter is not (null or "" or "counted" or "excluded" or "weekend" or "solo" or "no-game" or "unverified"
                     or "quiet" or "vote" or "discord" or "unmatched" or "flagged" or "logs" or "crash"))
                 return Results.BadRequest();
-            return Results.Ok(await AdminStatistics.Archive(db,filter??"",q?.Trim()??"",offset??0,ct));
+            return Results.Ok(await AdminStatistics.Archive(db,filter??"",q?.Trim()??"",offset??0,ct,await Staff(http)));
         });
         routes.MapGet("/server/{server:guid}",async Task<IResult> (Guid server,long? until,NpgsqlDataSource db,CancellationToken ct)=>{
             var now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -83,13 +101,14 @@ internal static class AdminWorkspace
             var resources=await AdminPerformance.Resources(db,server,end-3600,end,ct);
             var sessions=await AdminStatistics.Overlapping(db,server,end-3600,end,ct);
             return Results.Ok(new {start=end-3600,end,server,frames,resources,sessions});
-        });
+        }).RequireAuthorization(ReportReadRequirement.Policy);
         routes.MapGet("/review/{section}",async Task<IResult> (string section,string? search,string? filter,Guid? id,int? offset,
             HttpContext http,NpgsqlDataSource db,CancellationToken ct)=>{
             if(section is not ("accounts" or "media" or "activity") || offset is <0 or >100000 ||
                 search is {Length:>200} || filter is {Length:>32} || search?.Contains('\0')==true || filter?.Contains('\0')==true)
                 return Results.BadRequest();
-            var page=await AdminModeration.List(db,app.Configuration["Discord:GuildId"]??"",section,search,filter,id,offset??0,ct);
+            var staff=await Staff(http);
+            var page=await AdminModeration.List(db,app.Configuration["Discord:GuildId"]??"",section,search,filter,id,offset??0,ct,staff);
             return Results.Ok(new {page.Rows,page.Next,self=http.User.FindFirstValue(ClaimTypes.NameIdentifier)});
         });
         routes.MapPost("/media/{id:guid}",AdminModeration.Moderate).RequireAuthorization(ReportWriteRequirement.Policy);

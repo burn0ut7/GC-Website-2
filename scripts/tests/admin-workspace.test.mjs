@@ -565,3 +565,35 @@ test('staff can inspect reports, account activity and media without edit or infr
   }
   assert.equal(w.document.querySelector('#notice').textContent,'');
 });
+
+test('member direct links stay read-only with no tools, export or private columns',async t=>{
+  const {$,all,go,calls}=await boot(t,'?view=tools',()=>null,'member');
+  assert.equal($('#adminView').value,'overview');
+  assert.equal($('#adminView option[value=tools],#adminNav [data-view=tools],#workspace a[href*="view=issues"]'),null);
+  for(const view of ['sessions','missions','players','accounts','media','activity']){
+    await go(view);
+    assert.ok($('table'),view);
+    assert.equal($('#workspace [download],#workspace a[href*="add="]'),null);
+    assert.ok(!all('#workspace .toolbar button,#workspace tbody button').some(b=>['CSV','Manage','Review','Add record'].includes(b.textContent)));
+    assert.doesNotMatch($('#workspace').textContent,/Discord ID|Linked records|Private player note/);
+  }
+  assert.ok(!calls.some(c=>/storage|issues|mission-editor/.test(c.url.pathname)));
+});
+
+test('Arma GM Tools show batch issues without infrastructure or backup links',async t=>{
+  const {$,calls,click}=await boot(t,'?view=tools',()=>null,'write');
+  assert.ok($('#intakeIssues'));
+  assert.equal($('#storageStatus,#workspace [download],#workspace a[href="/admin/database"]'),null);
+  assert.ok(!calls.some(c=>c.url.pathname==='/api/admin/storage'));
+  await click($('#intakeIssues'));
+  assert.ok($('table'));
+  assert.equal($('a[download]'),null);
+});
+
+test('staff direct issues links cannot load tools or export reports',async t=>{
+  const {$,go,calls}=await boot(t,'?view=issues',()=>null,'read');
+  assert.equal($('#adminView').value,'overview');
+  assert.ok(!calls.some(c=>c.url.pathname===base+'issues'));
+  await go('sessions');
+  assert.doesNotMatch($('#workspace').textContent,/CSV/);
+});

@@ -115,17 +115,47 @@ internal static class AdminModeration
         ORDER BY at DESC,category,key DESC LIMIT 41 OFFSET $3
         """;
 
+    // Filter before search and pagination so hidden values cannot be probed through matches.
+    private const string MemberAccounts = """
+        SELECT jsonb_build_object('id',u.id,'name',gc.member_name(u.id),'created_at',u.created_at)::text
+        FROM gc.users u
+        WHERE u.moderation_state='active' AND $2::text IN ('','active') AND ($4::uuid IS NULL OR u.id=$4)
+          AND ($1='' OR strpos(lower(gc.member_name(u.id)),lower($1))>0)
+        ORDER BY u.created_at DESC,u.id LIMIT 41 OFFSET $3
+        """;
+
+    private const string MemberActivity = """
+        WITH changes AS (
+            SELECT 'sessions' category,s.edited_at at,s.edited_by actor_id,'Edited session' action,
+                'Session' target,s.server_id::text server,s.mission_id::text session,NULL::uuid mission
+            FROM gc.session_edits s JOIN gc.reported_missions USING(server_id,mission_id)
+            UNION ALL
+            SELECT 'missions',m.updated_at,m.edited_by,'Last mission edit',m.name,NULL,NULL,m.id
+            FROM gc.catalog_missions m WHERE m.listed AND m.edited_by IS NOT NULL
+        )
+        SELECT (to_jsonb(c)||jsonb_build_object('actor',gc.member_name(actor_id)))::text FROM changes c
+        WHERE ($2='' OR category=$2) AND ($4::uuid IS NULL OR actor_id=$4 OR mission=$4)
+          AND ($1='' OR strpos(lower(concat_ws(' ',gc.member_name(actor_id),action,target,session)),lower($1))>0)
+        ORDER BY at DESC,category,server,session,mission LIMIT 41 OFFSET $3
+        """;
+
     internal static async Task<Page> List(NpgsqlDataSource db,string guild,string section,
-        string? search,string? filter,Guid? id,int offset,CancellationToken ct)
+        string? search,string? filter,Guid? id,int offset,CancellationToken ct,bool staff=true)
     {
-        var sql=section switch { "accounts"=>Accounts,"media"=>Media,"activity"=>Activity,_=>throw new ArgumentException() };
+        var sql=section switch {
+            "accounts"=>staff?Accounts:MemberAccounts,
+            "media"=>Media,
+            "activity"=>staff?Activity:MemberActivity,
+            _=>throw new ArgumentException()
+        };
+        if(!staff && section=="media")filter="visible";
         await using var q=db.CreateCommand(sql);
         q.CommandTimeout=8;
         q.Parameters.AddWithValue(search?.Trim()??"");
         q.Parameters.AddWithValue(filter??"");
         q.Parameters.AddWithValue(offset);
         q.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)id??DBNull.Value);
-        q.Parameters.AddWithValue(guild);
+        if(staff || section=="media")q.Parameters.AddWithValue(guild);
         var rows=new List<JsonElement>();
         await using var r=await q.ExecuteReaderAsync(ct);
         while(await r.ReadAsync(ct))

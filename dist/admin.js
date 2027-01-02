@@ -1,10 +1,10 @@
-import {administrator,canWrite,$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
+import {memberView,canWrite,$,el,icon,link,button,query,actions,title,surface,muted,empty,note,stack,num,time,hours,seconds,
   metrics,table,search,select,root,admin,runUrl,recordUrl,missionUrl,playerUrl,accountUrl,issue,get,updateAddress,dash} from './admin-ui.mjs';
 
 import {playerTrends,playerBuckets,bucketPlayers,platformBreakdown,platformNames} from './admin-player-trends.mjs';
 import {outcome,logActions,auditFilters,matchesAudit,allDates} from './admin-logs.mjs';
 const work=$('workspace'),days=$('days'),notice=$('notice'),refresh=$('refresh');
-if(!administrator())$('adminNav').querySelector('[data-view="tools"]')?.remove();
+if(!canWrite())$('adminNav').querySelector('[data-view="tools"]')?.remove();
 if(!canWrite())$('missionTools').content.querySelector('a[href*="add="]')?.remove();
 const tabs=[...$('adminNav').querySelectorAll('a')];
 let active,lastSummary,lastPlayers;
@@ -16,7 +16,6 @@ $('adminView').onchange=()=>navigate(admin($('adminView').value));
 refresh.append(icon('refresh'));
 
 function pageName(view){
-  if(view==='issues'&&!administrator())return 'overview';
   return ({session:'sessions',server:'overview',issues:'tools'})[view]||view;
 }
 function sessionName(s){
@@ -60,7 +59,7 @@ function overview(data){
     }
     live.append(liveStats);
   }
-  if(host?.server)live.append(link('Server log',admin('server',{server:host.server}),'text-link','activity'));
+  if(!memberView()&&host?.server)live.append(link('Server log',admin('server',{server:host.server}),'text-link','activity'));
   else if(host?.at)live.append(muted(time(host.at)));
   const flagged=runs.filter(issue);
   const played=runs.filter(s=>s.counted!==false && s.seconds!=null);
@@ -105,8 +104,10 @@ function overview(data){
     const row=link(label,admin('sessions',{filter}),'review-line');
     row.append(el('strong',count?'hot':'',num(count)),icon('next'));review.append(row);
   }
-  const issues=link('Rejected or failed batches',admin('issues'),'review-line');
-  issues.append(el('strong',data.intake.issues?'hot':'',num(data.intake.issues)),icon('next'));review.append(issues);
+  if(canWrite()){
+    const issues=link('Rejected or failed batches',admin('issues'),'review-line');
+    issues.append(el('strong',data.intake.issues?'hot':'',num(data.intake.issues)),icon('next'));review.append(issues);
+  }
   group.append(activity,review);
   const recent=surface(title('Recent sessions',link('View all',admin('sessions'),'text-link','next')),
     table('Recent sessions',sessionColumns,runs.slice(0,6),{sort:'start',noRows:'No sessions in this period.'}));
@@ -131,7 +132,7 @@ function list(view,rows,p,controls,columns,options){
     const url=URL.createObjectURL(blob),a=link('',url);
     a.download=view+'-'+days.value+'d.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   },'small','download');
-  toolbar.append(download);
+  if(canWrite())toolbar.append(download);
   let visible=[];
   function render(){
     const key=input.value.trim().toLowerCase();
@@ -354,7 +355,7 @@ async function load(force=false){
   const controller=new AbortController(),signal=controller.signal;active=controller;
   const params=new URLSearchParams(location.search);
   const requested=params.get('view')||'overview';
-  const view=requested==='tools'&&!administrator()?'issues':requested;
+  const view=['tools','issues'].includes(requested)&&!canWrite()?'overview':requested;
   $('adminView').value=pageName(view);
   const allOption=days.querySelector('option[value="all"]');
   if(view==='sessions'&&!allOption)days.add(new Option('All dates','all'));

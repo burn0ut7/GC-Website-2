@@ -53,7 +53,7 @@
   // Reuse the last menu for this sign-in, including the first paint after a
   // break or in a new tab. This lifetime only controls the displayed links.
   // The much shorter refresh interval and server authorization are independent.
-  const cacheKey='gc.menu.2';
+  const cacheKey='gc.menu.3';
   const displayLifetime=30*86400000;
   function displayCookie(key){
     try{return document.cookie.split(';').map(c=>c.trim()).find(c=>c.startsWith(key+'='))?.slice(key.length+1)||'';}
