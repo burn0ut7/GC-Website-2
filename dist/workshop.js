@@ -21,12 +21,14 @@
     if (action === 'restore' && !confirm('Restore the saved Workshop folders? Players must rerun the updater afterwards.')) return;
     if (action === 'disable' && !confirm('Stop manual downloads and show Workshop instructions only? Players should remove their manual launch options.')) return;
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
-    if (action === 'sync' && !confirm('Update the game and Tools, fetch the latest dev commits and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
+    if (action === 'sync' && !confirm('Update the game and Tools, fetch Lobby main and the other four dev branches and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped.')) return;
     if (['scan','rehearse','sync'].includes(action) && edits.size && !confirm('A new scan replaces batch drafts, including your unsaved edits. Continue?')) return;
     if (action === 'publish' && job.baseline === job.revision && !confirm('No commits since the last Workshop update. This may replace newer content with an older build. Continue?')) return;
     if (action === 'publish' && !confirm('Publish GC ' + mod.key + ' from ' + job.revision.slice(0,12) + ' to the live Workshop?')) return;
     if (action === 'abandon' && !confirm('I checked Workshop and confirmed that this upload did not publish. Close the release?')) return;
     busy = true;
+    const feedback = byId(['manual','install','restore'].includes(action)?'buildError':'notice');
+    feedback.textContent = action==='manual'?'Requesting a server build…':'';
     try {
       const csrf = await fetch('/api/auth/csrf',{cache:'no-store'});
       const {token} = await csrf.json();
@@ -36,9 +38,9 @@
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
       if (['scan','rehearse','sync'].includes(action)) edits.clear();
-      byId('notice').textContent = '';
+      feedback.textContent = '';
       last = '';
-    } catch (e) { byId('notice').textContent = e.message; }
+    } catch (e) { feedback.textContent = e.message; }
     finally { busy = false; }
     await refresh();
   }
@@ -78,6 +80,36 @@
       queued:'Queued',packing:'Building',uploading:'Publishing',verify:'Verify upload',
       failed:'Check failed',cancelled:'Check again'})[job.state] || 'Unknown';
   }
+  function showBuild(build,channel,files) {
+    const box=byId('buildStatus'), log=byId('buildLog');
+    box.replaceChildren();
+    log.replaceChildren();
+    box.hidden=!build;
+    if(!build)return;
+    const saved=channel.packages.find(p=>p.id===build.id);
+    const ready=build.state==='complete' && saved;
+    const title=ready?'Build '+saved.build_number+' succeeded':({
+      requested:'Build queued',running:'Building server files',failed:'Build failed',
+      complete:'Build finished · files unavailable'
+    })[build.state] || 'Build status unknown';
+    box.className=ready?'current':['failed','complete'].includes(build.state)?'warning':'';
+    add(box,'strong',title);
+    add(box,'small',[(build.manual_mods||[]).join(', '),new Date(build.created_at).toLocaleString(),
+      build.elapsed!=null && duration(build.elapsed)].filter(Boolean).join(' · '));
+    const steps=build.activity||[];
+    if(build.state==='failed'){
+      const prior=steps.at(-2)?.message;
+      if(prior)add(box,'p','Last step: '+prior);
+    }
+    const legacy=build.detail==='Stopped while building the manual package. No further uploads.';
+    add(box,'p',ready?(files.installed===saved.id?'Installed on the server.':
+      'Saved for installation. Building alone leaves the server unchanged.'):
+      build.state==='requested'?'Waiting for the publisher to start.':
+      build.state==='complete'?'Refresh to check the saved builds below.':
+      legacy?'This earlier attempt did not record a detailed error. Retry with Lobby selected for Missions.':build.detail);
+    if(build.state==='failed')add(box,'p','No files were installed. Any builds below are from earlier attempts.');
+    timeline(log,steps,'build-'+build.id);
+  }
   function draw({mods, status, installed = {}}) {
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
@@ -86,6 +118,7 @@
     const switching = files.state === 'applying' || (files.state === 'requested' && Date.now()-Date.parse(files.updated)<120000);
     const occupied = switching || running || status.dispatch || jobs.some(j=>['queued','packing','uploading'].includes(j.state));
     const channel = status.manual || {packages:[]};
+    showBuild(status.lastBuild,channel,files);
     const previous = channel.active || '00000000-0000-0000-0000-000000000000';
     const deployed = channel.packages.find(p=>p.id===files.installed);
     if (initial) {mode(!!files.installed || !!channel.active || !!run?.manual);initial=false;}
@@ -122,6 +155,7 @@
       (unknown||updates||review?'':'All five matched Workshop at the last check. ')+
       (different?different+' server versions differ from Workshop.':'');
     const expired = files.state==='requested' && !switching;
+    byId('fileStatus').className=expired||files.state==='failed'?'warning':'';
     byId('fileStatus').textContent = [expired?'The worker did not pick up the request. Check the worker and retry.':files.detail,files.offline?'Server stopped.':'Installation and restore require a stopped server with a recent status check.'].filter(Boolean).join(' ');
     const selection = byId('selection');
     if (!selection.datasetReady) {
@@ -132,7 +166,7 @@
         check.type = 'checkbox';
         check.checked = true;
         chosen.add(mod.key);
-        add(label,'span',' '+mod.key);
+        add(label,'span',' '+mod.key+' ('+mod.branch+')');
         check.onchange = () => {
           if (check.checked) chosen.add(mod.key); else chosen.delete(mod.key);
           byId('manual').disabled = !chosen.size;
@@ -141,6 +175,7 @@
     }
     selection.disabled = !!(occupied || (agent && (!steamcmd || !status.fullTest)));
     byId('manual').disabled = selection.disabled || !chosen.size;
+    byId('manual').textContent=run?.manual && running?'Build in progress…':'Build selected mods';
     byId('manual').onclick = () => send({key:[...chosen].join(',')},'manual');
     byId('disable').hidden = !channel.active;
     byId('disable').onclick = () => send({key:'all'},'disable',{revision:previous});
@@ -176,7 +211,7 @@
     const active = jobs.find(j=>['packing','uploading','queued'].includes(j.state));
     const progress = byId('progress');
     progress.replaceChildren();
-    byId('run').textContent = running || run?.state==='failed' ? run.detail :
+    byId('run').textContent = run?.manual ? '' : running || run?.state==='failed' ? run.detail :
       run?.state==='complete' && run.test_packages && !run.publish && !run.manual && !active ? 'Last test completed. Nothing was published.' : '';
     byId('runDetail').textContent = run && (!active || running) ? [new Date(run.created_at).toLocaleString(),
       run.manual?'Server build':run.publish?'Publish':run.test_packages?'Test':'Scan',run.state,run.elapsed!=null && duration(run.elapsed),run.detail].filter(Boolean).join(' · ') : '';
@@ -201,7 +236,7 @@
         (partial?' (partial estimate)':'') : 'Publish estimate pending timed releases for these mods.');
     }
     byId('timeline').replaceChildren();
-    if (running || run?.state==='failed') timeline(byId('timeline'),run?.activity,run?.id);
+    if (!run?.manual && (running || run?.state==='failed')) timeline(byId('timeline'),run?.activity,run?.id);
     byId('availability').textContent = files.installed ? 'Restore Workshop files before publishing normal updates.' : occupied ? 'Follow progress here. This page refreshes automatically.' :
       agent && (!steamcmd || !status.fullTest) ? 'An older or desktop-only publisher is connected. Disconnect it to use website startup.' :
       blocked ? 'Open Individual releases to resolve pending Workshop jobs. Server builds are separate.' :

@@ -73,7 +73,7 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var source=ReleaseSource.For(mod);
             await Set(db,id,"comparing","Reading the live Workshop release…",token);
             var live=await WorkshopVersion.Read(mod,token);
-            await Set(db,id,"comparing","Fetching the GitHub dev branch…",token);
+            await Set(db,id,"comparing",$"Fetching the GitHub {mod.Branch} branch…",token);
             var sha=await source.Fetch(mod,token);
             await Set(db,id,"comparing","Comparing release files and preparing notes…",token);
             await using var previous=db.CreateCommand("""
@@ -83,6 +83,12 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             previous.Parameters.AddWithValue(mod.Key);
             previous.Parameters.AddWithValue(live.Version);
             var known=await previous.ExecuteScalarAsync(token) as string;
+            // Lobby migrated from a divergent dev branch. Never auto-publish across that change.
+            if(known!=null && mod.Key=="Lobby" && known!=sha)
+            {
+                try { await source.Git(token,"merge-base","--is-ancestor",known,sha); }
+                catch(IOException) { known=null; }
+            }
             var baseline=known??await source.Git(token,"rev-list","--first-parent","-1","--before="+live.Created.ToString("O"),sha);
             var same=known!=null && !await ReleasePackage.Changed(source,mod,known,sha,token);
             var notes=same?"":await source.Notes(mod,baseline,sha,token);

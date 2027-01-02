@@ -2,7 +2,7 @@ namespace GC.Infrastructure;
 
 public record WorkshopMod(string Key, string Repository, string Id)
 {
-    public string Branch => "dev";
+    public string Branch => Key=="Lobby" ? "main" : "dev";
     public static readonly WorkshopMod[] All = [
         new("Core","Global-Conflicts-ArmA/gc-reforger-core","623555110E2B2CA1"),
         new("Lobby","burn0ut7/gc-lobby","6A115D5DFF7ED870"),

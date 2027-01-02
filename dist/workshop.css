@@ -39,3 +39,9 @@
 @media(max-width:640px){#workshop section,#workshop details{padding:14px}#workshop td,#workshop th{padding:9px 6px}}
 
 #workshop button.mod-link{padding:0;background:transparent;border:none;color:#c5df91;text-decoration:underline;text-underline-offset:3px}
+
+#workshop #buildStatus:not([hidden]){padding:16px;border-left:4px solid currentColor;background:#10191f;margin-top:14px}
+#workshop #buildStatus small{display:block;margin-top:6px}
+#workshop #buildStatus p{color:#e1e8ed;margin:8px 0 0}
+#workshop #buildError{color:#ffcf8d}
+#workshop #buildError:empty{display:none}

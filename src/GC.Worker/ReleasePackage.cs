@@ -139,6 +139,9 @@ internal static class ReleasePackage
         if(Regex.IsMatch(body,"(?i)bearer\\s+[a-z0-9._~-]{16,}|(?:api[_-]?key|clientsecret|access_token)[\"']?\\s*[:=]\\s*[\"']?[^\\s\"']{8,}|-----BEGIN (?:RSA )?PRIVATE KEY-----"))
             throw new InvalidDataException("Possible credential in Lobby archive.");
         if(Path.GetExtension(name) is not (".c" or ".layout" or ".conf" or ".et"))return;
+        const string connections="platform.OpenBrowser(\"https://new.globalconflicts.net/account.html#connections\");";
+        if(name=="scripts/game/ui/gc_missionreviewpanel.c" && body.Contains(connections))
+            body=body.Remove(body.IndexOf(connections,StringComparison.Ordinal),connections.Length);
         const string invite="platform.OpenBrowser(\"https://\" + GC_DISCORD_HOST + \"/\");";
         if(name=="scripts/game/player/gc_firstvisitcontroller.c" &&
            body.Contains("protected static const string GC_DISCORD_HOST = \"discord.globalconflicts.net\";") &&

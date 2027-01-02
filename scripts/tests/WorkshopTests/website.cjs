@@ -6,7 +6,7 @@ class Element{
   setAttribute(){}
 }
 const elements={},byId=id=>elements[id]??=new Element('div');
-const mods=['Core','Lobby','Units','Missions','Workshop'].map(key=>({key,repository:'gc/'+key,branch:'dev',id:'example'}));
+const mods=['Core','Lobby','Units','Missions','Workshop'].map(key=>({key,repository:'gc/'+key,branch:key==='Lobby'?'main':'dev',id:'example'}));
 const status={agent:'test',steamcmd:true,fullTest:true,jobs:[]},posts=[];
 let tick;
 const context={document:{getElementById:byId,createElement:tag=>new Element(tag)},setInterval:f=>tick=f,confirm:()=>true,fetch:async(path,init)=>{
@@ -51,6 +51,20 @@ setImmediate(async()=>{
  lobby.checked=false;lobby.onchange();
  await byId('manual').onclick();assert.equal(posts.at(-1).action,'manual');
  assert.equal(posts.at(-1).mod,'Core,Units,Missions,Workshop');
+ status.lastBuild={id:'new',manual_mods:['Core'],state:'requested',created_at:new Date().toISOString()};
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('buildStatus')),/Build queued/);
+ Object.assign(status.lastBuild,{state:'running',detail:'Core packing',elapsed:22});
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('buildStatus')),/Core packing/);
+ Object.assign(status.lastBuild,{state:'failed',detail:'Check dependencies',activity:[{message:'Core validation'},{message:'Check dependencies'}]});
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('buildStatus')),/Build failed.*Core validation.*Check dependencies.*earlier attempts/);
+ assert.doesNotMatch(content(byId('buildStatus')),/succeeded/);
+ Object.assign(status.lastBuild,{state:'complete',id:'sample-id'});
+ status.manual.packages[0].build_number=12;
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('buildStatus')),/Build 12 succeeded.*Saved for installation/);
  status.manual.active='sample-id';tick();await new Promise(setImmediate);
  assert.equal(byId('disable').hidden,false);
  await byId('disable').onclick();assert.equal(posts.at(-1).revision,'sample-id');

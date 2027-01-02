@@ -1,12 +1,12 @@
 # GC Workshop releases
 
-Open [Administration → Workshop releases](https://new.globalconflicts.net/admin/workshop) with website developer access. **Prepare draft** works while the publisher is disconnected. It requests a fresh GitHub fetch on the server worker. A first fetch can take several minutes. Only the five registered repositories and their dev branches are eligible. Compare the linked commit with the intended release before approving, especially for Lobby where development can be ahead on main.
+Open [Administration → Workshop releases](https://new.globalconflicts.net/admin/workshop) with website developer access. **Prepare draft** works while the publisher is disconnected. It requests a fresh GitHub fetch on the server worker. A first fetch can take several minutes. GC Lobby uses main. Core, Units, Missions and Workshop use dev. Compare the linked commit with the intended release before approving.
 
 ## Check all five mods from the website
 
 Select **Test all without publishing** to check Steam, compare the five GitHub sources and validate and pack every mod. No upload is possible during this test. The website starts one publisher in the signed-in Windows session using the GC Website Workshop task installed during deployment. It exits when the request finishes. You can leave the page and return to see the result. If a Steam update requires an account name, use the optional field on the page. Passwords and Steam Guard codes stay out of the website. An expired login may require reauthentication in SteamCMD.
 
-Select **Check for updates** to check the public Steam builds and local manifests. The publisher installs missing or outdated apps, game first, and fetches the five dev branches. A Steam failure stops the run before publication. The dedicated server installation is left alone.
+Select **Check for updates** to check the public Steam builds and local manifests. The publisher installs missing or outdated apps, game first, and fetches the five configured branches. A Steam failure stops the run before publication. The dedicated server installation is left alone.
 
 On the first scan, verify any estimated draft against the live version. Use **Mark commit as already live** only when that exact commit matches the current Workshop item. Otherwise test and publish the correct individual draft. This also applies after an update made outside the publisher.
 
@@ -54,11 +54,11 @@ Local logs, staged sources and packages live under %LOCALAPPDATA%\GC Workshop in
 
 ## Server files for local PC sessions
 
-Open Administration → Workshop releases. **Check for updates** compares the five dev branches against the last verified Workshop releases. Review baseline means the publisher has no confirmed comparison commit. The version table shows what Server mods actually offers. The Workshop column is the last observed version, so refresh the comparison before making release decisions.
+Open Administration → Workshop releases. **Check for updates** compares the configured branches against the last verified Workshop releases. Needs review means the publisher has no confirmed comparison commit. The version table shows what Server mods actually offers. The Workshop column is the last observed version, so refresh the comparison before making release decisions.
 
 Keep **Workshop** for regular joins. Use **Server files** for a local PC session when publication is unavailable.
 
-1. Select only the projects that need local builds. **Build selected mods** fetches GitHub and runs Workbench validation and packing. The build stays private and leaves all installed folders unchanged. Confirm the commits in the build details.
+1. Include Lobby when building Missions that depend on the new Lobby scripts. Workbench uses verified packages from this run first and installed versions for unselected dependencies. **Build selected mods** fetches GitHub and runs Workbench validation and packing. The build stays private and leaves all installed folders unchanged. Check the latest build result and its timeline. A failed attempt leaves older builds available. Confirm the commits in the successful build before installing.
 2. Stop the dedicated server and close Workbench. Choose **Install on server**. The worker stages the packed runtime files, builds the selected revision metadata and file manifests, and saves the existing folders under gc-server-builds beside addons. Local revisions use 0.0 followed by the build number. Unselected folders stay installed. The regular Server mods catalog refreshes within 15 seconds.
 3. Players run the existing Windows updater or browser installer. No extra downloads or extraction steps are required. Use matching dependencies on all PCs. The server will not automatically start. Local builds are not published Workshop revisions.
 4. Test in an isolated environment. Both machines use the installed collection via -addons 6B8E05204D634FA9. The test host also uses -server "worlds/MP/MPTest.ent". The normal -config path contacts Workshop and rejected the unpublished version in testing. Local mode ignores normal access controls and can bind all interfaces on UDP 2001. Restrict network access before launching. Verify the actual port, connected players and a representative mission before relying on this mode.

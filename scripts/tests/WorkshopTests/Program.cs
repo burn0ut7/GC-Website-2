@@ -3,6 +3,12 @@ using GC.Worker;
 
 var missions=WorkshopMod.All.Single(m=>m.Key=="Missions");
 var ct=CancellationToken.None;
+if(WorkshopMod.All.Any(m=>m.Branch!=(m.Key=="Lobby"?"main":"dev")))throw new Exception("Wrong publisher branch");
+var reason=ManualPackage.ValidationFailure("Missions",
+    """SCRIPT    (E): @"Scripts/Game/Sarge/Archers/SARGE_ArchersDebrief.c,17": Unknown type 'GC_MissionObjective'""");
+if(!reason.Contains("GC_MissionObjective") || !reason.Contains("Lobby") || !reason.Contains("line 17") ||
+    ManualPackage.Failure(new IOException("private-value"),"Fetching Lobby").Contains("private-value"))
+    throw new Exception("Unexpected build diagnostic");
 if(SteamUpdates.UpdateStatus("Update state (0x61) downloading, progress: 58.77 (123 / 234)")!="Downloading · 58%" ||
     SteamUpdates.UpdateStatus("Steam Guard code: private-value")!.Contains("private-value") ||
     SteamUpdates.UpdateStatus("Logging in user example")!=null)throw new Exception("Unsafe Steam progress reporting");
@@ -155,7 +161,7 @@ if(args is ["--local",var addons,var before])
     foreach(var mod in WorkshopMod.All)
     {
         var source=new ReleaseSource(Path.Combine(addons,mod.Repository.Split('/')[1]));
-        var sha=await source.Git(ct,"rev-parse","origin/dev");
+        var sha=await source.Git(ct,"rev-parse","origin/"+mod.Branch);
         var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
         try
         {
@@ -164,6 +170,25 @@ if(args is ["--local",var addons,var before])
         }
         finally {if(Directory.Exists(root))Directory.Delete(root,true);}
     }
+    return;
+}
+if(args is ["--pack-local",var workbench,var addonPath])
+{
+    await using var db=Database.Open(Environment.GetEnvironmentVariable("GC_TEST_DATABASE")!);
+    Environment.SetEnvironmentVariable("GC_TEST_DATABASE",null);
+    if(!db.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Use a disposable publisher_test database.");
+    var run=Guid.NewGuid();
+    await using var start=db.CreateCommand("""
+        INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,state,manual,manual_mods)
+        VALUES($1,gen_random_uuid(),gen_random_uuid(),false,'running',true,$2)
+        """);
+    start.Parameters.AddWithValue(run);
+    start.Parameters.AddWithValue(WorkshopMod.All.Select(m=>m.Key).ToArray());
+    await start.ExecuteNonQueryAsync(ct);
+    await ManualPackage.Build(db,run,workbench,addonPath,s=>{Console.WriteLine(s);return Task.CompletedTask;},ct);
+    await using var result=db.CreateCommand("SELECT bytes FROM gc.manual_packages WHERE id=$1 AND (SELECT count(*) FROM jsonb_object_keys(revisions))=5");
+    result.Parameters.AddWithValue(run);
+    Console.WriteLine("Saved all five builds: "+(await result.ExecuteScalarAsync(ct)??throw new Exception("Missing package")));
     return;
 }
 if(args is ["--manual"] or ["--db"] or ["--rehearse",_,_])

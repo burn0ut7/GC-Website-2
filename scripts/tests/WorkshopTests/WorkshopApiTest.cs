@@ -60,11 +60,30 @@ internal static class WorkshopApiTest
                 (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
                 (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),new MemoryStream(content),token));
             await WorkshopDispatch.Finish(db,owner,"Done");
-            var channel=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status").GetProperty("manual");
+            var buildStatus=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status");
+            var channel=buildStatus.GetProperty("manual");
+            var latest=buildStatus.GetProperty("lastBuild");
+            if(latest.GetProperty("state").GetString()!="complete" || latest.GetProperty("manual_mods")[0].GetString()!="Workshop" ||
+               latest.GetProperty("id").GetGuid()!=channel.GetProperty("packages")[0].GetProperty("id").GetGuid())
+                throw new Exception("Missing build confirmation");
             id=channel.GetProperty("packages")[0].GetProperty("id").GetGuid();
             if((await client.GetAsync(url)).StatusCode!=HttpStatusCode.NoContent ||
                (await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound ||
                !(await client.GetByteArrayAsync(path+"/manual/"+id)).SequenceEqual(content))throw new Exception("Private preview");
+            await Post("manual",HttpStatusCode.OK,true);
+            await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
+                async (_,report,_)=>{
+                    await report("Workshop validation");
+                    throw new ManualPackage.BuildError("Dependency missing. Include Lobby.");
+                });
+            await WorkshopDispatch.Finish(db,owner,"Done");
+            var failed=(await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status").GetProperty("lastBuild");
+            if(failed.GetProperty("state").GetString()!="failed" || failed.GetProperty("id").GetGuid()==id ||
+                !failed.GetProperty("detail").GetString()!.Contains("Include Lobby") ||
+                !failed.GetProperty("activity").ToString().Contains("Workshop validation"))
+                throw new Exception("Failed build did not retain its own reason and step");
             await Post("activate",HttpStatusCode.BadRequest);
             await using var online=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at,process_started_at) VALUES(now(),now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=now()");
             await online.ExecuteNonQueryAsync();

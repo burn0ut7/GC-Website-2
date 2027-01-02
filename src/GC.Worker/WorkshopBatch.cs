@@ -30,8 +30,10 @@ internal static partial class DesktopPublisher
             manual=row.GetBoolean(4);
         }
 
+        var lastStep="";
         async Task Report(string message,string state="running")
         {
+            lastStep=message;
             await using var update=db.CreateCommand("""
                 UPDATE gc.workshop_runs SET state=$2,detail=$3,updated_at=now()
                   WHERE id=$1 AND state='running'
@@ -132,6 +134,7 @@ internal static partial class DesktopPublisher
             skip.Parameters.AddWithValue(run);
             await skip.ExecuteNonQueryAsync();
             await Report(phase.StartsWith("updating Steam")?SteamUpdates.Failure(error):
+                manual?ManualPackage.Failure(error,lastStep):
                 "Stopped while "+phase+". No further uploads.","failed");
         }
         return true;

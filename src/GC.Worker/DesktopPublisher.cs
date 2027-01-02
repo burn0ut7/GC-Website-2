@@ -80,8 +80,9 @@ internal static partial class DesktopPublisher
                 beat.Parameters.AddWithValue(enabled);
                 beat.Parameters.AddWithValue(steam!=null);
                 if(website==null)await beat.ExecuteNonQueryAsync(ct);
+                var batchAddons=addons;
                 if(steam!=null && await Batch(db,session,enabled,steam.Ensure,ReleaseQueue.Compare,
-                    job=>Execute(db,job,wb,addons,ct,isolated),ct,
+                    job=>Execute(db,job,wb,batchAddons,ct,isolated,verified:path=>batchAddons=path+","+batchAddons),ct,
                     (id,report,token)=>ManualPackage.Build(db,id,wb,addons,report,token)))
                 {
                     if(website!=null)return;
@@ -134,7 +135,7 @@ internal static partial class DesktopPublisher
     static bool WorkbenchOpen()=>Process.GetProcessesByName("ArmaReforgerWorkbenchSteamDiag").Length!=0;
 
     internal static async Task Execute(NpgsqlDataSource db,Job job,string wb,string addons,CancellationToken token,bool isolatedTest=false,
-        Func<string,Task>? report=null,Action<string>? collect=null)
+        Func<string,Task>? report=null,Action<string>? collect=null,Action<string>? verified=null)
     {
         var upload=false;
         var phase="checking the GitHub revision";
@@ -160,7 +161,7 @@ internal static partial class DesktopPublisher
             {
                 if(!(isolatedTest && job.Test) && WorkbenchOpen())throw new InvalidOperationException("Another Workbench is open.");
                 var p=new ProcessStartInfo(wb){WorkingDirectory=Path.GetDirectoryName(wb)!,UseShellExecute=false,
-                    WindowStyle=ProcessWindowStyle.Minimized};
+                    WindowStyle=ProcessWindowStyle.Normal};
                 // Allow DirectX software rendering when the host has no compatible hardware adapter.
                 foreach(var arg in new[]{"-enableWARP","-gproj",project,"-addonsDir",addons})p.ArgumentList.Add(arg);
                 // Keep test and pack logs isolated. Only the upload uses the linked operator profile.
@@ -174,13 +175,23 @@ internal static partial class DesktopPublisher
                 ct.ThrowIfCancellationRequested();
                 using var child=Process.Start(p)??throw new IOException("Could not start Workbench.");
                 await child.WaitForExitAsync(ct);
+                if(collect!=null && child.ExitCode!=0)
+                {
+                    var path=Directory.EnumerateFiles(profile,"console.log",SearchOption.AllDirectories).FirstOrDefault();
+                    if(path!=null && args.Contains("-validate"))
+                        throw new ManualPackage.BuildError(ManualPackage.ValidationFailure(job.Mod.Key,await File.ReadAllTextAsync(path,ct)));
+                    throw new ManualPackage.BuildError($"{job.Mod.Key} stopped while {phase}. Workbench exit code {child.ExitCode}. Check the Workbench log.");
+                }
                 if(child.ExitCode!=0)throw new IOException("Workbench exit "+child.ExitCode);
                 if(!upload)
                 {
                     var log=await File.ReadAllTextAsync(Directory.GetFiles(profile,"console.log",SearchOption.AllDirectories).Single(),ct);
                     if((args.Contains("-validate") && !log.Contains("Script validation successful.")) ||
                         System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
+                    {
+                        if(collect!=null)throw new ManualPackage.BuildError(ManualPackage.ValidationFailure(job.Mod.Key,log));
                         throw new InvalidDataException("Workbench validation failed. See "+profile);
+                    }
                 }
             }
             phase="validating scripts";
@@ -197,6 +208,7 @@ internal static partial class DesktopPublisher
                 collect(packed);
                 return;
             }
+            verified?.Invoke(packed);
             if(job.Test)
             {
                 await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);

@@ -97,6 +97,10 @@ public static class WorkshopAdmin
                       SELECT json_agg(p ORDER BY p.built_at DESC) FROM gc.manual_packages p
                       JOIN gc.workshop_runs r ON r.id=p.id WHERE r.state='complete'
                   ),'[]')) FROM gc.manual_channel),
+                  'lastBuild',(SELECT row_to_json(b) FROM (
+                    SELECT id,state,detail,manual_mods,created_at,updated_at,activity,
+                      extract(epoch FROM (CASE WHEN state IN ('requested','running') THEN now() ELSE updated_at END)-created_at)::int AS elapsed
+                    FROM gc.workshop_runs WHERE manual ORDER BY created_at DESC LIMIT 1) b),
                   'dispatch',EXISTS(SELECT FROM gc.workshop_dispatch),
                   'timings',coalesce((SELECT json_object_agg(t.mod,t) FROM (
                     SELECT mod,max(workshop_at) AS last_published,
