@@ -33,7 +33,7 @@ internal static class AddonLayout
     }
 
     // Build from the server's installed item identity. The local revision has its own number.
-    internal static void Prepare(string existing,string stage,string version,WorkshopMod mod)
+    internal static void Prepare(string existing,string stage,string version,WorkshopMod mod,string? destination=null)
     {
         var meta=JsonNode.Parse(File.ReadAllText(Path.Combine(existing,"meta")))!;
         var item=meta["meta"]!;
@@ -57,7 +57,7 @@ internal static class AddonLayout
             var manifest=Manifest(data,name=="data.pak"?blocks:[(0,data.Length)]);
             File.WriteAllBytes(file+"_"+version+"_manifest.json",manifest);
             files.Add(new JsonObject {["isCorrupted"]=false,["isDownloaded"]=true,["size"]=data.Length,
-                ["downloadedSize"]=0,["filePath"]=Path.Combine(existing,name).Replace('\\','/'),["updatedAt"]="",["name"]=name});
+                ["downloadedSize"]=0,["filePath"]=Path.Combine(destination??existing,name).Replace('\\','/'),["updatedAt"]="",["name"]=name});
         }
         var revision=server["revision"]!;
         revision["version"]=version;

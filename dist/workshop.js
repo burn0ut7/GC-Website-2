@@ -167,7 +167,7 @@
       const missing=Object.keys(deployed.revisions).filter(k=>installed[k]!==expected || !serverBuilds.includes(k));
       add(delivery,'strong',missing.length?'Updater has not confirmed build '+deployed.build_number:
         'Updater ready for build '+deployed.build_number,missing.length?'warning':'current');
-      add(delivery,'p',missing.length?'Waiting for '+missing.join(', ')+'. The catalog can take 15 seconds to refresh.':
+      add(delivery,'p',missing.length?'Waiting for '+missing.join(', ')+'. Allow 15 seconds for the catalog to refresh. If files are still missing, stop the server and choose Build and install to repair them from the saved originals.':
         'All selected mods are available. Players can run the regular Server mods updater.');
     }else if(!switching && channel.packages.length){
       add(delivery,'p','The updater still offers the installed versions. Choose Install on server to replace the selected folders and save the originals.');

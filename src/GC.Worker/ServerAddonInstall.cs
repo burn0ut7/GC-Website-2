@@ -83,13 +83,11 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         await using var claim=db.CreateCommand("""
             UPDATE gc.server_addon_state SET state='applying',updated_at=now(),detail='Preparing server folders…'
             WHERE state='requested' AND updated_at>now()-interval '2 minutes'
-            RETURNING operation,target,installed,backup,
-                (SELECT build_number FROM gc.manual_packages WHERE id=gc.server_addon_state.installed)
+            RETURNING operation,target,installed,backup
             """);
         Guid op,package;
         Guid? previous;
-        bool restore;
-        string? installedVersion;
+        bool restore,hasInstall;
         await using(var r=await claim.ExecuteReaderAsync(ct))
         {
             if(!await r.ReadAsync(ct))return;
@@ -97,7 +95,7 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             restore=r.IsDBNull(1);
             package=r.GetGuid(restore?2:1);
             previous=r.IsDBNull(3)?null:r.GetGuid(3);
-            installedVersion=r.IsDBNull(4)?null:"0.0."+r.GetInt32(4);
+            hasInstall=!r.IsDBNull(2);
         }
         var undo=new Stack<(string From,string To)>();
         var saving=false;
@@ -126,7 +124,16 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             if(mods.Length==0 || mods.Length!=revisions.Count)throw new InvalidDataException();
             // NTFS moves preserve permissions. Create public files under addons so they
             // inherit the website's read access. Keep archives and backups private.
-            var incoming=restore?Path.Combine(area,previous!.Value.ToString("N"),"original"):Path.Combine(root,".gc-stage-"+op.ToString("N"));
+            if(hasInstall!=previous.HasValue)throw new InvalidDataException("Inconsistent server backup state.");
+            var baseline=root;
+            if(previous.HasValue)
+            {
+                var saved=Path.Combine(area,previous.Value.ToString("N"));
+                baseline=Path.Combine(saved,"original");
+                if(new[]{saved,baseline}.Any(d=>File.GetAttributes(d).HasFlag(FileAttributes.ReparsePoint)))
+                    throw new IOException("Unexpected backup link");
+            }
+            var incoming=restore?baseline:Path.Combine(root,".gc-stage-"+op.ToString("N"));
             if(!restore && Directory.Exists(incoming))throw new IOException("Unexpected staging directory");
             if(!restore)
             {
@@ -146,29 +153,39 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                 using var archive=new ZipArchive(zipFile,ZipArchiveMode.Read,true);
                 foreach(var mod in mods)
                 {
-                    var current=Installed(root,mod);
+                    var original=Installed(baseline,mod);
+                    var current=Path.Combine(root,Path.GetFileName(original));
                     var stage=Path.Combine(incoming,Path.GetFileName(current));
                     Directory.CreateDirectory(stage);
                     foreach(var name in new[]{"data.pak","addon.gproj","resourceDatabase.rdb","thumbnail.png"})
                         archive.GetEntry(mod.Id+"/"+name)?.ExtractToFile(Path.Combine(stage,name));
-                    AddonLayout.Prepare(current,stage,version,mod);
+                    AddonLayout.Prepare(original,stage,version,mod,current);
                 }
             }
             var moves=mods.Select(mod=>{
-                var current=Installed(root,mod);
+                // An interrupted Workshop update may leave no folder or a partial one.
+                // Only replace the exact directory recorded in the original backup.
+                var current=Path.Combine(root,Path.GetFileName(Installed(baseline,mod)));
+                var found=Directory.GetDirectories(root,"*_"+mod.Id);
+                if(found.Length>1 || (found.Length==1 && !string.Equals(found[0],current,StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException("Unexpected server folder name");
+                if(found.Length==1)ValidateFolder(current);
                 var next=Path.Combine(incoming,Path.GetFileName(current));
                 var old=Path.Combine(work,"original",Path.GetFileName(current));
                 if(!Directory.Exists(next)||File.GetAttributes(next).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
                 ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(next,"addon.gproj")),mod);
-                if(installedVersion!=null && InstalledVersion(current)!=installedVersion)throw new InvalidOperationException("The game changed a server folder. Review the saved original before restoring.");
+
                 return (current,next,old);
             }).ToArray();
             Directory.CreateDirectory(Path.Combine(work,"original"));
             foreach(var (current,next,old) in moves)
             {
                 ensureOffline();
-                Directory.Move(current,old);
-                undo.Push((old,current));
+                if(Directory.Exists(current))
+                {
+                    Directory.Move(current,old);
+                    undo.Push((old,current));
+                }
                 Directory.Move(next,current);
                 undo.Push((current,next));
             }
@@ -215,19 +232,18 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
 
     }
 
-    static string InstalledVersion(string path)
-    {
-        using var json=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path,"ServerData.json")));
-        return json.RootElement.GetProperty("revision").GetProperty("version").GetString()!;
-    }
-
     static string Installed(string root,WorkshopMod mod)
     {
         var folder=Directory.GetDirectories(root,"*_"+mod.Id).Single();
+        ValidateFolder(folder);
+        ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(folder,"addon.gproj")),mod);
+        return folder;
+    }
+
+    static void ValidateFolder(string folder)
+    {
         if(File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) ||
            Directory.EnumerateFileSystemEntries(folder).Any(f=>File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint)) ||
            File.Exists(Path.Combine(folder,"gc-addon-update.pending")))throw new IOException("Unexpected server folder");
-        ReleaseSource.ValidateProject(File.ReadAllText(Path.Combine(folder,"addon.gproj")),mod);
-        return folder;
     }
 }

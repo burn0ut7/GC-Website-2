@@ -129,6 +129,38 @@ internal static class WorkshopApiTest
             if(pins.Count!=5 || WorkshopMod.All.Any(m=>pins[m.Id]!="0.0."+number))throw new Exception("Missing installed launch version");
             await fixture.Verify(client,"0.0."+number);
             if(OperatingSystem.IsWindows())await fixture.VerifyLaunch(pins);
+            // Reproduce the live failure: four missing directories and Missions without ServerData.
+            var folders=Directory.GetDirectories(fixture.Root);
+            foreach(var dir in folders)
+            {
+                if(Path.GetFileName(dir).StartsWith("Missions_"))File.Delete(Path.Combine(dir,"ServerData.json"));
+                else Directory.Move(dir,Path.Combine(fixture.Profile,Path.GetFileName(dir)));
+            }
+            await host.ExecuteNonQueryAsync();
+            await Post("build-install",HttpStatusCode.OK,true,mod:string.Join(",",WorkshopMod.All.Select(m=>m.Key)));
+            await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
+                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),output,token));
+            await WorkshopDispatch.Finish(db,owner,"Done");
+            if((string?)await state.ExecuteScalarAsync()!="requested")throw new Exception("Build did not queue installation");
+            await Post("install",HttpStatusCode.Conflict);
+            await ServerAddonInstall.Tick(db,fixture.Root,default);
+            if(await installed.ExecuteScalarAsync() is not int repaired || repaired==number)
+                throw new Exception("Missing-folder repair failed");
+            foreach(var dir in folders)
+            {
+                using var info=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,"ServerData.json")));
+                if(info.RootElement.GetProperty("revision").GetProperty("version").GetString()!="0.0."+repaired)
+                    throw new Exception("Stale repair metadata");
+            }
+            await using var active=db.CreateCommand("SELECT installed FROM gc.server_addon_state");
+            id=(Guid)(await active.ExecuteScalarAsync())!;
+            await Post("restore",HttpStatusCode.OK);
+            await ServerAddonInstall.Tick(db,fixture.Root,default);
+            if(folders.Any(dir=>File.ReadAllText(Path.Combine(dir,"data.pak"))!="original"))
+                throw new Exception("Original backup lost after repair");
+            Console.WriteLine("Recovered four absent folders and partial Missions, then restored all original Workshop files.");
             Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
             return;
         }
