@@ -647,9 +647,11 @@ function Show-GCReleaseStatus($Report, $Plan) {
     Write-Host 'Global Conflicts' -ForegroundColor Cyan
     $format = '  {0,-10} {1,-12} {2,-12} {3,-10} {4}'
     Write-Host ($format -f 'Mod','Your PC','Server','Source','Status')
+    $absent = @()
     foreach ($id in $names.Keys) {
         $row = $rows[$id]
         if (!$row) {
+            $absent += $names[$id]
             Write-Host ($format -f $names[$id],'-','-','-','Absent from server catalog') -ForegroundColor Yellow
             continue
         }
@@ -666,6 +668,9 @@ function Show-GCReleaseStatus($Report, $Plan) {
         if ($id -notin $selected) { $state = 'Outside selected pack' }
         $color = if ($state -eq 'Up to date') { 'Green' } else { 'Yellow' }
         Write-Host ($format -f $names[$id],$version,$row.Mod.version,$source,$state) -ForegroundColor $color
+    }
+    if ($absent.Count) {
+        throw ("Server catalog incomplete. Missing GC mods: " + ($absent -join ', ') + ". Ask an admin to check the server add-ons folder. Readiness could not be verified.")
     }
     if ($rows.Count -and !($Report | Where-Object { $_.Mod.serverBuild })) {
         Write-Host 'No custom build is live. Saved builds appear here only after installation on the server.'

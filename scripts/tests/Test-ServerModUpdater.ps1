@@ -1,5 +1,5 @@
 # Run in Windows PowerShell 5.1 and PowerShell 7 against a local website with a populated mod catalog.
-param([uri]$Origin = 'http://127.0.0.1:5000')
+param([uri]$Origin = 'http://127.0.0.1:5000', [switch]$StatusOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 $testOrigin = $Origin
@@ -44,12 +44,22 @@ function Test-GCReleaseStatus {
     Show-GCReleaseStatus $rows $rows
     if (@($lines -match 'Workshop +Up to date').Count -ne 5 -or !($lines -match 'No custom build is live')) { throw 'Missing GC status' }
     $lines.Clear()
+    try {
+        Show-GCReleaseStatus @($rows[0]) @($rows[0])
+        throw 'Incomplete catalog accepted'
+    } catch {
+        if ($_.Exception.Message -notlike 'Server catalog incomplete*Lobby, Units, Missions, Workshop*') { throw }
+    }
+    if ($lines -match 'No custom build is live') { throw 'Incorrect source status' }
+    $lines.Clear()
     $rows[1].Mod.serverBuild=$true
     $rows[1].Mod.version='0.0.1'
     $rows[1].Status='update'
     Show-GCReleaseStatus $rows $rows
     if (!($lines -match 'Lobby +1.0.14 +0.0.1 +Custom +Update') -or ($lines -match 'No custom build is live')) { throw 'Wrong GC build source' }
 }
+
+if ($StatusOnly) { Test-GCReleaseStatus; return }
 
 function Test-ModUpdatePrompt {
     $answers = [Collections.Generic.Queue[string]]::new()

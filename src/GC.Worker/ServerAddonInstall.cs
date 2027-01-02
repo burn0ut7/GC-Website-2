@@ -106,7 +106,10 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             }
             var mods=WorkshopMod.All.Where(m=>revisions.ContainsKey(m.Key)).ToArray();
             if(mods.Length==0 || mods.Length!=revisions.Count)throw new InvalidDataException();
-            var incoming=restore?Path.Combine(area,previous!.Value.ToString("N"),"original"):Path.Combine(work,"staged");
+            // NTFS moves preserve permissions. Create public files under addons so they
+            // inherit the website's read access. Keep archives and backups private.
+            var incoming=restore?Path.Combine(area,previous!.Value.ToString("N"),"original"):Path.Combine(root,".gc-stage-"+op.ToString("N"));
+            if(!restore && Directory.Exists(incoming))throw new IOException("Unexpected staging directory");
             if(!restore)
             {
                 await using var zipFile=new FileStream(Path.Combine(work,"build.zip"),FileMode.CreateNew,FileAccess.ReadWrite,
@@ -166,6 +169,11 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             finish.Parameters.AddWithValue(restore?"Workshop folders restored. Run the normal updater.":"Server files installed. Players can use the normal updater.");
             saving=true;
             if(await finish.ExecuteScalarAsync(CancellationToken.None) is not true)throw new IOException("Installation state changed");
+            if(!restore)
+            {
+                try { Directory.Delete(incoming); }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException){ Console.Error.WriteLine(e); }
+            }
         }
         catch(Exception error)
         {

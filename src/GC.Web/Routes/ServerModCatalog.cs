@@ -77,6 +77,27 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
     private Mod[]? snapshot;
     private long refreshAt;
 
+    // Operator diagnostics only. Do not expose profile paths or file contents.
+    internal string InspectAddon(string id)
+    {
+        try
+        {
+            var folders=root.GetDirectories("*_"+id,Entries);
+            if(folders.Length!=1)return $"Folder count {folders.Length}";
+            var folder=folders[0];
+            if(!IsDirectory(folder))return "Invalid folder";
+            var files=folder.GetFiles("*",Entries);
+            foreach(var name in new[]{"ServerData.json","meta","addon.gproj","data.pak","resourceDatabase.rdb"})
+            {
+                var part=files.FirstOrDefault(f=>f.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
+                if(part==null)return "Missing "+name;
+                using var stream=part.OpenRead();
+            }
+            return Describe(folder)?.Version ?? "Metadata or manifest rejected";
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException){return e.GetType().Name;}
+    }
+
     public Mod[]? List()
     {
         lock (gate)

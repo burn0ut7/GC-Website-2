@@ -148,6 +148,7 @@ internal static class Diagnostics
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             database, workerLastSeen, serverBuilds, addonInstall,
+            addonReadback=http.RequestServices.GetService<ServerModCatalog>() is {} catalog ? WorkshopMod.All.ToDictionary(m=>m.Key,m=>catalog.InspectAddon(m.Id)) : null,
             standardAddonFolder=http.RequestServices.GetService<ServerModCatalog>()?.UsesStandardAddonFolder, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady, firstVisitHistoryReady,

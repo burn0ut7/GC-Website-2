@@ -45,6 +45,8 @@ jobs:
       - name: Check publisher requests and automatic installation handoff
         shell: pwsh
         run: |
+          powershell.exe -NoProfile -File ./scripts/tests/Test-ServerModUpdater.ps1 -StatusOnly
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = $env:GC_TEST_PG_BIN
           $data = Join-Path $env:RUNNER_TEMP 'publisher-pg'
           $env:ConnectionStrings__Gc = 'Host=127.0.0.1;Port=55489;Database=publisher_ci;Username=publisher_test'
