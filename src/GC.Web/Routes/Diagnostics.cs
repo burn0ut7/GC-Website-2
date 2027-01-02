@@ -79,6 +79,7 @@ internal static class Diagnostics
         DateTime? workerLastSeen = null;
         System.Text.Json.JsonElement? serverBuilds = null;
         System.Text.Json.JsonElement? addonInstall = null;
+        bool? workshopBusy = null;
         var roleStorageReady = false;
         var firstVisitHistoryReady = false;
         if (db is not null)
@@ -88,6 +89,12 @@ internal static class Diagnostics
                 database = await Database.IsReady(db, ct) ? "ready" : "schema_mismatch";
                 await using var beat = db.CreateCommand("SELECT last_seen_at FROM gc.worker_heartbeat WHERE name='scheduler'");
                 workerLastSeen = await beat.ExecuteScalarAsync(ct) as DateTime?;
+                await using var busy = db.CreateCommand("""
+                    SELECT EXISTS(SELECT singleton FROM gc.workshop_dispatch)
+                        OR EXISTS(SELECT FROM gc.workshop_runs WHERE state IN ('requested','running'))
+                        OR EXISTS(SELECT FROM gc.workshop_releases WHERE state IN ('queued','packing','uploading'))
+                    """);
+                workshopBusy = (bool?)await busy.ExecuteScalarAsync(ct);
                 // Only publisher steps, never account details, command lines or raw process output.
                 await using var builds = db.CreateCommand("""
                     SELECT coalesce(json_agg(b),'[]')::text FROM (
@@ -147,7 +154,7 @@ internal static class Diagnostics
         var gateway = http.RequestServices.GetRequiredService<DiscordRoleGateway>();
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-            database, workerLastSeen, serverBuilds, addonInstall,
+            database, workerLastSeen, workshopBusy, serverBuilds, addonInstall,
             addonReadback=http.RequestServices.GetService<ServerModCatalog>() is {} catalog ? WorkshopMod.All.ToDictionary(m=>m.Key,m=>catalog.InspectAddon(m.Id)) : null,
             standardAddonFolder=http.RequestServices.GetService<ServerModCatalog>()?.UsesStandardAddonFolder, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",

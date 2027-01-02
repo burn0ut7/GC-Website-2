@@ -168,10 +168,44 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             }
             if(!Directory.EnumerateFileSystemEntries(area).Any())Directory.Delete(area);
         }
+        // Limited, anonymous inventory of leftover publisher storage. Never emit paths.
+        static string Inventory(string area)
+        {
+            var seen=new Dictionary<string,int>();
+            void Record(string key)=>seen[key]=seen.GetValueOrDefault(key)+1;
+            void Visit(string path,int depth)
+            {
+                Safe(path);
+                foreach(var child in Directory.GetFileSystemEntries(path))
+                {
+                    Safe(child);
+                    var name=Path.GetFileName(child);
+                    if(Directory.Exists(child))
+                    {
+                        var kind=depth switch {
+                            0 when Guid.TryParseExact(name,"N",out _)=>"operation",
+                            1 when name is "staged" or "original"=>name,
+                            2 when WorkshopMod.All.Any(m=>name.EndsWith("_"+m.Id,StringComparison.OrdinalIgnoreCase))=>"GC",
+                            _=>"other-dir-"+depth
+                        };
+                        Record(kind);
+                        if(!kind.StartsWith("other"))Visit(child,depth+1);
+                    }
+                    else
+                    {
+                        var kind=System.Text.RegularExpressions.Regex.IsMatch(name,@"^(?:addon\.gproj|data\.pak|resourceDatabase\.rdb|thumbnail\.png)(?:_0\.0\.\d+_manifest\.json)?$") ||
+                            name is "ServerData.json" or "meta" or "build.zip" ? name : "other-file-"+depth;
+                        Record(kind);
+                    }
+                }
+            }
+            Visit(area,0);
+            return "Remaining "+string.Join(", ",seen.Select(p=>p.Key+"="+p.Value));
+        }
         await using var report=db.CreateCommand("""
             UPDATE gc.server_addon_state SET detail=$1 WHERE installed IS NULL AND state='idle'
             """);
-        report.Parameters.AddWithValue(Directory.Exists(area)?"Nonstandard files retained for review.":"Workshop restored. Retired build storage removed.");
+        report.Parameters.AddWithValue(Directory.Exists(area)?Inventory(area):"Workshop restored. Retired build storage removed.");
         await report.ExecuteNonQueryAsync();
     }
 
