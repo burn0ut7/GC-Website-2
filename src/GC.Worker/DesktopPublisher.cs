@@ -30,8 +30,8 @@ internal static partial class DesktopPublisher
             if(publish && WorkbenchOpen())reason="Workbench is already open. Close the editor before publishing.";
             else if(!File.Exists(Path.Combine(Environment.GetEnvironmentVariable("GC_PUBLISHER_STEAM_ROOT")??"","steamcmd.exe")))
                 reason="SteamCMD was not found in the configured Steam library.";
-            else if(publish && await ArmLobby(db,session))
-                await LobbyPass(token=>Run(db,wb,addons,true,session,token),LobbyLimit);
+            else if(publish && await ArmLobby(db,session) is TimeSpan remaining)
+                await LobbyPass(token=>Run(db,wb,addons,true,session,token),remaining);
             else await Run(db,wb,addons,publish,session);
         }
         catch(RestartLobby retry)

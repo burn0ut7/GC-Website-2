@@ -160,7 +160,8 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
     {
         await using var cmd=db.CreateCommand("""
             UPDATE gc.workshop_releases SET state=$2,detail=$3,retry_at=NULL,upload_phase='',
-                attempt_deadline=CASE WHEN $2 IN ('packing','uploading') THEN attempt_deadline END,version=coalesce(nullif($4,''),version),updated_at=now(),
+                attempt_deadline=CASE WHEN $2 IN ('packing','uploading') OR
+                    ($2='verify' AND stop_requested AND recovery_mode='confirm') THEN attempt_deadline END,version=coalesce(nullif($4,''),version),updated_at=now(),
                 workshop_at=coalesce($5,workshop_at),
                 publish_seconds=CASE WHEN $2='published' AND state='uploading' AND NOT dry_run AND $5 IS NOT NULL
                     THEN extract(epoch FROM now()-build_started_at) ELSE publish_seconds END,

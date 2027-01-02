@@ -76,59 +76,8 @@ public static class WorkshopAdmin
         return Results.Ok(new {mod,version,resumed=true});
     }
 
-    // An explicit, non-replayable site-owner request can resume one already
-    // reviewed Lobby upload after its recorded Workshop hold has expired.
-    // The ordinary timeout recovery route never clears an administrator stop.
-    internal static async Task<IResult> RetryApprovedLobby(ClaimsPrincipal principal,string version,string revision,
-        Guid build,DateTimeOffset stopped,NpgsqlDataSource db,CancellationToken ct)
-    {
-        // The route also requires the production operations workflow's OIDC policy.
-        // Never allow collaborators, re-runs, or a different repository owner.
-        if(principal.FindFirst("actor_id")?.Value!="46172991" ||
-           principal.FindFirst("repository_owner_id")?.Value!="46172991" ||
-           principal.FindFirst("run_attempt")?.Value!="1" ||
-           !long.TryParse(principal.FindFirst("run_id")?.Value,out var operation) || operation<=0)
-            return Results.StatusCode(403);
-        if(build==Guid.Empty || revision.Length!=40 || stopped.Offset!=TimeSpan.Zero)return Results.BadRequest();
-        await using var conn=await db.OpenConnectionAsync(ct);
-        await using var tx=await conn.BeginTransactionAsync(ct);
-        var session=await Reserve(conn,tx,new("Lobby","publish",Guid.Empty,null,null,true),ct);
-        if(session is null)return Results.Conflict();
-        await using var resume=new NpgsqlCommand("""
-            WITH approved AS (
-                SELECT r.id,r.approved_by FROM gc.workshop_releases r
-                JOIN gc.workshop_runs b ON r.run_id=b.id
-                WHERE r.mod='Lobby' AND r.state='verify' AND r.stop_requested AND NOT r.dry_run
-                  AND r.revision=$1 AND r.target_version=$2 AND r.build_directory=$3 AND r.updated_at=$4
-                  AND r.updated_at BETWEEN now()-interval '24 hours' AND now()
-                  AND r.approved_by=b.requested_by AND b.publish AND b.reviewed AND b.state='failed'
-                  AND r.version IS NOT NULL AND r.upload_attempt>0 AND r.recovery_mode=''
-                  AND r.processing_until<=now() AND r.upload_evidence LIKE '%assetVersionUploadPending%'
-                  AND r.detail='Further attempts stopped. Recheck Workshop for the last upload.'
-                  AND NOT EXISTS(SELECT FROM gc.workshop_releases other WHERE other.mod=r.mod AND other.created_at>r.created_at)
-                FOR UPDATE OF r
-            ), retry AS (
-                INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,reviewed,detail)
-                SELECT $5,$6,approved_by,true,true,$7 FROM approved ON CONFLICT DO NOTHING RETURNING id
-            )
-            UPDATE gc.workshop_releases SET state='draft',stop_requested=false,session_id=$6,run_id=$5,
-              retry_at=NULL,upload_phase='',updated_at=now(),detail='Approved again. Checking Workshop before resuming.'
-            WHERE id=(SELECT id FROM approved) AND EXISTS(SELECT FROM retry)
-            """,conn,tx);
-        resume.Parameters.AddWithValue(revision);
-        resume.Parameters.AddWithValue(version);
-        resume.Parameters.AddWithValue(build);
-        resume.Parameters.AddWithValue(stopped.UtcDateTime);
-        resume.Parameters.AddWithValue(Guid.NewGuid());
-        resume.Parameters.AddWithValue(session.Value);
-        resume.Parameters.AddWithValue("Site owner requested a retry of the approved Lobby build. Operations run "+operation+".");
-        if(await resume.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
-        await tx.CommitAsync(ct);
-        return Results.Ok(new {mod="Lobby",version,resumed=true,operation});
-    }
-
-    // The website administrator action binds the displayed release to the
-    // original immutable revision.
+    // Only a signed-in site administrator can explicitly undo a stop. Bind
+    // the request to the displayed release and original immutable revision.
     static async Task<IResult> ResumeStopped(NpgsqlDataSource db,Guid user,Request request,CancellationToken ct)
     {
         if(!request.Website || request.Id==Guid.Empty || string.IsNullOrEmpty(request.Revision))return Results.BadRequest();

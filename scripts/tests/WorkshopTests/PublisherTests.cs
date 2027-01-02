@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text.Json;
 using GC.Infrastructure;
 using GC.Web;
@@ -353,7 +352,7 @@ internal static class PublisherTests
                 .GetProperty("state").GetString()=="published","Late success after manual stop was lost");
             Console.WriteLine("Verified administrator resume, stale and duplicate rejection, and late publication without resending.");
 
-            // Only a fresh owner action can recover this precise stopped hold.
+            // A stopped upload can be reapproved via the signed website action only.
             var stoppedAt=DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-200);
             var project=Guid.NewGuid();
             var approved=Guid.NewGuid();
@@ -372,23 +371,41 @@ internal static class PublisherTests
                 seed.Parameters.AddWithValue(project);
                 Require(await seed.ExecuteNonQueryAsync()==1,"Missing approved Lobby fixture");
             }
-            async Task OwnerRetry(int code,string actor="46172991",int runNumber=1,int seconds=0)
+            async Task ResumeLobby(HttpStatusCode code)
             {
-                var owner=new ClaimsPrincipal(new ClaimsIdentity(new Claim[]{
-                    new("actor_id",actor),new("repository_owner_id","46172991"),new("run_id","123"),
-                    new("run_attempt",runNumber.ToString())},"test"));
-                var retry=await WorkshopAdmin.RetryApprovedLobby(owner,"1.0.1",Sha,project,stoppedAt.AddSeconds(seconds),db,default);
-                Require(retry is Microsoft.AspNetCore.Http.IStatusCodeHttpResult response && response.StatusCode==code,
-                    "Unexpected owner recovery response "+code);
+                using var response=await client.PostAsJsonAsync(PathName,new {mod="Lobby",id=approved,action="resume",revision=Sha,website=true});
+                Require(response.StatusCode==code,"Unexpected signed Lobby resume response "+response.StatusCode);
             }
-            await OwnerRetry(403,actor:"42");
-            await OwnerRetry(403,runNumber:2);
-            await OwnerRetry(409,seconds:1);
-            await OwnerRetry(200);
-            await OwnerRetry(409);
+            await Recovery("Lobby","1.0.1",409);
+            await ResumeLobby(HttpStatusCode.OK);
+            await ResumeLobby(HttpStatusCode.Conflict);
             var first=await Claim();
-            Require(DesktopPublisher.LobbyLimit==TimeSpan.FromMinutes(30) && await DesktopPublisher.ArmLobby(db,first),
+            Require(DesktopPublisher.LobbyLimit==TimeSpan.FromMinutes(30) &&
+                await DesktopPublisher.ArmLobby(db,first) is TimeSpan fullLimit && fullLimit>TimeSpan.FromMinutes(29),
                 "Single Lobby deadline was not armed");
+            await using(var receipt=db.CreateCommand("""
+                UPDATE gc.workshop_releases SET recovery_mode='confirm',processing_until=NULL,upload_evidence='Files sent.',
+                    attempt_deadline=now()+interval '90 seconds' WHERE id=$1
+                """))
+            {
+                receipt.Parameters.AddWithValue(approved);
+                await receipt.ExecuteNonQueryAsync();
+            }
+            Require(await DesktopPublisher.ArmLobby(db,first) is TimeSpan carried &&
+                carried>TimeSpan.FromSeconds(60) && carried<=TimeSpan.FromSeconds(90),"A pause reset the original clock");
+            await using(var history=db.CreateCommand("""
+                UPDATE gc.workshop_releases SET attempt_deadline=NULL,activity=jsonb_build_array(
+                    jsonb_build_object('at',now()-interval '35 minutes','message','Attempt 1 · uploading v1.0.1 to Workshop.'),
+                    jsonb_build_object('at',now(),'message','Attempt 2 · uploading v1.0.1 to Workshop.'))
+                WHERE id=$1
+                """))
+            {
+                history.Parameters.AddWithValue(approved);
+                await history.ExecuteNonQueryAsync();
+            }
+            Require(await DesktopPublisher.ArmLobby(db,first) is TimeSpan rebuilt && rebuilt>TimeSpan.FromMinutes(29),
+                "Expired original transfer did not get a fresh build");
+            Console.WriteLine("Verified a signed resume retains the original confirmation limit, including earlier attempts recorded only in history.");
             await using(var speed=db.CreateCommand("""
                 WITH host AS (UPDATE gc.game_host_status SET checked_at=now(),process_started_at=NULL)
                 UPDATE gc.workshop_releases SET attempt_deadline=now()-interval '1 second' WHERE id=$1
@@ -441,7 +458,8 @@ internal static class PublisherTests
                 Require(await resumed.ExecuteNonQueryAsync()==1,"No confirmation-only pass");
                 await WorkshopDispatch.Finish(db,first,retry.Message,retry.Expired);
                 await using var legacy=db.CreateCommand("""
-                    UPDATE gc.workshop_releases SET recovery_mode='confirm'
+                    UPDATE gc.workshop_releases SET recovery_mode='confirm',activity=jsonb_build_array(
+                        jsonb_build_object('at',now()-interval '31 minutes','message','Attempt 2 · uploading v1.0.1 to Workshop.'))
                     WHERE id=$1 AND state='queued' AND recovery_mode='' AND NOT stop_requested
                     """);
                 legacy.Parameters.AddWithValue(approved);
@@ -453,7 +471,7 @@ internal static class PublisherTests
                 """))
                 Require(await speed.ExecuteNonQueryAsync()==1,"Timed out pass was not rescheduled");
             var again=await Claim();
-            Require(first!=again && await DesktopPublisher.ArmLobby(db,again),"No new deadline or session");
+            Require(first!=again && await DesktopPublisher.ArmLobby(db,again) is TimeSpan,"No new deadline or session");
             await using(var healed=db.CreateCommand("""
                 SELECT recovery_mode='' AND upload_attempt=2 AND target_version='1.0.1'
                 FROM gc.workshop_releases WHERE id=$1 AND state='queued' AND NOT stop_requested
@@ -466,11 +484,11 @@ internal static class PublisherTests
             readsForLobby=0;
             await DesktopPublisher.LobbyPass(token=>LobbyBatch(again,token),TimeSpan.FromSeconds(8));
             await WorkshopDispatch.Finish(db,again,"Finished");
-            await OwnerRetry(409);
+            await ResumeLobby(HttpStatusCode.Conflict);
             var finalLobby=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==approved);
             Require(cycles==2 && launched==2 && finalLobby.GetProperty("state").GetString()=="published" &&
                 finalLobby.GetProperty("upload_attempt").GetInt32()==3,"Lobby did not rebuild and confirm the same target");
-            Console.WriteLine("Verified owner-only Lobby recovery, expired confirmation, 30-minute cap, fresh session, rebuild, duplicate rejection and publication.");
+            Console.WriteLine("Verified signed Lobby recovery, expired confirmation, 30-minute cap, fresh session, rebuild, duplicate rejection and publication.");
         }
         finally { root.Delete(true); }
     }

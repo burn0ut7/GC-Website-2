@@ -89,7 +89,8 @@ internal static class WorkshopDispatch
                        AND (r.state='uploading' OR (r.state='packing' AND r.upload_phase='waiting'
                            AND r.detail LIKE 'Waiting for Workshop to confirm v%'))
                      THEN '' ELSE r.recovery_mode END,
-               attempt_deadline=NULL,updated_at=now(),retry_at=now()+$3::interval,upload_phase='waiting',detail=$4
+               attempt_deadline=CASE WHEN NOT $5 AND r.recovery_mode='confirm' THEN r.attempt_deadline END,
+               updated_at=now(),retry_at=now()+$3::interval,upload_phase='waiting',detail=$4
             WHERE r.revision IS NOT NULL AND r.version IS NOT NULL AND length(r.notes)>0
               AND NOT r.stop_requested AND r.recovery_mode<>'blocked'
               AND ((r.session_id=$1 AND r.state IN ('queued','packing','uploading') AND NOT r.dry_run AND r.approved_by IS NOT NULL)
