@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace GC.Infrastructure;
 
-public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclude, string[] Optional, string? ScenarioId=null, string? Revision=null)
+public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclude, string[] Optional, string? ScenarioId=null, string? Revision=null, SortedDictionary<string,string>? Versions=null)
 {
     public sealed record Pack(string Label, Dictionary<string,string> Mods);
     public static readonly Dictionary<string,Pack> Packs = new()
@@ -81,7 +81,7 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
         return new(ids.Order().ToArray(),baseline,installed,choices);
     }
 
-    public object Resolve(string[] roots,string[] locked,string[] library)
+    public object Resolve(string[] roots,string[] locked,string[] library, IEnumerable<string>? baseline=null)
     {
         var allowed=library.Concat(roots).Concat(locked).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string[] Normalize(string[] values)
@@ -96,6 +96,20 @@ public sealed record LaunchMods(bool Standard, string[] Include, string[] Exclud
         if(exclude.Intersect(include).Any() || locked.Intersect(exclude.Concat(optional)).Any() ||
             optional.Except(include.Concat(roots).Except(exclude)).Any())
             throw new ArgumentException("Keep the scenario, terrain and their dependencies enabled. Optional mods must be selected.");
-        return new { standard=Standard, include, exclude, optional, protectedIds=locked };
+        var versions = new SortedDictionary<string,string>(StringComparer.Ordinal);
+        if (Versions is { Count: > 0 })
+        {
+            var active = roots.Concat(locked).Concat(include).Concat(Standard ? baseline ?? [] : [])
+                .Except(exclude,StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (Versions.Count > 256) throw new ArgumentException("Select at most 256 mod versions.");
+            foreach (var (id,version) in Versions)
+            {
+                if (!Valid(id) || !active.Contains(id) || version is not { Length: >0 and <=32 } ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(version,@"\A[0-9]+(?:\.[0-9]+){1,3}\z") ||
+                    !versions.TryAdd(id.ToUpperInvariant(),version))
+                    throw new ArgumentException("Enter one numeric version per selected mod, such as 1.0.19.");
+            }
+        }
+        return new { standard=Standard, include, exclude, optional, protectedIds=locked, versions };
     }
 }

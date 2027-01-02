@@ -104,13 +104,17 @@ internal static class SiteOperations
                     .Except(menu.Packs.Values.SelectMany(p=>p.Mods.Keys)).ToArray();
                 if(other.Length>0)extra=extra.Append(other[0]).ToArray();
                 var preview=new LaunchMods(menu.Standard,extra,editable.Take(1).ToArray(),editable.Skip(1).ToArray());
-                preview.Resolve(menu.Roots,menu.Locked,library);
+                var sample = menu.Locked.FirstOrDefault() ?? extra.FirstOrDefault();
+                if (sample != null) preview = preview with { Versions = new() { [sample]="1.0.19" } };
+                var resolved = JsonSerializer.SerializeToElement(preview.Resolve(menu.Roots,menu.Locked,library,menu.Baseline));
+                var versionChecked = sample != null && resolved.GetProperty("versions").GetProperty(sample).GetString()=="1.0.19";
+                if (sample != null && !versionChecked) throw new InvalidOperationException("Launch version changed during preview.");
                 await using var inventory=db.CreateCommand("""
                     SELECT jsonb_array_length(workshop_scenarios) FROM gc.game_host_status
                     WHERE checked_at>now()-interval '2 minutes'
                     """);
                 var workshopModes=await inventory.ExecuteScalarAsync(ct) as int?;
-                launchPreview=new { workshopModes, packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
+                launchPreview=new { versionChecked, workshopModes, packs=menu.Packs.Count, library=library.Length, baseline=menu.Baseline?.Length,
                     installed=menu.Installed?.Length, otherInstalled=other.Length, required=menu.Locked.Length, optional=preview.Optional.Length, excluded=preview.Exclude.Length, added=extra.Length };
             }
             // Only aggregate confirmed website submissions. Preview checks and in-game

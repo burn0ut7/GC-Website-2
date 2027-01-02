@@ -848,7 +848,7 @@ $('loadMission').onclick=async()=>{
   $('loadDialog').returnValue=''; $('loadDialog').showModal();
   if(offline)return;
   try{
-    const [options,{launchEditor}]=await Promise.all([get(api+'/mods'),import('./launch-mods.mjs?v=5')]);
+    const [options,{launchEditor}]=await Promise.all([get(api+'/mods'),import('./launch-mods.mjs?v=6')]);
     if(generation!==loadGeneration)return;
     for(const mod of options.mods)launchNames.set(mod.id,mod.name);
     readMods=launchEditor(panel,options);
@@ -866,6 +866,7 @@ $('confirmLoad').onclick=()=>submitLaunch(true);
 $('silentLoad').onclick=()=>submitLaunch(false);
 async function submitLaunch(postToDiscord){
   if(trackingLaunch || access.configured===false)return;
+  if(readMods?.validate?.()===false)return;
   $('reviewMods').hidden=true;
   $('launchLog').replaceChildren();
   trackLaunch(true);

@@ -116,8 +116,12 @@ public sealed class LocalLobbyLauncher(NpgsqlDataSource db, ILogger<LocalLobbyLa
                     if (job.Manifest.GetProperty("metadata").TryGetProperty("world", out var world))
                         assignment["world"] = world;
                 }
-                assignment["modSelection"] = job.Manifest.TryGetProperty("modSelection",out var selection) && selection.ValueKind==JsonValueKind.Object
-                    ? selection : new {standard=!native, include=Array.Empty<string>(),exclude=Array.Empty<string>(),optional=Array.Empty<string>()};
+                var mods = job.Manifest.TryGetProperty("modSelection",out var selection) && selection.ValueKind==JsonValueKind.Object
+                    ? selection.Deserialize<System.Text.Json.Nodes.JsonObject>()!
+                    : new System.Text.Json.Nodes.JsonObject { ["standard"] = !native };
+                // Older queue entries and default launches also use Workshop latest.
+                mods["versions"] ??= new System.Text.Json.Nodes.JsonObject();
+                assignment["modSelection"] = mods;
                 if(job.Manifest.TryGetProperty("briefingLaunchId",out var binding))
                 {
                     if(binding.GetGuid()!=job.RequestId) throw new InvalidDataException("Invalid event briefing launch binding.");

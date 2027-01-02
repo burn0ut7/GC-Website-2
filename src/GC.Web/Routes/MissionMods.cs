@@ -270,6 +270,7 @@ internal sealed class MissionMods(IHttpClientFactory clients, IMemoryCache cache
         var library=await LaunchMods.Library(conn,null,ct);
         var baseline=library.Baseline;
         var labels=LaunchMods.Packs.Values.SelectMany(pack=>pack.Mods).ToDictionary(x=>x.Key,x=>x.Value);
+        labels.TryAdd("62D55563549DA97C","Global Conflicts Missions Dev");
         if(baseline!=null) foreach(var (id,name) in baseline) labels.TryAdd(id,name);
         foreach(var mod in snapshot.Packs.Values.SelectMany(pack=>pack.Mods))
             if(mod.Name!=mod.Id) labels.TryAdd(mod.Id,mod.Name);

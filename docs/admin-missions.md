@@ -16,6 +16,13 @@ The immutable manifest records the scenario resource, normalized `requiredAddonI
 
 ## Dedicated worker handoff
 
+In **Load mission**, enter a Workshop release beside any enabled mod, including
+a required mod. For example, find Global Conflicts Missions Dev and enter
+`1.0.19`. Empty fields request the latest release, even if the server template
+pins a version. Save a pack under Launch options to reuse these choices in
+this browser. Reset restores the default pack. The website sends the selected
+versions with the launch request and leaves the server template unchanged.
+
 Mission selection now snapshots the scenario, normalized required addon GUIDs,
 source repository and catalog source fingerprint, plus dependency coverage, into the durable request.
 Schema-2 authoring evidence maps nested-resource addon IDs through its loaded-addon

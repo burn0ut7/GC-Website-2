@@ -17,7 +17,7 @@ function Invoke-WebRequest($Uri, [switch]$UseBasicParsing, $TimeoutSec) {
     $body = @{props=@{pageProps=@{asset=$asset}}} | ConvertTo-Json -Depth 9 -Compress
     [pscustomobject]@{Content='<script id="__NEXT_DATA__">'+$body+'</script>'}
 }
-'{"game":{"mods":[{"modId":"62D55563549DA97C"},{"modId":"CCCCCCCCCCCCCCCC"},{"modId":"69d0c0e789ff456c"}]}}' | Set-Content "$dir/config.json"
+'{"game":{"mods":[{"modId":"62D55563549DA97C","version":"1.0.20"},{"modId":"CCCCCCCCCCCCCCCC"},{"modId":"69d0c0e789ff456c"}]}}' | Set-Content "$dir/config.json"
 foreach ($native in @($false, $true)) {
     $null = $method.Invoke($null,@((Resolve-Path $Batch).Path,$dir,[Threading.CancellationToken]::None,$native)).GetAwaiter().GetResult()
     $script = Get-Content "$dir/mission.bat" -Raw
@@ -37,7 +37,7 @@ foreach ($native in @($false, $true)) {
             ownerId='623555110E2B2CA0'; githubOwner='623555110E2B2CA0'
             requiredAddonIds=@($excluded,'6579047172DCEBB4'); requiredAddonVersions=@("$excluded=1.0.5")
         } | ConvertTo-Json | Set-Content "$dir/header.json"
-        @{scenario='{1234567890ABCDEF}Missions/Test.conf';modSelection=@{standard=$true;exclude=@($excluded);include=@();optional=@()}} | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
+        @{scenario='{1234567890ABCDEF}Missions/Test.conf';modSelection=@{standard=$true;exclude=@($excluded);include=@();optional=@();versions=@{'62D55563549DA97C'='1.0.19'}}} | ConvertTo-Json -Depth 5 | Set-Content "$dir/assignment.json"
         $plan = & {
             . "$dir/plan.ps1" -Mission "$dir/header.json" -WorkerDirectory $dir -Config "$dir/config.json" -ProfileDirectory $dir -PlanOnly
             $actual = @($metadata.ownerId,'62D55563549DA97C','6579047172DCEBB4')
@@ -51,6 +51,7 @@ foreach ($native in @($false, $true)) {
                 }
             }
         }
+        if (($plan.mods | Where-Object modId -eq '62D55563549DA97C').version -cne '1.0.19') { throw 'Website version did not override template' }
         if (($plan.baseline -join ',') -ne '62D55563549DA97C' -or ($plan.mods.modId -join ',') -ne '62D55563549DA97C,6579047172DCEBB4') {
             throw 'Unexpected GC baseline or required mods'
         }

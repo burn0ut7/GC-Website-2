@@ -257,7 +257,7 @@ await using(var web=testBuilder.Build()){
     if(options.GetProperty("mods").EnumerateArray().Single(m=>m.GetProperty("id").GetString()=="1212121212121212").GetProperty("name").GetString()!="Disk only" ||
         options.GetProperty("baseline").GetArrayLength()!=1)throw new Exception("Installed mods must be selectable without changing the baseline");
     var launchUrl="/api/mission-launch/"+manualId;
-    var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,
+    var submission=new {requestId=Guid.NewGuid(),postToDiscord=false,modSelection=new {standard=true,versions=new Dictionary<string,string>{{"1212121212121212","1.0.19"}},
         include=new[]{"BC87355FAD000001","66FD25011BDDFB61","1212121212121212"},exclude=new[]{"ABCDEF0123456789"},optional=new[]{"66FD25011BDDFB61"}}};
     var rejected=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(rejected.StatusCode!=HttpStatusCode.BadRequest)throw new Exception("Accepted a request without CSRF protection");
@@ -276,7 +276,7 @@ await using(var web=testBuilder.Build()){
     var queued=await testHttp.PostAsJsonAsync(launchUrl,submission);
     if(!queued.IsSuccessStatusCode)throw new Exception(await queued.Content.ReadAsStringAsync());
     var claim=await MissionLaunchQueue.Take(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid()),default);
-    if(claim?.RequestId!=submission.requestId || !claim.Manifest.GetProperty("modSelection").GetProperty("include").Deserialize<string[]>()!.Contains("1212121212121212") || claim.Manifest.GetProperty("modSelection").GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
+    if(claim?.RequestId!=submission.requestId || claim.Manifest.GetProperty("modSelection").GetProperty("versions").GetProperty("1212121212121212").GetString()!="1.0.19" || !claim.Manifest.GetProperty("modSelection").GetProperty("include").Deserialize<string[]>()!.Contains("1212121212121212") || claim.Manifest.GetProperty("modSelection").GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
         throw new Exception("Wrong worker assignment");
     await MissionLaunchQueue.Finish(db,MissionLaunchQueue.LocalLobby,claim.RequestId,new(claim.ClaimId,"failed","Fixture complete","",null),default);
     Console.WriteLine("Authorized mod menu, CSRF validation, website submission and worker claim passed.");
@@ -335,7 +335,9 @@ await using(var check=db.CreateCommand("SELECT manifest->'modSelection' FROM gc.
         choice.GetProperty("optional")[0].GetString()!="66FD25011BDDFB61" || choice.GetProperty("exclude")[0].GetString()!="ABCDEF0123456789")
         throw new Exception("Selection did not survive queue serialization");
 }
-foreach(var bad in new[]{selection with {Include=["not-a-guid"]},selection with {Exclude=["BC87355FAD000001"]},
+foreach(var bad in new[]{selection with {Versions=new() {["BC87355FAD000001"]="latest"}},
+    selection with {Versions=new() {["ABCDEF0123456789"]="1.0.19"}},
+    selection with {Include=["not-a-guid"]},selection with {Exclude=["BC87355FAD000001"]},
     selection with {Exclude=["6579047172DCEBB4"]},selection with {Optional=["FF00000000000000"]}}){
     try{
         await MissionSelection.QueueStatus(db,MissionLaunchQueue.LocalLobby,new(Guid.NewGuid(),Guid.Parse("16f0f387-1caf-4591-a22b-c176a53e2747"),"fixture"),default,true,modSelection:bad);

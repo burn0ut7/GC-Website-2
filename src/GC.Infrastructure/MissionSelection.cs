@@ -193,7 +193,7 @@ public static class MissionSelection
         }
         else if(modSelection?.ScenarioId!=null || modSelection?.Revision!=null)
             throw new ArgumentException("This mission has no map selector.");
-        var selection=effective?.Resolve(addons,locked,library!.Ids);
+        var selection=effective?.Resolve(addons,locked,library!.Ids,library.Baseline?.Keys);
         if(profile!=null)
         {
             var baseline=effective!.Standard ? library!.Baseline?.Keys.ToArray() ?? [] : [];

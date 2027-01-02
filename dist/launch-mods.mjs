@@ -1,6 +1,6 @@
 export function selectionModel(data) {
   const locked=new Set(data.locked), roots=new Set(data.roots), baseline=new Set(data.baseline);
-  const edits=new Map();
+  const edits=new Map(), versions=new Map();
   let preset, standard, selected, tolerate=data.standard, scenarioId;
   function selectMap(id){
     if(!data.profile?.maps.some(map=>map.scenarioId===id))throw Error('Choose a map from this profile.');
@@ -12,6 +12,9 @@ export function selectionModel(data) {
     selected=new Set([...roots,...locked,...Object.keys(data.packs[key]?.mods??{})]);
     if(standard)for(const id of baseline)selected.add(id);
     edits.clear();
+    versions.clear();
+    for(const [id,value] of Object.entries(data.packs[key]?.versions??{}))
+      if(selected.has(id)&&typeof value==='string')versions.set(id,value);
   }
   function reset(){
     tolerate=data.standard;
@@ -36,10 +39,12 @@ export function selectionModel(data) {
       if(mode==='on'&&!roots.has(id)&&!(standard&&baseline.has(id)))include.push(id);
     }
     const plan={standard,include,exclude,optional};
+    const pins=[...versions].filter(([id,value])=>value&&!['absent','off'].includes(state(id)));
+    if(pins.length)plan.versions=Object.fromEntries(pins);
     if(data.profile)Object.assign(plan,{scenarioId,revision:data.revision});
     return plan;
   }
-  return {get preset(){return preset;},roots,locked,state,choice,reset,apply,toggle,selectMap,allowMissing:value=>{tolerate=value;}};
+  return {get preset(){return preset;},roots,locked,state,choice,reset,apply,toggle,versions,selectMap,allowMissing:value=>{tolerate=value;}};
 }
 
 export function launchEditor(container,data){
@@ -49,7 +54,7 @@ export function launchEditor(container,data){
     for(const pack of JSON.parse(localStorage.getItem(storageKey)??'[]').slice(0,12)){
       if(typeof pack.label!=='string'||!Array.isArray(pack.ids)||!/^local-[a-f0-9-]{36}$/.test(pack.key))continue;
       saved.set(pack.key,pack);
-      data.packs[pack.key]={label:pack.label,mods:Object.fromEntries(data.mods.filter(m=>pack.ids.includes(m.id)).map(m=>[m.id,m.name]))};
+      data.packs[pack.key]={label:pack.label,versions:pack.versions,mods:Object.fromEntries(data.mods.filter(m=>pack.ids.includes(m.id)).map(m=>[m.id,m.name]))};
     }
   }catch{/* The three built-in packs also work without local storage. */}
   const model=selectionModel(data);
@@ -85,15 +90,17 @@ export function launchEditor(container,data){
   }
   const saveButton=button('Save pack',()=>{
     const label=title.value.trim(),ids=data.mods.filter(m=>['on','optional'].includes(state(m.id))).map(m=>m.id);
-    if(!label||label.toLowerCase()==='mission only'||!ids.length||saved.size>=12||Object.values(data.packs).some(p=>p.label.toLowerCase()===label.toLowerCase())){
-      feedback.textContent='Choose a unique name and at least one editable mod. You can save up to 12 packs.';return;
+    if(!label||label.toLowerCase()==='mission only'||(!ids.length&&!choice().versions)||saved.size>=12||Object.values(data.packs).some(p=>p.label.toLowerCase()===label.toLowerCase())){
+      feedback.textContent='Choose a unique name and at least one editable mod or version. You can save up to 12 packs.';return;
     }
-    const key='local-'+crypto.randomUUID(),entry={key,label,ids};
+    if(!choice.validate())return;
+    const versions=choice().versions;
+    const key='local-'+crypto.randomUUID(),entry={key,label,ids,versions};
     if(!persist([...saved.values(),entry]))return;
     saved.set(key,entry);refreshSaved();
-    data.packs[key]={label,mods:Object.fromEntries(ids.map(id=>[id,describe(id)]))};
+    data.packs[key]={label,versions,mods:Object.fromEntries(ids.map(id=>[id,describe(id)]))};
     refreshPacks();title.value='';
-    feedback.textContent='Saved '+ids.length+' mods in this browser.';
+    feedback.textContent='Saved '+label+' in this browser.';
   });
   const deleteButton=button('Delete',()=>{
     const key=remove.value;
@@ -124,7 +131,8 @@ export function launchEditor(container,data){
   function render(rebuild=false){
     const q=search.value.trim().toLowerCase(), plan=choice();
     const enabled=items.filter(m=>!['off','absent'].includes(state(m.id)));
-    count.textContent=enabled.length+' selected';
+    const pinned=Object.keys(plan.versions??{}).length;
+    count.textContent=enabled.length+' selected'+(pinned?' · '+pinned+' pinned':'');
     const warnings=[];
     const conflicts=enabled.filter(m=>data.profile?.incompatible.includes(m.id));
     if(conflicts.length)warnings.push('Remove incompatible mods before launch: '+conflicts.map(m=>m.name).join(', ')+'.');
@@ -158,8 +166,21 @@ export function launchEditor(container,data){
         link.title='Workshop · '+id;link.setAttribute('aria-label',name+' on Workshop');
         row.append(label);
         if(box.disabled)row.append(make('small','Required'));
-        row.append(link);
-        groups[index].rows.push({id,row,box,match:(name+' '+id).toLowerCase()});
+        const version=make('input');
+        version.type='text';version.className='mod-version';version.maxLength=32;
+        version.placeholder='Latest';version.autocomplete='off';version.spellcheck=false;
+        version.setAttribute('aria-label',name+' version');
+        version.title='Workshop version, for example 1.0.19';
+        version.value=model.versions.get(id)??'';
+        version.oninput=()=>{
+          const value=version.value.trim();
+          if(value)model.versions.set(id,value);else model.versions.delete(id);
+          version.setAttribute('aria-invalid',String(!!value&&!validVersion(value)));
+          const n=Object.keys(choice().versions??{}).length;
+          count.textContent=count.textContent.split(' · ')[0]+(n?' · '+n+' pinned':'');
+        };
+        row.append(version,link);
+        groups[index].rows.push({id,row,box,version,match:(name+' '+id).toLowerCase()});
         groups[index].section.append(row);
       }
       groups[0].section.open=true;
@@ -171,9 +192,10 @@ export function launchEditor(container,data){
     for(const group of groups){
       const {section,total,rows}=group;
       let checked=0,visible=0;
-      for(const {id,row,box,match} of rows){
+      for(const {id,row,box,version,match} of rows){
         row.dataset.mode=state(id);
         box.checked=!['off','absent'].includes(row.dataset.mode);
+        version.disabled=!box.checked;
         row.hidden=!match.includes(q);
         if(!row.hidden){visible++;if(box.checked)checked++;}
       }
@@ -199,7 +221,20 @@ export function launchEditor(container,data){
     intro.push(label);
     if(settings.length)intro.push(make('small',settings.join(' · ')));
   }
-  container.replaceChildren(...intro,header,bar,list,manage,notice);render(true);
+  const validVersion=value=>value.length<=32&&/^[0-9]+(?:\.[0-9]+){1,3}$/.test(value);
+  choice.validate=()=>{
+    for(const [id,value] of Object.entries(choice().versions??{})){
+      if(validVersion(value))continue;
+      search.value=id;render();
+      const field=groups.flatMap(g=>g.rows).find(row=>row.id===id).version;
+      field.setAttribute('aria-invalid','true');field.focus();
+      notice.textContent='Enter a version like 1.0.19 for '+describe(id)+' or leave it blank for latest.';
+      notice.hidden=false;
+      return false;
+    }
+    return true;
+  };
+  container.replaceChildren(...intro,header,bar,make('small','Workshop version · Leave blank for latest, or enter a release such as 1.0.19.'),list,manage,notice);render(true);
   choice.review=detail=>{
     const id=detail.match(/\b[0-9a-f]{16}\b/i)?.[0].toUpperCase();
     const failed=items.find(m=>m.id===id)??items.find(m=>detail.includes('Last active mod: '+m.name+'.'));

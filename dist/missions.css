@@ -189,6 +189,10 @@
 .launch-list [data-mode]:hover{background:#ffffff08}
 .launch-list [data-mode=locked],.launch-list [data-mode=off],.launch-list [data-mode=absent]{color:var(--muted)}
 #launchMods [data-mode=locked] label{cursor:default}
+#launchMods .launch-list input.mod-version{flex:0 0 6.5rem;width:6.5rem;box-sizing:border-box;padding:.34rem .45rem;font-variant-numeric:tabular-nums}
+#launchMods .launch-list input.mod-version:not(:placeholder-shown){border-color:var(--accent)}
+#launchMods .launch-list input.mod-version[aria-invalid=true]{border-color:#ff897d}
+#launchMods .launch-list input.mod-version:disabled{visibility:hidden}
 .launch-list input:disabled{filter:grayscale(1)}
 .launch-list a{padding:.4rem;color:var(--muted);text-decoration:none}
 .launch-list a:hover{color:var(--accent)}
