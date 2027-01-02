@@ -24,6 +24,7 @@ jobs:
             . ./scripts/Local-Database.ps1
             $bin = Install-PortablePostgres
           }
+          "GC_TEST_PG_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           powershell.exe -NoProfile -File ./scripts/tests/Test-PostgresStartup.ps1 -Bin $bin
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - run: dotnet restore GC.Web.csproj --locked-mode
@@ -41,6 +42,25 @@ jobs:
           ./scripts/tests/Test-WebsiteAssets.ps1
           ./scripts/Stamp-WebsiteAssets.ps1 -Package "$env:RUNNER_TEMP/website" -Revision $env:GITHUB_SHA
       - run: dotnet restore src/GC.Worker/GC.Worker.csproj --locked-mode
+      - name: Check publisher requests and automatic installation handoff
+        shell: pwsh
+        run: |
+          $bin = $env:GC_TEST_PG_BIN
+          $data = Join-Path $env:RUNNER_TEMP 'publisher-pg'
+          $env:ConnectionStrings__Gc = 'Host=127.0.0.1;Port=55489;Database=publisher_ci;Username=publisher_test'
+          $env:GC_TEST_DATABASE = $env:ConnectionStrings__Gc
+          & "$bin/initdb.exe" -D $data -U publisher_test -A trust --locale=C -E UTF8
+          if ($LASTEXITCODE) { throw 'Publisher test database init failed' }
+          & "$bin/pg_ctl.exe" -D $data -o '-p 55489 -h 127.0.0.1' -l "$data/start.log" start
+          if ($LASTEXITCODE) { throw 'Publisher test database start failed' }
+          try {
+            dotnet "$env:RUNNER_TEMP/website/GC.Web.dll" --setup-database
+            if ($LASTEXITCODE) { throw 'Publisher schema setup failed' }
+            dotnet run --project scripts/tests/WorkshopTests -c Release -- --manual
+            if ($LASTEXITCODE) { throw 'Publisher API test failed' }
+          } finally {
+            & "$bin/pg_ctl.exe" -D $data stop
+          }
       - name: Verify worker preflight and installation
         shell: pwsh
         run: |

@@ -91,7 +91,7 @@ internal static class Diagnostics
                 // Only publisher steps, never account details, command lines or raw process output.
                 await using var builds = db.CreateCommand("""
                     SELECT coalesce(json_agg(b),'[]')::text FROM (
-                      SELECT created_at,updated_at,state,manual_mods,detail,activity
+                      SELECT created_at,updated_at,state,manual_mods,install_after_build,detail,activity
                       FROM gc.workshop_runs WHERE manual ORDER BY created_at DESC LIMIT 3
                     ) b
                     """);

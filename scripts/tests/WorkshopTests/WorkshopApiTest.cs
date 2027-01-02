@@ -50,10 +50,15 @@ internal static class WorkshopApiTest
         if(args is ["--manual"])
         {
             const string url="/server-mods/manual";
-            await Post("manual",HttpStatusCode.OK,true);
             await Post("manual",HttpStatusCode.Conflict,true);
+            await using var host=db.CreateCommand("INSERT INTO gc.game_host_status(checked_at) VALUES(now()) ON CONFLICT(singleton) DO UPDATE SET checked_at=now(),process_started_at=NULL");
+            await host.ExecuteNonQueryAsync();
+            await Post("build-install",HttpStatusCode.OK,true);
+            await Post("build-install",HttpStatusCode.Conflict,true);
             Guid owner=default;
             await WorkshopDispatch.Tick(db,x=>owner=x,default);
+            await using var started=db.CreateCommand("UPDATE gc.game_host_status SET process_started_at=now()");
+            await started.ExecuteNonQueryAsync();
             var content=new byte[1024*1024+37];
             Random.Shared.NextBytes(content);
             await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
@@ -70,7 +75,8 @@ internal static class WorkshopApiTest
             if((await client.GetAsync(url)).StatusCode!=HttpStatusCode.NoContent ||
                (await client.GetAsync(url+"/"+id)).StatusCode!=HttpStatusCode.NotFound ||
                !(await client.GetByteArrayAsync(path+"/manual/"+id)).SequenceEqual(content))throw new Exception("Private preview");
-            await Post("manual",HttpStatusCode.OK,true);
+            await host.ExecuteNonQueryAsync();
+            await Post("build-install",HttpStatusCode.OK,true);
             await WorkshopDispatch.Tick(db,x=>owner=x,default);
             await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
                 (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,

@@ -32,9 +32,9 @@ public static class WorkshopAdmin
         await using var connection=await db.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(ct);
         var install=request.Action=="build-install";
-        var action=install?"manual":request.Action;
-        var selection=action=="manual" ? request.Mod?.Split(',')??[] : Array.Empty<string>();
-        if(action=="manual" && (selection.Length==0 || selection.Length!=WorkshopMod.All.Count(m=>selection.Contains(m.Key))))
+        var action=request.Action;
+        var selection=install ? request.Mod?.Split(',')??[] : Array.Empty<string>();
+        if(install && (selection.Length==0 || selection.Length!=WorkshopMod.All.Count(m=>selection.Contains(m.Key))))
             return Results.BadRequest();
         if(install)
         {
@@ -65,11 +65,11 @@ public static class WorkshopAdmin
         reserve.Parameters.AddWithValue(action=="sync");
         reserve.Parameters.AddWithValue(action=="rehearse");
         reserve.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
-        reserve.Parameters.AddWithValue(action=="manual");
+        reserve.Parameters.AddWithValue(install);
         reserve.Parameters.AddWithValue(selection);
         reserve.Parameters.AddWithValue(install);
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
-        if(action=="manual")
+        if(install)
         {
             await tx.CommitAsync(ct);
             return Results.Ok();
@@ -151,11 +151,13 @@ public static class WorkshopAdmin
             if (!Guid.TryParse(http.User.FindFirstValue(ClaimTypes.NameIdentifier),out var user)) return Results.Unauthorized();
             if(request.SteamUser?.Trim() is {Length:>0} login && (!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_]{2,64}\z") ||
                 login.Equals("anonymous",StringComparison.OrdinalIgnoreCase)))return Results.BadRequest();
+            // An old open tab promised a private build. Never silently replace files on that request.
+            if(request.Action=="manual")return Results.Conflict("Reload Mod releases and choose Build and install.");
             if(request.Action is "install" or "restore")
                 return await ManualDownloads.Queue(db,request,user,ct);
             if(request.Action is "disable")
                 return await ManualDownloads.Switch(db,request,user,ct);
-            if(request.Action is "build-install" or "sync" or "publish" or "manual" or "rehearse" or "scan" or "test")
+            if(request.Action is "build-install" or "sync" or "publish" or "rehearse" or "scan" or "test")
             {
                 await using var guard=db.CreateCommand("""
                     SELECT EXISTS(SELECT FROM gc.server_addon_state WHERE state IN ('requested','applying')
@@ -164,7 +166,7 @@ public static class WorkshopAdmin
                 guard.Parameters.AddWithValue(request.Action is "sync" or "publish");
                 if(await guard.ExecuteScalarAsync(ct) is true)return Results.Conflict();
             }
-            if(request.Action is "build-install" or "scan" or "sync" or "rehearse" or "manual")return await StartRun(db,user,request,ct);
+            if(request.Action is "build-install" or "scan" or "sync" or "rehearse")return await StartRun(db,user,request,ct);
             if (!WorkshopMod.All.Any(m=>m.Key==request.Mod)) return Results.BadRequest();
             var notes=request.Notes?.Trim()??"";
             if (request.Action is "test" or "publish" && (notes.Length is 0 or > 1800 || notes.Contains('\0'))) return Results.BadRequest();
