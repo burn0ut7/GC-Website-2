@@ -64,7 +64,9 @@ public sealed class AdministratorHandler(IServiceProvider services, DiscordDevel
             var roles=services.GetRequiredService<AccountRoles>();
             var refresh=requirement is not ReportReadRequirement && context.Resource is HttpContext request &&
                 !HttpMethods.IsGet(request.Request.Method) && !HttpMethods.IsHead(request.Request.Method);
-            var ids=requirement is ReportReadRequirement ? await roles.ReportReaderIds(cancellation)
+            // Staff can launch existing missions. Editing and manual creation still require writers.
+            var ids=requirement is ReportReadRequirement or MissionLaunchRequirement
+                ? await roles.ReportReaderIds(cancellation,fresh:refresh)
                 : await roles.ReportWriterIds(refresh,cancellation);
             if(await access.HasAnyRole(discord.Subject,ids,cancellation,refresh))context.Succeed(requirement);
             return;

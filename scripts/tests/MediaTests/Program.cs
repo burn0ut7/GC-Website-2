@@ -50,6 +50,8 @@ builder.Configuration.Sources.Clear();
 builder.Configuration.AddInMemoryCollection();
 var config=builder.Configuration;
 config["Discord:GuildId"]="1";
+config["MissionLaunch:ServerId"]=Guid.NewGuid().ToString();
+config["MissionLaunch:WorkerKey"]=Guid.NewGuid().ToString("N");
 config["Discord:AdminRoleId"]="93";
 config["Discord:ClientId"]="3";
 config["Discord:ClientSecret"]="mock";
@@ -97,7 +99,7 @@ MissionRoutes.Map(sessionData.MapGroup("/missions/{server:guid}"),ctx=>Guid.Pars
 AdminData.MapRecordings(app,sessionData,publicReport:true);
 PlaybackRoutes.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy),sessionData);
 MissionEditor.Map(app);
-app.MapPost("/fixture/launch",()=>Results.NoContent()).RequireAuthorization("mission-launch");
+WebMissionLaunch.Map(app);
 app.MapGet("/fixture/backup",()=>Results.NoContent()).RequireAuthorization(SiteNavigation.AdminPolicy);
 AdminWorkspace.Map(app);
 DataExplorer.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
@@ -460,7 +462,9 @@ foreach(var (client,mode) in new[]{(staff,"read"),(gm,"write"),(developer,"admin
     Check((await client.GetStringAsync("/admin")).Contains($"data-access=\"{mode}\""),"Workspace mode "+mode);
     Check((await client.GetStringAsync("/players")).Contains("data-write=\"true\"")==(mode!="read"),"Player directory mode");
     await Expect(client.GetAsync("/fixture/backup"),mode=="admin"?HttpStatusCode.NoContent:HttpStatusCode.Forbidden);
-    await Expect(client.PostAsync("/fixture/launch",null),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
+    Check((await client.GetFromJsonAsync<JsonElement>("/api/mission-launch/access")).GetProperty("allowed").GetBoolean(),
+        "Mission launch access "+mode);
+    await Expect(client.GetAsync("/api/mission-launch/manual"),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.NoContent);
     Check((await client.GetStringAsync("/api/navigation")).Contains("/admin")!=(client==developer),"Explore role boundary");
     await Expect(client.GetAsync("/api/admin/workspace/issues?days=7"),mode=="read"?HttpStatusCode.Forbidden:HttpStatusCode.OK);
     var day=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-86400;
@@ -477,7 +481,23 @@ await Expect(staff.PostAsJsonAsync("/api/admin/accounts/"+Guid.NewGuid()+"/moder
 await Expect(staff.PostAsJsonAsync("/api/admin/workspace/media/"+Guid.NewGuid(),new {action="restore",revision="1",files=1}),HttpStatusCode.Forbidden);
 await Expect(moderator.GetAsync("/api/admin/workspace/players?days=7"),HttpStatusCode.Forbidden);
 Console.WriteLine("PASS staff reads, GM writes, role-specific navigation and protected moderation");
+// Exercise the real launch queue with a disposable server ID and no hosted worker.
+var launchPath="/api/mission-launch/"+mission;
+var launchRequest=new { requestId=Guid.NewGuid() };
+await Sql($"UPDATE gc.catalog_missions SET scenario_path='Missions/Birch.conf',available=true WHERE id='{mission}'");
+await Expect(staff.GetAsync(launchPath+"/mods"),HttpStatusCode.OK);
+await Expect(staff.PostAsJsonAsync(launchPath,launchRequest),HttpStatusCode.OK);
+var queued=await staff.GetFromJsonAsync<JsonElement>(launchPath+"/"+launchRequest.requestId);
+Check(queued.GetProperty("status").GetString()=="queued","Staff mission request was not queued");
+await Expect(gm.GetAsync(launchPath+"/"+launchRequest.requestId),HttpStatusCode.NotFound);
 config["Discord:MemberRoleId"]="22";
+foreach(var restricted in new[]{other,moderator})
+{
+    Check(!(await restricted.GetFromJsonAsync<JsonElement>("/api/mission-launch/access")).GetProperty("allowed").GetBoolean(),
+        "Launch allowed without a Staff, GM, Developer or Admin role");
+    await Expect(restricted.GetAsync(launchPath+"/mods"),HttpStatusCode.Forbidden);
+    await Expect(restricted.PostAsJsonAsync(launchPath,new { requestId=Guid.NewGuid() }),HttpStatusCode.Forbidden);
+}
 Check((await other.GetStringAsync("/admin?view=tools")).Contains("data-access=\"member\"") &&
     !(await other.GetStringAsync("/admin")).Contains("systemTools") &&
     !(await other.GetStringAsync("/api/navigation")).Contains("/admin"),"Member workspace access");
