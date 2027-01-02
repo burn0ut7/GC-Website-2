@@ -78,6 +78,7 @@ internal static class Diagnostics
         var database = "not_configured";
         DateTime? workerLastSeen = null;
         System.Text.Json.JsonElement? serverBuilds = null;
+        System.Text.Json.JsonElement? addonInstall = null;
         var roleStorageReady = false;
         var firstVisitHistoryReady = false;
         if (db is not null)
@@ -96,6 +97,19 @@ internal static class Diagnostics
                     """);
                 serverBuilds = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
                     (string)(await builds.ExecuteScalarAsync(ct))!);
+                await using var install = db.CreateCommand("""
+                    SELECT row_to_json(s)::text FROM (
+                      SELECT a.state,a.detail,a.updated_at,a.backup IS NOT NULL AS backup_recorded,
+                        p.build_number AS installed_build,
+                        (SELECT max(build_number) FROM gc.manual_packages p2 JOIN gc.workshop_runs r ON p2.id=r.id
+                         WHERE r.manual AND r.state='complete') AS latest_build,
+                        (SELECT process_started_at IS NULL FROM gc.game_host_status
+                         WHERE checked_at>now()-interval '90 seconds') AS server_stopped
+                      FROM gc.server_addon_state a LEFT JOIN gc.manual_packages p ON p.id=a.installed
+                    ) s
+                    """);
+                if(await install.ExecuteScalarAsync(ct) is string snapshot)
+                    addonInstall = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(snapshot);
                 await using var grants = db.CreateCommand("""
                     SELECT has_table_privilege('gc.external_identities','SELECT')
                        AND has_table_privilege('gc.account_preferences','SELECT')
@@ -133,7 +147,8 @@ internal static class Diagnostics
         var gateway = http.RequestServices.GetRequiredService<DiscordRoleGateway>();
         return Results.Ok(new {
             version = typeof(Diagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-            database, workerLastSeen, serverBuilds, eventLog,
+            database, workerLastSeen, serverBuilds, addonInstall,
+            standardAddonFolder=http.RequestServices.GetService<ServerModCatalog>()?.UsesStandardAddonFolder, eventLog,
             fullCheckoutUpdates = Environment.GetEnvironmentVariable("GC_FULL_CHECKOUT_UPDATES") == "1",
             memberRole = await roles.CheckMemberRole(ct), roleStorageReady, firstVisitHistoryReady,
             gamePresence = new { status=gateway.PublishedPresence?.Status.ToString(), activity=gateway.PublishedPresence?.Text },

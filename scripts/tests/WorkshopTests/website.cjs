@@ -9,9 +9,10 @@ const elements={},byId=id=>elements[id]??=new Element('div');
 const mods=['Core','Lobby','Units','Missions','Workshop'].map(key=>({key,repository:'gc/'+key,branch:key==='Lobby'?'main':'dev',id:'example'}));
 const status={agent:'test',steamcmd:true,fullTest:true,jobs:[]},posts=[];
 let tick;
+let installed={},serverBuilds=[];
 const context={document:{getElementById:byId,createElement:tag=>new Element(tag)},setInterval:f=>tick=f,confirm:()=>true,fetch:async(path,init)=>{
  if(init.method==='POST')posts.push(JSON.parse(init.body));
- return {ok:true,text:async()=>JSON.stringify({mods,status}),json:async()=>({token:'sample'})}
+ return {ok:true,text:async()=>JSON.stringify({mods,status,installed,serverBuilds}),json:async()=>({token:'sample'})}
 }};
 vm.runInNewContext(fs.readFileSync('dist/workshop.js','utf8'),context);
 setImmediate(async()=>{
@@ -83,6 +84,11 @@ setImmediate(async()=>{
  assert.equal(byId('filesPanel').hidden,false);
  status.files.installed='sample-id';tick();await new Promise(setImmediate);
  assert.match(content(byId('packages')),/Restore Workshop files/);
+ assert.match(content(byId('delivery')),/not confirmed/);
+ installed=Object.fromEntries(mods.map(m=>[m.key,'0.0.12']));
+ serverBuilds=mods.map(m=>m.key);
+ tick();await new Promise(setImmediate);
+ assert.match(content(byId('delivery')),/Updater ready/);
  assert.equal(byId('sync').disabled,true);
  console.log('OK: website startup, scan, publish, job gates, timing, partial estimates and overruns');
 });

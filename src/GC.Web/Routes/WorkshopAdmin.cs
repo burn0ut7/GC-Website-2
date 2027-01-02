@@ -126,7 +126,9 @@ public static class WorkshopAdmin
                 """);
             var catalog=http.RequestServices.GetService<ServerModCatalog>()?.List();
             var installed=WorkshopMod.All.ToDictionary(m=>m.Key,m=>catalog?.FirstOrDefault(a=>a.Id==m.Id)?.Version);
-            return Results.Ok(new {mods=WorkshopMod.All,installed,status=System.Text.Json.JsonSerializer.Deserialize<object>((string)(await q.ExecuteScalarAsync(ct))!)});
+            var serverBuilds=WorkshopMod.All.Where(m=>catalog?.Any(a=>a.Id==m.Id && a.ServerBuild)==true)
+                .Select(m=>m.Key).ToArray();
+            return Results.Ok(new {mods=WorkshopMod.All,installed,serverBuilds,status=System.Text.Json.JsonSerializer.Deserialize<object>((string)(await q.ExecuteScalarAsync(ct))!)});
         });
         routes.MapPost("", async Task<IResult> (Request request, HttpContext http, IAntiforgery csrf, NpgsqlDataSource db, CancellationToken ct) =>
         {

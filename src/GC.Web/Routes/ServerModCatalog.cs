@@ -71,6 +71,8 @@ internal sealed class ServerModCatalog(string profile, ILogger logger)
 
     private static readonly EnumerationOptions Entries = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
     private readonly DirectoryInfo root = new(Path.Combine(profile, "addons"));
+    internal bool UsesStandardAddonFolder => string.Equals(root.FullName,
+        @"C:\Users\Administrator\Documents\My Games\ArmaReforger\addons",StringComparison.OrdinalIgnoreCase);
     private readonly object gate = new();
     private Mod[]? snapshot;
     private long refreshAt;

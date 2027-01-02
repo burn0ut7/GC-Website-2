@@ -110,7 +110,7 @@
     if(build.state==='failed')add(box,'p','No files were installed. Any builds below are from earlier attempts.');
     timeline(log,steps,'build-'+build.id);
   }
-  function draw({mods, status, installed = {}}) {
+  function draw({mods, status, installed = {}, serverBuilds = []}) {
     const {agent,jobs,run,steamcmd} = status;
     const running = ['requested','running'].includes(run?.state);
     const blocked = jobs.some(j=>['requested','comparing','queued','packing','uploading','verify'].includes(j.state) || (j.state==='draft' && !j.run_id));
@@ -157,6 +157,18 @@
     const expired = files.state==='requested' && !switching;
     byId('fileStatus').className=expired||files.state==='failed'?'warning':'';
     byId('fileStatus').textContent = [expired?'The worker did not pick up the request. Check the worker and retry.':files.detail,files.offline?'Server stopped.':'Installation and restore require a stopped server with a recent status check.'].filter(Boolean).join(' ');
+    const delivery=byId('delivery');
+    delivery.replaceChildren();
+    if(deployed){
+      const expected='0.0.'+deployed.build_number;
+      const missing=Object.keys(deployed.revisions).filter(k=>installed[k]!==expected || !serverBuilds.includes(k));
+      add(delivery,'strong',missing.length?'Updater has not confirmed build '+deployed.build_number:
+        'Updater ready for build '+deployed.build_number,missing.length?'warning':'current');
+      add(delivery,'p',missing.length?'Waiting for '+missing.join(', ')+'. The catalog can take 15 seconds to refresh.':
+        'All selected mods are available. Players can run the regular Server mods updater.');
+    }else if(!switching && channel.packages.length){
+      add(delivery,'p','The updater still offers the installed versions. Choose Install on server to replace the selected folders and save the originals.');
+    }
     const selection = byId('selection');
     if (!selection.datasetReady) {
       selection.datasetReady = true;
