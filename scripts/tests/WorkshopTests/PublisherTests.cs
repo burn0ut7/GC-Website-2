@@ -347,6 +347,51 @@ internal static class PublisherTests
         finally {root.Delete(true);}
     }
 
+    static async Task PendingTests(DesktopPublisher.Job job)
+    {
+        const string start="BACKEND (E): [RestApi] TYPE:[WorkshopApi/CreateAssetUpload] ENV:[production] Error Code:400";
+        var line=start+" - Bad Request, apiCode=\"workshopApi.assetVersionUploadPending\", uid=\"safe-test-id\", "+
+            "message=\"Version 1.0.1 of asset "+job.Mod.Id+" is still being processed. Approximately 2 minute(s) remaining until the upload times out.\"";
+        const string cleanup="BACKEND (E): [RestApi] TYPE:[WorkshopApi/CancelAssetUpload] Error Code:400, apiCode=\"ResourceNotFoundError\"";
+        var error=Classify(1,line+"\nDEFAULT (E): Uploading failed!\n"+cleanup,true,job);
+        Require(error.Outcome==Outcome.Retry && error.PendingWindow==TimeSpan.FromMinutes(3),"Lost processing deadline");
+        var evidence=WorkshopLog.Summary(line);
+        Require(evidence.Contains("assetVersionUploadPending") && evidence.Contains("2 min") &&
+            !evidence.Contains(job.Mod.Id) && !evidence.Contains("safe-test-id"),"Unsafe Workshop reply");
+        Require(Classify(1,line.Replace("1.0.1","1.0.2"),true,job).Outcome==Outcome.Unknown &&
+            Classify(1,line.Replace(job.Mod.Id,"DEADBEEFDEADBEEF"),true,job).Outcome==Outcome.Unknown &&
+            Classify(1,line.Replace("Approximately","Unknown"),true,job).Outcome==Outcome.Unknown,"Unverified pending version retried");
+        Require(Classify(1,start,true,job).Outcome==Outcome.Rejected &&
+            Classify(1,start.Replace("400","503")+"\n"+cleanup,true,job).Outcome==Outcome.Retry &&
+            Classify(1,line+"\nBACKEND (E): HTTP 403 forbidden",true,job).Outcome==Outcome.Rejected &&
+            Classify(1,line+"\nDEFAULT: Project uploaded successfully",true,job).Outcome==Outcome.Submitted,
+            "Rejection, accepted submission or service outage hidden");
+        var waits=0;
+        var sends=0;
+        var reads=0;
+        async Task<Result> Trial(int confirmAfter,bool stop=false)
+        {
+            waits=sends=reads=0;
+            return await WorkshopUpload.Run(job,_=>{
+                reads++;
+                return Task.FromResult(waits>=confirmAfter || sends==2?Live(job):Prior);
+            },(attempt,_)=>{
+                Require(++sends==attempt && (attempt==1 || waits==3),"Re-sent before Workshop timeout");
+                return Task.FromResult(error);
+            },p=>{
+                if(p.Wait!=null)
+                {
+                    Require(p.Wait==TimeSpan.FromMinutes(1) && ++waits<=3,"Incorrect processing check interval");
+                }
+                return Task.CompletedTask;
+            },()=>Task.FromResult(stop && waits==1),(_,_)=>Task.CompletedTask,default);
+        }
+        Require((await Trial(2)).State=="published" && sends==1 && reads==4,"Late success was not detected");
+        Require((await Trial(4)).State=="published" && sends==2 && reads==6,"Missing check after timeout");
+        Require((await Trial(4,true)).State=="verify" && sends==1,"Operator stop overridden during processing");
+        Console.WriteLine("Verified Workshop 400 processing deadlines, approval and version match, late success, stop and error redaction.");
+    }
+
     static async Task RetryTests()
     {
         Require(NextVersion("1.0.19")=="1.0.20" && NextVersion("2.3.4.5")=="2.3.4.6","Version calculation");
@@ -358,6 +403,7 @@ internal static class PublisherTests
         Require(Classify(0,"WORKSHOP (E): Connection reset",false).Outcome==Outcome.Retry,"Dropped connection");
         Require(Classify(1,"PUBLISH: Unexpected error",false).Outcome==Outcome.Unknown,"Unhandled error must stop");
         var job=new DesktopPublisher.Job(Guid.NewGuid(),WorkshopMod.All[0],Sha,Prior.Version,"Update",false);
+        await PendingTests(job);
         int sends=0;
         var rejected=await WorkshopUpload.Run(job,_=>sends==0?Task.FromResult(Prior):throw new HttpRequestException(),
             (_,_)=>{sends++;return Task.FromResult(Classify(1,"BACKEND (E): HTTP 403",false));},

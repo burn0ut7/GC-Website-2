@@ -156,7 +156,7 @@ internal static partial class DesktopPublisher
             if(!reviewed)summary+=$" · {current} unchanged · {unknown} need review";
             if(!reviewed && mods.Length<WorkshopMod.All.Length)
                 summary+=$" · {WorkshopMod.All.Length-mods.Length} held for existing drafts or unverified uploads";
-            if(failed>0)summary+=$" · {failed} need attention";
+            if(failed>0)summary+=failed==1?" · 1 needs attention":$" · {failed} need attention";
             await Report(summary,failed>0?"failed":"complete");
         }
         catch(Exception error)

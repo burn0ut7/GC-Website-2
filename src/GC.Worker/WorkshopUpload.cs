@@ -9,7 +9,7 @@ namespace GC.Worker;
 internal static class WorkshopUpload
 {
     internal enum Outcome { Submitted, Retry, Rejected, Unknown }
-    internal record Attempt(Outcome Outcome,string Detail);
+    internal record Attempt(Outcome Outcome,string Detail,TimeSpan? PendingWindow=null);
     internal record Result(string State,string Detail,WorkshopVersion? Live=null);
     internal record Progress(int Attempt,string Detail,TimeSpan? Wait=null,string Phase="checking");
 
@@ -27,28 +27,45 @@ internal static class WorkshopUpload
     }
 
     // Only allowlisted diagnoses leave the operator desktop. Workbench can log tokens and paths.
-    internal static Attempt Classify(int exitCode,string log,bool timedOut)
+    internal static Attempt Classify(int exitCode,string log,bool timedOut,DesktopPublisher.Job? job=null)
     {
         var reason="";
         var transient="";
         var submitted=false;
+        WorkshopReply? pending=null;
+        var cleanup=false;
+        var unrelatedPending=false;
         using var reader=new StringReader(log);
         while(reader.ReadLine() is {} line)
         {
             if(!Regex.IsMatch(line,@"(?i)publish|upload|workshop|backend|restapi|http"))continue;
+            var reply=WorkshopReply.Parse(line);
+            if(reply?.Pending==true)
+            {
+                // CreateAssetUpload was refused while an earlier request was
+                // processing. Only a timed hold for this exact mod and version
+                // can be retried after its expiry. Never increment around it.
+                if(job==null || !job.Mod.Id.Equals(reply.Asset,StringComparison.OrdinalIgnoreCase) ||
+                   reply.Version!=NextVersion(job.Version) || !reply.Minutes.HasValue)unrelatedPending=true;
+                pending=reply;
+                continue;
+            }
+            if(reply?.Cleanup==true){cleanup=true;continue;}
             if(Regex.IsMatch(line,@"(?i)(?:publish|upload).{0,80}(?:success(?:fully)?|succeeded|completed successfully)|successfully published"))
                 submitted=true;
             if(!Regex.IsMatch(line,@"(?i)\([EF]\)|error|fail|reject|denied|forbidden|unauthori|invalid|timed[ _-]?out|timeout|not logged in|rate limit|connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|HTTP\S*\s+[45]\d\d"))continue;
             if(Regex.IsMatch(line,@"(?i)unauthori|not logged in|authentication failed|invalid token|\b401\b"))
                 reason="Sign in to the linked Bohemia account in Workbench.";
-            else if(Regex.IsMatch(line,@"(?i)forbidden|permission denied|access denied|not a contributor|\b403\b"))
+            else if(Regex.IsMatch(line,@"(?i)forbidden|permission denied|access denied|not a contributor|not (?:the |an? )?owner|\b403\b"))
                 reason="Access denied. Check the linked account and contributor permissions for this mod.";
             else if(Regex.IsMatch(line,@"(?i)version (?:already|conflict)|already exists|\b409\b"))
                 reason="Workshop reported a version conflict. Check the live release before publishing again.";
             else if(Regex.IsMatch(line,@"(?i)too large|\b413\b"))
                 reason="Workshop rejected the package size. Check the upload limit.";
-            else if(Regex.IsMatch(line,@"(?i)invalid (?:package|addon|version|metadata)|validation failed|\b(?:400|422)\b"))
+            else if(Regex.IsMatch(line,@"(?i)invalid (?:package|addon|version|metadata)|validation failed|\b422\b"))
                 reason="Workshop rejected the package or its metadata. Check the Workbench log.";
+            else if(Regex.IsMatch(line,@"(?i)\b400\b") && reason.Length==0)
+                reason="Workshop rejected the request (HTTP 400). Check the operation and error code before retrying.";
             else if(Regex.IsMatch(line,@"(?i)\b429\b|rate limit"))
                 transient="Workshop rate limit reached.";
             else if(Regex.IsMatch(line,@"(?i)timed[ _-]?out|\btimeout (?:was reached|expired|occurred)\b|curl(?: error)?[ :]+28\b|(?:error|failed|request|operation|connection|curl|upload|publish).{0,50}\btimeout\b(?![=:])|\b(?:408|504)\b"))
@@ -60,7 +77,14 @@ internal static class WorkshopUpload
         }
         if(reason.Length>0)return new(Outcome.Rejected,reason);
         if(submitted)return new(Outcome.Submitted,"Workbench reported success.");
+        if(pending!=null)
+        {
+            if(unrelatedPending || pending.Minutes is not int minutes)
+                return new(Outcome.Unknown,"Workshop is processing an upload. Check the pending version before trying again.");
+            return new(Outcome.Retry,"Workshop is still processing v"+pending.Version+".",TimeSpan.FromMinutes(minutes+1));
+        }
         if(transient.Length>0 && transient!="Unclassified")return new(Outcome.Retry,transient);
+        if(cleanup)return new(Outcome.Unknown,"Workshop could not confirm the cancelled upload. Recheck the release.");
         if(timedOut && transient!="Unclassified")return new(Outcome.Retry,"Workbench exceeded the 12-minute upload limit.");
         if(exitCode!=0 || transient=="Unclassified")
             return new(Outcome.Unknown,$"Workbench upload failed (exit {exitCode}). Check this attempt’s console.log.");
@@ -82,6 +106,7 @@ internal static class WorkshopUpload
         int attempts=job.PreviousAttempts,checks=0,misses=0;
         Attempt? last=attempts==0?null:new(Outcome.Retry,"Previous upload timed out.");
         var accepted=false;
+        var remaining=TimeSpan.Zero;
         var ownsSlot=false;
         void ReleaseSlot()
         {
@@ -166,6 +191,17 @@ internal static class WorkshopUpload
                         if(!await Wait("Waiting for Workshop to confirm v"+target+". Checking again in 30 seconds.",TimeSpan.FromSeconds(30)))return Stop();
                         continue;
                     }
+                    if(remaining>TimeSpan.Zero)
+                    {
+                        // The backend gave a processing deadline. Release the sender
+                        // and keep checking for asynchronous success during the hold.
+                        var pause=remaining>TimeSpan.FromMinutes(1)?TimeSpan.FromMinutes(1):remaining;
+                        var message=last.Detail+" Rechecking before another attempt in "+(int)Math.Ceiling(remaining.TotalMinutes)+" min.";
+                        if(!await Wait(message,pause))return Stop();
+                        remaining-=pause;
+                        if(remaining<=TimeSpan.Zero)checks=1;
+                        continue;
+                    }
                     if(checks++==0)
                     {
                         var seconds=last.Detail.Contains("rate limit")?300:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
@@ -179,6 +215,7 @@ internal static class WorkshopUpload
                 await report(new(attempts,$"Attempt {attempts} · uploading v{target} to Workshop."));
                 if(!ownsSlot)throw new InvalidOperationException("No upload slot reserved.");
                 last=await send(attempts,ct);
+                remaining=last.PendingWindow??TimeSpan.Zero;
                 ReleaseSlot();
                 await report(new(attempts,last.Detail+" Checking the release reference."));
             }

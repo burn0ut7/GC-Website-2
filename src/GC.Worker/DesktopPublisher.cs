@@ -391,7 +391,7 @@ internal static partial class DesktopPublisher
                 phase="confirming the Workshop release";
                 try {await WorkshopLog.Record(db,job.Id,attempt,log,token);}
                 catch(Exception e) when(!token.IsCancellationRequested){Console.Error.WriteLine($"Upload log summary unavailable ({e.GetType().Name})");}
-                return WorkshopUpload.Classify(exit.Code,log,exit.Timeout);
+                return WorkshopUpload.Classify(exit.Code,log,exit.Timeout,job);
             }
             var result=await WorkshopUpload.Run(job,token=>services.Read(job.Mod,token),Attempt,Report,Stopped,services.Delay,ct);
             await ReleaseQueue.Set(db,job.Id,result.State,result.Detail,CancellationToken.None,result.Live?.Version,result.Live?.Created);

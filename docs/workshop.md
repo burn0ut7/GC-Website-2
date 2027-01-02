@@ -22,11 +22,13 @@ The table shows the server version, the last Workshop check and each mod’s pro
 
 An attempt that runs longer than 12 minutes times out. Timeouts, connection failures and transient service errors trigger a Workshop check and an increasing delay of 1, 2, 4 and then 5 minutes. Rate limits wait 5 minutes. Retries continue while the session is active and the prior Workshop version remains confirmed. If the public Workshop check times out, the publisher keeps checking and pauses new sends until the check succeeds. Each attempt uses the same approved commit, package, version and release reference. The publisher checks the source and server player count before sending.
 
+When Workshop returns HTTP 400, check the reason on that mod’s row. If the upload service reports that this exact version is still processing, the publisher checks once a minute and waits at least the reported time plus one minute. The next mod can upload during that wait. A matching release reference confirms success. An unknown deadline, another version or an unrelated 400 requires review.
+
 **Stop retries** applies to one mod. An upload already running can still finish. When Workshop reports a pending or successful submission the publisher checks for confirmation for up to 30 minutes. It holds an uncertain submission for **Recheck** so it cannot be queued again by another scan. Check the listing and the attempt log before confirming failure. Contributor, authentication, package and version errors need operator attention. The website shows the reason when it can identify one. Raw Workbench output stays on the operator host.
 
 If Workbench times out, the publisher uses the process result even when the console log is still locked. The site operations task can recover a previously approved timeout from the older publisher only when the recorded timer, approval, prior version and log evidence match. Recovery retains the release reference, commit, notes and target version. It checks Workshop twice before another send. A stop request, access denial, changed commit or unrelated verification hold prevents automatic resubmission.
 
-## Optional manual publisher## Optional manual publisher and initial host setup
+## Optional manual publisher and initial host setup
 
 Use the website host's normal Windows operator account. Keep SteamCMD in `C:\steamCMD` or set GC_STEAMCMD_ROOT to its directory. The default SteamCMD library places the game and Tools alongside each other in `steamapps\common`. For initial setup or a manual update from Command Prompt replace YOUR_STEAM_USERNAME with the account name.
 

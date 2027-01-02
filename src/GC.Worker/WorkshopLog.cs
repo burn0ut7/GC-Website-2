@@ -9,6 +9,14 @@ namespace GC.Worker;
 internal static class WorkshopLog
 {
     static readonly (string Pattern,string Label)[] Hints=[
+        (@"bad request","bad request"),
+        (@"\b(?:changelog|change ?notes?)\b","change notes"),
+        (@"\b(?:title|summary|description|thumbnail|preview|tags)\b","listing details"),
+        (@"\b(?:too long|length limit|maximum length|exceeds? (?:maximum|limit))\b","length limit"),
+        (@"\b(?:version number|version mismatch|version .*?lower than|outdated version)\b","version number"),
+        (@"\b(?:missing dependency|dependenc(?:ies|y) (?:invalid|missing|not found))\b","dependencies"),
+        (@"\b(?:quota|storage limit|no space|disk full)\b","storage limit"),
+        (@"\b(?:already processing|still being processed|upload pending)\b","processing"),
         (@"not a contributor|contributor permission|not (?:an? )?owner","contributor or owner"),
         (@"not logged in|unauthenticated|authenticat\w* (?:fail|error)|unauthori[zs]ed","authentication"),
         (@"expired|invalid token|invalid session|token invalid","invalid or expired session"),
@@ -69,9 +77,10 @@ internal static class WorkshopLog
         {
             number++;
             if(line.Length>4096 || line.Contains("-publishAddon",StringComparison.OrdinalIgnoreCase) ||
-               !Regex.IsMatch(line,@"(?i)backend|publish|upload|restapi|authentication") ||
+               !Regex.IsMatch(line,@"(?i)backend|publish|upload|restapi|authentication|checking add-?on processing") ||
                Regex.IsMatch(line,@"(?i)error|fail|denied|forbidden|\([EF]\)"))continue;
-            var next=Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:complete|success|succeeded)")?"Workbench reported completion":
+            var next=Regex.IsMatch(line,@"(?i)checking add-?on processing status")?"Waiting for Workshop to process the upload":
+                Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:complete|success|succeeded)")?"Workbench reported completion":
                 Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:pending|waiting|processing)")?"Waiting for Workshop":
                 Regex.IsMatch(line,@"(?i)\buploading\b|\bupload (?:started|progress)\b|\bstarting (?:the )?upload\b")?"Upload started":
                 Regex.IsMatch(line,@"(?i)\bpublishing\b|\bpublish (?:request|started|addon|add-on)\b")?"Publishing started":
@@ -92,6 +101,12 @@ internal static class WorkshopLog
             lineNumber++;
             if(!Regex.IsMatch(line,@"(?i)backend|workshop|upload|publish|restapi|http|curl"))continue;
             if(!Regex.IsMatch(line,@"(?i)\([EFW]\)|error|fail|denied|unauthori|forbidden|invalid|expired|not logged|timed[ _-]?out|timeout was reached|HTTP\S* [45]\d\d"))continue;
+            var reply=WorkshopReply.Parse(line);
+            if(reply!=null && reply.Code.Length>0)
+            {
+                issues[reply.Description]=lineNumber;
+                continue;
+            }
             var labels=new List<string>();
             var code=Regex.Match(line,@"(?i)\b(?:HTTP(?:/\d(?:\.\d)?)?|status(?: code)?|response(?: code)?|code)\s*[:=()]?\s*([45]\d\d)\b");
             if(code.Success)labels.Add("HTTP "+code.Groups[1].Value);
@@ -100,7 +115,7 @@ internal static class WorkshopLog
             foreach(var (pattern,label) in Hints)if(Regex.IsMatch(line,pattern,RegexOptions.IgnoreCase))labels.Add(label);
             if(!code.Success && Regex.IsMatch(line,@"\b(?:401|403|409|429|503|504)\b"))
                 labels.Add("numeric "+Regex.Match(line,@"\b(?:401|403|409|429|503|504)\b").Value);
-            var source=Regex.IsMatch(line,@"(?i)publish|upload")?"Upload":Regex.IsMatch(line,@"(?i)workshop")?"Workshop":
+            var source=reply!=null?reply.Operation:Regex.IsMatch(line,@"(?i)publish|upload")?"Upload":Regex.IsMatch(line,@"(?i)workshop")?"Workshop":
                 Regex.IsMatch(line,@"(?i)restapi|http|curl")?"Request":"Backend";
             if(labels.Count==0 && !Regex.IsMatch(line,@"(?i)\([EF]\)|error|fail"))continue;
             var entry=source+" "+(labels.Count>0?string.Join(", ",labels):"error");
@@ -109,12 +124,15 @@ internal static class WorkshopLog
         return string.Join(" · ",issues.OrderBy(i=>i.Value).TakeLast(6).Select(i=>"L"+i.Value+" "+i.Key));
     }
 
-    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct,bool running=false)
+    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct,bool running=false,string previous="")
     {
         var summary=Summary(log);
-        if(summary.Length==0)summary=Stage(log);
+        var stage=Stage(log);
+        if(summary.Length==0)summary=stage;
+        else if(stage.Length>0)summary+=" · "+stage;
         if(summary.Length==0 && running)summary=log.Length==0?"Waiting for the Workbench log.":"Workbench running. No upload progress reported yet.";
         if(summary.Length==0)summary=log.Length==0?"No console log available.":"No recognized upload error in the Workbench log.";
+        if(previous.Length>0)summary+=" · Previous attempt "+previous;
         await using var update=db.CreateCommand("""
             UPDATE gc.workshop_releases SET upload_evidence=$3 WHERE id=$1 AND upload_attempt=$2 AND upload_evidence<>$3
             """);
@@ -132,7 +150,8 @@ internal static class WorkshopLog
         if(!Directory.Exists(root) || !Safe(root))return;
         await using var query=db.CreateCommand("""
             SELECT DISTINCT ON (mod) mod,id,revision,upload_attempt FROM gc.workshop_releases
-            WHERE state IN ('verify','failed') AND upload_attempt>0 AND (upload_evidence='' OR upload_evidence LIKE '%Upload access denied')
+            WHERE state IN ('verify','failed') AND upload_attempt>0 AND (upload_evidence='' OR upload_evidence LIKE '%Upload access denied%'
+                OR upload_evidence LIKE '%Upload HTTP 400%')
               AND revision IS NOT NULL AND updated_at>now()-interval '48 hours'
             ORDER BY mod,updated_at DESC
             """);
@@ -145,6 +164,8 @@ internal static class WorkshopLog
             var attempt=row.GetInt32(3);
             var parent=Path.Combine(root,mod.Key);
             if(!Directory.Exists(parent) || !Safe(parent))continue;
+            var current="";
+            var prior="";
             foreach(var folder in Directory.GetDirectories(parent))
             {
                 if(!Guid.TryParseExact(Path.GetFileName(folder),"N",out _) || !Safe(folder))continue;
@@ -152,15 +173,32 @@ internal static class WorkshopLog
                 if(!notes.Exists || notes.Length>16384 || !Safe(notes.FullName) ||
                    !(await File.ReadAllTextAsync(notes.FullName,ct)).TrimEnd().EndsWith(marker,StringComparison.Ordinal))continue;
                 var logs=Path.Combine(folder,"upload-"+attempt);
-                if(!Directory.Exists(logs) || !Safe(logs))continue;
-                var files=Directory.GetFiles(logs,"console.log",new EnumerationOptions {
-                    RecurseSubdirectories=true,MaxRecursionDepth=2,AttributesToSkip=FileAttributes.ReparsePoint
-                });
-                if(files.Length!=1 || new FileInfo(files[0]).Length>32*1024*1024)continue;
-                var body=await Read(logs,ct);
-                if(body.Length>0)await Record(db,id,attempt,body,ct);
-                break;
+                if(Directory.Exists(logs) && Safe(logs))current=await Read(logs,ct);
+                if(attempt>1)
+                {
+                    var last=Path.Combine(folder,"upload-"+(attempt-1));
+                    if(!Directory.Exists(last) || !Safe(last))continue;
+                    var body=await Read(last,ct);
+                    prior=Stage(body);
+                    if(prior.Length==0)prior=Summary(body);
+                }
+                if(current.Length>0 && (attempt==1 || prior.Length>0))break;
             }
+            if(current.Length==0)continue;
+            await Record(db,id,attempt,current,ct,previous:prior);
+            // Old publishers guessed all 400s were metadata problems. Correct
+            // only that description, leaving approvals, stops and state intact.
+            if(!Summary(current).Contains("HTTP 400",StringComparison.Ordinal))continue;
+            await using var explain=db.CreateCommand("""
+                UPDATE gc.workshop_releases SET detail=$3 WHERE id=$1 AND upload_attempt=$2 AND state='failed'
+                  AND detail='Workshop rejected the package or its metadata. Check the Workbench log.'
+                """);
+            explain.Parameters.AddWithValue(id);
+            explain.Parameters.AddWithValue(attempt);
+            explain.Parameters.AddWithValue(Summary(current).Contains("assetVersionUploadPending",StringComparison.Ordinal)
+                ?"Workshop was still processing a previous upload. No further attempts are running."
+                :"Workshop rejected this request (HTTP 400). Check the operation and error code below.");
+            await explain.ExecuteNonQueryAsync(ct);
         }
     }
 }
