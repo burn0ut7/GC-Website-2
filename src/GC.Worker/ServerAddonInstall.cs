@@ -48,6 +48,24 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
         if(await finish.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("No verified server package.");
     }
 
+    internal static async Task<Dictionary<string,string>> LaunchBuild(NpgsqlDataSource db,CancellationToken ct)
+    {
+        await using var query=db.CreateCommand("""
+            SELECT a.state, a.installed, p.build_number, p.revisions::text
+            FROM gc.server_addon_state a LEFT JOIN gc.manual_packages p ON p.id=a.installed
+            """);
+        await using var row=await query.ExecuteReaderAsync(ct);
+        if(!await row.ReadAsync(ct) || row.GetString(0) is "requested" or "applying")
+            throw new InvalidDataException("Wait for the server add-on installation to finish.");
+        if(row.IsDBNull(1))return new();
+        if(row.IsDBNull(2) || row.IsDBNull(3))throw new InvalidDataException("Missing installed build record.");
+        var version="0.0."+row.GetInt32(2);
+        var revisions=JsonSerializer.Deserialize<Dictionary<string,string>>(row.GetString(3))!;
+        var pins=WorkshopMod.All.Where(m=>revisions.ContainsKey(m.Key)).ToDictionary(m=>m.Id,_=>version);
+        if(pins.Count==0 || pins.Count!=revisions.Count)throw new InvalidDataException("Invalid installed build selection.");
+        return pins;
+    }
+
     static void Offline()
     {
         foreach(var name in new[]{"ArmaReforgerServer","ArmaReforgerServerDiag","ArmaReforgerWorkbenchSteamDiag"})

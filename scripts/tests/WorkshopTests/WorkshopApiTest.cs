@@ -125,7 +125,10 @@ internal static class WorkshopApiTest
                 JOIN gc.workshop_runs r ON r.id=p.id WHERE a.state='idle' AND a.backup IS NOT NULL AND r.detail LIKE 'Server files installed%'
                 """);
             if(await installed.ExecuteScalarAsync() is not int number)throw new Exception("Automatic installation failed");
+            var pins=await ServerAddonInstall.LaunchBuild(db,default);
+            if(pins.Count!=5 || WorkshopMod.All.Any(m=>pins[m.Id]!="0.0."+number))throw new Exception("Missing installed launch version");
             await fixture.Verify(client,"0.0."+number);
+            if(OperatingSystem.IsWindows())await fixture.VerifyLaunch(pins);
             Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
             return;
         }

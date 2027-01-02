@@ -86,5 +86,26 @@ internal sealed class ServerBuildFixture : IDisposable
         Console.WriteLine("Five custom packages installed automatically and verified through the updater HTTP route.");
     }
 
+    public async Task VerifyLaunch(Dictionary<string,string> pins)
+    {
+        var batch=Path.Combine(Profile,"Start-GCMission.bat");
+        await LobbyLauncherInstall.Ensure(batch,default);
+        foreach(var native in new[]{false,true})
+        {
+            await LobbyLauncherInstall.PrepareConsoleBatch(batch,Profile,default,native);
+            var launch=File.ReadAllText(Path.Combine(Profile,"mission.bat"));
+            if(!launch.Contains(LobbyLauncherInstall.ServerBuildPlan) ||
+               launch.IndexOf(LobbyLauncherInstall.ServerBuildPlan)>launch.IndexOf("Set-Field $template.game mods"))
+                throw new Exception("Missing pins in mission launcher");
+        }
+        File.WriteAllText(Path.Combine(Profile,"plan.ps1"),LobbyLauncherInstall.ServerBuildPlan);
+        File.WriteAllText(Path.Combine(Profile,"assignment.json"),JsonSerializer.Serialize(new{serverBuild=pins}));
+        var start=new System.Diagnostics.ProcessStartInfo("powershell.exe"){UseShellExecute=false};
+        foreach(var arg in new[]{"-NoProfile","-File",Path.GetFullPath("scripts/tests/Test-CustomLaunch.ps1"),Profile})start.ArgumentList.Add(arg);
+        using var test=System.Diagnostics.Process.Start(start)!;
+        await test.WaitForExitAsync();
+        if(test.ExitCode!=0)throw new Exception("Custom launch tests failed");
+    }
+
     public void Dispose()=>Directory.Delete(Profile,true);
 }
