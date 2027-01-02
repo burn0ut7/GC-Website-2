@@ -233,6 +233,17 @@ internal static class PublisherTests
         },Timeout,Report,Never,Delay,default);
         Require(result.State=="published" && sends==1,"Ambiguous Workshop status duplicated an upload");
         sends=0;
+        reads=0;
+        result=await WorkshopUpload.Run(job,_=>{
+            reads++;
+            if(reads>1 && reads<=66)throw new HttpRequestException("Outage",null,HttpStatusCode.ServiceUnavailable);
+            return Task.FromResult(sends==2?Live(job):Prior);
+        },(attempt,ct)=>{
+            Require(attempt==1 || reads>67,"Attempt started without a healthy status check");
+            return Timeout(attempt,ct);
+        },Report,Never,Delay,default);
+        Require(result.State=="published" && sends==2,"Long outage stopped retries or caused duplicate uploads");
+        sends=0;
         result=await WorkshopUpload.Run(job,_=>Task.FromResult(Live(job) with {Notes="Another release"}),Timeout,Report,Never,Delay,default);
         Require(result.State=="failed" && sends==0,"Unexpected new Workshop version overwritten");
         result=await WorkshopUpload.Run(job,_=>Task.FromResult(Prior),Timeout,Report,()=>Task.FromResult(true),Delay,default);

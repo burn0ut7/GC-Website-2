@@ -1,0 +1,22 @@
+name: Check Workshop release access
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Read all five public release histories using the publisher
+        shell: pwsh
+        run: dotnet run --project scripts/tests/WorkshopTests -c Release -- --public

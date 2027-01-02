@@ -47,7 +47,12 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   fields[0].value='Reviewed Core';fields[0].oninput();
   const picks=all(byId('versions')).filter(e=>e.type==='checkbox');
   assert.equal(picks.length,5);
-  for(const check of picks){check.checked=true;check.onchange()}
+  picks[0].checked=true;picks[0].onchange();
+  assert.equal(byId('all-drafts').indeterminate,true);
+  assert.equal(byId('selected').textContent,'Publish selected (1)');
+  byId('all-drafts').checked=true;byId('all-drafts').onchange();
+  assert.ok(picks.every(p=>p.checked));
+  assert.equal(byId('all-drafts').indeterminate,false);
   assert.equal(byId('sync').hidden,true);
   assert.equal(byId('selected').textContent,'Publish selected (5)');
   allow=false;await byId('selected').onclick();assert.equal(posts.length,3);

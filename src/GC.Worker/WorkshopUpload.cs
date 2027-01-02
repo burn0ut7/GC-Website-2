@@ -110,9 +110,15 @@ internal static class WorkshopUpload
                 // A pending release may already be the requested update. Never resubmit it.
                 var pending=error is WorkshopPending;
                 if(pending && attempts>0)accepted=true;
-                if(++misses>=60)return new(attempts>0?"verify":"failed","Workshop status unavailable for 30 minutes. Check the item before retrying.");
-                if(!await Wait(pending?"Workshop is processing a release. Checking again in 30 seconds.":
-                    "Workshop status unavailable. Checking again in 30 seconds. No upload will start until confirmed.",TimeSpan.FromSeconds(30)))return Stop();
+                // A service outage can outlast an upload window. Keep checking while the
+                // attempt is retryable, without ever treating a failed read as permission to send.
+                misses++;
+                if(misses>=60 && (pending || accepted || last?.Outcome==Outcome.Submitted))
+                    return new(attempts>0?"verify":"failed","Workshop did not confirm the pending release. Check the listing before retrying.");
+                var seconds=error is HttpRequestException {StatusCode: HttpStatusCode.TooManyRequests}?300:
+                    pending?30:Math.Min(300,30*(1<<Math.Min(4,misses-1)));
+                var reason=pending?"Workshop is processing a release.":"Workshop status unavailable. Uploads paused.";
+                if(!await Wait(reason+$" Checking again in {seconds} seconds.",TimeSpan.FromSeconds(seconds)))return Stop();
                 continue;
             }
             if(live.Version!=job.Version)

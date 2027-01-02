@@ -63,11 +63,19 @@ if(args is ["--installed",var cache])
 }
 if(args is ["--public"])
 {
-    foreach(var mod in WorkshopMod.All)
-    {
-        var live=await WorkshopVersion.Read(mod,ct);
-        Console.WriteLine($"{mod.Key} Workshop {live.Version} as of {live.Created:O}, next version {WorkshopUpload.NextVersion(live.Version)}");
-    }
+    await Task.WhenAll(WorkshopMod.All.Select(async mod=>{
+        try
+        {
+            var live=await WorkshopVersion.Read(mod,ct);
+            Console.WriteLine($"{mod.Key} Workshop {live.Version} as of {live.Created:O}, next version {WorkshopUpload.NextVersion(live.Version)}");
+        }
+        catch(Exception error)
+        {
+            var reason=error is HttpRequestException http ? http.StatusCode?.ToString() : error.GetType().Name;
+            Console.Error.WriteLine($"{mod.Key} Workshop check failed ({reason}).");
+            Environment.ExitCode=1;
+        }
+    }));
     return;
 }
 if(args is ["--local",var addons,var before])

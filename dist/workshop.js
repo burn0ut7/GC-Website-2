@@ -37,7 +37,8 @@
       const {token} = await csrf.json();
       const response = await fetch(endpoint,{method:'POST', headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},
         body:JSON.stringify({mod:mod.key, action, id:job?.id ?? '00000000-0000-0000-0000-000000000000', revision:job?.revision, notes,
-          selection,website:true,steamUser:byId('steam-user').value?.trim() || undefined})});
+          selection,website:true,steamUser:['scan','sync','rehearse','test','publish','selected'].includes(action)
+            ? byId('steam-user').value?.trim() || undefined : undefined})});
       if (!response.ok) throw Error(response.status === 409 ? 'Release or publisher changed. Refresh before retrying.' : 'Request failed (' + response.status + ').');
       edits.delete(job?.id);
       if (selection) {chosen.clear();for (const d of selection) edits.delete(d.id);}
@@ -90,8 +91,20 @@
     const table=byId('versions');
     table.replaceChildren();
     for(const id of chosen)if(!drafts.some(j=>j.id===id))chosen.delete(id);
+    const boxes=[];
+    const allDrafts=byId('all-drafts');
+    allDrafts.hidden=occupied || drafts.length<2;
+    allDrafts.onchange=()=>{
+      for (const [id,box] of boxes) {
+        box.checked=allDrafts.checked;
+        if (box.checked) chosen.add(id); else chosen.delete(id);
+      }
+      selection();
+    };
     function selection() {
       const selected=drafts.filter(j=>chosen.has(j.id));
+      allDrafts.checked=selected.length>0 && selected.length===drafts.length;
+      allDrafts.indeterminate=selected.length>0 && selected.length<drafts.length;
       const button=byId('selected');
       button.hidden=!selected.length;
       button.disabled=occupied || agent==='test';
@@ -109,6 +122,7 @@
       const name=add(row,'td');
       if(job?.state==='draft' && !occupied) {
         const check=add(name,'input');
+        boxes.push([job.id,check]);
         check.type='checkbox';
         check.setAttribute('aria-label','Select '+mod.key+' for publishing');
         check.checked=chosen.has(job.id);
@@ -154,7 +168,8 @@
       allLive?'All five matched Workshop at the last check.':'',
       ready.length?ready.length+' ready for automatic publishing.':'',
       estimated.length?'Needs review means the last published commit is unknown. Review the notes before selecting these drafts.':'',
-      drafts.length?'Check the boxes to publish specific drafts together.':'',
+      drafts.length>1?'Use the checkbox beside Mod to select all '+drafts.length+' drafts, or choose them individually.':
+        drafts.length?'Select the draft to publish it.':'',
       held.length?'Individual drafts and uploads awaiting verification are skipped by automatic publishing.':''
     ].filter(Boolean).join(' ');
     byId('scan').disabled=locked || held.length===mods.length;
