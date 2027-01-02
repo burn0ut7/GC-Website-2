@@ -152,13 +152,20 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
                 undo.Push((current,next));
             }
             await using var finish=db.CreateCommand("""
-                UPDATE gc.server_addon_state SET state='idle',installed=target,backup=CASE WHEN target IS NULL THEN NULL ELSE coalesce(backup,operation) END,
-                  target=NULL,detail=$2,updated_at=now() WHERE operation=$1 AND state='applying'
+                WITH switched AS (
+                  UPDATE gc.server_addon_state SET state='idle',installed=target,backup=CASE WHEN target IS NULL THEN NULL ELSE coalesce(backup,operation) END,
+                    target=NULL,detail=$2,updated_at=now() WHERE operation=$1 AND state='applying'
+                  RETURNING installed
+                ), logged AS (
+                  UPDATE gc.workshop_runs SET detail=$2,updated_at=now()
+                  WHERE id=(SELECT installed FROM switched) AND manual AND install_after_build
+                )
+                SELECT EXISTS(SELECT FROM switched)
                 """);
             finish.Parameters.AddWithValue(op);
             finish.Parameters.AddWithValue(restore?"Workshop folders restored. Run the normal updater.":"Server files installed. Players can use the normal updater.");
             saving=true;
-            if(await finish.ExecuteNonQueryAsync(CancellationToken.None)!=1)throw new IOException("Installation state changed");
+            if(await finish.ExecuteScalarAsync(CancellationToken.None) is not true)throw new IOException("Installation state changed");
         }
         catch(Exception error)
         {
@@ -166,12 +173,17 @@ internal sealed class ServerAddonInstall(NpgsqlDataSource db,IConfiguration conf
             if(saving)throw; // Ambiguous database acknowledgement. Never replay a folder swap.
             while(undo.TryPop(out var move))Directory.Move(move.From,move.To);
             await using var failure=db.CreateCommand("""
-                UPDATE gc.server_addon_state SET state='failed',target=NULL,detail=$2,updated_at=now()
-                WHERE operation=$1 AND state='applying'
+                WITH failed AS (
+                  UPDATE gc.server_addon_state SET state='failed',target=NULL,detail=$2,updated_at=now()
+                  WHERE operation=$1 AND state='applying' RETURNING operation
+                )
+                UPDATE gc.workshop_runs SET detail=$2,updated_at=now()
+                WHERE id=$3 AND manual AND install_after_build AND EXISTS(SELECT FROM failed)
                 """);
             failure.Parameters.AddWithValue(op);
             failure.Parameters.AddWithValue(error is InvalidOperationException && error.Message.StartsWith("The game")?error.Message:
                 "Server files unchanged. Check installed folders, build validation and worker logs.");
+            failure.Parameters.AddWithValue(restore?Guid.Empty:package);
             await failure.ExecuteNonQueryAsync(CancellationToken.None);
         }
 

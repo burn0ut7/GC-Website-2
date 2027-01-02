@@ -52,7 +52,7 @@ public static class WorkshopAdmin
         var session=await Reserve(connection,tx,request,ct);
         await using var reserve=new NpgsqlCommand("""
             INSERT INTO gc.workshop_runs(id,session_id,requested_by,publish,test_packages,manual,manual_mods,install_after_build)
-            SELECT $1,p.session_id,$2,$3,$4,$6,$7,$8 FROM (
+            SELECT $1,p.session_id,$2,$3,$4,$6,$7,$6 FROM (
               SELECT session_id FROM gc.workshop_publisher
               WHERE steamcmd AND full_test AND seen_at>now()-interval '30 seconds' AND (enabled OR NOT $3)
               AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
@@ -67,7 +67,6 @@ public static class WorkshopAdmin
         reserve.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Uuid,(object?)session??DBNull.Value);
         reserve.Parameters.AddWithValue(install);
         reserve.Parameters.AddWithValue(selection);
-        reserve.Parameters.AddWithValue(install);
         if(await reserve.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict();
         if(install)
         {

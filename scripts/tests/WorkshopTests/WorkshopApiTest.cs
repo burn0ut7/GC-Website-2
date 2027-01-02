@@ -18,7 +18,10 @@ internal static class WorkshopApiTest
     internal static async Task Run(NpgsqlDataSource db,string[] args)
     {
         if(!db.ConnectionString.Contains("Username=publisher_test"))throw new Exception("Use a disposable publisher_test database.");
+        using var fixture=new ServerBuildFixture();
         var builder=WebApplication.CreateBuilder();
+        builder.Configuration["ServerMods:ProfileDirectory"]=fixture.Profile;
+        builder.Services.AddSingleton(new ServerModBandwidth(builder.Configuration));
         builder.Logging.ClearProviders();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton(db);
@@ -33,16 +36,16 @@ internal static class WorkshopApiTest
         app.UseAuthorization();
         app.MapGet("/token",(IAntiforgery csrf,HttpContext http)=>Results.Text(csrf.GetAndStoreTokens(http).RequestToken!));
         WorkshopAdmin.Map(app,app.MapGroup("/api/admin").RequireAuthorization(SiteNavigation.AdminPolicy));
-        ManualDownloads.Public(app.MapGroup("/server-mods"),new ServerModBandwidth(builder.Configuration));
+        ServerModDownloads.Map(app,ManualDownloads.Public);
         app.Urls.Add("http://127.0.0.1:0");
         await app.StartAsync();
         using var client=new HttpClient{BaseAddress=new Uri(app.Urls.First())};
         const string path="/api/admin/workshop";
         Guid id=Guid.Empty;
         var sha=new string('a',40);
-        async Task Post(string action,HttpStatusCode expected,bool website=false,string? steamUser=null)
+        async Task Post(string action,HttpStatusCode expected,bool website=false,string? steamUser=null,string mod="Workshop")
         {
-            var result=await client.PostAsJsonAsync(path,new {id,mod="Workshop",action,revision=sha,notes="Test release",website,steamUser});
+            var result=await client.PostAsJsonAsync(path,new {id,mod,action,revision=sha,notes="Test release",website,steamUser});
             if(result.StatusCode!=expected)throw new Exception(action+" "+result.StatusCode+" "+await result.Content.ReadAsStringAsync());
         }
         await Post("prepare",HttpStatusCode.BadRequest);
@@ -107,14 +110,22 @@ internal static class WorkshopApiTest
             await using var state=db.CreateCommand("SELECT state FROM gc.server_addon_state");
             if((string?)await state.ExecuteScalarAsync()!="idle")throw new Exception("Queued after game started");
             await offline.ExecuteNonQueryAsync();
-            await Post("build-install",HttpStatusCode.OK,true);
+            using var output=fixture.Build();
+            await Post("build-install",HttpStatusCode.OK,true,mod:string.Join(",",WorkshopMod.All.Select(m=>m.Key)));
             await WorkshopDispatch.Tick(db,x=>owner=x,default);
             await DesktopPublisher.Batch(db,owner,false,(_,_)=>Task.FromResult("Ready"),
                 (_,_,_,_)=>throw new Exception("Workshop lookup"),_=>throw new Exception("Upload"),default,
-                (run,_,token)=>ManualPackage.Save(db,run,new(){{"Workshop",sha}},new MemoryStream(content),token));
+                (run,_,token)=>ManualPackage.Save(db,run,WorkshopMod.All.ToDictionary(m=>m.Key,m=>sha),output,token));
             await WorkshopDispatch.Finish(db,owner,"Done");
             if((string?)await state.ExecuteScalarAsync()!="requested")throw new Exception("Build did not queue installation");
             await Post("install",HttpStatusCode.Conflict);
+            await ServerAddonInstall.Tick(db,fixture.Root,default);
+            await using var installed=db.CreateCommand("""
+                SELECT p.build_number FROM gc.server_addon_state a JOIN gc.manual_packages p ON p.id=a.installed
+                JOIN gc.workshop_runs r ON r.id=p.id WHERE a.state='idle' AND a.backup IS NOT NULL AND r.detail LIKE 'Server files installed%'
+                """);
+            if(await installed.ExecuteScalarAsync() is not int number)throw new Exception("Automatic installation failed");
+            await fixture.Verify(client,"0.0."+number);
             Console.WriteLine("Manual dispatch, Workshop isolation, private preview, stopped-server guard and duplicate prevention passed.");
             return;
         }
