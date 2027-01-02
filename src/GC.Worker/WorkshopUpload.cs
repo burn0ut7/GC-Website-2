@@ -11,7 +11,12 @@ internal static class WorkshopUpload
     internal enum Outcome { Submitted, Retry, Rejected, Unknown }
     internal record Attempt(Outcome Outcome,string Detail);
     internal record Result(string State,string Detail,WorkshopVersion? Live=null);
-    internal record Progress(int Attempt,string Detail,TimeSpan? Wait=null);
+    internal record Progress(int Attempt,string Detail,TimeSpan? Wait=null,string Phase="checking");
+
+    // The desktop publisher already holds the exclusive database lease for this host.
+    // One linked Bohemia account has one Workbench transfer slot. Confirmation and
+    // cooldowns release the slot so the next approved mod gets a turn.
+    static readonly SemaphoreSlim UploadSlot=new(1,1);
 
     internal static string NextVersion(string current)
     {
@@ -37,7 +42,7 @@ internal static class WorkshopUpload
             if(Regex.IsMatch(line,@"(?i)unauthori|not logged in|authentication failed|invalid token|\b401\b"))
                 reason="Sign in to the linked Bohemia account in Workbench.";
             else if(Regex.IsMatch(line,@"(?i)forbidden|permission denied|access denied|not a contributor|\b403\b"))
-                reason="Workshop denied access. Check contributor permissions for this mod.";
+                reason="Access denied. Check the linked account and contributor permissions for this mod.";
             else if(Regex.IsMatch(line,@"(?i)version (?:already|conflict)|already exists|\b409\b"))
                 reason="Workshop reported a version conflict. Check the live release before publishing again.";
             else if(Regex.IsMatch(line,@"(?i)too large|\b413\b"))
@@ -77,9 +82,17 @@ internal static class WorkshopUpload
         int attempts=0,checks=0,misses=0;
         Attempt? last=null;
         var accepted=false;
+        var ownsSlot=false;
+        void ReleaseSlot()
+        {
+            if(!ownsSlot)return;
+            ownsSlot=false;
+            UploadSlot.Release();
+        }
         async Task<bool> Wait(string detail,TimeSpan duration)
         {
-            await report(new(attempts,detail,duration));
+            ReleaseSlot();
+            await report(new(attempts,detail,duration,"waiting"));
             while(duration>TimeSpan.Zero)
             {
                 if(await stopped())return false;
@@ -91,67 +104,86 @@ internal static class WorkshopUpload
         }
         Result Stop()=>attempts==0?new("cancelled","Stopped before uploading."):
             new("verify","Further attempts stopped. Recheck Workshop for the last upload.");
-        while(true)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            if(last==null && await stopped())return Stop();
-            WorkshopVersion live;
-            try
+            while(true)
             {
-                live=await read(ct);
-                misses=0;
-            }
-            catch(Exception) when(!ct.IsCancellationRequested && last?.Outcome is Outcome.Rejected or Outcome.Unknown)
-            {
-                return new(last.Outcome==Outcome.Rejected?"failed":"verify",last.Detail);
-            }
-            catch(Exception error) when(!ct.IsCancellationRequested && (Temporary(error)||error is WorkshopPending))
-            {
-                // A pending release may already be the requested update. Never resubmit it.
-                var pending=error is WorkshopPending;
-                if(pending && attempts>0)accepted=true;
-                // A service outage can outlast an upload window. Keep checking while the
-                // attempt is retryable, without ever treating a failed read as permission to send.
-                misses++;
-                if(misses>=60 && (pending || accepted || last?.Outcome==Outcome.Submitted))
-                    return new(attempts>0?"verify":"failed","Workshop did not confirm the pending release. Check the listing before retrying.");
-                var seconds=error is HttpRequestException {StatusCode: HttpStatusCode.TooManyRequests}?300:
-                    pending?30:Math.Min(300,30*(1<<Math.Min(4,misses-1)));
-                var reason=pending?"Workshop is processing a release.":"Workshop status unavailable. Uploads paused.";
-                if(!await Wait(reason+$" Checking again in {seconds} seconds.",TimeSpan.FromSeconds(seconds)))return Stop();
-                continue;
-            }
-            if(live.Version!=job.Version)
-            {
-                if(live.Notes.Contains(marker,StringComparison.Ordinal))
-                    return new("published",$"Workshop confirmed v{live.Version}.",live);
-                return new(attempts>0?"verify":"failed","Workshop changed to v"+live.Version+" without this release reference. Review the new version.");
-            }
-            if(last!=null)
-            {
-                if(last.Outcome is Outcome.Rejected or Outcome.Unknown)
+                ct.ThrowIfCancellationRequested();
+                if(last==null || last.Outcome==Outcome.Retry && !accepted && checks>0)
+                {
+                    var next=attempts==0?"Ready. Waiting for the upload slot.":"Retry ready. Waiting for the upload slot.";
+                    var turn=UploadSlot.WaitAsync(ct);
+                    if(!turn.IsCompletedSuccessfully)
+                    {
+                        // If reporting fails we still have to release the acquired slot.
+                        try {await report(new(attempts,next,Phase:"queued"));}
+                        finally {await turn;ownsSlot=true;}
+                    }
+                    else ownsSlot=true;
+                    if(await stopped())return Stop();
+                    await report(new(attempts,"Checking the current Workshop version before sending.",Phase:"checking"));
+                }
+                WorkshopVersion live;
+                try
+                {
+                    live=await read(ct);
+                    misses=0;
+                }
+                catch(Exception) when(!ct.IsCancellationRequested && last?.Outcome is Outcome.Rejected or Outcome.Unknown)
+                {
                     return new(last.Outcome==Outcome.Rejected?"failed":"verify",last.Detail);
+                }
+                catch(Exception error) when(!ct.IsCancellationRequested && (Temporary(error)||error is WorkshopPending))
+                {
+                    // A pending release may already be the requested update. Never resubmit it.
+                    var pending=error is WorkshopPending;
+                    if(pending && attempts>0)accepted=true;
+                    // A service outage can outlast an upload window. Keep checking while the
+                    // attempt is retryable, without ever treating a failed read as permission to send.
+                    misses++;
+                    if(misses>=60 && (pending || accepted || last?.Outcome==Outcome.Submitted))
+                        return new(attempts>0?"verify":"failed","Workshop did not confirm the pending release. Check the listing before retrying.");
+                    var seconds=error is HttpRequestException {StatusCode: HttpStatusCode.TooManyRequests}?300:
+                        pending?30:Math.Min(300,30*(1<<Math.Min(4,misses-1)));
+                    var reason=pending?"Workshop is processing a release.":"Workshop status unavailable. Uploads paused.";
+                    if(!await Wait(reason+$" Checking again in {seconds} seconds.",TimeSpan.FromSeconds(seconds)))return Stop();
+                    continue;
+                }
+                if(live.Version!=job.Version)
+                {
+                    if(live.Notes.Contains(marker,StringComparison.Ordinal))
+                        return new("published",$"Workshop confirmed v{live.Version}.",live);
+                    return new(attempts>0?"verify":"failed","Workshop changed to v"+live.Version+" without this release reference. Review the new version.");
+                }
+                if(last!=null)
+                {
+                    if(last.Outcome is Outcome.Rejected or Outcome.Unknown)
+                        return new(last.Outcome==Outcome.Rejected?"failed":"verify",last.Detail);
+                    if(await stopped())return Stop();
+                    if(accepted || last.Outcome==Outcome.Submitted)
+                    {
+                        if(++checks>=60)return new("verify","Workshop has not confirmed the submitted update. Recheck before retrying.");
+                        if(!await Wait("Waiting for Workshop to confirm v"+target+". Checking again in 30 seconds.",TimeSpan.FromSeconds(30)))return Stop();
+                        continue;
+                    }
+                    if(checks++==0)
+                    {
+                        var seconds=last.Detail.Contains("rate limit")?300:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
+                        if(!await Wait(last.Detail+" Checking Workshop before retry "+attempts+".",TimeSpan.FromSeconds(seconds)))return Stop();
+                        continue;
+                    }
+                }
                 if(await stopped())return Stop();
-                if(accepted || last.Outcome==Outcome.Submitted)
-                {
-                    if(++checks>=60)return new("verify","Workshop has not confirmed the submitted update. Recheck before retrying.");
-                    if(!await Wait("Waiting for Workshop to confirm v"+target+". Checking again in 30 seconds.",TimeSpan.FromSeconds(30)))return Stop();
-                    continue;
-                }
-                if(checks++==0)
-                {
-                    var seconds=last.Detail.Contains("rate limit")?300:Math.Min(300,60*(1<<Math.Min(3,attempts-1)));
-                    if(!await Wait(last.Detail+" Checking Workshop before retry "+attempts+".",TimeSpan.FromSeconds(seconds)))return Stop();
-                    continue;
-                }
+                checks=0;
+                attempts++;
+                await report(new(attempts,$"Attempt {attempts} · uploading v{target} to Workshop."));
+                if(!ownsSlot)throw new InvalidOperationException("No upload slot reserved.");
+                last=await send(attempts,ct);
+                ReleaseSlot();
+                await report(new(attempts,last.Detail+" Checking the release reference."));
             }
-            if(await stopped())return Stop();
-            checks=0;
-            attempts++;
-            await report(new(attempts,$"Attempt {attempts} · uploading v{target} to Workshop."));
-            last=await send(attempts,ct);
-            await report(new(attempts,last.Detail+" Checking the release reference."));
         }
+        finally {ReleaseSlot();}
     }
 }
 

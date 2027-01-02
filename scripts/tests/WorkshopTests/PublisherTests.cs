@@ -57,7 +57,8 @@ internal static class PublisherTests
             var attempts=new ConcurrentDictionary<string,int>();
             var logs=new ConcurrentDictionary<string,bool>();
             var count=0;
-            var allSending=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inFlight=0;
+            var turns=new ConcurrentQueue<string>();
             var estimated=true;
             var comparisons=0;
             async Task Compare(NpgsqlDataSource source,Guid key,WorkshopMod mod,CancellationToken ct)
@@ -96,8 +97,20 @@ internal static class PublisherTests
                             Value("-publishAddonChangeNoteFile")==package.Notes && !command.Environment.ContainsKey("ConnectionStrings__Gc") &&
                             limit==TimeSpan.FromMinutes(12) && logs.TryAdd(path,true),"Unsafe or duplicate upload command");
                         var attempt=attempts.AddOrUpdate(key,1,(_,n)=>n+1);
-                        if(attempt==1 && Interlocked.Increment(ref count)==5)allSending.TrySetResult();
-                        await allSending.Task.WaitAsync(TimeSpan.FromSeconds(10),ct);
+                        if(attempt==1)Interlocked.Increment(ref count);
+                        turns.Enqueue(key);
+                        Require(Interlocked.Increment(ref inFlight)==1,"Overlapping Workbench uploads");
+                        try
+                        {
+                            await Task.Delay(55,ct);
+                            if(key=="Core" && attempt==1)
+                            {
+                                var queued=(await Status()).GetProperty("jobs").EnumerateArray();
+                                Require(queued.Count(x=>x.GetProperty("upload_phase").GetString()=="queued")==4,
+                                    "Queued mods were not visible");
+                            }
+                        }
+                        finally { Interlocked.Decrement(ref inFlight); }
                         if(key=="Lobby")
                         {
                             await File.WriteAllTextAsync(Path.Combine(path,"console.log"),"BACKEND (E): HTTP 403 forbidden secret-value",ct);
@@ -145,7 +158,9 @@ internal static class PublisherTests
             await Post("selected",HttpStatusCode.Conflict,picks);
             await Batch(true);
             Require(comparisons==10 && count==5 && logs.Count==6 && attempts["Core"]==2 &&
-                attempts.Where(p=>p.Key!="Core").All(p=>p.Value==1),"Uploads did not overlap, timed out, or repeated incorrectly");
+                attempts.Where(p=>p.Key!="Core").All(p=>p.Value==1),"Uploads timed out or repeated incorrectly");
+            Require(turns.SequenceEqual(new[]{"Core","Lobby","Units","Missions","Workshop","Core"}),
+                "Incorrect retry order: "+string.Join(",",turns));
             var done=await Status();
             var jobs=done.GetProperty("jobs").EnumerateArray().Where(j=>picks.Any(p=>j.GetProperty("id").GetGuid()==p.Id))
                 .ToDictionary(j=>j.GetProperty("mod").GetString()!);
@@ -159,7 +174,21 @@ internal static class PublisherTests
             Require(jobs.Count==5 && jobs["Lobby"].GetProperty("detail").GetString()!.Contains("permissions") &&
                 !done.ToString().Contains("secret-value") && done.GetProperty("run").GetProperty("detail").GetString()!.Contains("3 published"),
                 "Missing independent results or unsafe status");
-            Console.WriteLine("Verified five simultaneous sends, timeout retry, lost response, stop, denied access, reviewed snapshots and no uploads in test mode.");
+            Require(jobs["Lobby"].GetProperty("upload_evidence").GetString()!.Contains("HTTP 403"),"Missing access denial code");
+            var lobby=picks.Single(p=>p.Mod=="Lobby");
+            var recovered=root.CreateSubdirectory("Lobby").CreateSubdirectory(Guid.NewGuid().ToString("N"));
+            await File.WriteAllTextAsync(Path.Combine(recovered.FullName,"changes.txt"),ReleaseQueue.Marker(lobby.Id,Sha));
+            var captured=recovered.CreateSubdirectory("upload-1");
+            await File.WriteAllTextAsync(Path.Combine(captured.FullName,"console.log"),"RESTAPI (E): HTTP 403 forbidden secret-value");
+            await using(var clear=db.CreateCommand("UPDATE gc.workshop_releases SET upload_evidence='' WHERE id=$1"))
+            {
+                clear.Parameters.AddWithValue(lobby.Id);
+                await clear.ExecuteNonQueryAsync();
+            }
+            await WorkshopLog.Recover(db,root.FullName,default);
+            var proof=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==lobby.Id);
+            Require(proof.GetProperty("upload_evidence").GetString()=="L1 Request HTTP 403, forbidden","Unsafe recovery");
+            Console.WriteLine("Verified one Workbench sender, five queued releases, timeout moved to the back, lost reply, stop and sanitized access denial.");
 
             estimated=false;
             await Post("sync");
@@ -215,21 +244,38 @@ internal static class PublisherTests
         var root=Directory.CreateTempSubdirectory("publisher-process-");
         try
         {
-            // Real Windows processes exercise the same wait, timeout, termination and ownership path.
-            var tasks=Enumerable.Range(0,5).Select(i=>{
-                var command=new System.Diagnostics.ProcessStartInfo("dotnet"){UseShellExecute=false,CreateNoWindow=true};
-                command.Environment.Remove("ConnectionStrings__Gc");
-                foreach(var arg in new[]{typeof(PublisherTests).Assembly.Location,"--test-child",root.FullName,i.ToString()})
-                    command.ArgumentList.Add(arg);
-                return DesktopPublisher.RunWorkbench(command,TimeSpan.FromSeconds(i==0?6:16),default);
-            }).ToArray();
-            using var wait=new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while(root.GetFiles("*.ready").Length!=5)await Task.Delay(20,wait.Token);
-            Require(tasks.All(t=>!t.IsCompleted),"Child processes did not overlap");
-            File.WriteAllText(Path.Combine(root.FullName,"go"),"ready");
-            var results=await Task.WhenAll(tasks);
-            Require(results[0].Timeout && results.Skip(1).All(r=>!r.Timeout && r.Code==0),"A stalled process affected its siblings");
-            Console.WriteLine("All five independent test processes overlapped. One hung process was stopped, four completed.");
+            // One stalled process must exit before the next Workbench job starts.
+            var sent=new ConcurrentQueue<string>();
+            var timeoutSeen=false;
+            var active=0;
+            var results=await Task.WhenAll(WorkshopMod.All.Select((mod,i)=>{
+                var job=new DesktopPublisher.Job(Guid.NewGuid(),mod,Sha,Prior.Version,"test",false);
+                var delivered=false;
+                return WorkshopUpload.Run(job,_=>Task.FromResult(delivered?Live(job):Prior),async (n,ct)=>{
+                    Require(Interlocked.Increment(ref active)==1,"Two upload processes overlapped");
+                    sent.Enqueue(mod.Key);
+                    try
+                    {
+                        var command=new System.Diagnostics.ProcessStartInfo("dotnet"){UseShellExecute=false,CreateNoWindow=true};
+                        command.Environment.Remove("ConnectionStrings__Gc");
+                        var hang=i==0 && n==1;
+                        var child=hang?"0":(i+1).ToString();
+                        foreach(var arg in new[]{typeof(PublisherTests).Assembly.Location,"--test-child",root.FullName,child})
+                            command.ArgumentList.Add(arg);
+                        if(!hang)File.WriteAllText(Path.Combine(root.FullName,"go"),"ready");
+                        var exit=await DesktopPublisher.RunWorkbench(command,TimeSpan.FromSeconds(hang?4:15),ct);
+                        Require(File.Exists(Path.Combine(root.FullName,child+".ready")) && exit.Timeout==hang,
+                            "Unexpected child process exit");
+                        if(hang)timeoutSeen=true;
+                        else delivered=exit.Code==0;
+                        return Classify(exit.Code,"",exit.Timeout);
+                    }
+                    finally {Interlocked.Decrement(ref active);}
+                },_=>Task.CompletedTask,()=>Task.FromResult(false),(_,_)=>Task.CompletedTask,default);
+            }));
+            Require(timeoutSeen && results.All(r=>r.State=="published") &&
+                sent.SequenceEqual(new[]{"Core","Lobby","Units","Missions","Workshop","Core"}),"Hung process starved the queue");
+            Console.WriteLine("Verified serial Windows processes. Core timed out, four others completed, then Core succeeded.");
         }
         finally {root.Delete(true);}
     }

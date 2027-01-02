@@ -217,7 +217,26 @@ internal static partial class DesktopPublisher
             Task Progress(string message)=>ReleaseQueue.Set(db,job.Id,"packing",message,ct);
             await ReleaseQueue.BeginBuild(db,job.Id,ct);
             var source=ReleaseSource.For(job.Mod);
-            if(await source.Fetch(job.Mod,ct)!=job.Sha)throw new InvalidOperationException("GitHub changed. Prepare again.");
+            if(await source.Fetch(job.Mod,ct)!=job.Sha)
+            {
+                // Never apply approval of an older commit or its notes to newer content.
+                // Refresh just this draft so it can be reviewed without cancelling siblings.
+                await using var refresh=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET state='comparing',detail='GitHub changed. Refreshing the draft…',
+                        approved_by=NULL,session_id=NULL,dry_run=true,build_started_at=NULL,updated_at=now()
+                    WHERE id=$1 AND state='packing'
+                    """);
+                refresh.Parameters.AddWithValue(job.Id);
+                if(await refresh.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Release no longer active.");
+                await ReleaseQueue.Compare(db,job.Id,job.Mod,ct);
+                await using var note=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET detail='GitHub changed. Review the refreshed draft before publishing.'
+                    WHERE id=$1 AND state='draft'
+                    """);
+                note.Parameters.AddWithValue(job.Id);
+                await note.ExecuteNonQueryAsync(ct);
+                return null;
+            }
             phase="staging the approved files";
             await Progress("Extracting approved files from GitHub…");
             var project=await ReleasePackage.Stage(source,job.Mod,job.Sha,root,ct);
@@ -249,8 +268,13 @@ internal static partial class DesktopPublisher
             await Progress("Checking packed files…");
             ReleasePackage.Check(packed,job.Mod);
             if(job.Test)await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
-            else await Progress("Package ready. Waiting for the other builds before uploading.");
+            else await Progress("Ready. Waiting for the remaining packages.");
             return new(job,wb,project,addons,packed,notes);
+        }
+        catch(ReleaseQueue.ComparisonError error)
+        {
+            Console.Error.WriteLine(error);
+            return null;
         }
         catch(Exception error)
         {
@@ -304,13 +328,14 @@ internal static partial class DesktopPublisher
             {
                 await using var update=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET detail=$2,updated_at=now(),target_version=$3,
-                      retry_at=now()+$4::interval
+                      retry_at=now()+$4::interval,upload_phase=$5
                       WHERE id=$1 AND state IN ('packing','uploading') AND NOT dry_run
                     """);
                 update.Parameters.AddWithValue(job.Id);
                 update.Parameters.AddWithValue(p.Detail);
                 update.Parameters.AddWithValue(target);
                 update.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Interval,(object?)p.Wait??DBNull.Value);
+                update.Parameters.AddWithValue(p.Phase);
                 if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Release no longer active.");
             }
             async Task<WorkshopUpload.Attempt> Attempt(int attempt,CancellationToken token)
@@ -325,7 +350,7 @@ internal static partial class DesktopPublisher
                 Directory.CreateDirectory(logs);
                 var command=UploadCommand(item,logs);
                 await using var start=db.CreateCommand("""
-                    UPDATE gc.workshop_releases SET state='uploading',upload_attempt=$2,updated_at=now(),retry_at=NULL
+                    UPDATE gc.workshop_releases SET state='uploading',upload_phase='sending',upload_evidence='',upload_attempt=$2,updated_at=now(),retry_at=NULL
                     WHERE id=$1 AND state IN ('packing','uploading') AND revision=$3 AND version=$4 AND NOT dry_run
                     AND approved_by IS NOT NULL AND NOT stop_requested AND upload_attempt=$2-1
                     AND EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds'
@@ -345,6 +370,8 @@ internal static partial class DesktopPublisher
                 var path=Directory.GetFiles(logs,"console.log",SearchOption.AllDirectories).SingleOrDefault();
                 var log=path==null?"":await File.ReadAllTextAsync(path,token);
                 phase="confirming the Workshop release";
+                try {await WorkshopLog.Record(db,job.Id,attempt,log,token);}
+                catch(Exception e) when(!token.IsCancellationRequested){Console.Error.WriteLine($"Upload log summary unavailable ({e.GetType().Name})");}
                 return WorkshopUpload.Classify(exit.Code,log,exit.Timeout);
             }
             var result=await WorkshopUpload.Run(job,token=>services.Read(job.Mod,token),Attempt,Report,Stopped,services.Delay,ct);

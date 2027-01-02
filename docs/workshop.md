@@ -16,7 +16,7 @@ GC Missions groups scenario changes under Added, Updated and Removed with counts
 
 ## Uploads and retries
 
-The publisher prepares Core, Lobby, Units, Missions and Workshop in dependency order. Missions can use the new Lobby files during validation. Once the packages are ready, up to five separate Workbench uploads can run at once. A failure in one mod leaves the others running. A failed Steam update stops preparation for the whole batch.
+The publisher prepares Core, Lobby, Units, Missions and Workshop in dependency order. Missions can use the new Lobby files during validation. Once ready, the packages queue for a single Workbench upload slot. A timed-out mod waits while the next one starts. The publisher checks the live version again when the mod reaches the front of the queue. An error in one mod leaves the others eligible to upload. If a GitHub commit changed before packing, review the refreshed draft and approve the new revision. A failed Steam update stops preparation for the whole batch.
 
 The table shows the server version, the last Workshop check and each mod’s progress. Look for **Needs review** when the last live commit is unknown. **Up to date** describes the last comparison with Workshop. The game server can still have an older version until its next normal Workshop update. The page refreshes every six seconds. Open a mod to see its notes, GitHub comparison, estimated time from past verified uploads and recent activity.
 

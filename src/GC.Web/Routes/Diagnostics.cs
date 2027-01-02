@@ -106,7 +106,7 @@ internal static class Diagnostics
                           SELECT state,detail,created_at,updated_at,publish,test_packages FROM gc.workshop_runs
                           ORDER BY created_at DESC LIMIT 1) r),
                       'mods',(SELECT json_agg(j) FROM (
-                          SELECT DISTINCT ON (mod) mod,state,detail,updated_at,version,upload_attempt,retry_at,
+                          SELECT DISTINCT ON (mod) mod,state,detail,updated_at,version,upload_attempt,upload_phase,upload_evidence,retry_at,
                              stop_requested,target_version FROM gc.workshop_releases ORDER BY mod,created_at DESC
                         ) j))::text
                     """);

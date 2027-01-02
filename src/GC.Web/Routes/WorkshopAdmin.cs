@@ -123,8 +123,10 @@ public static class WorkshopAdmin
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
-                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,retry_at,stop_requested,
-                        workshop_at,publish_seconds,test_seconds,updated_at,CASE WHEN n=1 THEN activity END AS activity,
+                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,upload_phase,upload_evidence,retry_at,stop_requested,
+                        workshop_at,publish_seconds,test_seconds,updated_at,
+                        (state='draft' AND updated_at<now()-interval '1 hour' AND run_id IS NOT NULL) AS stale,
+                        CASE WHEN n=1 THEN activity END AS activity,
                         CASE WHEN state IN ('packing','uploading') THEN extract(epoch FROM now()-build_started_at)::int END AS elapsed
                     FROM (SELECT *,row_number() OVER(PARTITION BY mod ORDER BY created_at DESC) AS n
                           FROM gc.workshop_releases) r WHERE n<=12
@@ -177,7 +179,7 @@ public static class WorkshopAdmin
                     """,
                 "test" or "publish" => """
                     UPDATE gc.workshop_releases r SET state='queued',approved_by=@userId,updated_at=now(),notes=@notes,
-                      session_id=p.session_id,dry_run=@test,build_started_at=null,stop_requested=false,upload_attempt=0,retry_at=NULL,target_version=NULL,detail='Waiting for the desktop publisher.'
+                      session_id=p.session_id,dry_run=@test,build_started_at=null,stop_requested=false,upload_attempt=0,retry_at=NULL,target_version=NULL,upload_phase='',detail='Waiting for the desktop publisher.'
                     FROM (SELECT session_id FROM gc.workshop_publisher WHERE seen_at>now()-interval '30 seconds'
                           AND (@test OR enabled) AND NOT EXISTS(SELECT FROM gc.workshop_dispatch)
                           UNION ALL SELECT @session::uuid WHERE @session IS NOT NULL) p

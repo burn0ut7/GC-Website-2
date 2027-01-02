@@ -21,7 +21,7 @@
     if (action === 'selected') {
       if (selection.some(d=>!d.notes?.trim())) {byId('notice').textContent='Add change notes for each selected draft.'; return;}
       const list=selection.map(d=>d.mod+' '+d.revision.slice(0,12)+(d.estimated?' (unconfirmed baseline)':'')).join('\n');
-      if (!confirm('Publish these exact drafts to Workshop?\n\n'+list+'\n\nI reviewed these changes, including any unconfirmed baselines. Timed-out uploads will retry until stopped.')) return;
+      if (!confirm('Publish these exact drafts to Workshop one at a time?\n\n'+list+'\n\nI reviewed these changes, including any unconfirmed baselines. Timed-out uploads will retry until stopped.')) return;
     }
     if (action === 'baseline' && !confirm('I verified GC ' + mod.key + ' ' + job.revision.slice(0,12) + ' matches Workshop v' + job.version + '. Save this starting point without uploading?')) return;
     if (action === 'sync' && !confirm('Update the game and Tools, fetch Lobby main and the other four dev branches and publish changed mods with generated notes? New commits since your last scan are included. Unconfirmed mods will be skipped. Timed-out uploads will retry until stopped.')) return;
@@ -71,7 +71,12 @@
   const openLogs = new Set();
   function labelFor(job) {
     if (!job) return 'Not checked';
-    if (job.state === 'draft') return job.estimated ? 'Needs review' : 'Update available';
+    if (job.state === 'draft') return job.stale ? 'Older draft' : job.estimated ? 'Needs review' : 'Update available';
+    if (['packing','uploading'].includes(job.state)) {
+      if (job.upload_phase==='queued') return 'In queue';
+      if (job.upload_phase==='checking') return 'Checking Workshop';
+      if (job.upload_phase==='sending') return 'Uploading';
+    }
     return ({current:'Up to date',published:'Up to date',requested:'Waiting',comparing:'Checking…',
       queued:'Queued',packing:'Building',uploading:'Uploading',verify:'Verify upload',
       failed:'Failed',cancelled:'Check again'})[job.state] || 'Unknown';
@@ -142,10 +147,13 @@
       const label=job?.stop_requested && ['packing','uploading'].includes(state)?'Stopping retries':
         retry?'Waiting to check':labelFor(job);
       const success=['current','published'].includes(state);
-      const warn=['failed','verify'].includes(state) || job?.estimated && state==='draft' || retry;
+      const warn=['failed','verify'].includes(state) || (job?.estimated || job?.stale) && state==='draft' || retry;
       add(action,'strong',label,success?'current':warn?'warning':'');
+      if(state==='draft' && job.stale)add(action,'small','Check for updates before publishing.');
+      else if(state==='draft' && job.detail?.includes('refreshed draft'))add(action,'small',job.detail);
       if(['packing','uploading','verify','failed','queued','comparing'].includes(state)){
         add(action,'small',job.detail);
+        if(['failed','verify'].includes(state) && job.upload_evidence)add(action,'small',job.upload_evidence);
         if(retry && !job.stop_requested)add(action,'small','Next check at '+new Date(job.retry_at).toLocaleTimeString());
       }
       const status=add(row,'td',null,'attempt');
@@ -163,7 +171,9 @@
     }
     selection();
     const allLive=current.every(j=>['current','published'].includes(j?.state));
-    byId('recommendation').textContent=occupied?'':[
+    const oldDrafts=drafts.some(j=>j.stale) || current.some(j=>j?.state==='failed' && j.detail?.includes('GitHub changed'));
+    byId('recommendation').textContent=occupied?'':oldDrafts?
+      'Check for updates to refresh old drafts. Then review the new GitHub commits and select the mods to publish.':[
       !jobs.length?'Check for updates to compare all five GitHub branches with Workshop.':'',
       allLive?'All five matched Workshop at the last check.':'',
       ready.length?ready.length+' ready for automatic publishing.':'',
@@ -182,9 +192,10 @@
     byId('run').className=run?.state==='failed'?'warning':'';
     byId('runDetail').textContent=run?[new Date(run.created_at).toLocaleString(),run.state,duration(run.elapsed)].join(' · '):'';
     if(active.length){
-      const sending=active.filter(j=>j.state==='uploading' && !j.retry_at && !j.stop_requested).length;
+      const sending=active.filter(j=>j.upload_phase==='sending' || (!j.upload_phase && j.state==='uploading' && !j.retry_at)).length;
+      const queued=active.filter(j=>j.upload_phase==='queued').length;
       const waiting=active.filter(j=>j.retry_at && !j.stop_requested).length;
-      add(progress,'strong',[sending && sending+' uploading',waiting && waiting+' waiting',active.length+' active'].filter(Boolean).join(' · '));
+      add(progress,'strong',[sending && sending+' uploading',queued && queued+' in queue',waiting && waiting+' waiting',active.length+' active'].filter(Boolean).join(' · '));
     }
     byId('timeline').replaceChildren();
     timeline(byId('timeline'),run?.activity,run?.id);
@@ -222,6 +233,7 @@
       if (job?.baseline && job.baseline !== job.revision) link(source, ' · Compare changes', repo + '/compare/' + job.baseline + '...' + job.revision);
       if (job) add(card,'p',(job.version ? 'v' + job.version + ' · ' : '') + job.state + ' — ' + job.detail,
         (job.estimated && job.state === 'draft') || ['failed','verify'].includes(job.state) ? 'warning' : '');
+      if(job?.upload_evidence && job.state!=='published')add(card,'p','Last attempt · '+job.upload_evidence);
       timeline(card,job?.activity,job?.id);
       let field;
       if (job?.state === 'draft') {
@@ -259,7 +271,9 @@
       const at = job.state==='published' && job.workshop_at ? job.workshop_at : job.updated_at || job.created_at;
       add(d,'summary',[new Date(at).toLocaleString(),'GC '+job.mod,job.state,job.version,job.revision?.slice(0,12),
         job.publish_seconds!=null && duration(job.publish_seconds)].filter(Boolean).join(' · '));
-      add(d,'p',job.detail); add(d,'pre',job.notes);
+      add(d,'p',job.detail);
+      if(job.upload_evidence && job.state!=='published')add(d,'small',job.upload_evidence);
+      add(d,'pre',job.notes);
     }
     if (!byId('history').children.length) add(byId('history'),'p','No completed releases yet.');
   }

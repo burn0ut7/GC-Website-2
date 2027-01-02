@@ -102,7 +102,7 @@ internal static partial class DesktopPublisher
                 await using var take=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='packing',approved_by=$2,session_id=$3,dry_run=$5,
                       detail='Checking revision and building package…',updated_at=now(),stop_requested=false,
-                      upload_attempt=0,retry_at=NULL,target_version=NULL
+                      upload_attempt=0,retry_at=NULL,target_version=NULL,upload_phase=''
                     WHERE id=$1 AND revision=$4 AND
                         (($5 AND state IN ('draft','current')) OR (state='draft' AND (NOT estimated OR $6)))
                     """);
@@ -134,7 +134,7 @@ internal static partial class DesktopPublisher
             var published=0;
             if(packages.Count>0)
             {
-                await Report($"Publishing {packages.Count} mods independently. See each mod for progress.");
+                await Report($"Publishing one mod at a time. {packages.Count} in this run. Retries wait for the next available turn.");
                 await Task.WhenAll(packages.Select(async package=>{
                     try { await send(package); }
                     catch(Exception e) when(!ct.IsCancellationRequested)
