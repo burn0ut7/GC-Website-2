@@ -141,7 +141,7 @@ internal static class WorkshopLog
         var summary=Summary(log);
         var stage=Stage(log);
         if(summary.Length==0)summary=stage;
-        else if(stage.Length>0)summary+=" · "+stage;
+        else if(stage.Length>0 && !summary.Contains("assetVersionUploadPending",StringComparison.Ordinal))summary+=" · "+stage;
         if(summary.Length==0 && running)summary=log.Length==0?"Waiting for the Workbench log.":"Workbench running. No upload progress reported yet.";
         if(summary.Length==0)summary=log.Length==0?"No console log available.":"No recognized upload error in the Workbench log.";
         if(previous.Length>0)summary+=" · Previous attempt "+previous;

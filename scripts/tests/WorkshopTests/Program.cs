@@ -151,6 +151,12 @@ try
     if(!span.Contains("Full changes:") || span.Contains("Added missions"))throw new Exception("Invented a mission change");
     for(var n=0;n<6;n++) {Write("Configs/foo.conf",n.ToString()); await Commit("Update vehicle "+n);}
     var latest=await git.Git(ct,"rev-parse","HEAD");
+    var lobbyMod=WorkshopMod.All.Single(m=>m.Key=="Lobby");
+    if(!await ReleasePackage.StillCurrent(git,lobbyMod,b,tool,ct) ||
+       await ReleasePackage.StillCurrent(git,lobbyMod,b,latest,ct) ||
+       await ReleasePackage.StillCurrent(git,lobbyMod,tool,b,ct))
+        throw new Exception("Approval changed across a content edit or history rollback");
+    Console.WriteLine("Verified the original Lobby revision survives tool changes only, never content changes or a history rollback.");
     var shortNotes=await git.Notes(WorkshopMod.All[0],tool,latest,ct);
     if(shortNotes.Count(c=>c=='•')!=3 || !shortNotes.Contains("Update vehicle 5") || !shortNotes.EndsWith(tool+"..."+latest))
         throw new Exception("Commit highlights or compare link incorrect");

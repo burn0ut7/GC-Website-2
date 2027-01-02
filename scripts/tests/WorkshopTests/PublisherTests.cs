@@ -463,6 +463,8 @@ internal static class PublisherTests
                 "Processing timeout confused with a completed transfer");
         var error=Classify(1,line+"\nDEFAULT (E): Uploading failed!\n"+cleanup,true,job);
         Require(error.Outcome==Outcome.Retry && error.PendingWindow==TimeSpan.FromMinutes(3),"Lost processing deadline");
+        var previous="DEFAULT: Project uploaded successfully\nChecking addon processing status...\n"+line+"\nChecking addon processing status...";
+        Require(Classify(1,previous,false,job).PendingWindow==TimeSpan.FromMinutes(3),"A progress banner hid a newer pending response");
         var startup="BACKEND: WorkshopApi/UploadPermissions request succeeded\nENGINE: C:\\build\\upload-1\\scripts loaded successfully\n";
         Require(Classify(1,startup+line,true,job).PendingWindow==TimeSpan.FromMinutes(3),"Startup mistaken for receipt");
         var evidence=WorkshopLog.Summary(line.Replace("2 minute","9 minute")+"\n"+line);
@@ -506,6 +508,11 @@ internal static class PublisherTests
     static async Task RetryTests()
     {
         Require(NextVersion("1.0.19")=="1.0.20" && NextVersion("2.3.4.5")=="2.3.4.6","Version calculation");
+        Require(DesktopPublisher.BuildCrashed(unchecked((int)0xc0000005),false,"") &&
+            DesktopPublisher.BuildCrashed(1,true,"") && DesktopPublisher.BuildCrashed(1,false,"Unhandled exception") &&
+            !DesktopPublisher.BuildCrashed(1,false,"SCRIPT (E): missing type") &&
+            !DesktopPublisher.BuildCrashed(1,false,"ENGINE (E): Required addon not found"),
+            "Preparation crash and genuine content errors confused");
         Require(Classify(unchecked((int)0xc0000005),"",false).Outcome==Outcome.Retry,"Windows process crash must retry");
         foreach(var code in new[]{401,403,409,413,422})
             Require(Classify(1,"BACKEND (E): HTTP "+code,true).Outcome==Outcome.Rejected,"Must stop on "+code);

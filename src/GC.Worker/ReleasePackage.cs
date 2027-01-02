@@ -23,6 +23,15 @@ internal static class ReleasePackage
             ? LobbyInputs.Any(input=>path==input || path.StartsWith(input+"/",StringComparison.Ordinal))
             : IncludeRoot(path.Split('/')[0]));
     }
+    // A documentation or developer-tool commit can advance the branch during
+    // a long retry. Still stage and publish exactly the original SHA.
+    internal static async Task<bool> StillCurrent(ReleaseSource source,WorkshopMod mod,string approved,string head,CancellationToken ct)
+    {
+        if(head==approved)return true;
+        try {return !await Changed(source,mod,approved,head,ct);}
+        catch(IOException){return false;} // rewritten history or an unreadable diff requires review
+    }
+
     public static async Task<string> Stage(ReleaseSource source,WorkshopMod mod,string revision,string root,CancellationToken ct)
     {
         Directory.CreateDirectory(root);

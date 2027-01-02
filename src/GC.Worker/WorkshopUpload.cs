@@ -33,12 +33,15 @@ internal static class WorkshopUpload
         var transient="";
         var submitted=false;
         var processingExpired=false;
+        var transferLine=0;
+        var lineNumber=0;
         WorkshopReply? pending=null;
         var cleanup=false;
         var mismatch="";
         using var reader=new StringReader(log);
         while(reader.ReadLine() is {} line)
         {
+            lineNumber++;
             // A completed transfer is not the same as a processed release.
             // A later explicit backend timeout supersedes the transfer result.
             if(WorkshopReply.ProcessingTimeout(line))
@@ -49,7 +52,7 @@ internal static class WorkshopUpload
             }
             if(Regex.IsMatch(line,@"(?i)\bchecking add-?on processing status\b"))
             {
-                submitted=true;
+                if(pending==null){submitted=true;transferLine=lineNumber;}
                 continue;
             }
             if(!Regex.IsMatch(line,@"(?i)publish|upload|workshop|backend|restapi|http"))continue;
@@ -64,6 +67,9 @@ internal static class WorkshopUpload
                     mismatch="Workshop named a different asset.";
                 else if(reply.Version.Length>0 && reply.Version!=NextVersion(job.Version))
                     mismatch="Workshop named a different version.";
+                // The backend response is newer than any earlier file transfer
+                // or progress banner. A later real upload receipt still wins.
+                submitted=false;
                 pending=reply;
                 continue;
             }
@@ -71,7 +77,7 @@ internal static class WorkshopUpload
             // Backend initialisation, permission and project-loading successes
             // can contain "upload" in a directory or operation name.
             if(Regex.IsMatch(line,@"(?i)\b(?:(?:project|add-?on|mod|asset) (?:was )?(?:uploaded|published) successfully|(?:publish(?:ing)?|upload(?:ing)?) (?:was )?(?:successful|succeeded|completed successfully)|successfully (?:published|uploaded))\b"))
-                submitted=true;
+                {submitted=true;transferLine=lineNumber;}
             if(!Regex.IsMatch(line,@"(?i)\([EF]\)|error|fail|reject|denied|forbidden|unauthori|invalid|timed[ _-]?out|timeout|not logged in|rate limit|connection (?:lost|reset|refused)|could not resolve host|temporarily unavailable|HTTP\S*\s+[45]\d\d"))continue;
             if(Regex.IsMatch(line,@"(?i)unauthori|not logged in|authentication failed|invalid token|\b401\b"))
                 reason="Sign in to the linked Bohemia account in Workbench.";
@@ -95,7 +101,7 @@ internal static class WorkshopUpload
                 transient=transient.Length>0?transient:"Unclassified";
         }
         if(reason.Length>0)return new(Outcome.Rejected,reason);
-        if(submitted)return new(Outcome.Submitted,"Workbench reported success.");
+        if(submitted)return new(Outcome.Submitted,$"Workbench reported a transfer at L{transferLine}. Waiting for Workshop confirmation.");
         if(pending!=null)
         {
             if(mismatch.Length>0)return new(Outcome.Unknown,mismatch+" Check the pending upload.");

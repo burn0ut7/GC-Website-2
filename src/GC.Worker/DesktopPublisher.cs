@@ -148,6 +148,13 @@ internal static partial class DesktopPublisher
     }
 
     sealed class BuildError(string message):Exception(message);
+    sealed class BuildStopped():Exception { }
+    internal static bool BuildCrashed(int exit,bool timeout,string log)
+    {
+        if(System.Text.RegularExpressions.Regex.IsMatch(log,@"(?i)SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found|not enough space|disk full"))return false;
+        return timeout || exit<0 || exit!=0 && (string.IsNullOrWhiteSpace(log) ||
+            System.Text.RegularExpressions.Regex.IsMatch(log,@"(?i)crash dump|exception_access_violation|unhandled exception|fatal error"));
+    }
     internal static string ValidationFailure(string mod,string log)
     {
         var issue=System.Text.RegularExpressions.Regex.Match(log,
@@ -258,7 +265,48 @@ internal static partial class DesktopPublisher
             Task Progress(string message)=>ReleaseQueue.Set(db,job.Id,"packing",message,ct);
             await ReleaseQueue.BeginBuild(db,job.Id,ct);
             var source=ReleaseSource.For(job.Mod);
-            if(await source.Fetch(job.Mod,ct)!=job.Sha)
+            async Task PauseBuild(string reason,int failure)
+            {
+                var seconds=Math.Min(300,30*(1<<Math.Min(failure,4)));
+                timeout.CancelAfter(TimeSpan.FromMinutes(60));
+                await using var pause=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET upload_phase='waiting',retry_at=now()+$2::interval,
+                        detail=$3,updated_at=now() WHERE id=$1 AND state='packing' AND approved_by IS NOT NULL
+                            AND NOT dry_run AND NOT stop_requested
+                    """);
+                pause.Parameters.AddWithValue(job.Id);
+                pause.Parameters.AddWithValue(TimeSpan.FromSeconds(seconds));
+                pause.Parameters.AddWithValue(reason+$" Retrying in {seconds} seconds.");
+                if(await pause.ExecuteNonQueryAsync(ct)!=1)throw new BuildStopped();
+                while(seconds>0)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5),ct);
+                    seconds-=5;
+                    await using var check=db.CreateCommand("""
+                        SELECT NOT stop_requested AND approved_by IS NOT NULL AND NOT dry_run AND state='packing'
+                          FROM gc.workshop_releases WHERE id=$1
+                        """);
+                    check.Parameters.AddWithValue(job.Id);
+                    if(await check.ExecuteScalarAsync(ct) is not true)throw new BuildStopped();
+                }
+                await Progress("Retrying "+phase+"…");
+            }
+            string head;
+            for(var failure=0;;failure++)
+            {
+                try
+                {
+                    using var fetch=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    fetch.CancelAfter(TimeSpan.FromMinutes(5));
+                    head=await source.Fetch(job.Mod,fetch.Token);
+                    break;
+                }
+                catch(Exception e) when(!job.Test && !ct.IsCancellationRequested && (e is IOException || WorkshopUpload.Temporary(e)))
+                {
+                    await PauseBuild("Cannot fetch the approved GitHub project.",failure);
+                }
+            }
+            if(!await ReleasePackage.StillCurrent(source,job.Mod,job.Sha,head,ct))
             {
                 if(job.PreviousAttempts>0)
                 {
@@ -293,17 +341,40 @@ internal static partial class DesktopPublisher
             async Task Workbench(params string[] args)
             {
                 var validate=args.Contains("-validate");
-                var profile=Path.Combine(root,validate?"validation":"packing");
-                Directory.CreateDirectory(profile);
-                var p=Command(wb,project,addons,["-profile",profile,"-forceSettings",Path.Combine(root,"settings.ini"),..args]);
-                var result=await RunWorkbench(p,TimeSpan.FromMinutes(30),ct,isolatedTest && job.Test);
-                if(result.Timeout)throw new BuildError($"{job.Mod.Key} timed out while {phase}. Check the Workbench log.");
-                var logPath=Directory.GetFiles(profile,"console.log",SearchOption.AllDirectories).SingleOrDefault();
-                var log=logPath==null?"":await File.ReadAllTextAsync(logPath,ct);
-                if(result.Code!=0 || logPath==null || (validate && !log.Contains("Script validation successful.")) ||
-                    System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
-                    throw new BuildError(validate?ValidationFailure(job.Mod.Key,log):
-                        $"Workbench packing failed (exit {result.Code}). Check dependencies, disk space and the packing log.");
+                for(var failure=0;;failure++)
+                {
+                    var suffix=failure==0?"":"-"+(failure+1);
+                    var profile=Path.Combine(root,(validate?"validation":"packing")+suffix);
+                    Directory.CreateDirectory(profile);
+                    if(!validate)
+                    {
+                        // A crashed packer can leave partial files. Give each
+                        // replacement its own empty output and log directories.
+                        packed=Path.Combine(root,"packed"+suffix);
+                        args[Array.IndexOf(args,"-packAddonDir")+1]=packed;
+                    }
+                    var p=Command(wb,project,addons,["-profile",profile,"-forceSettings",Path.Combine(root,"settings.ini"),..args]);
+                    (int Code,bool Timeout) result;
+                    try {result=await RunWorkbench(p,TimeSpan.FromMinutes(30),ct,isolatedTest && job.Test);}
+                    catch(Exception e) when(!job.Test && !ct.IsCancellationRequested &&
+                        (e is System.ComponentModel.Win32Exception or IOException || e is InvalidOperationException {Message:"Another Workbench is open."}))
+                    {
+                        await PauseBuild("Workbench could not start. Check for another editor on the server.",failure);
+                        continue;
+                    }
+                    var log=await WorkshopLog.Read(profile,ct);
+                    if(!job.Test && BuildCrashed(result.Code,result.Timeout,log))
+                    {
+                        await PauseBuild(result.Timeout?$"Workbench timed out while {phase}.":$"Workbench crashed while {phase} (exit {result.Code}).",failure);
+                        continue;
+                    }
+                    if(result.Timeout)throw new BuildError($"{job.Mod.Key} timed out while {phase}. Check the Workbench log.");
+                    if(result.Code!=0 || log.Length==0 || (validate && !log.Contains("Script validation successful.")) ||
+                        System.Text.RegularExpressions.Regex.IsMatch(log,@"SCRIPT\s+\(E\)|ENGINE\s+\(E\): .*addon .*not found"))
+                        throw new BuildError(validate?ValidationFailure(job.Mod.Key,log):
+                            $"Workbench packing failed (exit {result.Code}). Check dependencies, disk space and the packing log.");
+                    break;
+                }
             }
             phase="validating scripts";
             await Progress("Validating scripts in Workbench…");
@@ -317,6 +388,11 @@ internal static partial class DesktopPublisher
             if(job.Test)await ReleaseQueue.Set(db,job.Id,"draft","Test package passed. Nothing uploaded.",ct);
             else await Progress("Ready. Waiting for the remaining packages.");
             return new(job,wb,project,addons,packed,notes);
+        }
+        catch(BuildStopped)
+        {
+            await ReleaseQueue.Set(db,job.Id,job.PreviousAttempts>0?"verify":"cancelled","Build retries stopped.",CancellationToken.None);
+            return null;
         }
         catch(ReleaseQueue.ComparisonError error)
         {
@@ -392,7 +468,8 @@ internal static partial class DesktopPublisher
                 check.CancelAfter(TimeSpan.FromMinutes(5));
                 try
                 {
-                    if(await services.Fetch(job.Mod,check.Token)!=job.Sha)
+                    var head=await services.Fetch(job.Mod,check.Token);
+                    if(!await ReleasePackage.StillCurrent(ReleaseSource.For(job.Mod),job.Mod,job.Sha,head,check.Token))
                         return new(WorkshopUpload.Outcome.Rejected,"GitHub changed. Prepare a new draft.");
                 }
                 catch(Exception error) when(!token.IsCancellationRequested &&
