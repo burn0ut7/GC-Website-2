@@ -603,6 +603,45 @@ function Get-GCPackPlan($Plan, $Pack) {
     return $core
 }
 
+function Show-GCReleaseStatus($Report, $Plan) {
+    $names = [ordered]@{
+        '623555110E2B2CA1' = 'Core'
+        '6A115D5DFF7ED870' = 'Lobby'
+        '6156F2F771D5D73E' = 'Units'
+        '62D55563549DA97C' = 'Missions'
+        '6B8E05204D634FA9' = 'Workshop'
+    }
+    $rows = @{}
+    foreach ($item in $Report) { $rows[$item.Mod.id] = $item }
+    $selected = @($Plan | ForEach-Object { $_.Mod.id })
+    Write-Host 'Global Conflicts' -ForegroundColor Cyan
+    $format = '  {0,-10} {1,-12} {2,-12} {3,-10} {4}'
+    Write-Host ($format -f 'Mod','Your PC','Server','Source','Status')
+    foreach ($id in $names.Keys) {
+        $row = $rows[$id]
+        if (!$row) {
+            Write-Host ($format -f $names[$id],'-','-','-','Absent from server catalog') -ForegroundColor Yellow
+            continue
+        }
+        $source = if ($row.Mod.serverBuild) { 'Custom' } else { 'Workshop' }
+        $version = if ($row.Version) { $row.Version } else { '-' }
+        $state = switch ($row.Status) {
+            'current'  { 'Up to date' }
+            'missing'  { 'Download' }
+            'update'   { 'Update' }
+            'repair'   { 'Repair' }
+            'conflict' { 'Folder conflict' }
+            default    { 'Unknown' }
+        }
+        if ($id -notin $selected) { $state = 'Outside selected pack' }
+        $color = if ($state -eq 'Up to date') { 'Green' } else { 'Yellow' }
+        Write-Host ($format -f $names[$id],$version,$row.Mod.version,$source,$state) -ForegroundColor $color
+    }
+    if ($rows.Count -and !($Report | Where-Object { $_.Mod.serverBuild })) {
+        Write-Host 'No custom build is live. Saved builds appear here only after installation on the server.'
+    }
+}
+
 function Confirm-GCModUpdate($Plan, [bool]$HasUpdates, $Action = 'Update all') {
     Write-Host 'M opens your mod status in the browser. The link contains no folder paths or installed version numbers.'
     $prompt = if ($HasUpdates) { "[Enter] $Action  [M] View mod status  [N] Cancel" }
@@ -778,10 +817,12 @@ function Start-GCModUpdater {
         $report = @(Get-GCModPlan $root.FullName $mods)
         $plan = @(Get-GCPackPlan $report $pack)
         Write-Host ("{0} ({1} of {2} addons)" -f $label, $plan.Count, $report.Count)
+        Show-GCReleaseStatus $report $plan
         $pending = @($plan | Where-Object Status -in 'missing','update','repair')
         $blocked = @($plan | Where-Object Status -eq 'conflict')
         foreach ($row in $blocked) { Write-Warning ("Skipped conflicting folder for " + $row.Mod.folder) }
         if ($pending.Count) {
+            Write-Host 'Downloads needed (up-to-date mods skipped)' -ForegroundColor Cyan
             $total = 0L
             foreach ($row in $pending) {
                 $total += ($row.Mod.files | Measure-Object -Property size -Sum).Sum
@@ -795,6 +836,7 @@ function Start-GCModUpdater {
             Install-GCModBatch -Rows $pending -Client $client -Workers $ParallelDownloads -Lanes $MaxConnections
             $report = @(Get-GCModPlan $root.FullName (Get-GCModCatalog $client))
             $plan = @(Get-GCPackPlan $report $pack)
+            Show-GCReleaseStatus $report $plan
             if ($plan | Where-Object Status -ne 'current') { Write-Warning 'Some addons still need attention. Check the folder and run again.' }
             else { Write-Host "$label are up to date. You can start Arma Reforger." -ForegroundColor Green }
         }

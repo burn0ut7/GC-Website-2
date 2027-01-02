@@ -36,6 +36,21 @@ function Test-ModReportLink {
     if ((Get-GCModReportLink -Plan $rows) -cne $link) { throw 'The URL depends on private local information.' }
 }
 
+function Test-GCReleaseStatus {
+    $lines = [Collections.Generic.List[string]]::new()
+    function Write-Host($Message,$ForegroundColor) { $lines.Add($Message) }
+    $rows = @('623555110E2B2CA1','6A115D5DFF7ED870','6156F2F771D5D73E','62D55563549DA97C','6B8E05204D634FA9') |
+        ForEach-Object { [pscustomobject]@{ Mod=@{ id=$_; version='1.0.14'; serverBuild=$false }; Status='current'; Version='1.0.14' } }
+    Show-GCReleaseStatus $rows $rows
+    if (@($lines -match 'Workshop +Up to date').Count -ne 5 -or !($lines -match 'No custom build is live')) { throw 'Missing GC status' }
+    $lines.Clear()
+    $rows[1].Mod.serverBuild=$true
+    $rows[1].Mod.version='0.0.1'
+    $rows[1].Status='update'
+    Show-GCReleaseStatus $rows $rows
+    if (!($lines -match 'Lobby +1.0.14 +0.0.1 +Custom +Update') -or ($lines -match 'No custom build is live')) { throw 'Wrong GC build source' }
+}
+
 function Test-ModUpdatePrompt {
     $answers = [Collections.Generic.Queue[string]]::new()
     $reports = [Collections.Generic.List[string]]::new()
@@ -264,6 +279,7 @@ $handler.AllowAutoRedirect = $false
 $handler.MaxConnectionsPerServer = 12
 $http = [Net.Http.HttpClient]::new($handler)
 try {
+    Test-GCReleaseStatus
     Test-ModReportLink
     Test-ModUpdatePrompt
     Test-ModPackSelection $sandbox
