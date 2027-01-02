@@ -147,8 +147,10 @@
       const state=job?.state;
       const action=add(row,'td',null,'status-cell');
       const retry=job?.retry_at && ['queued','packing','uploading'].includes(state);
+      const confirming=['packing','uploading'].includes(state) && job.recovery_mode==='confirm' &&
+        (job.upload_phase==='waiting' || job.upload_evidence?.includes('Files sent.'));
       const label=job?.stop_requested && ['packing','uploading'].includes(state)?'Stopping retries':
-        retry && state!=='queued'?'Waiting to check':labelFor(job);
+        confirming?'Waiting for Workshop':retry && state!=='queued'?'Waiting to check':labelFor(job);
       const success=['current','published'].includes(state);
       const warn=['failed','verify'].includes(state) || (job?.estimated || job?.stale) && state==='draft' || retry;
       add(action,'strong',label,success?'current':warn?'warning':'');

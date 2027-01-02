@@ -15,7 +15,18 @@ internal static partial class DesktopPublisher
     internal static async Task<bool> ArmLobby(NpgsqlDataSource db,Guid session)
     {
         await using var arm=db.CreateCommand("""
-            UPDATE gc.workshop_releases r SET attempt_deadline=now()+$2::interval
+            UPDATE gc.workshop_releases r SET attempt_deadline=now()+$2::interval,
+                -- The earlier publisher could time out after a stop/resume while
+                -- still marked "packing". Only reconcile its explicit 30-minute
+                -- timeout, never a crash, an API hold or a fresh confirmation.
+                recovery_mode=CASE WHEN r.state='queued' AND r.recovery_mode='confirm'
+                    AND r.session_id=$1 AND r.approved_by=b.requested_by AND NOT r.dry_run
+                    AND r.upload_attempt>0 AND r.processing_until IS NULL
+                    AND r.upload_evidence NOT LIKE '%assetVersionUploadPending%'
+                    AND r.detail LIKE 'Lobby reached the 30-minute limit. Rechecking Workshop and rebuilding. Restart %'
+                    AND EXISTS(SELECT FROM gc.workshop_dispatch d WHERE d.session_id=$1
+                        AND d.publish AND d.restart_count>0 AND d.launch_after<=now())
+                    THEN '' ELSE r.recovery_mode END
             FROM gc.workshop_runs b
             WHERE b.session_id=$1 AND b.id=r.run_id AND b.state='requested' AND b.publish
                 AND b.reviewed AND NOT b.test_packages AND r.mod='Lobby' AND r.state IN ('draft','queued')

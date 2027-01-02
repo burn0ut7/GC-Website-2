@@ -430,7 +430,22 @@ internal static class PublisherTests
             catch(DesktopPublisher.RestartLobby retry) when(retry.Expired)
             {
                 Require(launched==1,"Timeout preceded the test upload");
+                // A prior Stop/Resume can leave the original transfer awaiting
+                // confirmation with the same attempt number and packing state.
+                await using var resumed=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET state='packing'
+                    WHERE id=$1 AND state='uploading' AND recovery_mode='confirm'
+                      AND upload_phase='waiting' AND detail LIKE 'Waiting for Workshop to confirm v%'
+                    """);
+                resumed.Parameters.AddWithValue(approved);
+                Require(await resumed.ExecuteNonQueryAsync()==1,"No confirmation-only pass");
                 await WorkshopDispatch.Finish(db,first,retry.Message,retry.Expired);
+                await using var legacy=db.CreateCommand("""
+                    UPDATE gc.workshop_releases SET recovery_mode='confirm'
+                    WHERE id=$1 AND state='queued' AND recovery_mode='' AND NOT stop_requested
+                    """);
+                legacy.Parameters.AddWithValue(approved);
+                Require(await legacy.ExecuteNonQueryAsync()==1,"Timed-out confirmation stayed wedged");
             }
             await using(var speed=db.CreateCommand("""
                 UPDATE gc.workshop_dispatch SET launch_after=now()-interval '1 second'
@@ -439,6 +454,15 @@ internal static class PublisherTests
                 Require(await speed.ExecuteNonQueryAsync()==1,"Timed out pass was not rescheduled");
             var again=await Claim();
             Require(first!=again && await DesktopPublisher.ArmLobby(db,again),"No new deadline or session");
+            await using(var healed=db.CreateCommand("""
+                SELECT recovery_mode='' AND upload_attempt=2 AND target_version='1.0.1'
+                FROM gc.workshop_releases WHERE id=$1 AND state='queued' AND NOT stop_requested
+                """))
+            {
+                healed.Parameters.AddWithValue(approved);
+                Require(await healed.ExecuteScalarAsync() is true,"Previous worker left a timed-out receipt stuck on confirmation");
+            }
+            Console.WriteLine("Verified Stop/Resume confirmation expiry and recovery from the previous worker without duplicating the approved release.");
             readsForLobby=0;
             await DesktopPublisher.LobbyPass(token=>LobbyBatch(again,token),TimeSpan.FromSeconds(8));
             await WorkshopDispatch.Finish(db,again,"Finished");

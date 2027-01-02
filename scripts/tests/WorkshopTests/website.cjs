@@ -1,4 +1,30 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+// Exercise the exact read-only rollout check embedded in the signed workflow.
+{
+  const workflow=fs.readFileSync('.github/workflows/site-operations.yml','utf8').replaceAll('\r','');
+  const program=workflow.split('stalled_lobby_check() {')[1].split("node -e '")[1].split("\n            '")[0];
+  function safe(change={},server={},patch={}){
+    const job={mod:'Lobby',state:'packing',upload_phase:'waiting',recovery_mode:'confirm',stop_requested:false,upload_attempt:5,
+      target_version:'1.0.35',processing_until:null,detail:'Waiting for Workshop to confirm v1.0.35. Checking again in 30 seconds.',
+      updated_at:new Date(),attempt_deadline:new Date(Date.now()+1200000),build_directory:'b'.repeat(32),...change};
+    const snapshot={version:'1.0.0+4f44a81263df267ca378247a28c25c6d77f1dc27',database:'ready',workshopBusy:true,
+      workshopPublisher:{run:{publish:true,test_packages:false,state:'running'},server_stopped:true,mods:[job],...server},...patch};
+    const rejected={};
+    let seen='';
+    try {
+      vm.runInNewContext(program,{require:()=>({readFileSync:()=>JSON.stringify(snapshot)}),
+        process:{exit:()=>{throw rejected}},console:{log:message=>{seen=message}}});
+    } catch(e){if(e!==rejected)throw e}
+    return seen.length>0;
+  }
+  assert.equal(safe(),true);
+  for(const change of [{state:'uploading'},{upload_phase:'sending'},{recovery_mode:''},{stop_requested:true},
+      {attempt_deadline:new Date(Date.now()+300000)},{detail:'Building'},{mod:'Core'},{updated_at:new Date(0)},{processing_until:new Date()}])
+    assert.equal(safe(change),false);
+  assert.equal(safe({},{server_stopped:false}),false);
+  assert.equal(safe({},{},{version:'other'}),false);
+  console.log('Verified only the old, passive Lobby confirmation state qualifies for the repair window.');
+}
 const html=fs.readFileSync('src/GC.Web/Pages/workshop.html','utf8');
 assert.doesNotMatch(html,/build and install|server files|\.zip|manual distribution/i);
 class Element {
@@ -80,6 +106,10 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   status.jobs[0].attempt_deadline=new Date(Date.now()+1800000).toISOString();
   await redraw();
   assert.match(text('versions'),/If unconfirmed by .*restart from the approved files/);
+  Object.assign(status.jobs[0],{recovery_mode:'confirm',upload_evidence:'L12 Files sent. Waiting for Workshop processing.'});
+  await redraw();
+  assert.match(text('versions'),/Waiting for Workshop/);
+  Object.assign(status.jobs[0],{recovery_mode:'',upload_evidence:''});
   Object.assign(status.jobs[0],{state:'queued',retry_at:new Date().toISOString(),upload_phase:'waiting',detail:'Restart 1 in 30 seconds.'});
   await redraw();
   assert.match(text('versions'),/Restart scheduled.*Restart at.*Stop retries/);

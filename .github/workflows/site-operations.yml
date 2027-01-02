@@ -239,8 +239,34 @@ jobs:
               jq -e '. as $r | $r, (if $r.sampledRecords == 0 then error("No readable recording samples") elif $r.memberRole != "verified" then error("Discord Member role lookup failed") else true end)'
             exit 0
           fi
-          # Maintenance must not interrupt an active Workshop session.
+          # Maintenance must not interrupt an active Workshop session. The
+          # previous release can get stuck in a read-only confirmation loop
+          # after Resume. Accept only two fresh observations of that exact
+          # non-sending state, far from the next deadline. This window only
+          # exists on the affected revision, never for restarts or transfers.
+          stalled_lobby_check() {
+            [[ "$OPERATION" == update && "$REVISION" == "$GITHUB_SHA" ]] || return 1
+            node -e '
+              const s=JSON.parse(require("fs").readFileSync(0,"utf8"));
+              const w=s.workshopPublisher;
+              const active=w?.mods?.filter(m=>["queued","packing","uploading","comparing"].includes(m.state));
+              const j=active?.[0], now=Date.now();
+              if (s.version!=="1.0.0+4f44a81263df267ca378247a28c25c6d77f1dc27" ||
+                  s.database!=="ready" || s.workshopBusy!==true || w?.server_stopped!==true ||
+                  w?.run?.publish!==true || w.run.test_packages!==false || w.run.state!=="running" ||
+                  active?.length!==1 || j.mod!=="Lobby" || j.state!=="packing" ||
+                  j.upload_phase!=="waiting" || j.recovery_mode!=="confirm" || j.stop_requested!==false ||
+                  !(j.upload_attempt>0) || j.processing_until!==null || !j.target_version ||
+                  !j.detail?.startsWith("Waiting for Workshop to confirm v"+j.target_version+".") ||
+                  !/^[0-9a-f]{32}$/.test(j.build_directory) ||
+                  !(Math.abs(Date.parse(j.updated_at)-now)<65000) ||
+                  !(Date.parse(j.attempt_deadline)-now>12*60000 && Date.parse(j.attempt_deadline)-now<31*60000))
+                process.exit(1);
+              console.log(j.build_directory+"/"+j.upload_attempt+"/"+j.attempt_deadline);
+            '
+          }
           if [[ "$OPERATION" == update || "$OPERATION" == restart ]]; then
+            prior_check=""
             for attempt in {1..33}; do
               snapshot=$(report)
               busy=$(jq -er '
@@ -249,6 +275,15 @@ jobs:
                 elif .workshopBusy
                   then "busy" else "idle" end' <<< "$snapshot")
               [[ "$busy" == idle ]] && break
+              if current_check=$(stalled_lobby_check <<< "$snapshot"); then
+                if [[ -n "$current_check" && "$current_check" == "$prior_check" ]]; then
+                  echo "Verified the legacy Lobby confirmation loop is read-only. Installing its retry repair."
+                  break
+                fi
+                prior_check="$current_check"
+              else
+                prior_check=""
+              fi
               if [[ "$attempt" == 33 ]]; then
                 echo "::error::Workshop still busy. Retry maintenance when publishing finishes."
                 exit 1

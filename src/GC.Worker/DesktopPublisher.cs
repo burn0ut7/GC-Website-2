@@ -462,6 +462,8 @@ internal static partial class DesktopPublisher
             {
                 await using var update=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET detail=$2,updated_at=now(),target_version=$3,
+                      state=CASE WHEN state='packing' AND recovery_mode='confirm' AND upload_attempt>0
+                           AND attempt_deadline IS NOT NULL AND $5='waiting' THEN 'uploading' ELSE state END,
                       retry_at=now()+$4::interval,upload_phase=$5
                       WHERE id=$1 AND state IN ('packing','uploading') AND NOT dry_run
                     """);

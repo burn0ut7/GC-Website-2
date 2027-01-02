@@ -85,7 +85,9 @@ internal static class WorkshopDispatch
                                 ELSE r.approved_by END,
                recovery_mode=CASE WHEN $5 AND r.mod='Lobby' AND r.recovery_mode='confirm'
                        AND r.attempt_deadline IS NOT NULL AND r.attempt_deadline<=clock_timestamp()
-                       AND r.state='uploading' AND r.upload_evidence NOT LIKE '%assetVersionUploadPending%'
+                       AND r.upload_attempt>0 AND r.upload_evidence NOT LIKE '%assetVersionUploadPending%'
+                       AND (r.state='uploading' OR (r.state='packing' AND r.upload_phase='waiting'
+                           AND r.detail LIKE 'Waiting for Workshop to confirm v%'))
                      THEN '' ELSE r.recovery_mode END,
                attempt_deadline=NULL,updated_at=now(),retry_at=now()+$3::interval,upload_phase='waiting',detail=$4
             WHERE r.revision IS NOT NULL AND r.version IS NOT NULL AND length(r.notes)>0
