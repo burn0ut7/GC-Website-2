@@ -102,9 +102,12 @@ jobs:
             *) exit 1 ;;
           esac
           audience="$ORIGIN/api/operations"
-          token=$(curl -fsS --max-time 15 --get -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            --data-urlencode "audience=$audience" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
-          echo "::add-mask::$token"
+          refresh_token() {
+            token=$(curl -fsS --max-time 15 --get -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              --data-urlencode "audience=$audience" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
+            echo "::add-mask::$token"
+          }
+          refresh_token
           report() {
             curl -fsS --max-time 25 -H "Authorization: Bearer $token" "$audience/diagnostics" | jq .
           }
@@ -209,6 +212,26 @@ jobs:
             curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$audience/diagnostics/playback/$SERVER/$RECORDING" |
               jq -e '. as $r | $r, (if $r.sampledRecords == 0 then error("No readable recording samples") elif $r.memberRole != "verified" then error("Discord Member role lookup failed") else true end)'
             exit 0
+          fi
+          # Website maintenance stops the desktop publisher and the folder installer.
+          if [[ "$OPERATION" == update || "$OPERATION" == restart ]]; then
+            for attempt in {1..33}; do
+              snapshot=$(report)
+              busy=$(jq -er '
+                if (.serverBuilds | type) != "array" or (.addonInstall.state | type) != "string"
+                  then error("Cannot check server build status")
+                elif (any(.serverBuilds[]; .state == "requested" or .state == "running")
+                      or .addonInstall.state == "requested" or .addonInstall.state == "applying")
+                  then "busy" else "idle" end' <<< "$snapshot")
+              [[ "$busy" == idle ]] && break
+              if [[ "$attempt" == 33 ]]; then
+                echo "::error::Server add-ons still busy. Retry maintenance when installation finishes."
+                exit 1
+              fi
+              echo "Waiting for the server add-on build and installation to finish."
+              sleep 15
+              if (( attempt % 12 == 0 )); then refresh_token; fi
+            done
           fi
           reported=false
           request_time=$(date -u '+%Y-%m-%d %H:%M:%S')
