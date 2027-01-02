@@ -23,6 +23,9 @@ internal sealed record WorkshopReply(string Operation,string Status,string Code,
         }
     }
 
+    internal static bool ProcessingTimeout(string line)=>
+        Regex.IsMatch(line,@"(?i)\bAsset processing took too long[.!]?\s+Please retry the upload\b");
+
     internal static WorkshopReply? Parse(string line)
     {
         if(!line.Contains("WorkshopApi/",StringComparison.OrdinalIgnoreCase) || line.Length>16384)return null;
@@ -33,6 +36,8 @@ internal sealed record WorkshopReply(string Operation,string Status,string Code,
             "CreateAssetUpload"=>"CreateAssetUpload","CancelAssetUpload"=>"CancelAssetUpload",
             "CompleteAssetUpload"=>"CompleteAssetUpload","FinishAssetUpload"=>"FinishAssetUpload",
             "WorkbenchGetAsset"=>"WorkbenchGetAsset","GetAssetUpload"=>"GetAssetUpload",
+            "UploadAssetFileCommit"=>"UploadAssetFileCommit","CommitAssetUpload"=>"CommitAssetUpload",
+            "UploadAssetFile"=>"UploadAssetFile","GetAssetProcessingStatus"=>"GetAssetProcessingStatus",
             "PublishAsset"=>"PublishAsset",_=>"Workshop request"
         };
         var code=Regex.Match(line,@"\bapiCode\s*[:=]\s*""(?:workshopApi\.)?([a-zA-Z]+)""").Groups[1].Value switch

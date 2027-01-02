@@ -6,7 +6,8 @@ namespace GC.Worker;
 
 internal static partial class DesktopPublisher
 {
-    internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test,int PreviousAttempts=0);
+    internal record Job(Guid Id,WorkshopMod Mod,string Sha,string Version,string Notes,bool Test,int PreviousAttempts=0,
+        TimeSpan PendingFor=default,bool ConfirmOnly=false);
     internal static async Task Website(NpgsqlDataSource db,string wb,string addons,Guid session)
     {
         await using var request=db.CreateCommand("""
@@ -93,16 +94,24 @@ internal static partial class DesktopPublisher
                 }
                 await using var take=db.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='packing',updated_at=now(),detail='Checking revision and building package…'
-                    WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='queued' AND session_id=$1 AND (dry_run OR $2)
+                    WHERE id=(SELECT id FROM gc.workshop_releases WHERE state='queued' AND session_id=$1 AND (dry_run OR $2) AND NOT stop_requested AND recovery_mode<>'blocked'
                       AND updated_at>now()-interval '30 minutes' ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                    RETURNING id,mod,revision,version,notes,dry_run
+                    RETURNING id,mod,revision,version,notes,dry_run,upload_attempt,
+                        greatest(processing_until-now(),interval '0'),recovery_mode,target_version
                     """);
                 take.Parameters.AddWithValue(session);
                 take.Parameters.AddWithValue(enabled);
                 Job? job=null;
                 await using(var r=await take.ExecuteReaderAsync(ct))
                     if(await r.ReadAsync(ct))job=new(r.GetGuid(0),WorkshopMod.All.Single(m=>m.Key==r.GetString(1)),
-                        r.GetString(2),r.GetString(3),r.GetString(4),r.GetBoolean(5));
+                        r.GetString(2),r.GetString(3),r.GetString(4),r.GetBoolean(5),r.GetInt32(6),
+                        r.GetFieldValue<TimeSpan>(7),r.GetString(8)=="confirm");
+                    if(job!=null && job.PreviousAttempts>0 && (job.Test || r.IsDBNull(9) ||
+                        r.GetString(9)!=WorkshopUpload.NextVersion(job.Version)))
+                    {
+                        await ReleaseQueue.Set(db,job.Id,"verify","Check the interrupted upload target before continuing.",ct);
+                        job=null;
+                    }
                 if(job!=null)
                 {
                     // Advertise no new work while this session owns a release.
@@ -167,6 +176,25 @@ internal static partial class DesktopPublisher
         return p;
     }
 
+    internal static async Task<bool> ProcessingAtLimit(ProcessStartInfo command,CancellationToken ct)
+    {
+        var index=command.ArgumentList.IndexOf("-logsDir");
+        if(!command.ArgumentList.Contains("-publishAddon") || index<0 || index+1>=command.ArgumentList.Count)return false;
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var log=await WorkshopLog.Read(command.ArgumentList[index+1],timeout.Token);
+            return System.Text.RegularExpressions.Regex.IsMatch(log,@"(?i)\b(?:project uploaded successfully|checking add-?on processing status)\b") &&
+                WorkshopUpload.Classify(1,log,true).Outcome==WorkshopUpload.Outcome.Submitted;
+        }
+        catch(Exception e)
+        {
+            Console.Error.WriteLine($"Processing check unavailable ({e.GetType().Name})");
+            return false;
+        }
+    }
+
     // Only the process we launched may be stopped. Never start a retry while it could still be sending.
     internal static async Task<(int Code,bool Timeout)> RunWorkbench(ProcessStartInfo command,TimeSpan maximum,
         CancellationToken ct,bool allowEditor=false)
@@ -185,7 +213,17 @@ internal static partial class DesktopPublisher
         {
             try
             {
-                await child.WaitForExitAsync(limit.Token);
+                try { await child.WaitForExitAsync(limit.Token); }
+                catch(OperationCanceledException) when(!ct.IsCancellationRequested)
+                {
+                    // The Workshop can spend about 30 minutes processing after accepting
+                    // the files. Preserve the terminal response instead of killing the
+                    // only process that can tell us it is safe to retry.
+                    if(!await ProcessingAtLimit(command,ct))throw;
+                    using var processing=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    processing.CancelAfter(TimeSpan.FromMinutes(22));
+                    await child.WaitForExitAsync(processing.Token);
+                }
                 return (child.ExitCode,false);
             }
             catch(OperationCanceledException)
@@ -355,7 +393,7 @@ internal static partial class DesktopPublisher
                 Directory.CreateDirectory(logs);
                 var command=UploadCommand(item,logs);
                 await using var start=db.CreateCommand("""
-                    UPDATE gc.workshop_releases SET state='uploading',upload_phase='sending',upload_evidence='',upload_attempt=$2,updated_at=now(),retry_at=NULL
+                    UPDATE gc.workshop_releases SET state='uploading',upload_phase='sending',upload_evidence='',processing_until=NULL,recovery_mode='',upload_attempt=$2,updated_at=now(),retry_at=NULL
                     WHERE id=$1 AND state IN ('packing','uploading') AND revision=$3 AND version=$4 AND NOT dry_run
                     AND approved_by IS NOT NULL AND NOT stop_requested AND upload_attempt=$2-1
                     AND EXISTS(SELECT FROM gc.game_host_status WHERE checked_at>now()-interval '90 seconds'
@@ -370,7 +408,18 @@ internal static partial class DesktopPublisher
                 phase="starting or monitoring Workbench";
                 Console.WriteLine($"{job.Mod.Key} · upload {attempt} for {target} · {logs}");
                 sent=true;
-                var process=services.Run(command,TimeSpan.FromMinutes(12),token);
+                async Task<(int Code,bool Timeout)> Launch()
+                {
+                    try {return await services.Run(command,TimeSpan.FromMinutes(12),token);}
+                    catch(Exception error) when(!token.IsCancellationRequested)
+                    {
+                        // A process start/monitoring error must still go through log
+                        // classification and a fresh Workshop check before relaunch.
+                        Console.Error.WriteLine($"Workbench stopped ({error.GetType().Name}).");
+                        return (error.HResult,false);
+                    }
+                }
+                var process=Launch();
                 // Poll only while the Workbench watchdog is running. Diagnostics
                 // must never release the single upload slot while it is alive.
                 try
@@ -381,7 +430,7 @@ internal static partial class DesktopPublisher
                         using var probe=CancellationTokenSource.CreateLinkedTokenSource(token);
                         probe.CancelAfter(TimeSpan.FromSeconds(8));
                         var partialLog=await WorkshopLog.Read(logs,probe.Token);
-                        await WorkshopLog.Record(db,job.Id,attempt,partialLog,probe.Token,running:true);
+                        await WorkshopLog.Record(db,job.Id,attempt,partialLog,probe.Token,running:true,job:job);
                     }
                 }
                 catch(Exception e){Console.Error.WriteLine($"Upload progress unavailable ({e.GetType().Name})");}
@@ -389,7 +438,7 @@ internal static partial class DesktopPublisher
                 phase="reading the Workbench upload log";
                 var log=await WorkshopLog.Read(logs,token);
                 phase="confirming the Workshop release";
-                try {await WorkshopLog.Record(db,job.Id,attempt,log,token);}
+                try {await WorkshopLog.Record(db,job.Id,attempt,log,token,job:job);}
                 catch(Exception e) when(!token.IsCancellationRequested){Console.Error.WriteLine($"Upload log summary unavailable ({e.GetType().Name})");}
                 return WorkshopUpload.Classify(exit.Code,log,exit.Timeout,job);
             }

@@ -105,9 +105,16 @@ internal static class Diagnostics
                       'run',(SELECT row_to_json(r) FROM (
                           SELECT state,detail,created_at,updated_at,publish,test_packages FROM gc.workshop_runs
                           ORDER BY created_at DESC LIMIT 1) r),
+                      'recentUploads',(SELECT json_agg(a ORDER BY a.updated_at DESC) FROM (
+                          SELECT mod,state,updated_at,upload_attempt,target_version,stop_requested,upload_evidence,processing_until,recovery_mode
+                          FROM gc.workshop_releases
+                          WHERE upload_attempt>0 AND updated_at>now()-interval '48 hours'
+                            AND state IN ('verify','failed','published')
+                          ORDER BY updated_at DESC LIMIT 15
+                        ) a),
                       'mods',(SELECT json_agg(j) FROM (
                           SELECT DISTINCT ON (mod) mod,state,detail,updated_at,version,upload_attempt,upload_phase,upload_evidence,retry_at,
-                             stop_requested,target_version FROM gc.workshop_releases ORDER BY mod,created_at DESC
+                             stop_requested,target_version,processing_until,recovery_mode FROM gc.workshop_releases ORDER BY mod,created_at DESC
                         ) j))::text
                     """);
                 if(await publisher.ExecuteScalarAsync(ct) is string snapshot)

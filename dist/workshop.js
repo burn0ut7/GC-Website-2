@@ -71,6 +71,7 @@
   const openLogs = new Set();
   function labelFor(job) {
     if (!job) return 'Not checked';
+    if (job.state==='queued' && job.retry_at) return 'Restart scheduled';
     if (job.state === 'draft') return job.stale ? 'Older draft' : job.estimated ? 'Needs review' : 'Update available';
     if (['packing','uploading'].includes(job.state)) {
       if (job.upload_phase==='queued') return 'In queue';
@@ -143,9 +144,9 @@
       add(row,'td',live||'Unknown');
       const state=job?.state;
       const action=add(row,'td',null,'status-cell');
-      const retry=job?.retry_at && ['packing','uploading'].includes(state);
+      const retry=job?.retry_at && ['queued','packing','uploading'].includes(state);
       const label=job?.stop_requested && ['packing','uploading'].includes(state)?'Stopping retries':
-        retry?'Waiting to check':labelFor(job);
+        retry && state!=='queued'?'Waiting to check':labelFor(job);
       const success=['current','published'].includes(state);
       const warn=['failed','verify'].includes(state) || (job?.estimated || job?.stale) && state==='draft' || retry;
       add(action,'strong',label,success?'current':warn?'warning':'');
@@ -154,10 +155,12 @@
       if(['packing','uploading','verify','failed','queued','comparing'].includes(state)){
         add(action,'small',job.detail);
         if((['failed','verify'].includes(state) || job.upload_phase==='sending') && job.upload_evidence)add(action,'small',job.upload_evidence);
-        if(retry && !job.stop_requested)add(action,'small','Next check at '+new Date(job.retry_at).toLocaleTimeString());
+        if(retry && !job.stop_requested)add(action,'small',(state==='queued'?'Restart at ':'Next check at ')+new Date(job.retry_at).toLocaleTimeString());
+        if(job.processing_until && !job.stop_requested && new Date(job.processing_until)>new Date())
+          add(action,'small','Workshop is processing. No resend before '+new Date(job.processing_until).toLocaleTimeString());
       }
       const status=add(row,'td',null,'attempt');
-      if(['packing','uploading'].includes(state) && !job.dry_run){
+      if(['queued','packing','uploading'].includes(state) && !job.dry_run){
         if(job.upload_attempt)add(status,'span','#'+job.upload_attempt+' · '+duration(job.elapsed||0));
         if(!job.stop_requested){
           const stop=add(status,'button','Stop retries');

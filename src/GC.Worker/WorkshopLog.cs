@@ -9,6 +9,7 @@ namespace GC.Worker;
 internal static class WorkshopLog
 {
     static readonly (string Pattern,string Label)[] Hints=[
+        (@"asset processing took too long","Workshop processing timed out"),
         (@"bad request","bad request"),
         (@"\b(?:changelog|change ?notes?)\b","change notes"),
         (@"\b(?:title|summary|description|thumbnail|preview|tags)\b","listing details"),
@@ -79,7 +80,7 @@ internal static class WorkshopLog
             if(line.Length>4096 || line.Contains("-publishAddon",StringComparison.OrdinalIgnoreCase) ||
                !Regex.IsMatch(line,@"(?i)backend|publish|upload|restapi|authentication|checking add-?on processing") ||
                Regex.IsMatch(line,@"(?i)error|fail|denied|forbidden|\([EF]\)"))continue;
-            var next=Regex.IsMatch(line,@"(?i)checking add-?on processing status")?"Waiting for Workshop to process the upload":
+            var next=Regex.IsMatch(line,@"(?i)checking add-?on processing status|project uploaded successfully")?"Files sent. Waiting for Workshop processing.":
                 Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:complete|success|succeeded)")?"Workbench reported completion":
                 Regex.IsMatch(line,@"(?i)(?:upload|publish).{0,80}(?:pending|waiting|processing)")?"Waiting for Workshop":
                 Regex.IsMatch(line,@"(?i)\buploading\b|\bupload (?:started|progress)\b|\bstarting (?:the )?upload\b")?"Upload started":
@@ -99,6 +100,11 @@ internal static class WorkshopLog
         while(lines.ReadLine() is {} line)
         {
             lineNumber++;
+            if(WorkshopReply.ProcessingTimeout(line))
+            {
+                issues["Workshop processing timed out. Workshop requested another upload."]=lineNumber;
+                continue;
+            }
             if(!Regex.IsMatch(line,@"(?i)backend|workshop|upload|publish|restapi|http|curl"))continue;
             if(!Regex.IsMatch(line,@"(?i)\([EFW]\)|error|fail|denied|unauthori|forbidden|invalid|expired|not logged|timed[ _-]?out|timeout was reached|HTTP\S* [45]\d\d"))continue;
             var reply=WorkshopReply.Parse(line);
@@ -124,7 +130,7 @@ internal static class WorkshopLog
         return string.Join(" · ",issues.OrderBy(i=>i.Value).TakeLast(6).Select(i=>"L"+i.Value+" "+i.Key));
     }
 
-    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct,bool running=false,string previous="")
+    internal static async Task Record(NpgsqlDataSource db,Guid id,int attempt,string log,CancellationToken ct,bool running=false,string previous="",DesktopPublisher.Job? job=null)
     {
         var summary=Summary(log);
         var stage=Stage(log);
@@ -133,12 +139,26 @@ internal static class WorkshopLog
         if(summary.Length==0 && running)summary=log.Length==0?"Waiting for the Workbench log.":"Workbench running. No upload progress reported yet.";
         if(summary.Length==0)summary=log.Length==0?"No console log available.":"No recognized upload error in the Workbench log.";
         if(previous.Length>0)summary+=" · Previous attempt "+previous;
+        var decision=job==null?null:WorkshopUpload.Classify(1,log,false,job);
+        var mode=decision?.Outcome switch {
+            WorkshopUpload.Outcome.Submitted=>"confirm",
+            WorkshopUpload.Outcome.Rejected=>"blocked",
+            WorkshopUpload.Outcome.Unknown=>"confirm",
+            _=>""
+        };
         await using var update=db.CreateCommand("""
-            UPDATE gc.workshop_releases SET upload_evidence=$3 WHERE id=$1 AND upload_attempt=$2 AND upload_evidence<>$3
+            UPDATE gc.workshop_releases SET upload_evidence=$3,
+                processing_until=coalesce(processing_until,
+                    (CASE WHEN state='uploading' THEN now() ELSE updated_at END)+$4::interval),
+                recovery_mode=CASE WHEN $5<>'' OR $6 THEN $5 ELSE recovery_mode END
+            WHERE id=$1 AND upload_attempt=$2 AND (upload_evidence<>$3 OR processing_until IS NULL AND $4 IS NOT NULL OR recovery_mode<>$5)
             """);
         update.Parameters.AddWithValue(id);
         update.Parameters.AddWithValue(attempt);
         update.Parameters.AddWithValue(summary);
+        update.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Interval,(object?)decision?.PendingWindow??DBNull.Value);
+        update.Parameters.AddWithValue(mode);
+        update.Parameters.AddWithValue(decision?.Detail.Contains("processing timed out",StringComparison.Ordinal)==true);
         await update.ExecuteNonQueryAsync(ct);
     }
 
@@ -149,11 +169,11 @@ internal static class WorkshopLog
         static bool Safe(string path)=>!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
         if(!Directory.Exists(root) || !Safe(root))return;
         await using var query=db.CreateCommand("""
-            SELECT DISTINCT ON (mod) mod,id,revision,upload_attempt FROM gc.workshop_releases
+            SELECT mod,id,revision,upload_attempt,version FROM gc.workshop_releases
             WHERE state IN ('verify','failed') AND upload_attempt>0 AND (upload_evidence='' OR upload_evidence LIKE '%Upload access denied%'
-                OR upload_evidence LIKE '%Upload HTTP 400%')
-              AND revision IS NOT NULL AND updated_at>now()-interval '48 hours'
-            ORDER BY mod,updated_at DESC
+                OR upload_evidence LIKE '%Upload HTTP 400%' OR (processing_until IS NULL AND upload_evidence LIKE '%assetVersionUploadPending%'))
+              AND revision IS NOT NULL AND version IS NOT NULL AND updated_at>now()-interval '48 hours'
+            ORDER BY updated_at DESC LIMIT 15
             """);
         await using var row=await query.ExecuteReaderAsync(ct);
         while(await row.ReadAsync(ct))
@@ -185,7 +205,8 @@ internal static class WorkshopLog
                 if(current.Length>0 && (attempt==1 || prior.Length>0))break;
             }
             if(current.Length==0)continue;
-            await Record(db,id,attempt,current,ct,previous:prior);
+            var job=new DesktopPublisher.Job(id,mod,row.GetString(2),row.GetString(4),"",false,attempt);
+            await Record(db,id,attempt,current,ct,previous:prior,job:job);
             // Old publishers guessed all 400s were metadata problems. Correct
             // only that description, leaving approvals, stops and state intact.
             if(!Summary(current).Contains("HTTP 400",StringComparison.Ordinal))continue;

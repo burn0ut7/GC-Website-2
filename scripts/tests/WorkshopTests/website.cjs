@@ -74,6 +74,10 @@ const redraw=async()=>{tick();await new Promise(setImmediate);assert.equal(byId(
   assert.equal(byId('scan').disabled,true);
   assert.equal(byId('sync').disabled,true);
   assert.equal(all(byId('versions')).filter(e=>e.textContent==='Stop retries').length,5);
+  Object.assign(status.jobs[0],{state:'queued',retry_at:new Date().toISOString(),upload_phase:'waiting',detail:'Restart 1 in 30 seconds.'});
+  await redraw();
+  assert.match(text('versions'),/Restart scheduled.*Restart at.*Stop retries/);
+  status.jobs[0].state='uploading';
   status.jobs[4].upload_phase='sending';
   Object.assign(status.jobs[0],{upload_phase:'waiting',retry_at:new Date().toISOString(),detail:'Workshop request timed out.'});
   Object.assign(status.jobs[1],{state:'failed',detail:'Check contributor permissions.'});

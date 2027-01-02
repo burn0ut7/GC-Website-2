@@ -15,12 +15,13 @@ internal static partial class DesktopPublisher
         await using var claim=db.CreateCommand("""
             UPDATE gc.workshop_runs SET state='running',updated_at=now()
             WHERE state='requested' AND session_id=$1 AND (NOT publish OR $2)
-            RETURNING id,publish,requested_by,test_packages,reviewed
+            RETURNING id,publish,requested_by,test_packages,reviewed,
+                EXISTS(SELECT FROM gc.workshop_dispatch WHERE session_id=$1 AND restart_count>0)
             """);
         claim.Parameters.AddWithValue(session);
         claim.Parameters.AddWithValue(enabled);
         Guid run,user;
-        bool publish,rehearse,reviewed;
+        bool publish,rehearse,reviewed,restarting;
         await using(var row=await claim.ExecuteReaderAsync(ct))
         {
             if(!await row.ReadAsync(ct))return false;
@@ -29,6 +30,7 @@ internal static partial class DesktopPublisher
             user=row.GetGuid(2);
             rehearse=row.GetBoolean(3);
             reviewed=row.GetBoolean(4);
+            restarting=row.GetBoolean(5);
         }
         async Task Report(string message,string state="running")
         {
@@ -75,12 +77,15 @@ internal static partial class DesktopPublisher
             var unknown=0;
             var failed=0;
             var tested=0;
+            var published=0;
             foreach(var mod in mods)
             {
                 ct.ThrowIfCancellationRequested();
                 var id=items[mod.Key];
                 await using var query=db.CreateCommand("""
-                    SELECT state,estimated,revision,version,notes,upload_attempt,target_version FROM gc.workshop_releases WHERE id=$1 AND run_id=$2
+                    SELECT state,estimated,revision,version,notes,upload_attempt,target_version,
+                        greatest(processing_until-now(),interval '0'),recovery_mode,stop_requested
+                    FROM gc.workshop_releases WHERE id=$1 AND run_id=$2
                     """);
                 query.Parameters.AddWithValue(id);
                 query.Parameters.AddWithValue(run);
@@ -90,13 +95,21 @@ internal static partial class DesktopPublisher
                 {
                     if(!await row.ReadAsync(ct))throw new InvalidOperationException("Missing release.");
                     var state=row.GetString(0);
-                    if(state=="failed"){ failed++;continue; }
+                    if(restarting && state!="queued")
+                    {
+                        if(state=="published")published++;
+                        else if(state=="current")current++;
+                        else failed++;
+                        continue;
+                    }
+                    if(state=="failed" || (restarting && row.GetBoolean(9))){ failed++;continue; }
                     same=state=="current";
                     if(same){current++;if(!rehearse)continue;}
-                    else if(state!="draft")throw new InvalidOperationException("Unexpected release state.");
+                    else if(state!="draft" && !(restarting && state=="queued"))throw new InvalidOperationException("Unexpected release state.");
                     else if(row.GetBoolean(1) && !reviewed){unknown++;if(!rehearse)continue;}
                     if(!publish && !rehearse)continue;
-                    job=new(id,mod,row.GetString(2),row.GetString(3),row.GetString(4),rehearse,row.GetInt32(5));
+                    job=new(id,mod,row.GetString(2),row.GetString(3),row.GetString(4),rehearse,row.GetInt32(5),
+                        row.GetFieldValue<TimeSpan>(7),row.GetString(8)=="confirm");
                     if(job.PreviousAttempts>0 && (!reviewed || rehearse || row.IsDBNull(6) ||
                         row.GetString(6)!=WorkshopUpload.NextVersion(job.Version)))
                         throw new InvalidDataException("Invalid retry target.");
@@ -107,7 +120,9 @@ internal static partial class DesktopPublisher
                       detail='Checking revision and building package…',updated_at=now(),stop_requested=false,
                       retry_at=NULL,upload_phase=''
                     WHERE id=$1 AND revision=$4 AND
-                        (($5 AND state IN ('draft','current')) OR (state='draft' AND (NOT estimated OR $6)))
+                        (($5 AND state IN ('draft','current')) OR (state='draft' AND (NOT estimated OR $6))
+                         OR ($7 AND state='queued' AND NOT dry_run AND NOT stop_requested AND session_id=$3
+                             AND approved_by=$2 AND recovery_mode<>'blocked'))
                     """);
                 take.Parameters.AddWithValue(job.Id);
                 take.Parameters.AddWithValue(user);
@@ -115,6 +130,7 @@ internal static partial class DesktopPublisher
                 take.Parameters.AddWithValue(job.Sha);
                 take.Parameters.AddWithValue(job.Test);
                 take.Parameters.AddWithValue(reviewed);
+                take.Parameters.AddWithValue(restarting);
                 if(await take.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Candidate changed.");
                 try
                 {
@@ -134,7 +150,6 @@ internal static partial class DesktopPublisher
                     failed++;
                 }
             }
-            var published=0;
             if(packages.Count>0)
             {
                 await Report($"Publishing one mod at a time. {packages.Count} in this run. Retries wait for the next available turn.");
@@ -148,8 +163,9 @@ internal static partial class DesktopPublisher
                 }));
                 await using var result=db.CreateCommand("SELECT count(*) FROM gc.workshop_releases WHERE run_id=$1 AND state='published'");
                 result.Parameters.AddWithValue(run);
-                published=checked((int)(long)(await result.ExecuteScalarAsync(ct))!);
-                failed+=packages.Count-published;
+                var total=checked((int)(long)(await result.ExecuteScalarAsync(ct))!);
+                failed+=packages.Count-(total-published);
+                published=total;
             }
             var summary=rehearse?$"{tested} test packages passed · no uploads":
                 publish?$"{published} published":$"{items.Count-current-unknown-failed} changed";

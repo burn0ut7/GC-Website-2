@@ -32,12 +32,26 @@ internal static class WorkshopUpload
         var reason="";
         var transient="";
         var submitted=false;
+        var processingExpired=false;
         WorkshopReply? pending=null;
         var cleanup=false;
         var unrelatedPending=false;
         using var reader=new StringReader(log);
         while(reader.ReadLine() is {} line)
         {
+            // A completed transfer is not the same as a processed release.
+            // A later explicit backend timeout supersedes the transfer result.
+            if(WorkshopReply.ProcessingTimeout(line))
+            {
+                submitted=false;
+                processingExpired=true;
+                continue;
+            }
+            if(Regex.IsMatch(line,@"(?i)\bchecking add-?on processing status\b"))
+            {
+                submitted=true;
+                continue;
+            }
             if(!Regex.IsMatch(line,@"(?i)publish|upload|workshop|backend|restapi|http"))continue;
             var reply=WorkshopReply.Parse(line);
             if(reply?.Pending==true)
@@ -83,11 +97,12 @@ internal static class WorkshopUpload
                 return new(Outcome.Unknown,"Workshop is processing an upload. Check the pending version before trying again.");
             return new(Outcome.Retry,"Workshop is still processing v"+pending.Version+".",TimeSpan.FromMinutes(minutes+1));
         }
+        if(processingExpired)return new(Outcome.Retry,"Workshop processing timed out and requested another upload.");
         if(transient.Length>0 && transient!="Unclassified")return new(Outcome.Retry,transient);
         if(cleanup)return new(Outcome.Unknown,"Workshop could not confirm the cancelled upload. Recheck the release.");
-        if(timedOut && transient!="Unclassified")return new(Outcome.Retry,"Workbench exceeded the 12-minute upload limit.");
+        if(timedOut)return new(Outcome.Retry,"Workbench exceeded the upload time limit.");
         if(exitCode!=0 || transient=="Unclassified")
-            return new(Outcome.Unknown,$"Workbench upload failed (exit {exitCode}). Check this attempt’s console.log.");
+            return new(Outcome.Retry,$"Workbench stopped before confirming the upload (exit {exitCode}). It will relaunch after the Workshop check.");
         return new(Outcome.Submitted,"Workbench exited. Checking Workshop.");
     }
 
@@ -104,9 +119,11 @@ internal static class WorkshopUpload
         var marker=ReleaseQueue.Marker(job.Id,job.Sha);
         var target=NextVersion(job.Version);
         int attempts=job.PreviousAttempts,checks=0,misses=0;
-        Attempt? last=attempts==0?null:new(Outcome.Retry,"Previous upload timed out.");
-        var accepted=false;
-        var remaining=TimeSpan.Zero;
+        Attempt? last=attempts==0?null:job.ConfirmOnly
+            ?new(Outcome.Submitted,"Checking the completed transfer.")
+            :new(Outcome.Retry,job.PendingFor>TimeSpan.Zero?"Workshop is processing v"+target+".":"Recovering the last upload.");
+        var accepted=job.ConfirmOnly;
+        var remaining=job.PendingFor;
         var ownsSlot=false;
         void ReleaseSlot()
         {

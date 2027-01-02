@@ -29,7 +29,8 @@ public static class WorkshopAdmin
     }
 
     // A previous build lost its retry when Workbench held the log on exit. Only
-    // recover a recorded 12-minute timeout from an explicitly approved release.
+    // recover a recorded watchdog timeout or a verified Workshop processing
+    // deadline for the latest explicitly approved release.
     // Operations cannot supply a new commit, author, version, notes or approval.
     internal static async Task<IResult> ResumeTimeout(string mod,string version,NpgsqlDataSource db,CancellationToken ct)
     {
@@ -41,15 +42,19 @@ public static class WorkshopAdmin
         await using var resume=new NpgsqlCommand("""
             WITH approved AS (
                 SELECT r.id,r.approved_by FROM gc.workshop_releases r
-                WHERE r.mod=$1 AND r.target_version=$2 AND r.state='verify'
+                WHERE r.mod=$1 AND r.target_version=$2 AND r.recovery_mode=''
+                    AND NOT EXISTS(SELECT FROM gc.workshop_releases newer WHERE newer.mod=r.mod AND newer.created_at>r.created_at)
                     AND NOT r.dry_run AND NOT r.stop_requested AND r.approved_by IS NOT NULL
                     AND r.revision IS NOT NULL AND r.version IS NOT NULL AND r.upload_attempt>0
                     AND r.updated_at BETWEEN now()-interval '24 hours' AND now()-interval '1 minute'
-                    AND r.detail='Stopped while reading the Workbench upload log. Check Workshop for the release reference before retrying.'
+                    AND ((r.state='verify' AND r.detail='Stopped while reading the Workbench upload log. Check Workshop for the release reference before retrying.'
                     AND r.upload_evidence='No recognized upload error in the Workbench log.'
                     AND EXISTS(SELECT FROM jsonb_array_elements(r.activity) evt
                         WHERE evt->>'message' = 'Attempt '||r.upload_attempt||' · uploading v'||r.target_version||' to Workshop.'
-                          AND r.updated_at-(evt->>'at')::timestamptz BETWEEN interval '719 seconds' AND interval '725 seconds')
+                          AND r.updated_at-(evt->>'at')::timestamptz BETWEEN interval '719 seconds' AND interval '725 seconds'))
+                      OR (r.state='failed' AND r.processing_until IS NOT NULL
+                          AND r.upload_evidence LIKE '%assetVersionUploadPending%'
+                          AND r.detail='Workshop was still processing a previous upload. No further attempts are running.'))
                     AND EXISTS(SELECT FROM gc.workshop_runs prev WHERE prev.id=r.run_id AND prev.publish
                         AND prev.state='failed' AND prev.requested_by=r.approved_by)
                 FOR UPDATE
@@ -166,7 +171,7 @@ public static class WorkshopAdmin
                   'agent',(SELECT CASE WHEN enabled THEN 'publish' ELSE 'test' END FROM gc.workshop_publisher
                            WHERE seen_at > now()-interval '30 seconds'),
                   'jobs',coalesce((SELECT json_agg(j ORDER BY j.created_at DESC) FROM (
-                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,upload_phase,upload_evidence,retry_at,stop_requested,
+                    SELECT id,mod,created_at,state,revision,baseline,estimated,version,notes,detail,dry_run,run_id,target_version,upload_attempt,upload_phase,upload_evidence,retry_at,stop_requested,processing_until,
                         workshop_at,publish_seconds,test_seconds,updated_at,
                         (state='draft' AND updated_at<now()-interval '1 hour' AND run_id IS NOT NULL) AS stale,
                         CASE WHEN n=1 THEN activity END AS activity,
@@ -204,8 +209,11 @@ public static class WorkshopAdmin
                     """,
                 "stop" => """
                     UPDATE gc.workshop_releases SET stop_requested=true,updated_at=now(),
-                      detail='Stopping retries. Any current attempt may still complete.'
-                    WHERE mod=@mod AND id=@id AND state IN ('packing','uploading') AND NOT dry_run AND NOT stop_requested
+                      state=CASE WHEN state<>'queued' THEN state WHEN upload_attempt>0 THEN 'verify' ELSE 'cancelled' END,
+                      retry_at=NULL,
+                      detail=CASE WHEN state='queued' THEN 'Automatic relaunch stopped.'
+                        ELSE 'Stopping retries. Any current attempt may still complete.' END
+                    WHERE mod=@mod AND id=@id AND state IN ('queued','packing','uploading') AND NOT dry_run AND NOT stop_requested
                     """,
                 "recheck" => """
                     UPDATE gc.workshop_releases SET detail='Checking Workshop…',updated_at=now()

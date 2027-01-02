@@ -259,6 +259,75 @@ internal static class PublisherTests
                 "Resumed upload did not finish");
             await Recovery("Units","1.0.1",409);
             Console.WriteLine("Verified approved timeout recovery, stable version, double Workshop check and duplicate exclusion.");
+
+            // The older worker misclassified a backend timer as a hard failure.
+            // Simulate a desktop process crash after that exact release is resumed.
+            var pendingId=Guid.NewGuid();
+            await using(var create=db.CreateCommand("""
+                INSERT INTO gc.workshop_releases(id,mod,requested_by,approved_by,revision,version,notes,run_id,
+                    state,detail,updated_at,upload_attempt,target_version,dry_run)
+                SELECT $1,'Units',requested_by,requested_by,$2,'1.0.0','Pinned',id,'failed',
+                    'Workshop was still processing a previous upload. No further attempts are running.',
+                    now()-interval '2 minutes',1,'1.0.1',false
+                FROM gc.workshop_runs WHERE state='failed' AND publish ORDER BY created_at DESC LIMIT 1
+                """))
+            {
+                create.Parameters.AddWithValue(pendingId);
+                create.Parameters.AddWithValue(Sha);
+                Require(await create.ExecuteNonQueryAsync()==1,"Missing pending fixture");
+            }
+            var units=WorkshopMod.All.Single(x=>x.Key=="Units");
+            var waiting="BACKEND (E): [RestApi] TYPE:[WorkshopApi/CreateAssetUpload] Error Code:400, "+
+                "apiCode=\"workshopApi.assetVersionUploadPending\", message=\"Version 1.0.1 of asset "+units.Id+
+                " is still being processed. Approximately 16 minute(s) remaining until the upload times out.\"";
+            await WorkshopLog.Record(db,pendingId,1,waiting,default,job:new(pendingId,units,Sha,"1.0.0","Pinned",false));
+            await Recovery("Units","1.0.1",200);
+            var lost=await Claim();
+            await using(var crash=db.CreateCommand("""
+                UPDATE gc.workshop_dispatch SET connected=true,started_at=now()-interval '3 minutes';
+                UPDATE gc.workshop_runs SET state='running' WHERE state='requested';
+                UPDATE gc.workshop_releases SET state='uploading' WHERE state='draft' AND notes='Pinned';
+                """))await crash.ExecuteNonQueryAsync();
+            async Task Detect()=>await WorkshopDispatch.Tick(db,_=>throw new Exception("Immediate duplicate task"),default);
+            await using(var lease=await db.OpenConnectionAsync())
+            await using(var tx=await lease.BeginTransactionAsync())
+            {
+                await using var own=new NpgsqlCommand("SELECT pg_advisory_xact_lock(583104031)",lease,tx);
+                await own.ExecuteNonQueryAsync();
+                await Detect();
+                await using var verifyLease=db.CreateCommand("SELECT restart_count FROM gc.workshop_dispatch");
+                Require(await verifyLease.ExecuteScalarAsync() is 0,"Live desktop was interrupted");
+            }
+            await Detect();
+            await Detect();
+            await WorkshopDispatch.Finish(db,lost,"Late response from previous publisher");
+            await using(var expedite=db.CreateCommand("""
+                UPDATE gc.workshop_dispatch SET launch_after=now()-interval '1 second'
+                WHERE NOT connected AND restart_count=1 AND launch_after>now()
+                """))Require(await expedite.ExecuteNonQueryAsync()==1,"Missing relaunch delay");
+            var replacement=await Claim();
+            Require(replacement!=lost,"Lost session was reused");
+            var attemptsAfterCrash=0;
+            var waited=TimeSpan.Zero;
+            Require(await DesktopPublisher.Batch(db,replacement,true,(_,_)=>Task.FromResult("Ready"),
+                (_,_,_,_)=>throw new Exception("Restart compared new files"),Prepare,async package=>{
+                    var job=package.Job;
+                    Require(job.Id==pendingId && job.PreviousAttempts==1 && job.Sha==Sha && job.Notes=="Pinned" &&
+                        job.PendingFor>TimeSpan.FromMinutes(14),"Lost approval, timer or attempt during recovery");
+                    await DesktopPublisher.Publish(db,package,default,new(
+                        (_,_)=>Task.FromResult(attemptsAfterCrash==2?Live(job):Prior),
+                        (_,_)=>Task.FromResult(Sha),
+                        (_,_,_)=>{
+                            Require(waited>=job.PendingFor,"Tried again before the processing deadline");
+                            if(++attemptsAfterCrash==1)throw new IOException("Workbench process died");
+                            return Task.FromResult((0,false));
+                        },(time,_)=>{waited+=time;return Task.CompletedTask;}));
+                },default),"Restart lost batch");
+            await WorkshopDispatch.Finish(db,replacement,"Finished");
+            var recovered=(await Status()).GetProperty("jobs").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==pendingId);
+            Require(attemptsAfterCrash==2 && recovered.GetProperty("upload_attempt").GetInt32()==3 &&
+                recovered.GetProperty("state").GetString()=="published","Crash recovery failed");
+            Console.WriteLine("Verified desktop crash recovery, single lease, delayed restart, retained processing deadline, Workbench relaunch and confirmed success.");
         }
         finally { root.Delete(true); }
     }
@@ -304,6 +373,17 @@ internal static class PublisherTests
                 WorkshopLog.Stage("ENGINE: -publishAddonDir secret")=="","Unsafe upload progress");
             Require(WorkshopLog.Summary("PUBLISH (E): Failed to open file, access denied secret").Contains("file access"),
                 "File access misdiagnosed as account access");
+            var processing=root.CreateSubdirectory("processing");
+            var upload=new System.Diagnostics.ProcessStartInfo("test");
+            foreach(var arg in new[]{"-publishAddon","-logsDir",processing.FullName})upload.ArgumentList.Add(arg);
+            var source=Path.Combine(processing.FullName,"console.log");
+            await File.WriteAllTextAsync(source,"DEFAULT: Project uploaded successfully\nChecking addon processing status...");
+            Require(await DesktopPublisher.ProcessingAtLimit(upload,default),"Stopped healthy Workshop processing");
+            await File.AppendAllTextAsync(source,"\nError Message: Asset processing took too long. Please retry the upload.");
+            Require(!await DesktopPublisher.ProcessingAtLimit(upload,default),"Kept an expired processing request");
+            await File.WriteAllTextAsync(source,"DEFAULT: Starting upload");
+            Require(!await DesktopPublisher.ProcessingAtLimit(upload,default),"Extended a hung transfer");
+            Console.WriteLine("Verified the watchdog distinguishes uploaded files, backend processing expiry and a stalled transfer.");
             var locked=root.CreateSubdirectory("locked");
             await using(var stream=File.Open(Path.Combine(locked.FullName,"console.log"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
@@ -353,6 +433,11 @@ internal static class PublisherTests
         var line=start+" - Bad Request, apiCode=\"workshopApi.assetVersionUploadPending\", uid=\"safe-test-id\", "+
             "message=\"Version 1.0.1 of asset "+job.Mod.Id+" is still being processed. Approximately 2 minute(s) remaining until the upload times out.\"";
         const string cleanup="BACKEND (E): [RestApi] TYPE:[WorkshopApi/CancelAssetUpload] Error Code:400, apiCode=\"ResourceNotFoundError\"";
+        var expired="DEFAULT: Project uploaded successfully\nError Message: Asset processing took too long. Please retry the upload";
+        Require(Classify(1,expired,false,job).Outcome==Outcome.Retry && WorkshopLog.Summary(expired).Contains("processing timed out") &&
+                Classify(1,expired+"\nBACKEND (E): HTTP 403 forbidden",false,job).Outcome==Outcome.Rejected &&
+                Classify(0,expired+"\nDEFAULT: Project uploaded successfully",false,job).Outcome==Outcome.Submitted,
+                "Processing timeout confused with a completed transfer");
         var error=Classify(1,line+"\nDEFAULT (E): Uploading failed!\n"+cleanup,true,job);
         Require(error.Outcome==Outcome.Retry && error.PendingWindow==TimeSpan.FromMinutes(3),"Lost processing deadline");
         var evidence=WorkshopLog.Summary(line);
@@ -395,13 +480,14 @@ internal static class PublisherTests
     static async Task RetryTests()
     {
         Require(NextVersion("1.0.19")=="1.0.20" && NextVersion("2.3.4.5")=="2.3.4.6","Version calculation");
+        Require(Classify(unchecked((int)0xc0000005),"",false).Outcome==Outcome.Retry,"Windows process crash must retry");
         foreach(var code in new[]{401,403,409,413,422})
             Require(Classify(1,"BACKEND (E): HTTP "+code,true).Outcome==Outcome.Rejected,"Must stop on "+code);
         foreach(var code in new[]{408,429,500,502,503,504})
             Require(Classify(1,"BACKEND (E): HTTP "+code,false).Outcome==Outcome.Retry,"Transient "+code);
         Require(Classify(0,"BACKEND (E): Timeout was reached",false).Outcome==Outcome.Retry,"Backend timeout with clean exit");
         Require(Classify(0,"WORKSHOP (E): Connection reset",false).Outcome==Outcome.Retry,"Dropped connection");
-        Require(Classify(1,"PUBLISH: Unexpected error",false).Outcome==Outcome.Unknown,"Unhandled error must stop");
+        Require(Classify(1,"PUBLISH: Unexpected error",false).Outcome==Outcome.Retry,"Unexpected exit must relaunch");
         var job=new DesktopPublisher.Job(Guid.NewGuid(),WorkshopMod.All[0],Sha,Prior.Version,"Update",false);
         await PendingTests(job);
         int sends=0;
