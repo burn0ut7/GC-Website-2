@@ -58,17 +58,17 @@ internal static partial class DesktopPublisher
             var mods=WorkshopMod.All.Where(m=>items.ContainsKey(m.Key)).ToArray();
             if(!reviewed)
             {
-                foreach(var mod in mods)
-                {
+                await Report(builds+" · Checking GitHub and Workshop for each mod…");
+                await Task.WhenAll(mods.Select(async mod=>{
                     ct.ThrowIfCancellationRequested();
-                    await Report(builds+" · Comparing "+mod.Key+" with Workshop…");
                     try { await compare(db,items[mod.Key],mod,ct); }
                     catch(Exception e) when(!ct.IsCancellationRequested)
                     {
                         Console.Error.WriteLine(e);
-                        await ReleaseQueue.Set(db,items[mod.Key],"failed","Comparison failed. Check GitHub and Workshop availability.",ct);
+                        if(e is not ReleaseQueue.ComparisonError)
+                            await ReleaseQueue.Set(db,items[mod.Key],"failed","Comparison failed. Check GitHub and Workshop availability.",ct);
                     }
-                }
+                }));
             }
             var packages=new List<Package>();
             var current=0;

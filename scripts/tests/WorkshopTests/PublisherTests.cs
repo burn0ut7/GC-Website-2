@@ -21,6 +21,7 @@ internal static class PublisherTests
 
     internal static async Task Run(NpgsqlDataSource db,HttpClient client)
     {
+        await ChangelogTests();
         await RetryTests();
         await ProcessTests();
         await using(var check=db.CreateCommand("""
@@ -61,7 +62,7 @@ internal static class PublisherTests
             var comparisons=0;
             async Task Compare(NpgsqlDataSource source,Guid key,WorkshopMod mod,CancellationToken ct)
             {
-                comparisons++;
+                Interlocked.Increment(ref comparisons);
                 await using var change=source.CreateCommand("""
                     UPDATE gc.workshop_releases SET state='draft',revision=$2,estimated=$3,notes='Update',version='1.0.0' WHERE id=$1
                     """);
@@ -175,6 +176,38 @@ internal static class PublisherTests
             Console.WriteLine("Verified a failed preparation does not block healthy releases and an ambiguous upload remains held.");
         }
         finally { root.Delete(true); }
+    }
+
+    sealed class HistoryHandler(WorkshopMod mod):HttpMessageHandler
+    {
+        public HashSet<string> Requests {get;}=[];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Require(request.RequestUri!.Query.StartsWith("?gc_check=") && Requests.Add(request.RequestUri.AbsoluteUri)
+                && request.Headers.CacheControl is {NoCache:true,NoStore:true},"Reused cacheable Workshop check");
+            var asset=new {id=mod.Id,currentVersionNumber="1.0.20",currentVersionId=2513380};
+            var row=new {id=Requests.Count==2?"2484689":"2513380",approved=true,published=true,processing="SUCCESS",
+                createdAt=DateTimeOffset.UtcNow,version="1.0.20",changelog="Confirmed"};
+            var json=JsonSerializer.Serialize(new {props=new {pageProps=new {asset,changelogs=new {rows=new[]{row}}}}});
+            var result=new HttpResponseMessage(HttpStatusCode.OK)
+                {Content=new StringContent("<script id=\"__NEXT_DATA__\">"+json+"</script>")};
+            if(Requests.Count==1)result.Headers.Age=TimeSpan.FromHours(22);
+            return Task.FromResult(result);
+        }
+    }
+
+    static async Task ChangelogTests()
+    {
+        var mod=WorkshopMod.All.Single(m=>m.Key=="Missions");
+        var handler=new HistoryHandler(mod);
+        using var client=new HttpClient(handler);
+        try{await WorkshopVersion.Read(client,mod,default);throw new Exception("Stale response accepted");}
+        catch(HttpRequestException e) when(Temporary(e)){}
+        try{await WorkshopVersion.Read(client,mod,default);throw new Exception("Mismatched Workshop ID accepted");}
+        catch(WorkshopPending){}
+        var live=await WorkshopVersion.Read(client,mod,default);
+        Require(live.Version=="1.0.20" && NextVersion(live.Version)=="1.0.21" && handler.Requests.Count==3,"Wrong live revision");
+        Console.WriteLine("Verified fresh changelog checks and rejection of stale or inconsistent Workshop replies.");
     }
 
     static async Task ProcessTests()

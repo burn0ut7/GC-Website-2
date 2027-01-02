@@ -10,18 +10,33 @@ internal record WorkshopVersion(string Version, DateTimeOffset Created, string N
 {
     static readonly HttpClient Client = new(){Timeout=TimeSpan.FromSeconds(25)};
 
-    public static async Task<WorkshopVersion> Read(WorkshopMod mod, CancellationToken ct)
+    public static Task<WorkshopVersion> Read(WorkshopMod mod,CancellationToken ct)=>Read(Client,mod,ct);
+
+    internal static async Task<WorkshopVersion> Read(HttpClient client,WorkshopMod mod,CancellationToken ct)
     {
-        var html=await Client.GetStringAsync($"https://reforger.armaplatform.com/workshop/{mod.Id}/changelog",ct);
+        // The public CDN can serve yesterday's changelog even with Cache-Control: no-cache.
+        // A per-read URL is essential when looking for a just-submitted release.
+        using var request=new HttpRequestMessage(HttpMethod.Get,
+            $"https://reforger.armaplatform.com/workshop/{mod.Id}/changelog?gc_check={Guid.NewGuid():N}");
+        request.Headers.CacheControl=new(){NoCache=true,NoStore=true};
+        using var response=await client.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        if(response.Headers.Age>TimeSpan.FromSeconds(30))
+            throw new HttpRequestException("Workshop returned a stale release history.",null,System.Net.HttpStatusCode.ServiceUnavailable);
+        var html=await response.Content.ReadAsStringAsync(ct);
         var data=Regex.Match(html,"<script id=\"__NEXT_DATA__\"[^>]*>(.*?)</script>",RegexOptions.Singleline);
         using var json=JsonDocument.Parse(data.Groups[1].Value);
         var page=json.RootElement.GetProperty("props").GetProperty("pageProps");
-        if(page.GetProperty("asset").GetProperty("id").GetString()!=mod.Id) throw new InvalidDataException("Unexpected Workshop ID.");
+        var asset=page.GetProperty("asset");
+        if(asset.GetProperty("id").GetString()!=mod.Id)throw new InvalidDataException("Unexpected Workshop ID.");
         var row=page.GetProperty("changelogs").GetProperty("rows")[0];
+        var version=row.GetProperty("version").GetString()!;
         if(!row.GetProperty("approved").GetBoolean() || !row.GetProperty("published").GetBoolean()
-           || row.GetProperty("processing").GetString()!="SUCCESS") throw new WorkshopPending();
-        return new(row.GetProperty("version").GetString()!,row.GetProperty("createdAt").GetDateTimeOffset(),
-                   row.GetProperty("changelog").GetString()??"");
+           || row.GetProperty("processing").GetString()!="SUCCESS"
+           || version!=asset.GetProperty("currentVersionNumber").GetString()
+           || row.GetProperty("id").ToString()!=asset.GetProperty("currentVersionId").ToString())
+            throw new WorkshopPending();
+        return new(version,row.GetProperty("createdAt").GetDateTimeOffset(),row.GetProperty("changelog").GetString()??"");
     }
 }
 

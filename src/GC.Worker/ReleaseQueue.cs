@@ -63,6 +63,8 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
         await Compare(db,id,mod,ct);
     }
 
+    internal sealed class ComparisonError(string detail,Exception error):Exception(detail,error);
+
     internal static async Task Compare(NpgsqlDataSource db,Guid id,WorkshopMod mod,CancellationToken ct)
     {
         try
@@ -72,7 +74,17 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
             var token=timeout.Token;
             var source=ReleaseSource.For(mod);
             await Set(db,id,"comparing","Reading the live Workshop release…",token);
-            var live=await WorkshopVersion.Read(mod,token);
+            WorkshopVersion live;
+            for(var attempt=1;;attempt++)
+            {
+                try {live=await WorkshopVersion.Read(mod,token);break;}
+                catch(Exception e) when(!token.IsCancellationRequested && attempt<=2 && WorkshopUpload.Temporary(e))
+                {
+                    var seconds=e is HttpRequestException {StatusCode:System.Net.HttpStatusCode.TooManyRequests}?60:attempt*15;
+                    await Set(db,id,"comparing",$"Workshop check unavailable. Trying again in {seconds} seconds.",token);
+                    await Task.Delay(TimeSpan.FromSeconds(seconds),token);
+                }
+            }
             await Set(db,id,"comparing",$"Fetching the GitHub {mod.Branch} branch…",token);
             var sha=await source.Fetch(mod,token);
             await Set(db,id,"comparing","Comparing release files and preparing notes…",token);
@@ -105,8 +117,16 @@ internal sealed class ReleaseQueue(NpgsqlDataSource db,ILogger<ReleaseQueue> log
         }
         catch(Exception e)
         {
-            await Set(db,id,"failed","Could not compare GitHub and Workshop. Check worker logs and retry.",CancellationToken.None);
-            throw new InvalidOperationException("Failed to prepare "+mod.Key,e);
+            var detail=e switch
+            {
+                WorkshopPending=>"Workshop is still processing a release or its version records disagree. Check the listing before publishing.",
+                HttpRequestException { StatusCode: {} code }=>$"Workshop check returned HTTP {(int)code}. Check the listing before trying again.",
+                HttpRequestException=>"Workshop could not be reached. Check the connection and try again.",
+                OperationCanceledException=>"The comparison timed out or was interrupted. Try checking for updates again.",
+                _=>"Could not compare GitHub and Workshop. Check worker logs and retry."
+            };
+            await Set(db,id,"failed",detail,CancellationToken.None);
+            throw new ComparisonError(detail,e);
         }
     }
 
